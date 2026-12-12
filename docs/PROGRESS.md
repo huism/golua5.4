@@ -27,9 +27,11 @@ Last Completed Task: CMP-003（internal/compiler 6 文件：compiler.go/
                （语句列表非空 → 显式错误）；覆盖率 92.4%（≥90% 目标）；
                差分：空/注释/空行三脚本与官方 luac -l -l 归一化输出
                逐字节相等；此前 CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: （本提交）feat(compiler): implement compiler core — FuncState,
-               constant pool, jump patching, line info, proto tree (CMP-003)
-Working Tree Status: clean（CMP-003 已提交，hash 见 docs/TASKS.md）
+Last Commit: 570f86d feat(compiler): implement compiler core — FuncState,
+               constant pool, jump patching, line info, proto tree (CMP-003，
+               含 internal/compiler 6 文件 + compiler_test.go 24 项 +
+               compiler_diff_test.go 差分)
+Working Tree Status: clean（CMP-003 已提交 570f86d）
 Files Changed: internal/compiler/{compiler,funcstate,code,lineinfo,constpool,
                finish}.go、internal/compiler/compiler_test.go、
                tests/differential/compiler_diff_test.go、docs/TASKS.md、
