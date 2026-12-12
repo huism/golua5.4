@@ -10,6 +10,8 @@ Source (string/reader/file, text or binary chunk)
   → Lexer            internal/lexer      token 流（含行列位置）
   → Parser           internal/parser     AST（internal/ast 节点）
   → Semantic         internal/semantic   作用域/左值/常量与关闭变量限制
+                                         （由 Parser 在官方检查点驱动，
+                                          见 ADR-0011）
   → Compiler         internal/compiler   Lua 5.4 兼容 Prototype（internal/bytecode）
   → VM               internal/vm         寄存器 VM，显式 CallFrame
   → Runtime          internal/runtime    值/表/函数/协程/错误/traceback
@@ -31,7 +33,7 @@ internal/runtime──► internal/{value,table,gc,memory}
 internal/value  ──► （仅标准库；不得依赖上层）
 internal/token  ──► （无依赖）
 internal/lexer  ──► internal/token
-internal/parser ──► internal/{token,ast}
+internal/parser ──► internal/{token,ast,semantic}
 internal/ast    ──► （无依赖）
 internal/semantic ─► internal/ast
 internal/compiler ─► internal/{ast,bytecode}
