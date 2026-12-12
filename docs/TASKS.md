@@ -22,17 +22,17 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 
 | ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
 |---|---|---|---|---|---|---|---|
-| LEX-001 | Token 定义全集（关键字/运算符/界符/EOF），与官方 lopcodes 无关但枚举须覆盖手册全部符号 | P0 | PRJ-006 | TODO | 单元 | token_test.go | — |
-| LEX-002 | Lexer 核心：位置跟踪（行/列）、各类换行（\n、\r\n、\r）、EOF、非法字符拒绝 | P0 | LEX-001 | TODO | 单元+差分 | lexer_test.go | — |
-| LEX-003 | 标识符与关键字（含 `<const>`/`<close>` 属性标记的语法入口在 Parser 处理，Lexer 只产 token） | P0 | LEX-002 | TODO | 单元 | lexer_test.go | — |
-| LEX-004 | 数字：十进制/十六进制整数与浮点、科学计数法、十六进制浮点、\x、溢出/inf 语义、malformed number | P0 | LEX-002 | TODO | 单元+差分+边界 | number_test.go | — |
-| LEX-005 | 字符串：单/双引号、全部转义（\a\b\f\n\r\t\v\\ \" \' \xXX \ddd \u{XXX} \z）、NUL、未闭合拒绝 | P0 | LEX-002 | TODO | 单元+差分 | string_test.go | — |
-| LEX-006 | 长字符串/长注释 `[=*[ ... ]=*=]`、嵌套级别、未闭合拒绝 | P0 | LEX-002 | TODO | 单元+差分 | longstring_test.go | — |
-| LEX-007 | 注释：单行 `--`、长注释、`#!` shebang 行跳过 | P1 | LEX-002 | TODO | 单元 | lexer_test.go | — |
-| LEX-008 | 错误消息与官方格式对齐（unexpected symbol near、malformed number near、unfinished string 等），记录差异 | P1 | LEX-002..007 | TODO | 差分 | error_msg_test.go | — |
-| LEX-009 | Lexer Fuzz 目标 + 回归语料 | P1 | LEX-002..007 | TODO | `go test -fuzz` 短跑无崩溃 | fuzz_test.go | — |
-| LEX-010 | Lexer 差分测试框架（vs 官方 5.4.9 luac/lua） | P1 | PRJ-002 | TODO | 差分脚本可运行 | tests/differential/ | — |
-| LEX-011 | Lexer 覆盖率 ≥95% | P2 | LEX-001..010 | TODO | coverage 报告 | — | — |
+| LEX-001 | Token 定义全集（关键字/运算符/界符/EOF），与官方 lopcodes 无关但枚举须覆盖手册全部符号 | P0 | PRJ-006 | DONE | 单元 | token_test.go；internal/token 覆盖率 100%（2026-12-12 实测） | 3100f1c |
+| LEX-002 | Lexer 核心：位置跟踪（行/列）、各类换行（\n、\r\n、\r、\n\r 均为单一换行）、EOF、非法字符拒绝 | P0 | LEX-001 | DONE | 单元+差分 | lexer_test.go（TestPositions/TestLineCounting/TestSingleCharTokens）；差分 clean_lines/clean_operators | 6e27f5d |
+| LEX-003 | 标识符与关键字（含 `<const>`/`<close>` 属性标记的语法入口在 Parser 处理，Lexer 只产 token） | P0 | LEX-002 | DONE | 单元 | lexer_test.go（TestKeywords/TestNames）；差分 clean_all_keywords | 6e27f5d |
+| LEX-004 | 数字：十进制/十六进制整数与浮点、科学计数法、十六进制浮点、溢出/inf 语义、malformed number | P0 | LEX-002 | DONE | 单元+差分+边界 | number_test.go（含 str2Num/strx2Number/ldexpSat/floorLog2/MAXSIGDIG 直测）；差分 clean_numbers/err_malformed_number*；十六进制浮点指数 UB 饱和策略见 KI-005 | 6e27f5d |
+| LEX-005 | 字符串：单/双引号、全部转义（\a\b\f\n\r\t\v\\ \" \' \xXX \ddd \u{XXX} \z）、NUL、未闭合拒绝 | P0 | LEX-002 | DONE | 单元+差分 | string_test.go（转义/错误/EOF/未闭合/二进制内容）；差分 clean_strings/err_*_escape/err_utf8_too_large | 6e27f5d |
+| LEX-006 | 长字符串/长注释 `[=*[ ... ]=*=]`、嵌套级别、未闭合拒绝 | P0 | LEX-002 | DONE | 单元+差分 | longstring_test.go（级别/换行归一/前导换行/未闭合）；差分 clean_longstrings/err_inv_long_delim/err_unfinished_long_* | 6e27f5d |
+| LEX-007 | 注释：单行 `--`、长注释。**范围澄清**：`#!` shebang 与 BOM 跳过属加载层（官方 lauxlib.c skipBOM/skipcomment），Lexer 只产生原始 token（`#`/`!`/`/` 与 BOM 三字节各为单字符 token），与官方 lexer 行为一致；跳过逻辑归 Phase 10 加载器 | P1 | LEX-002 | DONE | 单元 | lexer_test.go（TestComments/TestShebangAndBOM）；差分 clean_comments/clean_shebang/clean_bom | 6e27f5d |
+| LEX-008 | 错误消息与官方格式对齐（malformed number near、unfinished string、invalid escape sequence 等全部 12 条词法错误），记录差异 | P1 | LEX-002..007 | DONE | 差分 | error_msg_test.go（全部官方消息逐一触发 + txtToken near 渲染规则）；差分 16 个 err 用例 Msg/Near/Line 精确匹配；"lexical element too long" 未实现见 KI-004 | 6e27f5d, 0f443f6 |
+| LEX-009 | Lexer Fuzz 目标 + 回归语料 | P1 | LEX-002..007 | DONE | `go test -fuzz` 短跑无崩溃 | tests/fuzz/lexer_fuzz_test.go（FuzzLexer：错误形状/确定性不变量 + TestSeedCorpus）；15 个种子（testdata/lexer）；2026-12-12 实测 20s：2,428,708 execs、416 interesting inputs、0 崩溃 | 0f443f6 |
+| LEX-010 | Lexer 差分测试框架（vs 官方 5.4.9 luac） | P1 | PRJ-002 | DONE | 差分脚本可运行 | tests/differential/lexer_diff_test.go：26 用例（9 clean / 16 词法错误 / 1 解析错误）全部 PASS（2026-12-12，参考实现存在时）；参考缺失时诚实 SKIP；含 luaO_chunkid 截断（LUA_IDSIZE=60）与 luaG_addinfo 间距处理 | 0f443f6 |
+| LEX-011 | Lexer 覆盖率 ≥95% | P2 | LEX-001..010 | DONE | coverage 报告 | 2026-12-12 实测：internal/lexer 98.6%、internal/token 100%（go tool cover -func）；未覆盖仅剩防御性分支（buffRemove/Next/readLongString/readString 的 EOF 守卫） | — |
 
 ## Phase 2 — Parser / AST / 语义
 

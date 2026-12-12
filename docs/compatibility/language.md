@@ -5,10 +5,10 @@
 
 | 特性 | 状态 | 证据 | 备注 |
 |---|---|---|---|
-| 词法：关键字/标识符/运算符/EOF | ⬜ | — | LEX-001..003 |
-| 数字：十进制/十六进制整数与浮点、科学计数 | ⬜ | — | LEX-004 |
-| 字符串：引号/转义/长字符串/NUL | ⬜ | — | LEX-005/006 |
-| 注释：单行/长注释/shebang | ⬜ | — | LEX-007 |
+| 词法：关键字/标识符/运算符/EOF | ✅ | internal/token 单测（100% 覆盖）；lexer_test.go；差分 clean_all_keywords/clean_operators（2026-12-12） | LEX-001..003 |
+| 数字：十进制/十六进制整数与浮点、科学计数 | ✅ | number_test.go（含 str2Num/strx2Number 直测与边界）；差分 clean_numbers/err_malformed_number*；十六进制浮点指数 UB 饱和策略见 KI-005 | LEX-004 |
+| 字符串：引号/转义/长字符串/NUL | ✅ | string_test.go/longstring_test.go（全转义、错误 near、换行归一）；差分 clean_strings/clean_longstrings/err_*；"lexical element too long" 上限未实现见 KI-004 | LEX-005/006 |
+| 注释：单行/长注释/shebang | ✅ | lexer_test.go（TestComments/TestShebangAndBOM）；差分 clean_comments/clean_shebang/clean_bom。备注：shebang/BOM 跳过属加载层（官方 lauxlib.c），Lexer 产原始 token，跳过逻辑归 Phase 10 | LEX-007 |
 | 语句全集（if/while/repeat/for/ goto/return/local/do/break） | ⬜ | — | PAR-002..005 |
 | 表达式全集与优先级/结合性 | ⬜ | — | PAR-002 |
 | 多重赋值/多返回值/vararg | ⬜ | — | PAR-003 |
