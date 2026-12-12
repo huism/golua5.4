@@ -1,0 +1,304 @@
+# Opcode 清单 — Lua 5.4.9 指令集（golua54）
+
+> **状态**：编码/解码（internal/bytecode）与反汇编（CMP-002）已实现并核验；
+> **全部 83 条指令的执行语义未实现**（VM-001..006，docs/TASKS.md，截至 2026-12-13）。
+> **基准**：Lua 5.4.9 固定官方源码（~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/）。
+> **来源**：`lopcodes.h`（枚举/格式/字段/语义注释/Notes）、`lopcodes.c`（luaP_opmodes 表）、
+> `lvm.c`（执行语义、k 位角色、EXTRAARG 读取）、`luac.c`（列表格式）、
+> `ltm.h`/`ltm.c`（元方法事件名）、`ldebug.c`（行号解析）、`lparser.c`/`lcode.c`（发射上下文）。
+> **核验日期**：2026-12-13。
+> **证据**：见 §7（单元 golden、差分逐字节对照、提取交叉核对、覆盖率实测）。
+> 本清单从官方源码建立，**不移植代码**（主提示词 §3/§11；ADR-0001/ADR-0007）。
+
+---
+
+## 1. 指令字编码
+
+32 位无符号字（官方 `Instruction`，lopcodes.h:26）。位编号为官方编号（低位在右）：
+
+```text
+ bit:  31        25 24       16 15      8 7      0
+       ┌───────────┬──────────┬──────────┬────────┐
+ iABC: │    C      │    B     │k│   A    │  op    │
+ iABx: │         Bx (17)      │    A     │  op    │
+ iAsBx:│        sBx (17)      │    A     │  op    │
+ iAx:  │           Ax (25)          │  op          │  ← Ax 从 bit 7 起
+ isJ:  │           sJ (25)          │  op          │  ← sJ 从 bit 7 起
+       └───────────┴──────────┴──────────┴────────┘
+```
+
+| 字段 | 位 | 宽度 | 说明 |
+|---|---|---|---|
+| op | 0..6 | 7 | opcode 枚举值（0..82） |
+| A | 7..14 | 8 | 主寄存器/目标 |
+| k | 15 | 1 | 标志位（角色随 opcode 而异，见 §2.3） |
+| B | 16..23 | 8 | 第二操作数（可为 sB，偏移 127） |
+| C | 24..31 | 8 | 第三操作数（可为 sC，偏移 127；可为 RK 键） |
+| Bx | 15..31 | 17 | 无符号大操作数（iABx） |
+| sBx | 15..31 | 17 | 有符号（iAsBx，偏置存储） |
+| Ax | 7..31 | 25 | 无符号超大操作数（iAx） |
+| sJ | 7..31 | 25 | 有符号跳转偏移（isJ，偏置存储） |
+
+### 1.1 格式（官方 enum OpMode，lopcodes.h:32）
+
+`iABC=0`、`iABx=1`、`iAsBx=2`、`iAx=3`、`isJ=4` →
+golua54 `bytecode.ModeABC..ModeSJ`（数值一致）。
+分布（luaP_opmodes 表逐项核对，lopcodes.c:18）：**72 iABC、7 iABx**
+（LOADK/LOADKX/FORLOOP/FORPREP/TFORPREP/TFORLOOP/CLOSURE）、
+**2 iAsBx**（LOADI/LOADF）、**1 iAx**（EXTRAARG）、**1 isJ**（JMP）。
+注意 **LOADKX 是 iABx（Bx=0）**，不是 iAx：其大索引存放在*下一条*
+OP_EXTRAARG 字的 Ax 中（lvm.c:1213-1219 `rb = k + GETARG_Ax(*pc); pc++`）。
+
+### 1.2 限值与偏移（lopcodes.h:60-101）
+
+| 常量 | 值 | 备注 |
+|---|---|---|
+| MAXARG_A / MAXARG_B / MAXARG_C | 255 | NO_REG = MAXARG_A（lopcodes.h:180） |
+| MAXARG_Bx | 131071 | 2^17 − 1 |
+| OFFSET_sBx | 65535 | = MAXARG_Bx >> 1（**下取整**）；sBx ∈ [−65535, 65536] |
+| MAXARG_Ax / MAXARG_sJ | 33554431 | 2^25 − 1 |
+| OFFSET_sJ | 16777215 | = MAXARG_sJ >> 1；sJ ∈ [−16777215, 16777216] |
+| OFFSET_sC | 127 | = MAXARG_C >> 1；sB/sC ∈ [−127, 128] |
+
+有符号字段**偏置存储**：`sBx = raw − OFFSET_sBx`、`sJ = raw − OFFSET_sJ`、
+`sB/sC = raw − OFFSET_sC`。sB 与 sC 共用 OFFSET_sC：官方
+`GETARG_sB(i) = sC2int(GETARG_B(i))`（lopcodes.h:129）。
+JMP 的 k 位恒 0（isJ 格式中 bit 15 属于 sJ 字段；`luaK_jump` 传 k=0，lcode.c:200-202）。
+
+## 2. 编解码（golua54 ↔ 官方宏）
+
+### 2.1 存取映射（internal/bytecode/instruction.go）
+
+| 官方（lopcodes.h） | golua54 |
+|---|---|
+| `GET_OPCODE` / `SET_OPCODE` | `Instruction.Opcode()` / 构造器 |
+| `GETARG_A` / `GETARG_B` / `GETARG_C` | `A()` / `B()` / `C()` |
+| `GETARG_k` / `TESTARG_k` | `K()` |
+| `GETARG_Bx` | `Bx()` |
+| `GETARG_sBx` / `SETARG_sBx` | `SBx()` / `NewAsBx` |
+| `GETARG_sB` / `GETARG_sC` | `SB()` / `SC()` |
+| `GETARG_Ax` | `Ax()` / `NewAx` |
+| `GETARG_sJ` / `SETARG_sJ` | `SJ()` / `NewSJ` |
+| `CREATE_ABCk/ABx/Ax/sJ` | `NewABC/NewABx/NewAsBx/NewAx/NewSJ` |
+
+官方 `GETARG_B/C/k` 带 `check_exp(checkopm(i, iABC))`（release 编译掉断言，
+仍按位读取）；golua54 存取器为纯位运算 + 字段掩码，与官方 release 行为一致，
+格式合法性由校验器（BC 任务族）负责拒绝畸形字。
+
+### 2.2 RK 键约定（RKC，lvm.c:1079）
+
+```c
+#define RKC(i)  ((TESTARG_k(i)) ? k + GETARG_C(i) : s2v(base + GETARG_C(i)))
+```
+
+即 **k 位本身**选择 C 字段语义：k=1 → `K[C]`（常量池索引）；k=0 → `R[C]`（寄存器）。
+适用 SETTABUP/SETTABLE/SETI/SETFIELD/SELF 的 C 字段（lopcodes.h 写作 RK(C)）。
+
+### 2.3 k 位的五种角色（lvm.c 逐 case 核对）
+
+| 角色 | opcode | 官方出处 |
+|---|---|---|
+| 条件跳转取反（`if (cond ~= k) pc++`） | EQ/LT/LE/EQK/EQI/LTI/LEI/GTI/GEI/TEST/TESTSET | docondjump（lvm.c:1107）、比较融合路径（lvm.c:845-853，含 CIST_LEQ 以 `<` 实现 `<=` 的技巧） |
+| RKC 键选择（K[C] vs R[C]） | SETTABUP/SETTABLE/SETI/SETFIELD/SELF | lvm.c:1079 |
+| 元方法操作数交换（flip） | MMBINI/MMBINK | lvm.c:1533/1543 |
+| EXTRAARG 参与 | NEWTABLE（k=1 ⟺ Ax≠0，lvm.c:1376 断言）、SETLIST | lvm.c:1376-1381、1863-1865 |
+| 存在打开的 upvalue → 调用/返回前关闭 | TAILCALL（`luaF_closeupval`）、RETURN（`luaF_close`） | lvm.c:1710、1731 |
+
+其余 iABC opcode 的 k 恒 0（官方 `CREATE_ABCk` 调用方传 0）。
+条件跳转集合与 golua54 `bytecode.condJumpOps`（`IsCondJump()`）一致，
+golden 核对（opcodes_test.go TestCondJumpOps）。
+
+## 3. Opcode 全集清单（83 条）
+
+执行状态图例（截至 2026-12-13，**全部未实现**）：
+- `VM-002` = 算术/比较/跳转/表基础执行（TASKS 已登记）；
+- `VM-003` = 调用/循环/closure/vararg/upvalue 执行（TASKS 已登记，含 GETUPVAL/SETUPVAL/CLOSE 补登）；
+- `P5` = Phase 5（元方法/MMBIN*、`<close>`/TBC）；Phase 4 VM 对未实现执行**明确报错**，不伪装。
+- 编码/解码（CMP-001）与反汇编显示（CMP-002，golden 覆盖全部 83 条分支）已实现核验。
+
+语义列为官方 lopcodes.h 注释的直译/转写（寄存器记号原样保留）。
+
+| # | 助记符 | 格式 | 操作数 | 语义 | 边界与要点 | 执行 |
+|---|---|---|---|---|---|---|
+| 0 | MOVE | iABC | A B | R[A] := R[B] | A/B 寄存器范围 | VM-002 |
+| 1 | LOADI | iAsBx | A sBx | R[A] := sBx | sBx 编码范围；无运行期边界 | VM-002 |
+| 2 | LOADF | iAsBx | A sBx | R[A] := (float)sBx | 同上 | VM-002 |
+| 3 | LOADK | iABx | A Bx | R[A] := K[Bx] | Bx < sizek（编译器保证；校验器核查） | VM-002 |
+| 4 | LOADKX | iABx | A（Bx=0） | R[A] := K[Ax(下一条 EXTRAARG)] | 下一条**必为** OP_EXTRAARG（lopcodes.h Notes）；Ax < sizek | VM-002 |
+| 5 | LOADFALSE | iABC | A | R[A] := false | — | VM-002 |
+| 6 | LFALSESKIP | iABC | A | R[A] := false; pc++ | 条件→布尔转换：跳过下一条 LOADTRUE（Notes (*)） | VM-002 |
+| 7 | LOADTRUE | iABC | A | R[A] := true | — | VM-002 |
+| 8 | LOADNIL | iABC | A B | R[A]..R[A+B] := nil | A+B 寄存器范围 | VM-002 |
+| 9 | GETUPVAL | iABC | A B | R[A] := UpValue[B] | B < sizeupvalues | VM-003 |
+| 10 | SETUPVAL | iABC | A B | UpValue[B] := R[A] | B < sizeupvalues | VM-003 |
+| 11 | GETTABUP | iABC | A B C | R[A] := UpValue[B][K[C]] | B < sizeupvalues；__index 元方法 P5 | VM-002 |
+| 12 | GETTABLE | iABC | A B C | R[A] := R[B][R[C]] | 寄存器范围；__index P5 | VM-002 |
+| 13 | GETI | iABC | A B C | R[A] := R[B][C] | 整数键快路径（luaV_fastgeti） | VM-002 |
+| 14 | GETFIELD | iABC | A B C | R[A] := R[B][K[C]] | K[C] 范围；__index P5 | VM-002 |
+| 15 | SETTABUP | iABC | A B C k | UpValue[A][K[B]] := RK(C) | k 选 RKC（§2.2）；__newindex P5 | VM-002 |
+| 16 | SETTABLE | iABC | A B C k | R[A][R[B]] := RK(C) | 整数键快路径；__newindex P5 | VM-002 |
+| 17 | SETI | iABC | A B C k | R[A][B] := RK(C) | 整数键 | VM-002 |
+| 18 | SETFIELD | iABC | A B C k | R[A][K[B]] := RK(C) | __newindex P5 | VM-002 |
+| 19 | NEWTABLE | iABC | A B C k | R[A] := {}（B: log2(哈希)+1；C: 数组大小） | k=1 → 数组 += Ax(EXTRAARG)*256；下一条必为 EXTRAARG（Notes）；k=1 ⟺ Ax≠0（lvm.c:1376）；容量上限 → 内存错误 | VM-002 |
+| 20 | SELF | iABC | A B C k | R[A+1] := R[B]; R[A] := R[B][RK(C)] | 方法调用基址；__index P5 | VM-002 |
+| 21 | ADDI | iABC | A B sC | R[A] := R[B] + sC | 数值语义见 specifications/numerics.md | VM-002 |
+| 22 | ADDK | iABC | A B C | R[A] := R[B] + K[C] | 同上 | VM-002 |
+| 23 | SUBK | iABC | A B C | R[A] := R[B] − K[C] | 同上 | VM-002 |
+| 24 | MULK | iABC | A B C | R[A] := R[B] * K[C] | 同上 | VM-002 |
+| 25 | MODK | iABC | A B C | R[A] := R[B] % K[C] | 整除/模语义 numerics.md | VM-002 |
+| 26 | POWK | iABC | A B C | R[A] := R[B] ^ K[C] | 幂（浮点） | VM-002 |
+| 27 | DIVK | iABC | A B C | R[A] := R[B] / K[C] | 浮点除 | VM-002 |
+| 28 | IDIVK | iABC | A B C | R[A] := R[B] // K[C] | 地板整除；除零 → 错误消息对齐官方 | VM-002 |
+| 29 | BANDK | iABC | A B C | R[A] := R[B] & K[C] | 位运算（整数强制转换） | VM-002 |
+| 30 | BORK | iABC | A B C | R[A] := R[B] \| K[C] | 同上 | VM-002 |
+| 31 | BXORK | iABC | A B C | R[A] := R[B] ~ K[C] | 同上 | VM-002 |
+| 32 | SHRI | iABC | A B sC | R[A] := R[B] >> sC | sC 右移 | VM-002 |
+| 33 | SHLI | iABC | A B sC | R[A] := sC << R[B] | sC 左移 | VM-002 |
+| 34 | ADD | iABC | A B C | R[A] := R[B] + R[C] | 快路径失败 → 落入下一条 MMBIN（Notes） | VM-002 |
+| 35 | SUB | iABC | A B C | R[A] := R[B] − R[C] | 同上 | VM-002 |
+| 36 | MUL | iABC | A B C | R[A] := R[B] * R[C] | 同上 | VM-002 |
+| 37 | MOD | iABC | A B C | R[A] := R[B] % R[C] | 同上 | VM-002 |
+| 38 | POW | iABC | A B C | R[A] := R[B] ^ R[C] | 同上 | VM-002 |
+| 39 | DIV | iABC | A B C | R[A] := R[B] / R[C] | 同上 | VM-002 |
+| 40 | IDIV | iABC | A B C | R[A] := R[B] // R[C] | 同上 | VM-002 |
+| 41 | BAND | iABC | A B C | R[A] := R[B] & R[C] | 同上 | VM-002 |
+| 42 | BOR | iABC | A B C | R[A] := R[B] \| R[C] | 同上 | VM-002 |
+| 43 | BXOR | iABC | A B C | R[A] := R[B] ~ R[C] | 同上 | VM-002 |
+| 44 | SHL | iABC | A B C | R[A] := R[B] << R[C] | 同上 | VM-002 |
+| 45 | SHR | iABC | A B C | R[A] := R[B] >> R[C] | 同上 | VM-002 |
+| 46 | MMBIN | iABC | A B C | 对 R[A]、R[B] 调用第 C 号元方法 | 事件名见 §4；Phase 4 明确报错 | P5 |
+| 47 | MMBINI | iABC | A sB C k | 对 R[A]、sB 调用第 C 号元方法 | k=1 → flip（交换操作数）；Phase 4 明确报错 | P5 |
+| 48 | MMBINK | iABC | A B C k | 对 R[A]、K[B] 调用第 C 号元方法 | k=1 → flip；Phase 4 明确报错 | P5 |
+| 49 | UNM | iABC | A B | R[A] := −R[B] | 类型错误消息对齐官方；__unm 回退 P5 | VM-002 |
+| 50 | BNOT | iABC | A B | R[A] := ~R[B] | __bnot P5 | VM-002 |
+| 51 | NOT | iABC | A B | R[A] := not R[B] | 无元方法 | VM-002 |
+| 52 | LEN | iABC | A B | R[A] := #R[B] | __len P5 | VM-002 |
+| 53 | CONCAT | iABC | A B | R[A] := R[A]..…..R[A+B−1] | B≥2 拼接；__concat P5；消息对齐官方 concat 家族 | VM-002 |
+| 54 | CLOSE | iABC | A | 关闭所有 ≥ R[A] 的 upvalue | 作用域结束/open upvalue；CMP-006 发射点 | VM-003 |
+| 55 | TBC | iABC | A | 标记变量 A「待关闭」（<close>） | `<close>` 完整语义 P5；Phase 4 不发射 | P5 |
+| 56 | JMP | isJ | sJ | pc += sJ | 目标 ∈ [0, sizecode)；sJ ±16M；k 位恒 0（§1.2） | VM-002 |
+| 57 | EQ | iABC | A B k | if ((R[A] == R[B]) ~= k) then pc++ | k 取反；__eq P5 | VM-002 |
+| 58 | LT | iABC | A B k | if ((R[A] < R[B]) ~= k) then pc++ | 比较语义 numerics.md；CIST_LEQ 技巧 | VM-002 |
+| 59 | LE | iABC | A B k | if ((R[A] <= R[B]) ~= k) then pc++ | 官方以 LT + CIST_LEQ 实现（lvm.c:845-853） | VM-002 |
+| 60 | EQK | iABC | A B k | if ((R[A] == K[B]) ~= k) then pc++ | K[B] 范围；__eq P5 | VM-002 |
+| 61 | EQI | iABC | A sB k | if ((R[A] == sB) ~= k) then pc++ | sB 立即数比较 | VM-002 |
+| 62 | LTI | iABC | A sB k | if ((R[A] < sB) ~= k) then pc++ | 同上 | VM-002 |
+| 63 | LEI | iABC | A sB k | if ((R[A] <= sB) ~= k) then pc++ | 同上 | VM-002 |
+| 64 | GTI | iABC | A sB k | if ((R[A] > sB) ~= k) then pc++ | 同上 | VM-002 |
+| 65 | GEI | iABC | A sB k | if ((R[A] >= sB) ~= k) then pc++ | 同上 | VM-002 |
+| 66 | TEST | iABC | A k | if (not R[A] == k) then pc++ | 真值测试（nil/false 为假） | VM-002 |
+| 67 | TESTSET | iABC | A B k | if (not R[B] == k) then pc++ else R[A] := R[B] | 短路且产值（a = b or c，Notes） | VM-002 |
+| 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；__call P5 | VM-003 |
+| 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003） | VM-003 |
+| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-003 |
+| 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab） | VM-003 |
+| 72 | RETURN1 | iABC | A | return R[A] | — | VM-003 |
+| 73 | FORLOOP | iABx | A Bx | 更新计数器；若循环继续则 pc −= Bx | 状态寄存器 A..A+3（idx/limit/step/内部计数）；整数/浮点循环区分（lvm.c:210-276） | VM-003 |
+| 74 | FORPREP | iABx | A Bx | 检查值并准备计数器；若不运行则 pc += Bx+1 | 类型检查（initial/limit/step 数值化）→ 错误消息对齐官方 | VM-003 |
+| 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+4（函数/s/控制变量/迭代器 upvalue） | VM-003 |
+| 76 | TFORCALL | iABC | A C | R[A+4],...,R[A+3+C] := R[A](R[A+1], R[A+2]) | C = 结果数 + 1 | VM-003 |
+| 77 | TFORLOOP | iABx | A Bx | if R[A+2] ~= nil then { R[A] := R[A+2]; pc −= Bx } | — | VM-003 |
+| 78 | SETLIST | iABC | A B C k | R[A][C+i] := R[A+i], 1 ≤ i ≤ B | 仅写**数组部分**（lvm.c:1869-1873）；B==0 → B = top−A−1（Notes）；k=1 → 末索引 += Ax(EXTRAARG)*256 且**必消费**下一条（lvm.c:1863-1865）；必要时 luaH_resizearray 预分配 | VM-003 |
+| 79 | CLOSURE | iABx | A Bx | R[A] := closure(KPROTO[Bx]) | Bx < sizep；捕获当前帧 upvalue（pushclosure） | VM-003 |
+| 80 | VARARG | iABC | A C | R[A],...,R[A+C−2] := vararg | C==0 → 实际个数并置 top（Notes）；vararg 栈区布局 ldo.c | VM-003 |
+| 81 | VARARGPREP | iABC | A | 调整 vararg 参数 | 补齐缺失/截断多余（vararg 函数入口，lparser.c:955 is_vararg=1） | VM-003 |
+| 82 | EXTRAARG | iAx | Ax | 为前一条指令提供超大操作数 | **从不单独分派**（lvm.c 对其 lua_assert(0)）；跟随 LOADKX/NEWTABLE/SETLIST(k=1) | —（辅助字） |
+
+## 4. 元方法事件与 MMBIN 家族
+
+事件名表（TMS 枚举，ltm.h:18-44；`luaT_eventname`，ltm.c:39-47）与
+golua54 `bytecode.EventNames`（golden 核对，disasm_test.go TestEventNamesGolden）：
+
+| # | 事件 | # | 事件 | # | 事件 |
+|---|---|---|---|---|---|
+| 0 | `__index` | 9 | `__mod` | 18 | `__unm` |
+| 1 | `__newindex` | 10 | `__pow` | 19 | `__bnot` |
+| 2 | `__gc` | 11 | `__div` | 20 | `__lt` |
+| 3 | `__mode` | 12 | `__idiv` | 21 | `__le` |
+| 4 | `__len` | 13 | `__band` | 22 | `__concat` |
+| 5 | `__eq` | 14 | `__bor` | 23 | `__call` |
+| 6 | `__add` | 15 | `__bxor` | 24 | `__close` |
+| 7 | `__sub` | 16 | `__shl` | | |
+| 8 | `__mul` | 17 | `__shr` | | |
+
+MMBIN 家族规则（lopcodes.h Notes）：**每条算术/位运算 opcode 后跟随 MMBIN**；
+快路径成功则跳过下一条，失败则调用对应元方法。因此编译器对
+`a op b`（寄存器-寄存器）发射 `[OP, MMBIN]` 对，对寄存器-常量发射
+`[OPK/ADDI…, MMBINI/MMBINK]`（常量适配 sB 用 MMBINI，否则 MMBINK；k=1 flip）。
+一元 UNM/BNOT/NOT/LEN/CONCAT 与比较 EQ/LT/LE 家族**不经 MMBIN**——
+其元方法回退在各自 VM case 内直接分派（lvm.c），Phase 5 实现。
+Phase 4 边界：MMBIN* 执行明确报错登记（VM-002），纯数值/字符串快路径不受影响。
+
+## 5. EXTRAARG 家族与特殊编码规则
+
+1. **LOADKX**（iABx，Bx=0）：常量索引在下一条 OP_EXTRAARG 的 Ax 中；
+   VM 读 `k + GETARG_Ax(*pc)` 后 `pc++`（lvm.c:1213-1219）。
+2. **NEWTABLE**：k=1 ⟺ 跟随的 EXTRAARG Ax ≠ 0（lvm.c:1376 断言）；
+   数组大小 += Ax*256；**无条件消费**下一条（lvm.c:1381 `pc++`）。
+3. **SETLIST**（k=1）：末索引 += Ax*256，消费下一条（lvm.c:1863-1865）。
+   B==0 时实际个数 = top − A − 1（Notes）。
+4. **官方 Notes 全文要点**（lopcodes.h:316-345，逐条核对）：LFALSESKIP 的
+   条件→布尔转换；MMBIN 跟随规则；TESTSET 短路产值；CALL 的 B==0/C==0；
+   VARARG 的 C==0；RETURN 的 B==0；LOADKX/NEWTABLE 的「下一条必为 EXTRAARG」；
+   SETLIST 的 B==0 与 k 位 C 拼接（EXTRAARG 位与 C 位concatenate）。
+5. **JMP**：isJ 格式，k 位属于 sJ；`luaK_jump = codesJ(fs, OP_JMP, NO_JUMP, 0)`。
+
+## 6. 反汇编格式（luac -l -l 兼容，CMP-002）
+
+`bytecode.Disassemble`/`DisassembleString`（internal/bytecode/disasm.go）复刻官方
+`luac -l -l`（luac.c PrintFunction:716 / PrintHeader:668 / PrintCode:334 /
+PrintDebug:688 / PrintString:220 / PrintType:265 / PrintConstant:294）：
+
+- 每个 Proto：头部（`main`/`function` + 源名显示规则 + 指令数 + 参数/slot/upvalue/local/constant/function 统计，SS 复数规则）、
+  指令行（`\t<pc+1>\t[<line>]|[-]\t` + 9 列助记符 + 操作数 + `\t; ` 语义注释）、
+  调试段（constants/locals/upvalues，类型字符 N/B/F/I/S）。
+- 助记符 = lopnames.h 名（无 `OP_` 前缀）；行号经 `Proto.LineAt`
+  （luaG_getfuncline 等价，ldebug.c:63-98）。
+- 常量数值 = 官方 `%.14g` + 全数字加 `.0` 规则（value.NumberToString，VAL-002 已核验）；
+  字符串 = PrintString 转义集（`\" \\ \a \b \f \n \r \t \v`，可打印 ASCII 原样，其余 `\%03d` 十进制）。
+
+**官方 luac 副作用记录**：`luac -l`/`-l -l` 在打印列表的同时**仍会向 CWD
+写 `luac.out`**（`dumping` 默认 1、`output` 默认 "luac.out"，luac.c:35-38；
+仅 `-p` 或无输入文件时 `dumping=0`，luac.c:111-114）。差分测试因此在临时
+目录内运行官方 luac（cmd.Dir），避免污染包目录；.gitignore 收录该产物名。
+
+**登记的偏差**（ADR-0007：列表允许差异，助记符/操作数字段名必须一致）：
+
+| 偏差 | 官方行为 | golua54 |
+|---|---|---|
+| 主机地址 | 头部 ` at %p`、CLOSURE 注释 `%p`、调试段 `for %p` | 头部省略地址；CLOSURE/调试段用确定身份 `<源:linedefined,lastlinedefined>` |
+| EXTRAARG 越界读 | `code[pc+1]` 无检查（编译器布局保证） | 越界读 0（不越数组） |
+| 非法 opcode 字 | `opnames[o]` 越界（未定义） | 助记符位打印 `??<n>`，不 panic |
+| 异常常量类型 | `?%d`（tag） | `?`（well-formed Proto 不可达） |
+| 事件名越界 | `tmname[i]` 无检查（未定义） | `?<n>` |
+| 空 upvalue 名 | NULL → `-` | 空字符串 → `-`（等价） |
+
+## 7. 测试与核验记录（2026-12-13）
+
+| 核验项 | 证据 | 结果 |
+|---|---|---|
+| 83 opcode 枚举序/名/格式/条件跳转集 | internal/bytecode/opcodes_test.go（opNames 对照 lopnames.h 提取；opModes 对照 luaP_opmodes 程序化提取，含 LOADKX=iABx 纠正） | PASS |
+| 字段布局/限值/偏置/掩码/全 opcode round-trip | internal/bytecode/instruction_test.go（含官方 raw-word golden：`NewAsBx(OpLoadi,7,-1)` 位模式） | PASS |
+| Proto/LineAt（luaG_getfuncline 等价） | internal/bytecode/proto_test.go（delta/anchor/密度 500 指令全走交叉核对/畸形安全） | PASS |
+| 反汇编逐 opcode 显示分支 | internal/bytecode/disasm_test.go：d1 golden（官方逐字节对照）+ 97 指令全分支 golden（83 opcode + EXTRAARG/k 变体/边界值）+ 转义/常量格式/防御分支 | PASS，包覆盖率 **100.0%**（实测） |
+| 与官方 luac 逐字节一致 | tests/differential/disasm_diff_test.go TestDisasmD1Parity：官方 `luac -l -l` 输出归一化 %p 后与 DisassembleString **完全相等** | PASS |
+| 官方输出格式契约 | 同上 TestDisasmFormatParity：6 个语料脚本（loops/funcs/oops/tables/varargs/globals）行形状/pc 连续性/助记符集/事件名集/指令数一致性 | PASS（语料实测 12 个算术事件名：__add/__sub/__mul/__mod/__pow/__div/__idiv/__band/__bor/__bxor/__shl/__shr） |
+| race | `go test -race ./internal/bytecode/ ./tests/differential/` | PASS |
+| 全量套件 | `go test ./... -count=1` | 全绿 |
+
+提取核对方法：官方表（opnames/opmodes/tmname）以脚本从固定参考源码提取后与
+Go 表逐项 diff（捕获过 LOADKX 格式误判并纠正）；golden 期望值由人工对照
+PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat -A 字节级）。
+
+## 8. 兼容记录
+
+- **基准**：Lua 5.4.9（官方 FTP 固定版本，核验记录 docs/compatibility/upstream.md）。
+- **全集一致**：83 条 opcode、枚举值 0..82、五种格式、字段宽度/偏移与官方
+  lopcodes.h 逐项一致；**无增删、无改名、无其他版本（5.1/5.2/5.3/5.5/LuaJIT）混入**。
+- **执行状态**：截至 2026-12-13 全部未实现（VM-001..006 登记于 docs/TASKS.md）；
+  本清单的「执行」列是**实现排期标注，不是完成声明**。未实现执行在 VM 中必须
+  明确报错（CLAUDE.md §6/§10），MMBIN*/TBC 的 Phase 5 边界见 §3/§4。
+- **明确边界**（主提示词 §1）：不追求 Lua C ABI 二进制兼容；原生 C 扩展加载
+  返回明确错误。本清单仅覆盖 VM 指令集，不涉 ABI。
+- **后续核验点**：VM-006 验收时以执行差分（VM-005 语料）复核本清单的语义列；
+  BC 任务族（binary chunk）落地时补充校验器对 §5 EXTRAARG 不变量的核查记录。

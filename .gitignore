@@ -1,5 +1,6 @@
 # Build artifacts
-/luac.out
+# Official luac writes this in the CWD even in listing mode (luac.c:35-38).
+luac.out
 /bin/
 /dist/
 *.exe

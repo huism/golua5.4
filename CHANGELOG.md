@@ -10,6 +10,32 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 4: Bytecode core (`internal/bytecode`, CMP-001) — the Lua 5.4.9
+  opcode set (83 opcodes, official enum order, verified against
+  lopnames.h and a programmatic extraction of the luaP_opmodes table —
+  this caught a LOADKX format misreading: LOADKX is iABx with Bx=0, its
+  large index living in the Ax of the following OP_EXTRAARG word),
+  32-bit instruction-word encoding (five formats iABC/iABx/iAsBx/iAx/isJ,
+  biased signed fields with the official floor(MAXARG>>1) offsets
+  sBx=65535 / sJ=16777215 / sC=127, field masking mirroring release
+  builds), and the Prototype structure with `LineAt` (the official
+  luaG_getfuncline/getbaseline line-info walk, binary-search anchors
+  cross-checked against the official estimate-and-walk over a 500-instruction
+  proto). `bytecode.Proto` implements `runtime.ProtoInfo`, wiring the real
+  frame data source for error decoration. Coverage 100.0% (commit 1a96c2f).
+- Phase 4: Disassembler + opcode listing (`internal/bytecode/disasm.go`,
+  CMP-002) — `luac -l -l`-format listing (mnemonics, operand fields,
+  semantic comments, line info, constants/locals/upvalues debug sections)
+  built case-by-case from the official PrintCode/PrintHeader/PrintDebug/
+  PrintString/PrintConstant. TestDisasmD1Parity compares against official
+  `luac -l -l` output byte-for-byte after normalizing the documented %p
+  deviations (host addresses → deterministic proto identity);
+  TestDisasmFormatParity validates the format contract over a 6-script
+  corpus (12 arithmetic metamethod event names exercised). New
+  `docs/specifications/opcodes.md`: the full 83-opcode listing (definition,
+  encoding, execution semantics, bounds, the five roles of the k bit,
+  RK/RKC, EXTRAARG invariants, compatibility record) per ADR-0001, built
+  from the fixed official sources — nothing ported. Coverage 100.0%.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

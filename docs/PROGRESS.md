@@ -5,56 +5,61 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 3 完成 — Value（VAL-001..007）、Table（TBL-001..008）、
-               Runtime 基础（RTB-001..006）全部 DONE；Phase 4 下一个
-Current Task: Phase 4 Compiler/基础 VM 待启动（CMP/VM 任务行随启动展开；
-               runtime 的 Lua-closure 执行边界 ErrUnimplemented 由 VM 接线
-               移除）；v0.1 范围（Phase 0–2）工程上已齐备（打 tag 须用户
-               授权，未打）
-Last Completed Task: RTB-001..006（internal/runtime，ADR-0008：State/帧链/
-               栈预算、Call/Precall/Poscall + moveresults、错误值一等公民 +
-               Pcall 保护边界 + panic 安全网、errfunc、where/chunkID 装饰、
-               属性测试 48 种子 × 120 操作、差分 33/33 行全 PASS、覆盖率
-               98.5%，8a935e2 实现+单元、0d73cb9 属性+差分）；此前
-               TBL-001..008（697b1c6）、VAL-001..007（48ecee9）
-Last Commit: 0d73cb9 test(runtime): property + differential for the call
-               machinery（本快照的文档更新即下一次 docs 提交）
-Working Tree Status: docs 更新待提交（代码与测试已提交：8a935e2、0d73cb9）
-Files Changed: docs/KNOWN_ISSUES.md、docs/TASKS.md、docs/ROADMAP.md、
-               docs/PROGRESS.md、docs/adr/ADR-0008-error-handling.md、
-               CHANGELOG.md
+Current Phase: Phase 4 进行中 — CMP-001（bytecode 核心）、CMP-002（反汇编器 +
+               opcode 清单文档）DONE；下一个 CMP-003（Compiler 核心）
+Current Task: CMP-003 Compiler 核心（internal/compiler）：FuncState/寄存器
+               分配、常量池去重、跳转回填、行号信息、Proto 树构建——
+               流程照旧：官方源码核对（lparser.c/lcode.c）+ 探针 →
+               测试 → 实现 → 反汇编 golden 观测 → 差分
+Last Completed Task: CMP-002（internal/bytecode/disasm.go +
+               docs/specifications/opcodes.md + tests/differential/
+               disasm_diff_test.go）：luac -l -l 格式反汇编（PrintCode/
+               PrintHeader/PrintDebug/PrintString/PrintConstant 逐 case
+               对照），TestDisasmD1Parity 官方输出归一化 %p 后逐字节相等，
+               6 语料脚本格式契约 + 12 算术事件名实测；opcodes.md 83 条
+               全集清单（编码/k 位五角色/RKC/EXTRAARG 规则/边界/兼容记录，
+               核验日期 2026-12-13）；internal/bytecode 覆盖率 100.0%；
+               此前 CMP-001（1a96c2f，opcode 全集 + 指令字编解码 + Proto/
+               LineAt，覆盖率 100.0%）、RTB-001..006（8a935e2、0d73cb9）
+Last Commit: 1a96c2f feat(bytecode): opcode set, instruction encoding,
+               Proto（CMP-001）；本快照的 docs + CMP-002 代码/测试为下一次
+               提交（feat(bytecode) 或按粒度拆分）
+Working Tree Status: CMP-002 代码+测试+文档待提交（disasm.go、
+               disasm_test.go、disasm_diff_test.go、opcodes.md、
+               TASKS/PROGRESS/CHANGELOG/ROADMAP 更新）
+Files Changed: internal/bytecode/disasm.go、internal/bytecode/disasm_test.go、
+               tests/differential/disasm_diff_test.go、
+               docs/specifications/opcodes.md、docs/TASKS.md、
+               docs/PROGRESS.md、docs/ROADMAP.md、CHANGELOG.md、
+               .gitignore（luac.out 官方副作用产物，任意深度）
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
-               2026-12-13 复测）；go test -race -count=1 ./internal/runtime/
-               ./tests/differential/（全绿）；TestRuntimeDifferential 33/33 行
-               全 PASS（官方 5.4.9）；go test -cover（internal/runtime 98.5%、
-               internal/table 100.0%、internal/value 96.4%）；
-               TestRuntimePropertySequences 48 种子 × 120 操作（影子模型 +
-               不变量 + 确定性双跑）；官方探针 p38-p46（错误 level 决策表、
-               调用错误消息、moveresults、errfunc 递归、chunkID 边界、
-               文件 chunk 前缀、TCO、nCcalls 基线）
+               2026-12-13）；go test -race ./internal/bytecode/
+               ./tests/differential/（全绿）；go test -cover
+               internal/bytecode 100.0%（实测）；TestDisasmD1Parity（官方
+               luac -l -l 逐字节对照，cat -A 字节级核验 + 归一化 %p）；
+               TestDisasmFormatParity 6 语料（loops/funcs/oops/tables/
+               varargs/globals，官方 luac 全部 clean 编译）；官方探针
+               d1.lua（反汇编格式）+ /tmp/disasm-corpus 6 脚本编译核验
 Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿；
-               33 差分语料行与官方 5.4.9 完全一致（调用错误裸消息/带位置、
-               RAISEOBJ identity、XPCALL 处理器替换、CDEPTH 150/300、
-               WHERE 0..10 决策表、CHUNKID 全形式、STACKOVF 非尾递归）；
-               单元+差分发现并修复 3 个缺陷（addInfo 裸 "?" 误经 chunkid、
-               XPCALL 错误对象装饰遗漏、runtimeLiteral 引号转义）；
-               build/vet/gofmt/race 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..017、TD-001..002；新增
-               KI-015 TCO 探针事实（尾调用深度无界，溢出探针须非尾递归，
-               Phase 4 OP_TCALL 复核）、KI-016 CLI nCcalls 基线偏移观测
-               （p41b n=197；差分用远离边界阈值 150/300）、KI-017
-               never-shrink 栈策略（luaD_shrinkstack 偏差，仅内存占用，
-               SEC 阶段评估））
+               d1 反汇编与官方归一化输出完全相等；golden 推导过程发现并
+               修正 4 处（main chunk is_vararg=1 → "0+ params" + VARARGPREP、
+               MMBINI/MMBINK 事件序号、SETLIST 无 ISK 后缀、SS(1) 单数
+               "param"）——均以官方源码/输出为准修正测试侧；测试输入
+               \t 缺失（printString tab 分支）补全；printString %03d 为
+               十进制（golden 曾误写八进制样式）；build/vet/gofmt/race 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..017、TD-001..002；KI-015
+               TCO 探针事实（VM-003 OP_TCALL 复核）、KI-016 CLI nCcalls
+               基线偏移、KI-017 never-shrink 栈策略）
 Blocking Issues: 无
-Next Action: Phase 4 Compiler/基础 VM：按 ROADMAP 展开 CMP-001..00n 与
-               VM-001..00n 任务行——寄存器分配、常量池、upvalue 解析、
-               跳转回填、尾调用（OP_TCALL，复核 KI-015）、调试信息
-               （bytecode.Proto 实现 runtime.ProtoInfo）、VM 分派 Lua 5.4
-               opcode 集、Lua-closure 执行接线（移除 runtime 的
-               ErrUnimplemented 边界）、真实帧错误装饰，随后逐指令测试 +
-               端到端 + 官方 luac 字节码差分。流程照旧：官方源码核对
-               （lparser.c/lcode.c/lvm.c）+ 探针 → 测试 → 实现 → 差分。
+Next Action: CMP-003 Compiler 核心（internal/compiler）：FuncState 寄存器
+               分配（nloc + 表达式临时 + checkregister，lparser.c 核实）、
+               常量池 addk 去重、跳转回填（patchlistaux 等价）、行号信息
+               （SETLINEINFO/ABSLINEINFO 发射规则）、Proto 树构建；验收经
+               反汇编 golden 观测（CMP-002 基础设施已就绪）。随后
+               CMP-004..006 → VM-001..006（VM-003 已补登
+               GETUPVAL/SETUPVAL/CLOSE——opcodes.md 清单核对发现的缺口；
+               TBC/<close> 属 Phase 5）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -69,6 +74,21 @@ Next Action: Phase 4 Compiler/基础 VM：按 ROADMAP 展开 CMP-001..00n 与
 
 ## 最近完成
 
+- Phase 4 bytecode（CMP-001..002，1a96c2f + 本次提交）：internal/bytecode——
+  Lua 5.4.9 opcode 全集 83 条（枚举序/名/五种格式与官方 lopcodes.h/
+  luaP_opmodes 程序化提取核对，纠正 LOADKX=iABx 误判）、32 位指令字
+  编解码（字段布局/偏置存储/掩码，官方 raw-word golden）、Proto 结构 +
+  LineAt（luaG_getfuncline/getbaseline 等价，二分 anchor 与官方
+  estimate+walk 结果一致，500 指令密度全走交叉核对）、
+  runtime.ProtoInfo 接线；反汇编器 Disassemble/DisassembleString
+  （luac -l -l 格式：PrintCode 83 case 逐条对照、行号/常量/字符串转义/
+  调试段；6 项登记偏差——%p→确定身份等，ADR-0007）；
+  docs/specifications/opcodes.md 83 条全集清单（定义/参数编码/编解码/
+  执行语义/边界/k 位五角色/RKC/EXTRAARG 规则/兼容记录，ADR-0001 要求）；
+  差分 TestDisasmD1Parity 官方输出逐字节相等 + TestDisasmFormatParity
+  6 语料格式契约（12 算术事件名实测）。清单核对发现 VM-003 缺口
+  （GETUPVAL/SETUPVAL/CLOSE 未登记）已补登 TASKS。
+  internal/bytecode 覆盖率 100.0%（两次实测）。
 - Phase 3 Table 层（TBL-001..008，a802003 + 697b1c6）：internal/table——
   array+hash 混合表（ADR-0003，布局 Go 化不可观测、行为为契约）。键归一
   （float→int F2Ieq、-0.0≡0、nil/NaN 键错误、nil 值删除、newkey/finishset
@@ -110,7 +130,38 @@ Next Action: Phase 4 Compiler/基础 VM：按 ROADMAP 展开 CMP-001..00n 与
   README 双语、CI/benchmark/release workflow、Makefile、scripts、
   cmd/lua 与 cmd/luac 占位入口。
 
-## 验证记录（均为 2026-12-12 实际执行）
+## 验证记录（均为实际执行；各节标注日期）
+
+Phase 4（bytecode，CMP-001..002，2026-12-13）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac`：通过。
+- `go test -count=1 ./...`：全部 ok（ast/bytecode/lexer/parser/runtime/
+  semantic/table/token/value/differential/fuzz）。
+- `go test -race ./internal/bytecode/ ./tests/differential/`：全绿。
+- 覆盖率：internal/bytecode **100.0%**（go test -coverprofile 实测；
+  Compiler/VM/bytecode 目标 ≥90% 达标）。
+- TestDisasmD1Parity（tests/differential/disasm_diff_test.go）：官方
+  `luac -l -l d1.lua` 输出归一化 %p（头部 " at <addr>" 移除、两 proto
+  地址 → `<d1.lua:0,0>`/`<d1.lua:2,4>` 身份）后与
+  `bytecode.DisassembleString` **完全相等**（逐字节）。
+- TestDisasmFormatParity：6 语料脚本（loops/funcs/oops/tables/varargs/
+  globals，均先经官方 luac -p 核验 clean 编译）——行形状/pc 连续性/
+  助记符集（83 名）/事件名集（25 TMS 名）/头部指令数一致性全检；
+  实测触发 12 个算术元方法事件（__add/__sub/__mul/__mod/__pow/__div/
+  __idiv/__band/__bor/__bxor/__shl/__shr）。
+- golden 推导纪律：期望值人工对照 luac.c PrintCode 源码逐 case 推导，
+  再以官方实际输出（cat -A 字节级）复核；不一致处逐一裁定（4 处测试侧
+  修正：main chunk is_vararg=1（lparser.c:955）、MMBIN 事件序号、
+  SETLIST 无 ISK 后缀（luac.c:630-634）、SS(1) 单数；1 处实现侧确认
+  正确：printString %03d 十进制）。
+- 官方表提取核对：opnames（lopnames.h）83 名、luaP_opmodes 格式表
+  （lopcodes.c）、tmname（ltm.c:39-47）25 事件名——程序化提取后与
+  Go 表 diff（CMP-001 曾借此纠正 LOADKX 格式误判）。
+- lvm.c 语义核对：RKC（lvm.c:1079）、k 位五角色（docondjump 1107、
+  NEWTABLE 1376-1381、MMBIN flip 1533/1543、TEST 1673、TAILCALL 1710、
+  RETURN 1731、SETLIST 1863-1865）、Notes 全文（lopcodes.h:316-345）、
+  FORLOOP/FORPREP 跳转算式与注释公式一致性。
 
 Phase 3（Value，VAL-001..007，48ecee9）：
 
