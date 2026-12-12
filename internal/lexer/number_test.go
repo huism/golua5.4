@@ -73,6 +73,16 @@ func TestNumeralTokens(t *testing.T) {
 		{"3-4", []tokExp{{kind: token.Int, i: 3, raw: "3"}, {kind: token.Minus}, {kind: token.Int, i: 4, raw: "4"}}},
 		{"0xe+1", []tokExp{{kind: token.Int, i: 14, raw: "0xe"}, {kind: token.Plus}, {kind: token.Int, i: 1, raw: "1"}}},
 		{"1 ..2", []tokExp{{kind: token.Int, i: 1, raw: "1"}, {kind: token.Concat}, {kind: token.Int, i: 2, raw: "2"}}},
+		// exponent directly after the marks; dot-leading float with exponent
+		// (verified vs reference: .1e2 -> 10.0, 1.e5 -> 100000.0, 00.1 -> 0.1)
+		{"1.e5", []tokExp{{kind: token.Flt, f: 100000, raw: "1.e5"}}},
+		{".1e2", []tokExp{{kind: token.Flt, f: 10, raw: ".1e2"}}},
+		{"00.1", []tokExp{{kind: token.Flt, f: 0.1, raw: "00.1"}}},
+		// '.' dispatch: name followed by a dot-leading float (the '.1' in
+		// "a.1" is ONE float token, which is why the parser reports
+		// "syntax error near '.1'" for that source)
+		{"a.1", []tokExp{{kind: token.Name, s: "a"}, {kind: token.Flt, f: 0.1, raw: ".1"}}},
+		{"1 . 5", []tokExp{{kind: token.Int, i: 1, raw: "1"}, {kind: token.Dot}, {kind: token.Int, i: 5, raw: "5"}}},
 		// numerals adjacent to other tokens
 		{"0x0", []tokExp{{kind: token.Int, i: 0, raw: "0x0"}}},
 		{"1 2", []tokExp{{kind: token.Int, i: 1, raw: "1"}, {kind: token.Int, i: 2, raw: "2"}}},
@@ -102,6 +112,12 @@ func TestNumeralErrors(t *testing.T) {
 		{"0x.", "malformed number", "'0x.'"},
 		{"1e", "malformed number", "'1e'"},
 		{"1e+", "malformed number", "'1e+'"},
+		// dot-leading / dot-after-exponent forms (verified vs reference)
+		{".0x1p2", "malformed number", "'.0x1p2'"}, // hex needs '0' as the FIRST buffer char
+		{".1.2", "malformed number", "'.1.2'"},
+		{"1e5.5", "malformed number", "'1e5.5'"}, // the dot after the exponent is collected
+		{"1a", "malformed number", "'1a'"},       // 'a' IS a hex digit: collected, str2num fails
+		{"0x1G", "malformed number", "'0x1G'"},   // 'G' is not a hex digit; the letter check collects it
 		// 'x' is NOT a hex digit: collection stops, the letter check saves
 		// it, buffer '00x' fails str2num (verified vs reference)
 		{"00x10", "malformed number", "'00x'"},
