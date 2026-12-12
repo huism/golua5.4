@@ -10,7 +10,7 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
-- Phase 2 (in progress): recursive-descent Lua 5.4 parser (`internal/parser`)
+- Phase 2: recursive-descent Lua 5.4 parser (`internal/parser`)
   mirroring the official lparser.c structure — full statement and expression
   grammar with the official operator priority table (`^`/`..` right-associative),
   official error discipline (sticky first error, check_match simple/complex
@@ -20,7 +20,13 @@ Project versioning is independent from the Lua language version targeted
   verified against the official 5.4.9 reference. 17 top-level tests: 129
   golden/error/accept table entries, depth-threshold table, left-associativity
   and flat-statement non-overflow checks (commits 56d49ba, 57177aa).
-- Phase 2 (in progress): compile-time semantic analysis (`internal/semantic`,
+- Phase 2: parser fuzz + differential coverage (PAR-007) —
+  `FuzzParser` (33 seeds; no-panic, error-shape and determinism invariants;
+  15s run: 1,239,542 execs, 0 crashes) and `TestParserDifferential`
+  comparing the first-error Msg/Near/Line against official Lua 5.4.9 luac
+  over a 28-case corpus (semantic, MAXVARS, 13 syntax-error probes, clean
+  programs); all 28 PASS (commit 175dfd5).
+- Phase 2: compile-time semantic analysis (`internal/semantic`,
   driven by the parser at the official check points per ADR-0011) — lexical
   scope/local tracking with shadowing and lifetime, read-only `<const>`/`<close>`
   assignment checks (including const upvalues across nested functions), the
@@ -33,7 +39,7 @@ Project versioning is independent from the Lua language version targeted
   state)" locals are codegen internals not modeled (MAXVARS undercount at the
   200-local boundary, KI-009); consecutive-label greedy-skip omitted (dup-label
   line number, KI-008).
-- Phase 2 (in progress): AST node set (`internal/ast`) covering the full
+- Phase 2: AST node set (`internal/ast`) covering the full
   Lua 5.4 grammar — every statement and expression kind verified against
   the official parser and reference probes, source positions, pre-order
   `Walk` with inspector pruning, and deterministic single-line S-expression

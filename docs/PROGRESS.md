@@ -5,36 +5,35 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 2（Parser / AST / 语义）——Parser 语法 + 语义分析完成
-Current Task: PAR-007（Parser Fuzz + 差分）待启动；PAR-008（覆盖率 ≥95%）随后
-Last Completed Task: PAR-006（语义分析接线，e7289fb 分析器 + 7244ad2 parser
-               驱动）、PAR-004（限制强制，经 PAR-006 落地）；此前 PAR-001
-               （AST，11bc57c）、PAR-002/003/005（Parser 语法，56d49ba/57177aa）
-Last Commit: 7244ad2 feat(parser): drive the semantic analyzer at official
-               check points (PAR-006)（另有 e7289fb feat(semantic) 分析器、
-               f9933a1 docs ADR-0011；本快照的文档更新随下一次 docs 提交）
-Working Tree Status: 文档更新待提交（代码与测试已全部提交于 7244ad2）
-Files Changed: internal/parser/（parser.go、expr.go、stat.go、
-               semantic_integration_test.go、grammar_test.go）、
-               internal/semantic/（semantic.go、semantic_test.go）、docs、CHANGELOG
+Current Phase: Phase 2 DONE（Parser / AST / 语义全部 8 任务完成）→ 进入 Phase 3
+Current Task: Phase 3（Value / Table / Runtime 基础）待启动；v0.1 范围
+               （Phase 0–2）工程上已齐备（打 tag 须用户授权，未打）
+Last Completed Task: PAR-007（FuzzParser + TestParserDifferential，175dfd5）、
+               PAR-008（覆盖率签核：parser 96.7%、ast 100%、semantic 94.2%）；
+               此前 PAR-006/004（e7289fb/7244ad2）、PAR-001..005
+Last Commit: 175dfd5 test(parser): add fuzz target and differential harness
+               (PAR-007)（本快照的文档更新随下一次 docs 提交）
+Working Tree Status: docs 更新待提交（代码与测试已全部提交）
+Files Changed: tests/fuzz/parser_fuzz_test.go、tests/differential/
+               parser_diff_test.go、testdata/scripts/parser_diff/（28 例）、
+               docs/TASKS.md、docs/ROADMAP.md、docs/PROGRESS.md、CHANGELOG.md
 Tests Executed: go build ./...；go vet ./...；gofmt -l .（clean）；
-               go test -count=1 ./...；go test -race（parser/semantic）；
-               go test -cover（parser 96.7%、semantic 94.2%）；官方参考探针
-               （luac -o /dev/null：const/close、dup-label、goto 可见性、
-               jumpscope、break、属性、MAXVARS near——逐例核实 Msg/Near/Line）
+               go test -count=1 ./...（全绿）；go test -fuzz=FuzzParser
+               -fuzztime=15s（1,239,542 execs、538 interesting inputs、0 崩溃）；
+               TestParserDifferential 28/28 PASS（官方 luac 5.4.9 逐例比对
+               Msg/Near/Line）；go test -cover（parser 96.7%、semantic 94.2%）；
+               语法错误探针 14 例（luac -o /dev/null，逐例核实消息）
 Actual Test Results: 全部通过（2026-12-12 实测）：go test -count=1 ./... 全绿；
-               semantic_integration_test.go 全部子例通过（语义错误 Msg/Near/Line
-               对官方探针逐例一致 + 合法程序无误报）；semantic_test.go 22 子例
-               （含 MAXVARS near 线程化断言）；internal/parser 既有测试全绿；
-               build/vet/gofmt/race 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..009、TD-001..002；新增
-               KI-009 for 隐藏状态局部 MAXVARS 少计；KI-008 补充连续重复
-               label 行号差异）
+               28 差分用例（9 语义错误 + MAXVARS near + 13 语法错误探针 +
+               6 合法程序）与官方 5.4.9 完全一致；FuzzParser 无崩溃且确定性；
+               build/vet/gofmt 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..009、TD-001..002；KI-008/KI-009
+               为 Phase 2 已登记偏差）
 Blocking Issues: 无
-Next Action: PAR-007（Parser Fuzz + 差分：非法输入拒绝与官方 luac 一致，
-               复用 /tmp/sem-probe、/tmp/semwire 语料思路，扩展
-               tests/differential）→ PAR-008（覆盖率 ≥95% 最终签核，当前
-               parser 96.7% 已达标）→ Phase 3（Compiler，按 ROADMAP）
+Next Action: Phase 3（Value / Table / Runtime 基础，按 ROADMAP：类型与数值
+               语义差分、Table 差分）。建议起点：internal/value（ADR-0002
+               tagged 结构，无 unsafe）+ internal/table（ADR-0003 array+hash
+               混合），先写数值/字符串语义单测与官方探针差分，再 Table。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -72,6 +71,29 @@ Next Action: PAR-007（Parser Fuzz + 差分：非法输入拒绝与官方 luac �
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为 2026-12-12 实际执行）
+
+Phase 2（语义 + fuzz/差分，PAR-006..008）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出。
+- `go test -count=1 ./...`：全部 ok（ast/lexer/parser/semantic/token/
+  differential/fuzz）。
+- `go test -fuzz=FuzzParser -fuzztime=15s ./tests/fuzz/`：PASS；
+  elapsed ~15s、execs 1,239,542、new interesting 538、0 崩溃。
+- `TestParserDifferential`（tests/differential）：28/28 PASS——
+  官方 `luac -o /dev/null` 输出与 golua54 Parse 首个错误 Msg/Near/Line
+  逐例一致（9 语义错误、MAXVARS near "'='"、13 语法错误探针、6 合法程序）。
+- 覆盖率（PAR-008 签核）：internal/parser 96.7%、internal/ast 100%
+  （Lexer/Parser ≥95% 达标）；internal/semantic 94.2%。
+- 语法错误探针（14 例，luac -o /dev/null）：`local`→`<name> expected
+  near <eof>`、`if then end`→`unexpected symbol near 'then'`、
+  `x = `→`unexpected symbol near <eof>`、`function f(`→`<name> or '...'
+  expected near <eof>`、`for i = 1 do end`→`',' expected near 'do'`、
+  `while do end`→`unexpected symbol near 'do'`、`end`→`<eof> expected
+  near 'end'`、`)`→`unexpected symbol near ')'`、`f() = 1`/`(a) = 2`→
+  `syntax error near '='`、`elseif x then end`→`<eof> expected near
+  'elseif'`、`until true`→`<eof> expected near 'until'`、
+  `function f() break end`→`break outside loop at line 1`；
+  `local x <const>`（无初始化）官方 clean。
 
 Phase 2（Parser 语法）：
 
