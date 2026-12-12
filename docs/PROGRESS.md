@@ -5,33 +5,47 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 3 进行中 — Value 层完成（VAL-001..007，48ecee9）；Table 下一个
-Current Task: internal/table（ADR-0003 array+hash 混合）待启动；v0.1 范围
-               （Phase 0–2）工程上已齐备（打 tag 须用户授权，未打）
-Last Completed Task: VAL-001..007（internal/value：表示/转换/算术/位运算/比较 +
-               差分 212 例 + 覆盖率 96.4%，48ecee9）；此前 PAR-007/008（175dfd5）、
-               PAR-001..006（56d49ba/57177aa/e7289fb/7244ad2/11bc57c）
-Last Commit: 48ecee9 feat(value): implement the Lua 5.4 value representation
-               (ADR-0002)（本快照的文档更新随下一次 docs 提交）
-Working Tree Status: docs 更新待提交（代码与测试已全部提交）
-Files Changed: docs/TASKS.md、docs/ROADMAP.md、docs/PROGRESS.md、CHANGELOG.md
-Tests Executed: go build ./...；go vet ./...；gofmt -l .（clean）；
-               go test -count=1 ./...（全绿）；go test -race
-               ./internal/value/ ./tests/differential/（全绿）；
-               TestValueDifferential 212 例（197 表达式 + 15 错误例）全 PASS；
-               go test -cover（internal/value 96.4%）；官方探针 p16-p25
-               （pow NaN 符号、ordererror 双形式、比较操作数顺序、hex 指数饱和）
-Actual Test Results: 全部通过（2026-12-12 实测）：go test -count=1 ./... 全绿；
-               212 差分语料与官方 5.4.9 完全一致（含错误消息逐例）；
-               差分发现并修复 2 个保真缺陷（luaG_ordererror 同类消息形式、
-               glibc pow NaN 符号位）；build/vet/gofmt/race 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..011、TD-001..002；KI-010 pow
-               ulp/NaN 符号、KI-011 locale 为 Phase 3 登记；KI-005 扩展至 value）
+Current Phase: Phase 3 进行中 — Value 层完成（VAL-001..007）、Table 层完成
+               （TBL-001..008）；Runtime 基础下一个
+Current Task: internal/runtime 基础（ADR-0008：lua_State/调用栈/受保护调用/
+               Lua error 值）待启动；v0.1 范围（Phase 0–2）工程上已齐备
+               （打 tag 须用户授权，未打）
+Last Completed Task: TBL-001..008（internal/table：array+hash 混合、键归一、
+               computesizes 扩容、Next、getn 提示状态机、metatable/Wrap +
+               差分 156 行全 PASS + 覆盖率 100.0% + fuzz 1,497,105 execs
+               0 崩溃，697b1c6；a802003 value.NewRefObject）；此前
+               VAL-001..007（48ecee9）、PAR-007/008（175dfd5）
+Last Commit: 697b1c6 feat(table): implement the Lua 5.4 table (ADR-0003)
+               （本快照的文档更新即下一次 docs 提交）
+Working Tree Status: docs 更新待提交（代码与测试已提交：a802003、697b1c6）
+Files Changed: docs/KNOWN_ISSUES.md、docs/TASKS.md、docs/ROADMAP.md、
+               docs/PROGRESS.md、CHANGELOG.md
+Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
+               go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
+               2026-12-13 复测）；go test -race -count=1 ./internal/table/
+               ./tests/differential/ ./tests/fuzz/（全绿）；
+               TestTableDifferential 156 行全 PASS；go test -cover
+               （internal/table 100.0%、internal/value 96.4%）；
+               FuzzTable 45s：1,497,105 execs、340 interesting、0 崩溃；
+               官方探针 p26-p37（getn 边界、hex 回绕、-2^63、稀疏键放置、
+               next 标签精确性）
+Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿；
+               156 差分语料行与官方 5.4.9 完全一致（含错误消息双形式：
+               Lua 帧带位置前缀 / C 帧裸消息）；差分发现并修复 2 个保真缺陷
+               （luaH_getn alimit 提示状态机未复刻 → t4 行 117；已存在键重设
+               sizing 双重计数 → t13）；build/vet/gofmt/race 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..014、TD-001..002；新增
+               KI-012 死键清理时机、KI-013 # 边界差异（仅官方收缩历史后，
+               均为有效边界）、KI-014 "table overflow" 不可达（SEC 阶段封顶））
 Blocking Issues: 无
-Next Action: internal/table（ADR-0003）：array+hash 混合、键归一（float→int
-               键、-0.0、NaN 键规则、字符串哈希缓存复用）、扩容/再哈希、
-               next/pairs/ipairs、长度、metatable、弱表、Ephemeron。流程照旧：
-               官方源码核对（ltable.c）+ 探针 → 测试 → 实现 → 差分。
+Next Action: Phase 3 Runtime 基础（internal/runtime，ADR-0008）：
+               lua_State（thread）、Call Frame/显式调用栈、Lua error 值
+               （error 一等公民：run loop 显式控制流传播 + 保护边界捕获，
+               panic 仅作安全网）、pcall/xpcall 语义、栈溢出预算、
+               错误消息格式（chunkname:line: 前缀规则）对齐官方。流程照旧：
+               官方源码核对（lstate.c/ldo.c/lvm.c 错误路径）+ 探针 →
+               测试 → 实现 → 差分。随后 Phase 4（Compiler/基础 VM，
+               CMP/VM 任务行随启动展开）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -46,6 +60,17 @@ Next Action: internal/table（ADR-0003）：array+hash 混合、键归一（floa
 
 ## 最近完成
 
+- Phase 3 Table 层（TBL-001..008，a802003 + 697b1c6）：internal/table——
+  array+hash 混合表（ADR-0003，布局 Go 化不可观测、行为为契约）。键归一
+  （float→int F2Ieq、-0.0≡0、nil/NaN 键错误、nil 值删除、newkey/finishset
+  分离）；computesizes  faithful 扩容（nums 逐幂次区间计数，p33 核实）；
+  hash 插入序 live+dead 节点（finishset 节点保留）；Next 严格 after +
+  位置续扫 + 死键续扫 + C 帧裸错误；Len 完整复刻 luaH_getn alimit 提示
+  状态机（三情形 + limitequalsasize/realasize/ispow2 特例，t4 行 117 实证
+  提示选择边界）；metatable/Wrap/flags 预留。差分语料 24 节 156 打印行对
+  官方 5.4.9 全 PASS（探针 golden p26-p37）；差分发现并修复 2 个保真缺陷
+  （alimit 提示、重设键 sizing 双重计数）；fuzz 45s 1,497,105 execs 0 崩溃；
+  覆盖率 100.0%。偏差登记 KI-012..014。
 - Phase 3 Value 层（VAL-001..007，48ecee9）：internal/value——显式 tagged
   Value（ADR-0002，无 unsafe/NaN-boxing）、Object（字符串哈希缓存、Payload）、
   算术原语（op_arith 回绕、luaV_idiv/mod 特例、glibc -nan 渲染、pow NaN

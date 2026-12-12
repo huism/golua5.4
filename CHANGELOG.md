@@ -10,6 +10,27 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 3: Lua 5.4 table (`internal/table`, ADR-0003) — array+hash
+  hybrid with the official 5.4.9 behavioral contract (layout is Go-ized
+  and unobservable; behavior is the contract). Official key
+  normalization (float→int keys, -0.0≡0, `table index is nil`/NaN
+  errors, nil-value delete), the newkey/finishset split (re-setting an
+  existing key never re-runs sizing), computesizes-faithful array
+  growth with power-of-two range counting, insertion-ordered hash nodes
+  with dead-node retention (deleting the current key during pairs()
+  traversal stays legal), strictly-after `Next` with positional array
+  resumption and the bare `invalid key to 'next'` C-frame error, and a
+  full replication of the `luaH_getn` border-hint state machine (the
+  alimit hint decides which valid border `#` returns for holey tables).
+  Metatable storage and reference wrapping land here; weak-table modes
+  and ephemerons are reserved for the GC phase. TestTableDifferential
+  compares a 24-section operation-sequence corpus (156 printing lines,
+  probe-verified goldens p26–p37) against official Lua 5.4.9 — all
+  PASS; differential testing found and fixed two fidelity divergences
+  (the getn hint replication and the re-set sizing double-count).
+  FuzzTable asserts error discipline, round-trips, border validity,
+  traversal and determinism (45s campaign: 1,497,105 execs, 0 crashes).
+  Coverage 100.0% (commits a802003, 697b1c6). Deviations KI-012..014.
 - Phase 3: Lua 5.4 value representation (`internal/value`, ADR-0002) —
   explicit tagged Value struct (no unsafe, no NaN-boxing; TD-001), Object
   with cached string hash, and the primitive operation set verified against

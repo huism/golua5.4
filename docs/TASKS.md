@@ -58,15 +58,24 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 | VAL-005 | 比较与 Raw Equality：Equal（luaV_equalobj：false≠true（不同 variant tag）、跨 variant 数字 F2Ieq、NaN≠NaN、字符串内容、引用指针）、Less/LessEqual（LTnum/LEnum 精确 int-float 规则：l_intfitsf 快路径、ceil/floor 回退、越界符号规则 f>0/f<0、NaN 全 false）、OpNoOrder 消息（luaG_ordererror 双形式：同类 "attempt to compare two %s values"、异类 "attempt to compare %s with %s"） | P0 | VAL-001 | DONE | 单元+差分 | compare_test.go：TestCompareNumbers（28 例：2^53 边界、±2^63、±Inf vs int、NaN 全 false）、TestCompareStrings（字节序含 NUL）、TestCompareOrderError（双形式）、TestCompareFloatIntPrecision（可表示浮点边界）；差分比较语料 | 48ecee9 |
 | VAL-006 | 官方 5.4.9 差分（值语义）：tests/differential/value_diff_test.go（refLua + GOLUA54_REF_LUA 覆盖、参考缺失诚实 SKIP）+ testdata/scripts/value_diff/exprs.txt；严格 test-local 求值器（官方优先级表、'!' 错误例、越界输入大声报错） | P1 | VAL-001..005 | DONE | 差分 | TestValueDifferential：212 行语料（197 表达式 + 15 错误例）全 PASS（2026-12-12 实测）；差分发现并修复 2 个保真缺陷：luaG_ordererror 同类消息形式（ldebug.c:812-819）、glibc pow NaN 符号位（probes p16-p24）；另核实 >/>= 操作数交换的错误消息顺序（p19/p20） | 48ecee9 |
 | VAL-007 | Value 覆盖率 ≥90% | P2 | VAL-001..006 | DONE | coverage 报告 | internal/value 96.4%（2026-12-12 实测，go test -coverprofile + go tool cover -func；Value/Table/GC 目标 ≥90% 达标） | — |
+| TBL-001 | Table 键归一与原始 Get/Set：float→int 键（F2Ieq，luaH_newkey）、-0.0≡0、nil 键 "table index is nil"、NaN 键 "table index is NaN"（ltable.c:429-437/519-524 核实）、nil 值 = 删除（ttisnil 提前返回，不插入）、hash 整数键恒 > 数组长度（luaH_getint 不变量）；已存在键重设走 finishset 路径不再触发 sizing（差分发现的键双重计数扩容缺陷之修复，回归测试 TestResetExistingHashKeyNoGrowth） | P0 | VAL-001..007 | DONE | 单元+差分 | table_test.go（归一/错误纪律/回归）；差分语料 t2/t8/t11/t13/t20；value.NewRefObject（a802003）支撑引用键 | 697b1c6 |
+| TBL-002 | array+hash 混合布局（ADR-0003，布局 Go 化不可观测）：数组部分幂长度切片 + nums 逐幂次区间计数（官方 countint/computesizes）；非适配整数键插入时对全部活跃键 + 新键计算最优尺寸（O(64) 触发式，布局等价性探针 p33 核实：2 的幂键序列官方数组保持 4）；hash 部分插入序 live+dead 节点（luaH_finishset 节点保留 → pairs 遍历中删除当前键合法）；growFor 移动/清理 | P0 | TBL-001 | DONE | 单元+差分+探针 | table_test.go（sizing golden：p28/p29/p31/p33/p34/p37）；差分 t4/t21/t22/t23/t24；prop 测试 24 种子 × 400 操作对照影子模型 | 697b1c6 |
+| TBL-003 | Next（luaH_next/findindex，ltable.c:296-368）：严格 after 语义、数组部分位置续扫（arrayindex + i-1u<asize）、hash 续扫（nodeIndex+1）、死键续扫、无效键 "invalid key to 'next'"（C 帧裸消息，无位置前缀，ldebug.c isLua 规则核实） | P0 | TBL-002 | DONE | 单元+差分 | table_test.go（next 语义表）；差分 t1/t3/t4/t17/t18/t19（标签精确性：next(t,2.0) vs 整数键 2 → error，p30 核实）；fuzz 遍历不变量（位置续扫 = 遍历序下一对） | 697b1c6 |
+| TBL-004 | Len 完整复刻官方 luaH_getn 状态机（ltable.c:633-712）：三情形 + alimit 边界提示缓存（limitequalsasize/realasize/ispow2 特例、binsearch 缓存条件、setlimittosize）；提示决定带洞表 # 返回哪个有效边界（语料 t4 行 117 实证；修复前返回 3、官方返回 5，均为有效边界） | P0 | TBL-002 | DONE | 单元+差分+探针 | TestLenHintStateMachine（镜像语料 t25-t28 逐步轨迹）；差分 t25-t28 深路径全 PASS；残余差异登记 KI-013（从不收缩） | 697b1c6 |
+| TBL-005 | Metatable 存储 + Wrap（引用身份，value.NewRefObject）+ 弱表/Ephemeron flags 预留（GC 阶段，ADR-0003/0004）；元方法派发（__index/__newindex/__len/__pairs）明确属 runtime/VM 层（luaV_finishget/finishset），本层不实现 | P1 | TBL-001 | DONE | 单元 | table_test.go（Wrap 身份、metatable 存取）；差分 t6/t7（引用键 TYPE） | 697b1c6 |
+| TBL-006 | Table 单元测试 + 属性测试 | P0 | TBL-001..005 | DONE | 测试全绿 | table_test.go + table_prop_test.go（影子模型对照、逐操作不变量：边界有效性/遍历契约/确定性）；2026-12-13 实测 go test -count=1 ./internal/table/ 通过 | 697b1c6 |
+| TBL-007 | Table 差分（vs 官方 5.4.9）：testdata/scripts/table_diff/ops.txt 操作序列语料（NEW/SET/PSET/GET/TYPE/LEN/NEXT/PAIRS DSL，确定性规则见语料头注）+ tests/differential/table_diff_test.go（官方脚本逐行比对；错误消息双形式处理：Lua 帧带位置前缀 / C 帧裸消息） | P1 | TBL-001..005 | DONE | 差分 | TestTableDifferential：156 打印行全 PASS（2026-12-13 实测）；差分发现并修复 2 个保真缺陷（alimit 提示 → TBL-004；重设键 sizing 双重计数 → TBL-001） | 697b1c6 |
+| TBL-008 | Table Fuzz + 覆盖率签核 | P2 | TBL-006/007 | DONE | fuzz + coverage | tests/fuzz/table_fuzz_test.go（FuzzTable：16 操作码、全量解码器、不变量：错误纪律/Set-Get 往返/边界有效性/遍历+位置续扫/确定性）；2026-12-13 实测 45s：1,497,105 execs、340 interesting inputs、0 崩溃；internal/table 覆盖率 100.0%（目标 ≥90% 达标） | 697b1c6 |
 
 ## Phase 3+（占位，随开发展开）
 
-VAL 任务已登记于上方 «Phase 3 — Value / Table» 节；TBL 属 Phase 3（下一个），
-随启动展开为具体任务行。
+VAL-001..007 与 TBL-001..008 已登记于上方 «Phase 3 — Value / Table» 节
+（均 DONE，证据见各行 Commit 列）。Table 的弱表模式与 Ephemeron 属 GC
+阶段（Phase 7，internal/table 仅预留 flags 字段）；Phase 3 剩余 Runtime
+基础（状态/调用栈/错误展开等）随启动展开为具体任务行（拟用 RTB-xxx）。
 
 | ID | 描述 | 状态 |
 |---|---|---|
-| TBL-001..00n | Table：array/hash、扩容、稀疏、键归一、next/pairs/ipairs、长度、metatable、弱表、Ephemeron | TODO |
 | CMP-001..00n | Compiler：寄存器分配、常量池、upvalue 解析、跳转回填、尾调用、调试信息 | TODO |
 | VM-001..00n | VM：分派、帧、保护调用、错误展开、traceback、hook、协程挂起恢复 | TODO |
 | COR-001..00n | Coroutine 完整 API 与语义 | TODO |
