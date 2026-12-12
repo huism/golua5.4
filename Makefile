@@ -1,0 +1,87 @@
+# golua54 — Makefile
+# Windows users may run the underlying `go` commands directly; Make is not the
+# only entry point (see CLAUDE.md §4).
+
+GO      ?= go
+GOFLAGS ?=
+PKG     := ./...
+CMD     := ./cmd/lua ./cmd/luac
+COVERAGE_TARGET := 85
+
+.DEFAULT_GOAL := help
+
+.PHONY: help init build test test-unit test-integration test-conformance \
+        test-differential test-regression test-race fuzz bench coverage \
+        lint fmt vet check clean docs release
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+init: ## Verify toolchain and prepare local reference (official Lua, outside repo)
+	@$(GO) version
+	@command -v git >/dev/null && git --version
+	@echo "Reference Lua setup (optional): ./scripts/setup-reference.sh"
+
+build: ## Build all packages and CLI binaries
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) $(PKG)
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/lua ./cmd/lua
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/luac ./cmd/luac
+
+test: test-unit ## Run unit + integration + regression tests
+
+test-unit: ## Run all Go tests (unit level)
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -count=1 $(PKG)
+
+test-integration: ## Run end-to-end integration tests
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -count=1 -tags=integration ./tests/integration/...
+
+test-conformance: ## Run official Lua test suite (requires reference build; SKIPs otherwise)
+	@./scripts/test-conformance.sh
+
+test-differential: ## Run differential tests against official Lua (requires reference; SKIPs otherwise)
+	@./scripts/test-differential.sh
+
+test-regression: ## Run regression tests
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -count=1 ./tests/regression/...
+
+test-race: ## Run tests with -race (CGO allowed for tooling, production stays pure Go)
+	$(GO) test $(GOFLAGS) -race -count=1 $(PKG)
+
+fuzz: ## Run fuzz targets for a short period (override with FUZZTIME/FUZZTARGET)
+	FUZZTIME ?= 30s
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -run=Fuzz -fuzz=$(or $(FUZZTARGET),.) -fuzztime=$(FUZZTIME) ./internal/...
+
+bench: ## Run benchmarks
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -run=^$$ -bench=. -benchmem $(PKG)
+
+coverage: ## Generate coverage profile and print function summary
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -coverprofile=coverage.out $(PKG)
+	@$(GO) tool cover -func=coverage.out | tail -1
+	@echo "Target: global >= $(COVERAGE_TARGET)%"
+
+lint: vet ## Static analysis (go vet; staticcheck/golangci-lint tracked in TASKS.md)
+	@$(GO) vet $(PKG)
+
+fmt: ## Format all Go code
+	$(GO) fmt $(PKG)
+
+fmt-check: ## Fail if any file is not gofmt-clean
+	@out=$$(gofmt -l . ); if [ -n "$$out" ]; then echo "not gofmt-clean:"; echo "$$out"; exit 1; fi; echo "gofmt clean"
+
+vet: ## go vet
+	$(GO) vet $(PKG)
+
+check: fmt-check lint test ## Full local gate: fmt + vet + tests
+
+clean: ## Remove build/test artifacts
+	rm -rf bin/ dist/ coverage.out coverage.html
+	$(GO) clean -testcache 2>/dev/null || true
+
+docs: ## Validate documentation presence
+	@for f in README.md README.zh-CN.md docs/ROADMAP.md docs/TASKS.md \
+	          docs/PROGRESS.md docs/KNOWN_ISSUES.md CHANGELOG.md; do \
+	  test -f "$$f" || { echo "missing $$f"; exit 1; }; \
+	done; echo "docs present"
+
+release: ## Build release artifacts for 6 targets into dist/ (see .github/workflows/release.yml)
+	@./scripts/release.sh

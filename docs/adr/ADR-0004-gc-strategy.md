@@ -1,0 +1,78 @@
+# ADR-0004: GC 策略——Lua 层可达性追踪 + mark/sweep，Go GC 负责物理回收
+
+- **Status**: Accepted（分阶段实现：Phase 5 基础 mark/sweep，Phase 7 增量/分代/弱表/finalizer）
+- **Date**: 2026-12-12
+
+## Context
+
+主提示词 §15：「Go GC 不足以实现 Lua 可观察 GC 语义」，必须设计独立的
+Lua 对象可达性追踪、Mark/Sweep、Incremental、Generational、三色标记、
+Root、Write Barrier、Weak Table、Ephemeron、Finalizer、`__gc`、对象复活、
+collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负责
+物理回收。需要验证：循环引用、弱键/弱值、终结器次数与顺序、错误、
+复活、模式切换、挂起协程、Host Root、State Close。
+
+候选方案：
+
+1. 完全依赖 Go GC：拒绝——无法实现 `collectgarbage("count")` 的 Lua
+   语义、`__gc` 终结器、弱表清除时机、分代/增量模式切换等可观察行为。
+2. 自研内存池（完全脱离 Go 堆）：拒绝——工程量巨大、unsafe 需求高、
+   与 Go 生态冲突。
+3. **Lua 层追踪 + Go 物理回收**：自研对象头（类型、标记位、弱引用、
+   finalizer 链）、Root 集合（VM 栈、registry、upvalue、协程、
+   host root）、写屏障；sweep 时把不可达对象交还 Go GC / 复用池。
+
+## Decision
+
+采用**方案 3**：
+
+- 每个 Lua 堆对象（string/table/userdata/thread/closure/function/
+  userdata metatable 等）携带 Lua 对象头：`gccode`（white/gray/black/
+  分代 age 等）、类型、弱标记、finalizer 状态。
+- **Root 集合**：每个 State 的注册表（registry）、全部协程的 VM 栈与
+  frame、全局环境 `_G`、upvalue 闭链、host 通过 API 持有的引用
+  （reference handle）。Go 侧持有 `*Object` 即构成 Go GC root，
+  但 Lua 可达性判定以 Lua root 集合为准（Go root 额外并入，
+  防止 host 持有的对象被 Lua GC 提前回收——host root 语义）。
+- **三色标记**：增量模式用写屏障（删除屏障/影子栈，Phase 7 选定，
+  以差分与压力测试验证）；Phase 5 先做 stop-the-world mark/sweep
+  保证正确性，再迭代增量。
+- **分代**：Phase 7 实现（5.4 官方为分代+增量混合，card marking /
+  write barrier 策略以官方 lgc.h 为行为基准，不移植代码）。
+- **Finalizer**：`__gc` 链表；sweep 阶段对带 finalizer 的不可达对象
+  先调用 `__gc`（保护模式），对象复活规则按官方（复活后下次 cycle
+  再回收；`__gc` 内错误处理记录）。终结器次数与顺序做确定性测试
+  （单线程确定性顺序可断言；跨代表顺序不断言未定义部分）。
+- **弱表/Ephemeron**：标记阶段特殊处理弱键/弱值；Ephemeron
+  （弱键 + userdata/thread 值）Phase 7。
+- **collectgarbage 选项**：`collect`、`restart`、`step`、`setpause`?
+  （5.4 无 setpause；有 `incremental`、`generational`、`count`、
+  `isrunning`、`stop`、`step`、`restart`）——以官方手册 5.4.9 为准，
+  逐选项实现与测试。
+- **内存统计**：`collectgarbage("count")` 报告 Lua 管理内存（KB），
+  与官方算法（对象字节估算）对齐并记录差异；不是 Go 进程 RSS。
+
+## Alternatives
+
+- 纯 Go GC + 弱引用 hack：拒绝（无法控制时机与可观察语义）。
+- 引用计数：拒绝（循环引用需额外机制，与官方 trace GC 行为差异大）。
+- 完全自研池分配：拒绝（见 Context）。
+
+## Consequences
+
+- 正面：Lua 可观察语义完整（collectgarbage、__gc、弱表、复活）；
+  物理回收借力 Go GC，工程可行。
+- 负面：双 GC 交互（Lua sweep 与 Go 分配）需要统计口径文档化；
+  写屏障正确性是高难度测试点。
+- 风险：增量/分代切换的边界（挂起协程中的对象、host root）——
+  Phase 7 专项测试矩阵。
+
+## Validation
+
+- 循环引用回收测试（table 互引、closure 互引）。
+- 弱键/弱值/ephemeron 清除测试（键死值活、值死键活、两者死）。
+- finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
+  变量与 `__gc` 的关闭顺序，§16）。
+- collectgarbage 全选项行为差分（vs 官方 5.4.9）。
+- 挂起协程中对象不被回收；State Close 后无泄漏（Go pprof 对比）。
+- 统计差异记录：KNOWN_ISSUES / compatibility 文档。

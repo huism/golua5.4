@@ -1,0 +1,33 @@
+# Build artifacts
+/bin/
+/dist/
+*.exe
+*.exe~
+*.test
+*.so
+*.a
+*.o
+
+# Test / coverage output
+coverage.out
+coverage.html
+*.coverprofile
+/testdata/fuzz/
+
+# Go workspace files (local only)
+go.work
+go.work.sum
+
+# Vendor directory (dependencies are fetched via module proxy; see docs/THIRD_PARTY)
+/vendor/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*~
+.idea/
+.vscode/
+
+# Local reference checkouts of upstream Lua live outside this repo
+# (see docs/compatibility/upstream.md and scripts/setup-reference.sh)
+lua-ref/

@@ -1,0 +1,38 @@
+name: Benchmark
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+      - name: run benchmarks
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go test -run='^$' -bench=. -benchmem -count=1 ./... | tee bench.txt
+      - name: record environment (for honest reporting)
+        run: |
+          {
+            echo "## Benchmark environment"
+            echo '- date: '"$(date -u +%FT%TZ)"
+            echo "- runner: ${{ runner.os }} ${{ runner.arch }}"
+            go version
+            echo "- commit: ${{ github.sha }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: bench.txt

@@ -1,0 +1,78 @@
+# 开发指南（Development Workflow）
+
+> 长期规则见 CLAUDE.md；本文件补充日常操作细节。
+
+## 1. 任务循环（每个任务必须完整走过）
+
+```text
+查规范（手册/官方源码/缺陷记录）
+→ 验证官方行为（差分或官方测试，记录输出）
+→ 编写可暴露缺陷的测试（先失败）
+→ 实现
+→ 运行测试
+→ 修复
+→ 重构（不改变行为）
+→ 文档（兼容矩阵/TASKS/PROGRESS/KNOWN_ISSUES）
+→ Git commit（Conventional Commits，可构建可测试）
+```
+
+## 2. 本地命令速查
+
+```bash
+make help                 # 全部目标
+make check                # fmt-check + vet + test（提交前门禁）
+make build                # CGO_ENABLED=0 构建 + bin/lua bin/luac
+make test-unit            # go test -count=1 ./...
+make test-race            # go test -race ./...
+make coverage             # 覆盖率 + 函数摘要
+make bench                # benchmark
+make fuzz FUZZTARGET=FuzzLexer FUZZTIME=30s
+make test-conformance     # 官方测试套件（需参考实现；缺失时明确 SKIP）
+make test-differential    # 差分测试（同上）
+```
+
+## 3. 官方参考实现（差分/一致性）
+
+- 位置：仓库外 `~/code/lua-ref/`（重建：`./scripts/setup-reference.sh`）。
+- 核验记录：`docs/compatibility/upstream.md`（URL/SHA256/构建参数）。
+- 用途边界：仅开发测试、差分、生成测试数据；不进入生产代码路径。
+- 参考二进制路径可通过环境变量覆盖：
+  `GOLUA54_REF_LUA=/path/to/lua GOLUA54_REF_LUAC=/path/to/luac`。
+- 差分脚本约定：同一脚本分别喂给官方与 golua54，比较
+  stdout/stderr/exit code/错误类别；仅规范化地址、未定义顺序、
+  时间、平台信息、非固定随机数；失败保留脚本、双方输出、最小复现
+  于 `tests/differential/cases/`。
+
+## 4. 测试数据与 golden
+
+- `testdata/lexer|parser|compiler|bytecode/`：各阶段输入/期望 golden。
+- `testdata/upstream/`：官方 luac 生成的字节码样本（标注生成命令与
+  官方版本）；`testdata/scripts/`：差分用 Lua 脚本（标注期望来源）。
+- golden 更新必须经人工确认差异原因，不得静默刷新。
+
+## 5. Fuzz 约定
+
+- 目标命名：`Fuzz<Component>`（FuzzLexer、FuzzParser、FuzzBytecode、
+  FuzzPattern、FuzzUTF8、FuzzVM...）。
+- 种子语料入库（小体积）；崩溃语料转回归用例（tests/regression +
+  TASKS 登记），fuzz 缓存（$GOCACHE/fuzz）不入库（.gitignore 已排除）。
+- VM fuzz 必须带资源预算（指令数/内存），防止无界运行。
+
+## 6. 提交规范
+
+- Conventional Commits：`feat|fix|test|docs|refactor|perf|chore|build|ci`，
+  scope 用包/模块名（lexer、parser、vm、table、stdlib-string...）。
+- 小粒度、可构建、可测试；修复必附回归测试。
+- 提交前：`make check`；涉及语言行为：跑相关差分。
+- 不提交：构建产物、临时文件、密钥、官方参考实现本体、fuzz 缓存。
+
+## 7. 文档维护点
+
+| 文档 | 更新时机 |
+|---|---|
+| docs/TASKS.md | 任务状态变化时（TODO→IN_PROGRESS→DONE/BLOCKED） |
+| docs/PROGRESS.md | 阶段结束/上下文不足/阻塞前（§31 格式） |
+| docs/KNOWN_ISSUES.md | 发现缺陷/差异/技术债时 |
+| docs/compatibility/*.md | 每特性完成/差异确认时 |
+| CHANGELOG.md | 每个面向用户的变化 |
+| docs/adr/ | 设计决策变化（新增或修订，不改写历史） |

@@ -1,0 +1,37 @@
+# 语言特性兼容矩阵（Lua 5.4.9 基准）
+
+状态图例：✅ 已实现且有测试证据 | 🚧 开发中 | ⬜ TODO | ❌ 明确不支持（边界）
+证据列记录测试/差分/commit 依据；无证据不得标 ✅。
+
+| 特性 | 状态 | 证据 | 备注 |
+|---|---|---|---|
+| 词法：关键字/标识符/运算符/EOF | ⬜ | — | LEX-001..003 |
+| 数字：十进制/十六进制整数与浮点、科学计数 | ⬜ | — | LEX-004 |
+| 字符串：引号/转义/长字符串/NUL | ⬜ | — | LEX-005/006 |
+| 注释：单行/长注释/shebang | ⬜ | — | LEX-007 |
+| 语句全集（if/while/repeat/for/ goto/return/local/do/break） | ⬜ | — | PAR-002..005 |
+| 表达式全集与优先级/结合性 | ⬜ | — | PAR-002 |
+| 多重赋值/多返回值/vararg | ⬜ | — | PAR-003 |
+| `<const>` / `<close>` / `__close` | ⬜ | — | PAR-004 + Phase 5 |
+| goto/label 限制 | ⬜ | — | PAR-004 |
+| 数值 for / 泛型 for（含隐式关闭值） | ⬜ | — | PAR-005 + Phase 5 |
+| 整数/浮点运算语义（回绕/整除/模/位运算/移位） | ⬜ | — | VAL + Phase 3/5 |
+| Table 语义（键归一/next/长度/弱表/Ephemeron） | ⬜ | — | TBL + ADR-0003 |
+| Metatable 全元方法（§10 清单） | ⬜ | — | Phase 5 |
+| Closure/Upvalue（共享/关闭/_ENV 捕获） | ⬜ | — | Phase 5 |
+| 尾调用 | ⬜ | — | Phase 5 |
+| Coroutine 全 API（create/resume/yield/status/running/wrap/isyieldable/close） | ⬜ | — | Phase 6 |
+| GC（增量/分代/collectgarbage/finalizer/复活） | ⬜ | — | Phase 7 |
+| 标准库 10 模块 | ⬜ | — | Phase 8，逐函数矩阵另立 |
+| 字节码互操作（双向） | ⬜ | — | Phase 9 |
+| CLI（lua/luac 全选项）/REPL | ⬜ | — | Phase 10 |
+| Go 嵌入 API | ⬜ | — | Phase 10 |
+| C 扩展加载（package.loadlib / C so） | ❌ | 设计边界 | ADR-0010/KI-001：返回明确错误 |
+| Lua C ABI 二进制兼容 | ❌ | 设计边界 | 主提示词 §3 |
+
+## 更新规则
+
+- 每完成一个语言特性：更新本表 + 关联 TASKS 状态 + 证据列。
+- 与官方行为存在差异时：在本表「备注」与 KNOWN_ISSUES 登记差异、
+  最小复现、官方输出对比。
+- 不得在证据为空时标记 ✅。

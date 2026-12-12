@@ -1,0 +1,48 @@
+# ROADMAP — golua54
+
+阶段划分遵循主提示词 §29；阶段依赖允许调整，调整时必须更新本文件与相关 ADR。
+验收标准以「实际执行证据」为准（测试输出、差分记录、CI），不接受口头完成。
+
+## 阶段总览
+
+| Phase | 工作内容 | 验收标准 | 状态 |
+|---|---|---|---|
+| 0 | 环境、Git、Go module、目录、许可证、上游核验、测试设施、CI、CLAUDE.md、路线、架构 ADR | 构建通过、基础测试、文档齐全、初始提交 | **IN_PROGRESS** |
+| 1 | Lexer（全部 token、数字、字符串、长字符串、注释、错误、位置） | 单元测试、边界测试、差分测试、Fuzz | TODO |
+| 2 | Parser / AST / 语义分析 | 合法解析、非法拒绝、作用域/goto/const/close 限制正确 | TODO |
+| 3 | Value / Table / Runtime 基础 | 类型与数值语义差分、Table 差分 | TODO |
+| 4 | Compiler / 基础 VM | 逐指令测试、基础程序端到端 | TODO |
+| 5 | 完整核心语言 | Closure、Upvalue、Vararg、多返回、元方法、尾调用、goto、错误、关闭变量 | TODO |
+| 6 | Coroutine | yield/resume/close、嵌套、错误、Root | TODO |
+| 7 | GC | Root、弱表、Ephemeron、Finalizer、增量/分代、复活 | TODO |
+| 8 | 标准库 | 函数级兼容矩阵、测试、平台限制记录 | TODO |
+| 9 | Bytecode 互操作 | 官方双向执行、反汇编、非法输入验证 | TODO |
+| 10 | Go API / CLI / REPL | 示例、嵌入、CLI、资源预算测试 | TODO |
+| 11 | 兼容性完善 | 官方套件、差分、Fuzz、跨平台、全部差异记录 | TODO |
+| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | TODO |
+
+## 里程碑与 SemVer（项目版本独立于 Lua 版本）
+
+- **v0.1** — 基础工程 + Lexer + Parser（Phase 0–2）
+- **v0.2** — Compiler + 基础 VM（Phase 3–4）
+- **v0.3** — 核心语言完整（Phase 5）
+- **v0.4** — Closure / Metatable / Coroutine（Phase 5–6）
+- **v0.5** — GC（Phase 7）
+- **v0.6** — 标准库（Phase 8）
+- **v0.7** — API / CLI（Phase 10）
+- **v0.8** — 字节码互操作（Phase 9）
+- **v0.9** — 稳定性与性能（Phase 11）
+- **v1.0** — 最终验收（Phase 12；未验收不得宣称）
+
+## 当前计划
+
+见 `docs/PROGRESS.md` 的 «Next Action» 与 `docs/TASKS.md` 中状态为
+TODO/IN_PROGRESS 的任务（按依赖与优先级排序）。
+
+## 依赖说明
+
+- Phase 1–2 不依赖官方参考实现即可开发（单元测试依据手册）；
+  差分测试依赖 `scripts/setup-reference.sh` 构建的官方 5.4.9（已授权，
+  见 docs/compatibility/upstream.md）。
+- Phase 9（字节码互操作）依赖 Phase 4 的 Compiler/VM 与官方 luac。
+- 发布（release）依赖 CI 全绿与授权推送；远程推送须用户授权。
