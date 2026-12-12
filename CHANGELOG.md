@@ -10,6 +10,34 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
+  call machinery Go-ized with explicit error propagation (no panic on the
+  normal error path): State with an explicit register stack and base
+  sentinel frame, CallInfo frame chain with the CIST_C bit, the faithful
+  stack budget (LUAI_MAXSTACK / ERRORSTACKSIZE growth: "stack overflow"
+  then "error in error handling", ldo.c:268-300), the nCcalls C-depth
+  budget (LUAI_MAXCCALLS=200 → bare "C stack overflow", with the 201..219
+  overflow-handling window and ≥220 "error in error handling"), Call /
+  Precall / Poscall with the moveresults four-way adjustment, error values
+  as first-class citizens (`*Error` carrying any value, decorated with
+  "src:line: " only from Lua frames — luaG_addinfo/chunkID rules), the
+  Pcall protection boundary (luaD_pcall save/restore; Go panics converted
+  to Lua errors at the boundary; nCcalls leak-then-restore faithful to
+  longjmp), and the errfunc handler (luaG_errormsg semantics: the handler
+  result replaces the error; an always-erroring handler is bounded by the
+  C budget). Lua closure execution is an explicit ErrUnimplemented
+  boundary (Phase 4 VM wires it in); __call is reserved for Phase 5.
+  TestRuntimeDifferential compares a 33-op corpus (call errors, raise
+  values/identity, xpcall handler semantics, C-depth 150/300, WHERE
+  levels 0..10, chunkID forms, non-tail stack overflow) against official
+  Lua 5.4.9 — all PASS byte-identical. Coverage 98.5% (commit 8a935e2).
+  Deviations KI-015..017.
+- Phase 3: Runtime property test (RTB-005) — random Push/SetTop/Call/
+  Raise sequences (half wrapped in real Pcall boundaries) checked against
+  a shadow model predicting top/frames/nCcalls after every operation,
+  structural invariants (base sentinel, frame chain, Prev links), error
+  discipline, and determinism (double-run transcript equality); 48 seeds
+  × 120 operations (commit 0d73cb9).
 - Phase 3: Lua 5.4 table (`internal/table`, ADR-0003) — array+hash
   hybrid with the official 5.4.9 behavioral contract (layout is Go-ized
   and unobservable; behavior is the contract). Official key
@@ -108,7 +136,13 @@ Project versioning is independent from the Lua language version targeted
   KI-006). Constructor item caps ("too many items in a constructor") not
   implemented — unreachable in practice (KI-007). Official labelstat's greedy
   skip of `;`/`::` no-op statements omitted — AST-observationally equivalent,
-  differs only in depth for 199+ consecutive labels (KI-008).
+  differs only in depth for 199+ consecutive labels (KI-008). Official
+  `return f()` tail calls are unbounded (OP_TCALL); stack-overflow probes
+  must use non-tail recursion (KI-015). CLI nCcalls base offset observed
+  (p41b fires at script n=197 vs static prediction); differential tests
+  use thresholds away from the boundary (KI-016). Protection boundaries
+  never shrink the stack (deviation from luaD_shrinkstack; memory-only
+  effect, KI-017).
 
 - Phase 0: project skeleton, engineering rules (CLAUDE.md), ROADMAP, TASKS,
   PROGRESS, KNOWN_ISSUES, 10 architecture ADRs, MIT LICENSE, CI/benchmark/

@@ -5,47 +5,56 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 3 进行中 — Value 层完成（VAL-001..007）、Table 层完成
-               （TBL-001..008）；Runtime 基础下一个
-Current Task: internal/runtime 基础（ADR-0008：lua_State/调用栈/受保护调用/
-               Lua error 值）待启动；v0.1 范围（Phase 0–2）工程上已齐备
-               （打 tag 须用户授权，未打）
-Last Completed Task: TBL-001..008（internal/table：array+hash 混合、键归一、
-               computesizes 扩容、Next、getn 提示状态机、metatable/Wrap +
-               差分 156 行全 PASS + 覆盖率 100.0% + fuzz 1,497,105 execs
-               0 崩溃，697b1c6；a802003 value.NewRefObject）；此前
-               VAL-001..007（48ecee9）、PAR-007/008（175dfd5）
-Last Commit: 697b1c6 feat(table): implement the Lua 5.4 table (ADR-0003)
-               （本快照的文档更新即下一次 docs 提交）
-Working Tree Status: docs 更新待提交（代码与测试已提交：a802003、697b1c6）
+Current Phase: Phase 3 完成 — Value（VAL-001..007）、Table（TBL-001..008）、
+               Runtime 基础（RTB-001..006）全部 DONE；Phase 4 下一个
+Current Task: Phase 4 Compiler/基础 VM 待启动（CMP/VM 任务行随启动展开；
+               runtime 的 Lua-closure 执行边界 ErrUnimplemented 由 VM 接线
+               移除）；v0.1 范围（Phase 0–2）工程上已齐备（打 tag 须用户
+               授权，未打）
+Last Completed Task: RTB-001..006（internal/runtime，ADR-0008：State/帧链/
+               栈预算、Call/Precall/Poscall + moveresults、错误值一等公民 +
+               Pcall 保护边界 + panic 安全网、errfunc、where/chunkID 装饰、
+               属性测试 48 种子 × 120 操作、差分 33/33 行全 PASS、覆盖率
+               98.5%，8a935e2 实现+单元、0d73cb9 属性+差分）；此前
+               TBL-001..008（697b1c6）、VAL-001..007（48ecee9）
+Last Commit: 0d73cb9 test(runtime): property + differential for the call
+               machinery（本快照的文档更新即下一次 docs 提交）
+Working Tree Status: docs 更新待提交（代码与测试已提交：8a935e2、0d73cb9）
 Files Changed: docs/KNOWN_ISSUES.md、docs/TASKS.md、docs/ROADMAP.md、
-               docs/PROGRESS.md、CHANGELOG.md
+               docs/PROGRESS.md、docs/adr/ADR-0008-error-handling.md、
+               CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
-               2026-12-13 复测）；go test -race -count=1 ./internal/table/
-               ./tests/differential/ ./tests/fuzz/（全绿）；
-               TestTableDifferential 156 行全 PASS；go test -cover
-               （internal/table 100.0%、internal/value 96.4%）；
-               FuzzTable 45s：1,497,105 execs、340 interesting、0 崩溃；
-               官方探针 p26-p37（getn 边界、hex 回绕、-2^63、稀疏键放置、
-               next 标签精确性）
+               2026-12-13 复测）；go test -race -count=1 ./internal/runtime/
+               ./tests/differential/（全绿）；TestRuntimeDifferential 33/33 行
+               全 PASS（官方 5.4.9）；go test -cover（internal/runtime 98.5%、
+               internal/table 100.0%、internal/value 96.4%）；
+               TestRuntimePropertySequences 48 种子 × 120 操作（影子模型 +
+               不变量 + 确定性双跑）；官方探针 p38-p46（错误 level 决策表、
+               调用错误消息、moveresults、errfunc 递归、chunkID 边界、
+               文件 chunk 前缀、TCO、nCcalls 基线）
 Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿；
-               156 差分语料行与官方 5.4.9 完全一致（含错误消息双形式：
-               Lua 帧带位置前缀 / C 帧裸消息）；差分发现并修复 2 个保真缺陷
-               （luaH_getn alimit 提示状态机未复刻 → t4 行 117；已存在键重设
-               sizing 双重计数 → t13）；build/vet/gofmt/race 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..014、TD-001..002；新增
-               KI-012 死键清理时机、KI-013 # 边界差异（仅官方收缩历史后，
-               均为有效边界）、KI-014 "table overflow" 不可达（SEC 阶段封顶））
+               33 差分语料行与官方 5.4.9 完全一致（调用错误裸消息/带位置、
+               RAISEOBJ identity、XPCALL 处理器替换、CDEPTH 150/300、
+               WHERE 0..10 决策表、CHUNKID 全形式、STACKOVF 非尾递归）；
+               单元+差分发现并修复 3 个缺陷（addInfo 裸 "?" 误经 chunkid、
+               XPCALL 错误对象装饰遗漏、runtimeLiteral 引号转义）；
+               build/vet/gofmt/race 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..017、TD-001..002；新增
+               KI-015 TCO 探针事实（尾调用深度无界，溢出探针须非尾递归，
+               Phase 4 OP_TCALL 复核）、KI-016 CLI nCcalls 基线偏移观测
+               （p41b n=197；差分用远离边界阈值 150/300）、KI-017
+               never-shrink 栈策略（luaD_shrinkstack 偏差，仅内存占用，
+               SEC 阶段评估））
 Blocking Issues: 无
-Next Action: Phase 3 Runtime 基础（internal/runtime，ADR-0008）：
-               lua_State（thread）、Call Frame/显式调用栈、Lua error 值
-               （error 一等公民：run loop 显式控制流传播 + 保护边界捕获，
-               panic 仅作安全网）、pcall/xpcall 语义、栈溢出预算、
-               错误消息格式（chunkname:line: 前缀规则）对齐官方。流程照旧：
-               官方源码核对（lstate.c/ldo.c/lvm.c 错误路径）+ 探针 →
-               测试 → 实现 → 差分。随后 Phase 4（Compiler/基础 VM，
-               CMP/VM 任务行随启动展开）。
+Next Action: Phase 4 Compiler/基础 VM：按 ROADMAP 展开 CMP-001..00n 与
+               VM-001..00n 任务行——寄存器分配、常量池、upvalue 解析、
+               跳转回填、尾调用（OP_TCALL，复核 KI-015）、调试信息
+               （bytecode.Proto 实现 runtime.ProtoInfo）、VM 分派 Lua 5.4
+               opcode 集、Lua-closure 执行接线（移除 runtime 的
+               ErrUnimplemented 边界）、真实帧错误装饰，随后逐指令测试 +
+               端到端 + 官方 luac 字节码差分。流程照旧：官方源码核对
+               （lparser.c/lcode.c/lvm.c）+ 探针 → 测试 → 实现 → 差分。
 ```
 
 ## 环境事实（2026-12-12 实测）

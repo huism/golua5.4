@@ -12,6 +12,32 @@
 // The VM (Phase 4) plugs Lua-function execution into these primitives:
 // Call returns the prepared frame for the caller to execute, exactly like
 // the official luaD_precall contract (ldo.c:614).
+//
+// Official structure mapping (line numbers against the 5.4.9 reference):
+//
+//	official                        golua54              notes
+//	lua_State (lstate.h)            State                per-thread context
+//	CallInfo (lstate.h)             CallInfo             CIST_C bit; SavedPc for VM
+//	base_ci / stack[0]              frames[0] sentinel   func slot 0, Top=1+MinStack
+//	stack[] + stackpos              L.stack + top        indices, growth-safe
+//	lua_CFunction (lua.h)           NativeFunc           (nres, err) explicit
+//	LClosure/CClosure (lobject.h)   Function             Closure/Native payloads
+//	luaD_call (ldo.c:655)           Call                 nCcalls budget + checkCStack
+//	luaD_precall (ldo.c:542)        Precall              dispatch contract
+//	poscall/moveresults (ldo.c:511/459) poscall/moveResults  four-way adjustment
+//	luaD_pcall (ldo.c:976)          Pcall                save/restore boundary
+//	lua_rawrunprotected             protectedRun         panic → Lua error safety net
+//	lua_errfunc slot (lapi.c)       SetErrfunc/ErrfuncSlot caller-managed (xpcall: Ph8)
+//	luaE_incCstack/checkCstack      checkCStack          lstate.c:170 thresholds
+//	(luaD_tryfuncTM)                — (Phase 5)          __call metamethod
+//	luaG_runerror/typeerror         raiseRunError        isLua decoration rule
+//	(ldebug.c:848)                  /callError
+//	luaG_errormsg (ldebug.c:836)    applyErrfunc         handler replaces error
+//	luaD_throw/seterrorobj          *Error channel       + boundary error object
+//	luaL_where (lauxlib.c) +        Where                level → frame decision table
+//	lua_getstack (ldebug.c:163)
+//	luaO_chunkid (lobject.c:567)    chunkID              60-byte cap, '='/'@'/plain
+//	luaD_shrinkstack (ldo.c:990)    — (KI-017)           boundaries never shrink
 package runtime
 
 import (

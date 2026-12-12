@@ -77,3 +77,48 @@ memory/stack 溢出的特定错误消息。
 - 栈溢出/深递归测试（预算触发，非 Go 崩溃）。
 - native panic 恢复测试：API 边界无 panic 泄漏、状态可继续使用。
 - fuzz：恶意脚本/字节码不产生未恢复 panic。
+
+## Implementation Note（Phase 3，internal/runtime，2026-12-13）
+
+Decision 到实现的映射（setjmp/longjmp → Go 显式传播），代码为准：
+`internal/runtime` 包文档含官方结构对照（lstate.c/ldo.c/ldebug.c 行号）。
+
+- **错误载体**：`Error{Value value.Value}`（error.go）。`*Error` =
+  Lua error 值（任意类型直通，identity 保持）；其余 Go error = Go 级
+  失败（含 `ErrUnimplemented`），**永不**成为 Lua error 值。
+- **传播通道**：`NativeFunc` 返回 `(nres int, err error)`；Call/Pcall/
+  Raise/applyErrfunc 一律返回 `error` 接口。正常错误路径无 panic。
+- **保护边界**：`Pcall`（pcall.go）镜像 luaD_pcall（ldo.c:976-995）：
+  保存 top/帧链/ci/nCcalls，错误时全量恢复。protectedRun 的 recover
+  将任何 Go panic 转为 `*Error{"internal error: <panic>"}`（安全网
+  情形 (a)/(b)；该消息为 golua54 自有，官方无对应物）。errfunc 不由
+  Pcall 管理（调用方经 SetErrfunc 显式设置——Phase 8 xpcall 形态）。
+- **nCcalls 泄漏忠实性**：官方 longjmp 跳过 ccall 递减；golua54 错误
+  路径同样不递减（可观测：TestCcallLeakObservedByBoundary），保护边界
+  恢复。Go 级（非 *Error）失败递减。
+- **栈溢出**：growStack/checkStack 复刻 ldo.c:268-300——超
+  LUAI_MAXSTACK → "stack overflow" + 扩容至 ERRORSTACKSIZE（错误消息
+  仍可构造），余量内可推入，再增长 → "error in error handling"。
+  C 深度预算：checkCstack（lstate.c:170）==200 → "C stack overflow"、
+  201..219 溢出处理窗口（不报错）、≥220 → "error in error handling"。
+- **errfunc**：applyErrfunc 镜像 luaG_errormsg（ldebug.c:836）：推入
+  处理器 + 错误对象 → Call(funcIdx, 1)；处理器错误直接传播（已经过
+  errfunc 处理）；成功 → 处理器结果**替换**错误。恒错处理器递归受
+  C 预算约束最终 "error in error handling"（p43 C 核实）。
+- **装饰**：raiseRunError 仅在出错帧为 Lua 帧时加 "src:line: "（isLua
+  规则 ldebug.c:848）；Where/chunkID 忠实移植（addInfo 的裸 "?" 形式
+  不经 chunkid 处理——ldebug.c:827-828）。
+- **未实现边界（显式报错，非伪装）**：Lua closure 执行
+  （`ErrUnimplemented{"Lua closure execution"}`，Phase 4 VM 接线）、
+  `__call` 元方法（tryfuncTM，Phase 5）、traceback 帧快照、
+  context 取消注入。
+- **已记录偏差**：保护边界从不收缩栈（luaD_shrinkstack ldo.c:990，
+  KI-017）；CLI nCcalls 基线偏移观测（KI-016）；TCO 探针事实
+  （KI-015，Phase 4 OP_TCALL 复核）。
+
+Validation 状态（2026-12-13 实测）：单元测试 internal/runtime 98.5%
+（含预算行走、errfunc 递归、panic 安全网、C 溢出阈值）；属性测试
+48 种子 × 120 操作（影子模型 + 不变量 + 确定性）；差分 TestRuntime
+Differential 33/33 行与官方 5.4.9 逐字节一致（含 p38/p43 golden 形态、
+XPCALL 处理器替换、WHERE 决策表、STACKOVF 非尾递归装饰）。协程错误
+传播与 traceback 格式属 Phase 5/6，届时补充验证。
