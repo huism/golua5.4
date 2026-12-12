@@ -1,0 +1,496 @@
+package parser
+
+import (
+	"golua54/internal/ast"
+	"golua54/internal/token"
+)
+
+// binPrio holds the official binding powers (lparser.c 'priority'),
+// indexed by ast.BinaryOp. right < left marks the right-associative
+// operators ('^' and '..'): the RHS recursion passes 'right', which is
+// lower than 'left', so an equal-precedence operator to the right stops
+// the recursion and chains to the left instead.
+//
+// Official enumeration order differs (OPR_ADD, OPR_SUB, OPR_MUL, OPR_MOD,
+// OPR_POW, OPR_DIV, OPR_IDIV, ...); values are taken per operator, not
+// per index.
+var binPrio = [numBinOps]struct{ left, right uint8 }{
+	ast.OpAdd:    {10, 10}, // +
+	ast.OpSub:    {10, 10}, // -
+	ast.OpMul:    {11, 11}, // *
+	ast.OpDiv:    {11, 11}, // /
+	ast.OpIDiv:   {11, 11}, // //
+	ast.OpMod:    {11, 11}, // %
+	ast.OpPow:    {14, 13}, // ^  (right associative)
+	ast.OpConcat: {9, 8},   // .. (right associative)
+	ast.OpShl:    {7, 7},   // <<
+	ast.OpShr:    {7, 7},   // >>
+	ast.OpBand:   {6, 6},   // &
+	ast.OpBor:    {4, 4},   // |
+	ast.OpBXor:   {5, 5},   // ~
+	ast.OpEq:     {3, 3},   // ==
+	ast.OpNe:     {3, 3},   // ~=
+	ast.OpLt:     {3, 3},   // <
+	ast.OpLe:     {3, 3},   // <=
+	ast.OpGt:     {3, 3},   // >
+	ast.OpGe:     {3, 3},   // >=
+	ast.OpAnd:    {2, 2},   // and (short-circuit; jump threading is a
+	ast.OpOr:     {1, 1},   // or  compiler concern)
+}
+
+// numBinOps is the number of binary operators (array size for binPrio).
+const numBinOps = int(ast.OpOr) + 1
+
+// unaryPriority is the official UNARY_PRIORITY (lparser.c): a unary
+// operand binds tighter than every binary operator except '^'.
+const unaryPriority = 12
+
+// getUnopr maps a token kind to a unary operator (official getunopr).
+func getUnopr(k token.Kind) (ast.UnaryOp, bool) {
+	switch k {
+	case token.Not:
+		return ast.OpNot, true
+	case token.Minus:
+		return ast.OpMinus, true
+	case token.BitXor: // '~' is unary bitwise negation here
+		return ast.OpBNot, true
+	case token.Hash:
+		return ast.OpLen, true
+	}
+	return ast.OpNot, false
+}
+
+// getBinopr maps a token kind to a binary operator (official getbinopr).
+func getBinopr(k token.Kind) (ast.BinaryOp, bool) {
+	switch k {
+	case token.Plus:
+		return ast.OpAdd, true
+	case token.Minus:
+		return ast.OpSub, true
+	case token.Star:
+		return ast.OpMul, true
+	case token.Percent:
+		return ast.OpMod, true
+	case token.Caret:
+		return ast.OpPow, true
+	case token.Slash:
+		return ast.OpDiv, true
+	case token.IDiv:
+		return ast.OpIDiv, true
+	case token.BitAnd:
+		return ast.OpBand, true
+	case token.BitOr:
+		return ast.OpBor, true
+	case token.BitXor:
+		return ast.OpBXor, true
+	case token.Shl:
+		return ast.OpShl, true
+	case token.Shr:
+		return ast.OpShr, true
+	case token.Concat:
+		return ast.OpConcat, true
+	case token.Eq:
+		return ast.OpEq, true
+	case token.Ne:
+		return ast.OpNe, true
+	case token.Less:
+		return ast.OpLt, true
+	case token.Le:
+		return ast.OpLe, true
+	case token.Greater:
+		return ast.OpGt, true
+	case token.Ge:
+		return ast.OpGe, true
+	case token.And:
+		return ast.OpAnd, true
+	case token.Or:
+		return ast.OpOr, true
+	}
+	return ast.OpAdd, false
+}
+
+// expr -> subExpr with limit 0 (official expr).
+func (p *Parser) expr() ast.Expr {
+	return p.subExpr(0)
+}
+
+// subExpr -> (simpleExpr | unop subExpr) { binop subExpr }, where a
+// binary operator is consumed only while its left priority exceeds
+// 'limit' (official subexpr). Each call is one enterlevel site — the
+// recursion depth is part of the observable "C stack overflow"
+// thresholds (verified: not^197 errors, not^196 passes).
+//
+// The official subexpr also returns the first untreated operator (for
+// short-circuit code generation); the AST records and/or as ordinary
+// BinaryExpr nodes and the compiler performs the jump threading.
+func (p *Parser) subExpr(limit uint8) ast.Expr {
+	p.enterLevel()
+	defer p.leaveLevel()
+	if p.err != nil {
+		return nil
+	}
+	var v ast.Expr
+	if uop, ok := getUnopr(p.tok.Kind); ok {
+		pos := ast.Pos(p.tok.Pos) // operator token: UnaryExpr.Pos (see ast.go)
+		p.next()
+		x := p.subExpr(unaryPriority)
+		if p.err != nil {
+			return nil
+		}
+		v = &ast.UnaryExpr{Pos: pos, Op: uop, X: x}
+	} else {
+		v = p.simpleExpr()
+	}
+	for {
+		if p.err != nil {
+			return nil
+		}
+		op, ok := getBinopr(p.tok.Kind)
+		if !ok || binPrio[op].left <= limit {
+			break
+		}
+		pos := ast.Pos(p.tok.Pos) // operator token: BinaryExpr.Pos (see ast.go)
+		p.next()
+		right := p.subExpr(binPrio[op].right)
+		if p.err != nil {
+			return nil
+		}
+		v = &ast.BinaryExpr{Pos: pos, Op: op, L: v, R: right}
+	}
+	return v
+}
+
+// simpleExpr -> FLT | INT | STRING | NIL | TRUE | FALSE | ... |
+//
+//	constructor | FUNCTION body | suffixedexp   (official simpleexp)
+func (p *Parser) simpleExpr() ast.Expr {
+	if p.err != nil {
+		return nil
+	}
+	switch p.tok.Kind {
+	case token.Flt:
+		e := &ast.FloatExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Float}
+		p.next()
+		return e
+	case token.Int:
+		e := &ast.IntExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Int}
+		p.next()
+		return e
+	case token.String:
+		e := &ast.StringExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Str}
+		p.next()
+		return e
+	case token.Nil:
+		e := &ast.NilExpr{Pos: ast.Pos(p.tok.Pos)}
+		p.next()
+		return e
+	case token.True:
+		e := &ast.BoolExpr{Pos: ast.Pos(p.tok.Pos), Value: true}
+		p.next()
+		return e
+	case token.False:
+		e := &ast.BoolExpr{Pos: ast.Pos(p.tok.Pos), Value: false}
+		p.next()
+		return e
+	case token.Dots:
+		// official: check_condition(fs->f->is_vararg, ...) — the '...'
+		// must belong to the function currently being parsed; the main
+		// chunk is always vararg (funcs[0]).
+		p.checkCondition(p.curFunc().varParam,
+			"cannot use '...' outside a vararg function")
+		e := &ast.VarargExpr{Pos: ast.Pos(p.tok.Pos)}
+		p.next()
+		return e
+	case token.LBrace:
+		return p.constructor()
+	case token.Function:
+		funcPos := ast.Pos(p.tok.Pos)
+		p.next() // skip FUNCTION
+		// official: body(ls, v, 0, ls->linenumber) — 'where' is the line
+		// of the token AFTER the 'function' keyword.
+		return p.funcBody(funcPos, p.tok.Pos.Line)
+	default:
+		return p.suffixedExpr()
+	}
+}
+
+// primaryExpr -> NAME | '(' expr ')'  (official primaryexp).
+func (p *Parser) primaryExpr() ast.Expr {
+	if p.err != nil {
+		return nil
+	}
+	switch p.tok.Kind {
+	case token.LParen:
+		open := ast.Pos(p.tok.Pos)
+		line := p.tok.Pos.Line
+		p.next()
+		e := p.expr()
+		p.checkMatch(token.RParen, token.LParen, line)
+		return &ast.ParenExpr{Pos: open, X: e}
+	case token.Name:
+		return p.singleVar()
+	default:
+		p.syntaxError("unexpected symbol")
+		return nil
+	}
+}
+
+// suffixedExpr -> primaryExpr { '.' NAME | '[' exp ']' | ':' NAME funcArgs |
+//
+//	funcArgs }   (official suffixedexp)
+//
+// Each suffix node's Pos is the position of the token that introduced it
+// ('.', '[', ':' or the call's '(' / STRING / '{'); see the Pos
+// conventions in ast.go.
+func (p *Parser) suffixedExpr() ast.Expr {
+	if p.err != nil {
+		return nil
+	}
+	v := p.primaryExpr()
+	if p.err != nil {
+		return nil
+	}
+	for {
+		switch p.tok.Kind {
+		case token.Dot: // fieldsel: '.' NAME
+			pos := ast.Pos(p.tok.Pos)
+			p.next()
+			name, _ := p.strCheckname()
+			v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name}
+		case token.LBracket: // '[' exp ']' (official yindex)
+			pos := ast.Pos(p.tok.Pos)
+			p.next()
+			key := p.expr()
+			p.checkNext(token.RBracket)
+			v = &ast.IndexExpr{Pos: pos, X: v, Key: key}
+		case token.Colon: // ':' NAME funcargs (method call)
+			pos := ast.Pos(p.tok.Pos)
+			p.next()
+			name, _ := p.strCheckname()
+			args := p.funcArgsList()
+			v = &ast.MethodCallExpr{Pos: pos, Obj: v, Name: name, Args: args}
+		case token.LParen, token.String, token.LBrace: // funcargs
+			pos := ast.Pos(p.tok.Pos)
+			args := p.funcArgsList()
+			v = &ast.CallExpr{Pos: pos, Fn: v, Args: args}
+		default:
+			return v
+		}
+		if p.err != nil {
+			return nil
+		}
+	}
+}
+
+// funcArgsList parses the argument forms of a call: '(' [explist] ')',
+// a table constructor, or a string literal (official funcargs). The
+// sugar forms become single-element argument lists — the AST does not
+// record the sugar (see ast.CallExpr docs).
+//
+// The returned list is nil for the empty-paren form.
+func (p *Parser) funcArgsList() []ast.Expr {
+	if p.err != nil {
+		return nil
+	}
+	line := p.tok.Pos.Line // official: check_match uses the '(' line
+	switch p.tok.Kind {
+	case token.LParen:
+		p.next()
+		var args []ast.Expr
+		if p.tok.Kind != token.RParen {
+			args = p.explist()
+		}
+		// official: check_match(')', '(', line) sits OUTSIDE the
+		// empty/non-empty branch — ')' is consumed in both paths.
+		p.checkMatch(token.RParen, token.LParen, line)
+		return args
+	case token.LBrace:
+		e := p.constructor()
+		return []ast.Expr{e}
+	case token.String:
+		e := &ast.StringExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Str}
+		p.next() // official comment: must use seminfo before next
+		return []ast.Expr{e}
+	default:
+		// Official raises "function arguments expected" here. The
+		// suffixedexp/funcname dispatch only routes '(' / STRING / '{'
+		// into funcArgs, so the branch is unreachable — kept for
+		// message-parity with the official default case.
+		p.syntaxError("function arguments expected")
+		return nil
+	}
+}
+
+// constructor -> '{' [ field { sep field } [sep] ] '}', sep -> ',' | ';'
+// (official constructor). The check_match line is the '{' line (official
+// reads ls->linenumber before consuming '{').
+func (p *Parser) constructor() ast.Expr {
+	if p.err != nil {
+		return nil
+	}
+	line := p.tok.Pos.Line
+	open := ast.Pos(p.tok.Pos)
+	p.checkNext(token.LBrace)
+	node := &ast.TableExpr{Pos: open}
+	for {
+		if p.err != nil {
+			return nil
+		}
+		if p.tok.Kind == token.RBrace {
+			break
+		}
+		node.Fields = append(node.Fields, p.field())
+		if p.err != nil {
+			return nil
+		}
+		if !(p.testNext(token.Comma) || p.testNext(token.Semicolon)) {
+			break
+		}
+	}
+	p.checkMatch(token.RBrace, token.LBrace, line)
+	return node
+}
+
+// field -> listfield | recfield (official field). A NAME is a record
+// key only when '=' follows (official luaX_lookahead disambiguation);
+// '[' is always a record key; anything else is a positional field.
+func (p *Parser) field() ast.Field {
+	pos := ast.Pos(p.tok.Pos) // leftmost token of the field
+	switch p.tok.Kind {
+	case token.Name:
+		if p.lookahead().Kind != token.Assign {
+			return p.listField(pos)
+		}
+		return p.recField(pos)
+	case token.LBracket:
+		return p.recField(pos)
+	default:
+		return p.listField(pos)
+	}
+}
+
+// listField -> exp (a positional field; Key stays nil).
+func (p *Parser) listField(pos ast.Pos) ast.Field {
+	e := p.expr()
+	return ast.Field{Pos: pos, Val: e}
+}
+
+// recField -> (NAME | '[' exp ']') '=' exp  (official recfield).
+// A NAME key becomes a StringExpr key (see ast.Field docs).
+func (p *Parser) recField(pos ast.Pos) ast.Field {
+	var key ast.Expr
+	if p.tok.Kind == token.Name {
+		keyPos := ast.Pos(p.tok.Pos)
+		name := p.tok.Str
+		p.next()
+		key = &ast.StringExpr{Pos: keyPos, Value: name}
+	} else { // '[' exp ']'
+		p.next()
+		key = p.expr()
+		p.checkNext(token.RBracket)
+	}
+	p.checkNext(token.Assign)
+	val := p.expr()
+	return ast.Field{Pos: pos, Key: key, Val: val}
+}
+
+// explist -> expr { ',' expr }  (official explist).
+func (p *Parser) explist() []ast.Expr {
+	if p.err != nil {
+		return nil
+	}
+	list := []ast.Expr{p.expr()}
+	for p.testNext(token.Comma) {
+		list = append(list, p.expr())
+	}
+	return list
+}
+
+// funcBody -> '(' parlist ')' statlist END  (official body).
+//
+// funcPos is the position of the 'function' keyword (FuncExpr.Pos).
+// 'where' is the line official body() passes to check_match, which
+// decides between the simple and the complex "expected" form:
+//
+//   - funcstat:      the FUNCTION keyword's line (statement line)
+//   - localfunc:     the line of the token AFTER the name
+//   - anonymous:     the line of the token AFTER 'function'
+//
+// The implicit 'self' parameter of methods (official body(ismethod)) is
+// a semantic/compiler concern — the AST keeps the source shape (see
+// ast.FuncExpr docs).
+func (p *Parser) funcBody(funcPos ast.Pos, where int) *ast.FuncExpr {
+	if p.err != nil {
+		return nil
+	}
+	p.checkNext(token.LParen)
+	node := &ast.FuncExpr{Pos: funcPos}
+	params, varParam := p.parlist()
+	node.Params = params
+	node.VarParam = varParam
+	p.checkNext(token.RParen)
+	// '...' inside the body is valid iff THIS function is vararg
+	// (official simpleexp TK_DOTS checks fs->f->is_vararg, set by
+	// parlist/setvararg before the body is parsed).
+	p.pushFunc(funcState{varParam: varParam})
+	defer p.popFunc()
+	node.Body = p.block(funcPos)
+	p.checkMatch(token.End, token.Function, where)
+	return node
+}
+
+// parlist -> [ {NAME ','} (NAME | '...') ]  (official parlist).
+// Returns the parameters and whether the list ends with '...'.
+//
+// The official MAXVARS limit on parameters (new_localvar checklimit)
+// belongs to semantic analysis (PAR-006): it needs scope tracking.
+func (p *Parser) parlist() ([]*ast.Param, bool) {
+	if p.err != nil {
+		return nil, false
+	}
+	var params []*ast.Param
+	varParam := false
+	if p.tok.Kind != token.RParen {
+		for {
+			switch p.tok.Kind {
+			case token.Name:
+				pos := ast.Pos(p.tok.Pos)
+				name := p.tok.Str
+				p.next()
+				params = append(params, &ast.Param{Pos: pos, Name: name})
+			case token.Dots:
+				p.next()
+				varParam = true
+			default:
+				p.syntaxError("<name> or '...' expected")
+				return nil, false
+			}
+			// official: while (!isvararg && testnext(','))
+			if varParam || !p.testNext(token.Comma) {
+				break
+			}
+		}
+	}
+	return params, varParam
+}
+
+// strCheckname -> NAME (official str_checkname: check, take, skip).
+// Returns the name and the token position.
+func (p *Parser) strCheckname() (string, ast.Pos) {
+	if p.err != nil {
+		return "", ast.Pos{}
+	}
+	p.check(token.Name)
+	name := p.tok.Str
+	pos := ast.Pos(p.tok.Pos)
+	p.next()
+	return name, pos
+}
+
+// singleVar -> NAME (official singlevar). Name resolution (local vs
+// upvalue vs global) is a semantic concern; the AST keeps the source
+// name.
+func (p *Parser) singleVar() ast.Expr {
+	name, pos := p.strCheckname()
+	return &ast.NameExpr{Pos: pos, Name: name}
+}

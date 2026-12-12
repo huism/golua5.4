@@ -11,10 +11,9 @@
 //
 // Conventions:
 //
-//   - Every node carries a Pos field as its first field, holding the
-//     position of the construct's first source token (1-based line and
-//     column). Blocks carry the position of their first statement, or the
-//     position of the enclosing construct when empty.
+//   - Every node carries a Pos field as its first field, holding a source
+//     position (1-based line and column) — see the Pos conventions below
+//     for which token each kind of node records.
 //   - Statements and expressions are distinguished by the Stmt and Expr
 //     interfaces; both embed the Node marker interface. The marker methods
 //     are unexported so that only this package can define nodes, which
@@ -46,6 +45,25 @@
 //     (and semantic analysis), not by node shape.
 //   - Chained assignment ("a = b = 1") is invalid in Lua 5.4 (verified);
 //     AssignStmt holds one target list and one value list.
+//
+// Pos conventions (which token each node records):
+//
+//   - Statements: the introducing keyword token; AssignStmt and ExprStmt
+//     record the leftmost token captured at the start of the statement
+//     (their leftmost expression is not necessarily the Pos).
+//   - Expressions: the token introducing the node — '(' for ParenExpr and
+//     '(' / STRING / '{' for CallExpr (CallExpr.Pos is the '(' of a paren
+//     argument list, the string literal of f"str", or the '{' of f{...}),
+//     ':' for MethodCallExpr, '.' for SelectorExpr, '[' for IndexExpr,
+//     '{' for TableExpr, the field's leftmost token for Field, and the
+//     'function' keyword for FuncExpr. Literals and NameExpr record their
+//     own token.
+//   - UnaryExpr and BinaryExpr record the OPERATOR token, not the first
+//     operand: official luaK_prefix/luaK_posfix attribute the operator
+//     line, and diagnostic line numbers follow it.
+//   - Block: the first statement's Pos; an empty block records the
+//     enclosing construct's position (do/while/repeat/for/if/function
+//     keyword), and the main chunk the zero Pos{}.
 package ast
 
 // Pos is a source position: a 1-based line and a 1-based byte column.
