@@ -238,3 +238,66 @@ func TestFixedNamesConsistency(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenText(t *testing.T) {
+	cases := []struct {
+		kind Kind
+		want string
+	}{
+		// Single-character printable kinds: quoted character.
+		{Plus, "'+'"},
+		{Assign, "'='"},
+		{Dot, "'.'"},
+		{Hash, "'#'"},
+		{Kind('$'), "'$'"},
+		{Kind('a'), "'a'"},
+		// Single-character non-printable kinds: quoted <\NNN> form.
+		{NUL, `'<\0>'`},
+		{Kind(197), `'<\197>'`},
+		{Kind(255), `'<\255>'`},
+		// Reserved words: quoted fixed text.
+		{And, "'and'"},
+		{Return, "'return'"},
+		{While, "'while'"},
+		// Multi-character operators: quoted fixed text.
+		{IDiv, "'//'"},
+		{Concat, "'..'"},
+		{Dots, "'...'"},
+		{Eq, "'=='"},
+		{Ne, "'~='"},
+		{Shl, "'<<'"},
+		{Shr, "'>>'"},
+		{DColon, "'::'"},
+		// EOS and payload kinds: bare placeholder text. Verified against
+		// official luac probes: "<eof> expected near 'print'",
+		// "<name> expected near '1'".
+		{EOS, "<eof>"},
+		{Flt, "<number>"},
+		{Int, "<integer>"},
+		{Name, "<name>"},
+		{String, "<string>"},
+		// Out-of-range kinds: tooling safety.
+		{Kind(-1), "?"},
+		{Kind(999), "?"},
+	}
+	for _, c := range cases {
+		if got := TokenText(c.kind); got != c.want {
+			t.Errorf("TokenText(%d) = %q, want %q", c.kind, got, c.want)
+		}
+	}
+}
+
+func TestTokenTextConsistency(t *testing.T) {
+	// TokenText must equal Kind.String wrapped in quotes below EOS and
+	// equal to it at/above EOS (both derive from fixedText). The loop
+	// includes the 256 gap kind (deterministic '<\256>' rendering).
+	for k := Kind(0); k <= String; k++ {
+		if k < EOS {
+			if got, want := TokenText(k), "'"+k.String()+"'"; got != want {
+				t.Errorf("TokenText(%d) = %q, want %q", k, got, want)
+			}
+		} else if got, want := TokenText(k), k.String(); got != want {
+			t.Errorf("TokenText(%d) = %q, want %q", k, got, want)
+		}
+	}
+}

@@ -186,6 +186,31 @@ var fixedNames = []string{
 // quotes that official error messages add; see Near for that.
 func (k Kind) String() string { return fixedText(k) }
 
+// TokenText returns the rendering of a kind as used by official Lua 5.4.9
+// parser error messages ("%s expected" via error_expected, and the
+// check_match complex form), mirroring luaX_token2str (llex.c):
+//
+//   - Kinds below EOS render quoted: printable single characters as 'c',
+//     non-printable ones as '<\NNN>', reserved words and multi-character
+//     operators as 'and', '..', '::'.
+//   - EOS and the payload kinds render bare: <eof>, <number>, <integer>,
+//     <name>, <string>.
+//
+// The quoted/bare split is observable: the official parser reports
+// "<eof> expected" for a missing end-of-source token but "'end' expected"
+// for a missing 'end' (verified against reference probes). TokenText is
+// distinct from Token.Near: Near renders a specific token (payload tokens
+// show their source text), TokenText renders a kind alone.
+func TokenText(k Kind) string {
+	if k < 0 || int(k) > int(String) {
+		return "?" // out-of-range kind (tooling safety; the lexer never produces one)
+	}
+	if k < EOS {
+		return "'" + fixedText(k) + "'"
+	}
+	return fixedText(k)
+}
+
 // IsReserved reports whether k is one of the 22 reserved words.
 func (k Kind) IsReserved() bool {
 	return k >= firstReserved && k <= firstReserved+Kind(numReserved-1)
