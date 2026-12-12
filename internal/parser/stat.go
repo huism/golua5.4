@@ -2,6 +2,7 @@ package parser
 
 import (
 	"golua54/internal/ast"
+	"golua54/internal/semantic"
 	"golua54/internal/token"
 )
 
@@ -22,9 +23,26 @@ func Parse(src TokenSource) (*ast.Block, error) {
 		depth: 1,
 		funcs: []funcState{{varParam: true}},
 	}
+	// The semantic analyzer reports the first Diagnostic through this sink,
+	// stored as the parser's sticky error (ADR-0011). A semantic error thus
+	// stops parsing exactly like a syntax error.
+	p.analyzer = semantic.NewAnalyzer(func(d semantic.Diagnostic) {
+		p.setErr(&Error{Msg: d.Msg, Near: d.Near, Line: d.Line, Col: d.Col})
+	})
+	// The main chunk is a function (official mainfunc: open_func with
+	// linedefined 0 → "main function" in limit messages) and always
+	// vararg, wrapped in its outermost scope block.
+	p.analyzer.PushFunc(0)
+	p.analyzer.EnterBlock(false)
+
 	p.next() // prime: read the first token (official luaX_next in mainfunc)
 	blk := p.statList(ast.Pos{})
 	p.check(token.EOS)
+	// close_func: leave the outermost block (reports unresolved gotos),
+	// then pop the function state.
+	p.analyzer.LeaveBlock(p.spos())
+	p.analyzer.PopFunc()
+
 	if p.err != nil {
 		return nil, p.err
 	}
@@ -38,7 +56,12 @@ func (p *Parser) block(fallback ast.Pos) *ast.Block {
 	if p.err != nil {
 		return nil
 	}
-	return p.statList(fallback)
+	// official block(): enterblock(0), statlist, leaveblock(0) — a scope
+	// block for the statements inside.
+	p.analyzer.EnterBlock(false)
+	blk := p.statList(fallback)
+	p.analyzer.LeaveBlock(p.spos())
+	return blk
 }
 
 // statList -> { stat [';'] }  (official statlist).
@@ -151,44 +174,70 @@ func (p *Parser) doStat() ast.Stmt {
 func (p *Parser) whileStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos)
 	p.next() // skip WHILE
+	// official whilestat: cond is read BEFORE enterblock(1); the loop block
+	// then wraps DO + block(). 'break' resolves at the loop's LeaveBlock.
 	cond := p.expr()
+	p.analyzer.EnterBlock(true)
 	p.checkNext(token.Do)
-	body := p.block(pos)
+	body := p.block(pos) // scope block for the body
 	p.checkMatch(token.End, token.While, pos.Line)
+	p.analyzer.LeaveBlock(p.spos())
 	return &ast.WhileStmt{Pos: pos, Cond: cond, Body: body}
 }
 
-// repeatStat -> REPEAT block UNTIL cond. The condition is parsed after
-// 'until' (official repeatstat); scoping it inside the body's local
-// scope is a semantic concern (PAR-006).
+// repeatStat -> REPEAT block UNTIL cond (official repeatstat). The official
+// enters the loop block (isloop) and a scope block BEFORE skipping 'repeat',
+// calls statlist directly (no extra block), reads the until-condition INSIDE
+// the scope block (so body locals are visible there), then leaves the scope
+// block and the loop block.
 func (p *Parser) repeatStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos)
-	p.next() // skip REPEAT
-	body := p.block(pos)
+	p.analyzer.EnterBlock(true)  // bl1: loop block ('break' resolves here)
+	p.analyzer.EnterBlock(false) // bl2: scope block for body declarations
+	p.next()                     // skip REPEAT
+	body := p.statList(pos)      // official statlist, not block()
 	p.checkMatch(token.Until, token.Repeat, pos.Line)
-	cond := p.expr()
+	cond := p.expr()                // inside bl2: body locals visible in the condition
+	p.analyzer.LeaveBlock(p.spos()) // finish bl2 (scope)
+	p.analyzer.LeaveBlock(p.spos()) // finish bl1 (loop)
 	return &ast.RepeatStmt{Pos: pos, Body: body, Cond: cond}
 }
 
-// forStat -> FOR (fornum | forlist) END.
+// forStat -> FOR (fornum | forlist) END (official forstat). The official
+// enters the loop block (isloop) BEFORE skipping 'for', dispatches to
+// fornum/forlist, then check_match(END) and leaveblock — the loop scope
+// ('break' jumps to this point). check_match and the loop LeaveBlock live
+// here, not in fornum/forlist.
 func (p *Parser) forStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos)
-	p.next() // skip FOR
+	p.analyzer.EnterBlock(true) // loop scope for 'break' and control variables
+	p.next()                    // skip FOR
 	name, _ := p.strCheckname()
+	var st ast.Stmt
 	switch p.tok.Kind {
 	case token.Assign:
-		return p.forNum(pos, name)
+		st = p.forNum(pos, name)
 	case token.Comma, token.In:
-		return p.forList(pos, name)
+		st = p.forList(pos, name)
 	default:
 		p.syntaxError("'=' or 'in' expected")
-		return nil
 	}
+	p.checkMatch(token.End, token.For, pos.Line)
+	p.analyzer.LeaveBlock(p.spos()) // loop scope: 'break' resolves here
+	return st
 }
 
 // forNum -> '=' exp ',' exp [',' exp] DO block END (official fornum).
 // A missing step stays nil: later passes resolve the default of 1 (see
 // ast.ForNumStmt).
+//
+// Official fornum declares three hidden "(for state)" locals plus the
+// visible control variable BEFORE '=', but only activates them in forbody,
+// so the control variable is NOT resolvable in the bound expressions. The
+// analyzer models the visible control variable only (the hidden state
+// registers are a codegen concern); it is declared after the bounds so the
+// body sees it while the bounds do not. The hidden locals' contribution to
+// MAXVARS is a documented deviation (docs/KNOWN_ISSUES.md).
 func (p *Parser) forNum(pos ast.Pos, name string) ast.Stmt {
 	p.checkNext(token.Assign)
 	start := p.expr()
@@ -198,13 +247,21 @@ func (p *Parser) forNum(pos ast.Pos, name string) ast.Stmt {
 	if p.testNext(token.Comma) {
 		step = p.expr()
 	}
+	p.analyzer.DeclareLocal(name, semantic.KindReg, p.spos(), p.tok.Near()) // control var: body scope
 	p.checkNext(token.Do)
 	body := p.block(pos)
-	p.checkMatch(token.End, token.For, pos.Line)
 	return &ast.ForNumStmt{Pos: pos, Var: name, Start: start, Limit: limit, Step: step, Body: body}
 }
 
 // forList -> {',' NAME} IN explist DO block END (official forlist).
+//
+// Official forlist declares four hidden "(for state)" locals plus the
+// index name and each control variable BEFORE 'in', activating them only in
+// forbody — so the control variables are NOT resolvable in the iterator
+// expressions. The analyzer models the visible control variables only
+// (hidden state registers are a codegen concern; their MAXVARS contribution
+// is a documented deviation), declared after the explist so the body sees
+// them while the iterator expressions do not.
 func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	names := []string{firstName}
 	for p.testNext(token.Comma) {
@@ -213,9 +270,11 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	}
 	p.checkNext(token.In)
 	exprs := p.explist()
+	for _, n := range names { // control variables: body scope
+		p.analyzer.DeclareLocal(n, semantic.KindReg, p.spos(), p.tok.Near())
+	}
 	p.checkNext(token.Do)
 	body := p.block(pos)
-	p.checkMatch(token.End, token.For, pos.Line)
 	return &ast.ForInStmt{Pos: pos, Names: names, Explist: exprs, Body: body}
 }
 
@@ -287,7 +346,11 @@ func (p *Parser) localStat() ast.Stmt {
 // only the complex check_match form depends on it.
 func (p *Parser) localFunc(localPos, funcPos ast.Pos) ast.Stmt {
 	name, _ := p.strCheckname()
-	fe := p.funcBody(funcPos, p.tok.Pos.Line)
+	// official localfunc: new_localvar(name) BEFORE body() — the name is in
+	// scope inside the body, so recursive references resolve to it. The
+	// MAXVARS check fires with the token after the name current.
+	p.analyzer.DeclareLocal(name, semantic.KindReg, p.spos(), p.tok.Near())
+	fe := p.funcBody(funcPos, p.tok.Pos.Line, false)
 	return &ast.LocalFuncStmt{Pos: localPos, Name: name, Func: fe}
 }
 
@@ -304,7 +367,14 @@ func (p *Parser) localAssign(pos ast.Pos) ast.Stmt {
 		}
 		vpos := ast.Pos(p.tok.Pos)
 		name, _ := p.strCheckname()
-		attr := p.localAttr()
+		posAfter := p.spos()      // token after the name: MAXVARS check position
+		nearAfter := p.tok.Near() // and its rendered "near X" fragment
+		attr, unknown := p.localAttr()
+		// official localstat: new_localvar (MAXVARS) BEFORE getlocalattribute.
+		p.analyzer.DeclareLocal(name, attrKind(attr), posAfter, nearAfter)
+		if unknown != "" {
+			p.semError("unknown attribute '" + unknown + "'")
+		}
 		if attr == ast.AttrClose {
 			if toclose {
 				p.semError("multiple to-be-closed variables in local list")
@@ -324,24 +394,39 @@ func (p *Parser) localAssign(pos ast.Pos) ast.Stmt {
 	return &ast.LocalAssignStmt{Pos: pos, Vars: vars, Values: values}
 }
 
-// localAttr -> ['<' NAME '>']  (official getlocalattribute).
-func (p *Parser) localAttr() ast.Attr {
+// localAttr -> ['<' NAME '>']  (official getlocalattribute). It does NOT
+// raise the unknown-attribute error itself: it returns the attribute and,
+// when the name is unrecognized, that name, so the caller can order the
+// error AFTER the MAXVARS check (official localstat runs new_localvar —
+// which enforces MAXVARS — before getlocalattribute).
+func (p *Parser) localAttr() (ast.Attr, string) {
 	if p.err != nil {
-		return ast.AttrNone
+		return ast.AttrNone, ""
 	}
 	if !p.testNext(token.Less) {
-		return ast.AttrNone
+		return ast.AttrNone, ""
 	}
 	name, _ := p.strCheckname()
 	p.checkNext(token.Greater)
 	switch name {
 	case "const":
-		return ast.AttrConst
+		return ast.AttrConst, ""
 	case "close":
-		return ast.AttrClose
+		return ast.AttrClose, ""
 	default:
-		p.semError("unknown attribute '" + name + "'")
-		return ast.AttrNone
+		return ast.AttrNone, name
+	}
+}
+
+// attrKind maps a parsed local attribute to its analyzer VarKind.
+func attrKind(attr ast.Attr) semantic.VarKind {
+	switch attr {
+	case ast.AttrConst:
+		return semantic.KindConst
+	case ast.AttrClose:
+		return semantic.KindClose
+	default:
+		return semantic.KindReg
 	}
 }
 
@@ -352,7 +437,11 @@ func (p *Parser) funcStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos) // FUNCTION
 	p.next()
 	target, method := p.funcName()
-	fe := p.funcBody(pos, pos.Line)
+	fe := p.funcBody(pos, pos.Line, method)
+	// official funcstat: check_readonly AFTER the body (the current token
+	// is then the one after 'end'). Only a bare-name target can be
+	// read-only; an indexed/selected target (function a.b()) is never.
+	p.analyzer.CheckAssignTarget(target, p.spos())
 	return &ast.FuncStmt{Pos: pos, Target: target, Method: method, Func: fe}
 }
 
@@ -395,9 +484,15 @@ func (p *Parser) funcName() (ast.Expr, bool) {
 // (PAR-006).
 func (p *Parser) labelStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos) // opening '::'
-	p.next()
+	p.next()                  // skip opening '::' → current = NAME
 	name, _ := p.strCheckname()
-	p.checkNext(token.DColon) // closing '::'
+	p.checkNext(token.DColon) // skip closing '::' → current = token after label
+	// official labelstat: checkrepeated + createlabel. The error line is the
+	// current token (after the label); 'openLine' is the opening '::' line;
+	// 'last' = block_follow(0) (whether the label ends its block, which
+	// sets the label's nactvar for the goto-scope check). The official
+	// greedy skip of following ';'/::' no-op statements is omitted (KI-008).
+	p.analyzer.DefineLabel(name, pos.Line, p.spos(), p.blockFollow(false))
 	return &ast.LabelStmt{Pos: pos, Name: name}
 }
 
@@ -405,15 +500,22 @@ func (p *Parser) labelStat() ast.Stmt {
 func (p *Parser) breakStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos)
 	p.next()
+	// official breakstat: line = the BREAK token's line; resolves to the
+	// enclosing loop's "break" label (or "break outside loop" if none).
+	p.analyzer.AddBreak(pos.Line)
 	return &ast.BreakStmt{Pos: pos}
 }
 
 // gotoStat -> GOTO NAME (official gotostat; forward/backward jump
 // resolution is PAR-006).
 func (p *Parser) gotoStat() ast.Stmt {
-	pos := ast.Pos(p.tok.Pos)
-	p.next()
+	pos := ast.Pos(p.tok.Pos) // GOTO (statement Pos)
+	p.next()                  // skip GOTO → current = NAME
+	// official gotostat captures line = the NAME token's line (statement
+	// skipped 'goto' before gotostat runs).
+	nameLine := p.tok.Pos.Line
 	name, _ := p.strCheckname()
+	p.analyzer.AddGoto(name, nameLine)
 	return &ast.GotoStmt{Pos: pos, Name: name}
 }
 
@@ -481,6 +583,9 @@ func (p *Parser) restAssign(first ast.Expr) ([]ast.Expr, []ast.Expr) {
 		p.syntaxError("syntax error")
 		return nil, nil
 	}
+	// official restassign: check_readonly per target, with the current
+	// token (after the target) supplying the error line.
+	p.analyzer.CheckAssignTarget(first, p.spos())
 	if p.testNext(token.Comma) {
 		next := p.suffixedExpr()
 		if p.err != nil {

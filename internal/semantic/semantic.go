@@ -203,16 +203,18 @@ func (a *Analyzer) LeaveBlock(pos Pos) {
 
 // DeclareLocal declares one local variable (official new_localvar). It
 // enforces MAXVARS (errorlimit: "too many local variables (limit is 200)
-// in %s") and registers the variable. pos is the position of the token
-// AFTER the name — the official check fires with that token current — so
-// the error line matches official Lua.
-func (a *Analyzer) DeclareLocal(name string, kind VarKind, pos Pos) {
+// in %s") and registers the variable. pos is the position of the token the
+// official check fires with current, and near is that token's rendered
+// "near X" fragment — official errorlimit raises via luaX_syntaxerror, so
+// unlike the luaK_semerror family the MAXVARS message CARRIES a near token.
+// The parser supplies both from the current token at the declaration point.
+func (a *Analyzer) DeclareLocal(name string, kind VarKind, pos Pos, near string) {
 	if a.diag != nil {
 		return
 	}
 	f := a.cur()
 	if f.nactvar+1 > maxVars {
-		a.report(limitMsg("local variables", maxVars, f.line), "", pos)
+		a.report(limitMsg("local variables", maxVars, f.line), near, pos)
 		return
 	}
 	f.locals = append(f.locals, localVar{name: name, kind: kind})

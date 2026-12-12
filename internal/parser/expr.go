@@ -2,6 +2,7 @@ package parser
 
 import (
 	"golua54/internal/ast"
+	"golua54/internal/semantic"
 	"golua54/internal/token"
 )
 
@@ -207,8 +208,9 @@ func (p *Parser) simpleExpr() ast.Expr {
 		funcPos := ast.Pos(p.tok.Pos)
 		p.next() // skip FUNCTION
 		// official: body(ls, v, 0, ls->linenumber) — 'where' is the line
-		// of the token AFTER the 'function' keyword.
-		return p.funcBody(funcPos, p.tok.Pos.Line)
+		// of the token AFTER the 'function' keyword; anonymous functions
+		// are never methods.
+		return p.funcBody(funcPos, p.tok.Pos.Line, false)
 	default:
 		return p.suffixedExpr()
 	}
@@ -419,12 +421,23 @@ func (p *Parser) explist() []ast.Expr {
 // The implicit 'self' parameter of methods (official body(ismethod)) is
 // a semantic/compiler concern — the AST keeps the source shape (see
 // ast.FuncExpr docs).
-func (p *Parser) funcBody(funcPos ast.Pos, where int) *ast.FuncExpr {
+func (p *Parser) funcBody(funcPos ast.Pos, where int, ismethod bool) *ast.FuncExpr {
 	if p.err != nil {
 		return nil
 	}
+	// official body(): open_func enters the function state and its
+	// outermost scope block BEFORE the parameter list is read. The
+	// function's linedefined (which MAXVARS reports as "function at line
+	// N") is the 'line' argument official body() receives — the same value
+	// passed as 'where' here — not the 'function' keyword's position.
+	p.analyzer.PushFunc(where)
+	p.analyzer.EnterBlock(false)
 	p.checkNext(token.LParen)
 	node := &ast.FuncExpr{Pos: funcPos}
+	if ismethod {
+		// official body(): new_localvarliteral(ls, "self") before parlist.
+		p.analyzer.DeclareLocal("self", semantic.KindReg, p.spos(), p.tok.Near())
+	}
 	params, varParam := p.parlist()
 	node.Params = params
 	node.VarParam = varParam
@@ -434,8 +447,14 @@ func (p *Parser) funcBody(funcPos ast.Pos, where int) *ast.FuncExpr {
 	// parlist/setvararg before the body is parsed).
 	p.pushFunc(funcState{varParam: varParam})
 	defer p.popFunc()
-	node.Body = p.block(funcPos)
+	// The body statlist sits directly in the function's outermost block
+	// (official body() calls statlist, not a nested block()).
+	node.Body = p.statList(funcPos)
 	p.checkMatch(token.End, token.Function, where)
+	// official close_func: leaveblock (reports unresolved gotos at the
+	// function's outermost block), then pop the function state.
+	p.analyzer.LeaveBlock(p.spos())
+	p.analyzer.PopFunc()
 	return node
 }
 
@@ -457,6 +476,9 @@ func (p *Parser) parlist() ([]*ast.Param, bool) {
 				pos := ast.Pos(p.tok.Pos)
 				name := p.tok.Str
 				p.next()
+				// official parlist → new_localvar per parameter; the MAXVARS
+				// check fires with the token AFTER the name current.
+				p.analyzer.DeclareLocal(name, semantic.KindReg, p.spos(), p.tok.Near())
 				params = append(params, &ast.Param{Pos: pos, Name: name})
 			case token.Dots:
 				p.next()

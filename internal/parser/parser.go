@@ -20,6 +20,7 @@ package parser
 import (
 	"fmt"
 
+	"golua54/internal/semantic"
 	"golua54/internal/token"
 )
 
@@ -57,6 +58,18 @@ type Parser struct {
 
 	depth int         // parser recursion depth; Parse starts it at 1
 	funcs []funcState // function stack; funcs[0] is the main chunk
+
+	// analyzer performs compile-time semantic analysis, driven at the
+	// official check points (ADR-0011). It reports the first Diagnostic
+	// through a sink that stores it as this parser's sticky *Error, so a
+	// semantic error stops parsing exactly like a syntax error.
+	analyzer *semantic.Analyzer
+}
+
+// spos returns the current token position as a semantic.Pos — the position
+// the official Lua would have current when a check fires.
+func (p *Parser) spos() semantic.Pos {
+	return semantic.Pos{Line: p.tok.Pos.Line, Col: p.tok.Pos.Col}
 }
 
 // setErr stores err unless an error is already set (first error wins,

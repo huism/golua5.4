@@ -36,7 +36,7 @@ func TestReadonlyConst(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.DeclareLocal("x", KindConst, Pos{1, 1})
+				a.DeclareLocal("x", KindConst, Pos{1, 1}, "")
 				a.CheckAssignTarget(name("x"), Pos{2, 1}) // '=' on line 2
 				a.LeaveBlock(Pos{3, 1})
 				a.PopFunc()
@@ -48,7 +48,7 @@ func TestReadonlyConst(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.DeclareLocal("f", KindClose, Pos{1, 1})
+				a.DeclareLocal("f", KindClose, Pos{1, 1}, "")
 				a.CheckAssignTarget(name("f"), Pos{2, 1})
 				a.LeaveBlock(Pos{3, 1})
 				a.PopFunc()
@@ -60,7 +60,7 @@ func TestReadonlyConst(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.DeclareLocal("x", KindReg, Pos{1, 1})
+				a.DeclareLocal("x", KindReg, Pos{1, 1}, "")
 				a.CheckAssignTarget(name("x"), Pos{2, 1})
 				a.LeaveBlock(Pos{3, 1})
 				a.PopFunc()
@@ -83,7 +83,7 @@ func TestReadonlyConst(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.DeclareLocal("t", KindConst, Pos{1, 1})
+				a.DeclareLocal("t", KindConst, Pos{1, 1}, "")
 				a.CheckAssignTarget(index(), Pos{2, 1}) // t.x = 1
 				a.LeaveBlock(Pos{3, 1})
 				a.PopFunc()
@@ -95,7 +95,7 @@ func TestReadonlyConst(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0) // main
 				a.EnterBlock(false)
-				a.DeclareLocal("x", KindConst, Pos{1, 1})
+				a.DeclareLocal("x", KindConst, Pos{1, 1}, "")
 				a.PushFunc(5) // function at line 5
 				a.EnterBlock(false)
 				a.CheckAssignTarget(name("x"), Pos{6, 1}) // x = 2 inside f
@@ -111,9 +111,9 @@ func TestReadonlyConst(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.DeclareLocal("x", KindConst, Pos{1, 1})
+				a.DeclareLocal("x", KindConst, Pos{1, 1}, "")
 				a.EnterBlock(false) // inner scope
-				a.DeclareLocal("x", KindReg, Pos{2, 1})
+				a.DeclareLocal("x", KindReg, Pos{2, 1}, "")
 				a.CheckAssignTarget(name("x"), Pos{3, 1}) // assigns inner (regular) x
 				a.LeaveBlock(Pos{4, 1})
 				a.LeaveBlock(Pos{5, 1})
@@ -150,7 +150,7 @@ func TestMaxVars(t *testing.T) {
 		a.PushFunc(0)
 		a.EnterBlock(false)
 		for i := 0; i < 200; i++ {
-			a.DeclareLocal("v", KindReg, Pos{1, 1})
+			a.DeclareLocal("v", KindReg, Pos{1, 1}, "")
 		}
 		a.LeaveBlock(Pos{2, 1})
 		a.PopFunc()
@@ -163,9 +163,12 @@ func TestMaxVars(t *testing.T) {
 		a.PushFunc(0)
 		a.EnterBlock(false)
 		for i := 0; i < 200; i++ {
-			a.DeclareLocal("v", KindReg, Pos{1, 1})
+			a.DeclareLocal("v", KindReg, Pos{1, 1}, "")
 		}
-		a.DeclareLocal("v", KindReg, Pos{1, 500}) // 201st, token after name
+		// 201st: pass a sentinel near token to verify the parser-supplied
+		// "near X" fragment reaches the Diagnostic (official errorlimit
+		// carries one, unlike the luaK_semerror family).
+		a.DeclareLocal("v", KindReg, Pos{1, 500}, "'='")
 		a.LeaveBlock(Pos{2, 1})
 		a.PopFunc()
 	})
@@ -179,12 +182,15 @@ func TestMaxVars(t *testing.T) {
 	if d.Line != 1 {
 		t.Errorf("Line = %d, want 1", d.Line)
 	}
+	if d.Near != "'='" {
+		t.Errorf("Near = %q, want %q (MAXVARS carries a near token)", d.Near, "'='")
+	}
 	// Inside a function: "function at line N".
 	d = run(t, func(a *Analyzer) {
 		a.PushFunc(3)
 		a.EnterBlock(false)
 		for i := 0; i < 201; i++ {
-			a.DeclareLocal("v", KindReg, Pos{3, 1})
+			a.DeclareLocal("v", KindReg, Pos{3, 1}, "")
 		}
 		a.LeaveBlock(Pos{4, 1})
 		a.PopFunc()
@@ -259,9 +265,9 @@ func TestLabelsAndGotos(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.AddGoto("L", 2)                       // goto L, nactvar=0
-				a.DeclareLocal("x", KindReg, Pos{3, 1}) // local x, nactvar=1
-				a.DefineLabel("L", 4, Pos{5, 1}, false) // ::L:: not last, nactvar=1
+				a.AddGoto("L", 2)                           // goto L, nactvar=0
+				a.DeclareLocal("x", KindReg, Pos{3, 1}, "") // local x, nactvar=1
+				a.DefineLabel("L", 4, Pos{5, 1}, false)     // ::L:: not last, nactvar=1
 				a.LeaveBlock(Pos{6, 1})
 				a.PopFunc()
 			},
@@ -272,9 +278,9 @@ func TestLabelsAndGotos(t *testing.T) {
 			func(a *Analyzer) {
 				a.PushFunc(0)
 				a.EnterBlock(false)
-				a.AddGoto("L", 2)                       // goto L, nactvar=0
-				a.DeclareLocal("x", KindReg, Pos{3, 1}) // local x, nactvar=1
-				a.DefineLabel("L", 4, Pos{5, 1}, true)  // ::L:: LAST, nactvar=block entry=0
+				a.AddGoto("L", 2)                           // goto L, nactvar=0
+				a.DeclareLocal("x", KindReg, Pos{3, 1}, "") // local x, nactvar=1
+				a.DefineLabel("L", 4, Pos{5, 1}, true)      // ::L:: LAST, nactvar=block entry=0
 				a.LeaveBlock(Pos{6, 1})
 				a.PopFunc()
 			},
@@ -376,7 +382,7 @@ func TestStickyFirstError(t *testing.T) {
 	a := NewAnalyzer(nil)
 	a.PushFunc(0)
 	a.EnterBlock(false)
-	a.DeclareLocal("x", KindConst, Pos{1, 1})
+	a.DeclareLocal("x", KindConst, Pos{1, 1}, "")
 	a.CheckAssignTarget(name("x"), Pos{2, 1}) // first error
 	first := a.Err()
 	a.CheckAssignTarget(name("x"), Pos{3, 1}) // ignored
@@ -393,7 +399,7 @@ func TestSinkReceivesDiagnostic(t *testing.T) {
 	a := NewAnalyzer(func(d Diagnostic) { got = append(got, d) })
 	a.PushFunc(0)
 	a.EnterBlock(false)
-	a.DeclareLocal("x", KindConst, Pos{1, 1})
+	a.DeclareLocal("x", KindConst, Pos{1, 1}, "")
 	a.CheckAssignTarget(name("x"), Pos{2, 7})
 	if len(got) != 1 {
 		t.Fatalf("sink calls = %d, want 1", len(got))

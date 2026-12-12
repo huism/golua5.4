@@ -406,13 +406,17 @@ func TestLeftAssocUnlimited(t *testing.T) {
 	if _, err := Parse(lexer.NewString(semis)); err != nil {
 		t.Fatalf("500 semicolons: unexpected error: %v", err)
 	}
-	// deeply sequential blocks balance as well
+	// deeply sequential statements balance as well. Assignments (not local
+	// declarations) are used so the fixture does not trip MAXVARS — the
+	// official 200-local limit that semantic analysis now enforces (the
+	// limit itself is covered by internal/semantic's TestMaxVars). The
+	// depth-balance under test is independent of the statement kind.
 	seq := ""
 	for i := 0; i < 300; i++ {
-		seq += "local x = " + strconv.Itoa(i) + "\n"
+		seq += "x = " + strconv.Itoa(i) + "\n"
 	}
 	if _, err := Parse(lexer.NewString(seq)); err != nil {
-		t.Fatalf("300 sequential locals: unexpected error: %v", err)
+		t.Fatalf("300 sequential assignments: unexpected error: %v", err)
 	}
 }
 
