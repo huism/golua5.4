@@ -36,6 +36,34 @@ Project versioning is independent from the Lua language version targeted
   encoding, execution semantics, bounds, the five roles of the k bit,
   RK/RKC, EXTRAARG invariants, compatibility record) per ADR-0001, built
   from the fixed official sources — nothing ported. Coverage 100.0%.
+- Phase 4: Compiler core (`internal/compiler`, CMP-003) — the codegen
+  infrastructure the official compiler is built from, re-derived from the
+  fixed official sources (lparser.c/lcode.c/ldebug.h/lopcodes.h):
+  FuncState with the official register allocation (local slots below
+  nactvar, expression temporaries above via reserveregs, the maxstacksize
+  budget and the MAXREGS=255 check), constant-pool addk with the official
+  shared scanner-table semantics (stale cross-function indices rejected by
+  a tag+value revalidation; integral-float keys separated from integer keys
+  via the official 2^-52 alternative-key trick; nil sentinel key; NaN
+  fails loudly with "table index is NaN"), jump backpatching (patch lists
+  threaded through the JMP sJ field, getjump/fixjump/concat/patchlistaux/
+  patchtestreg — the Lua 5.1-era "jmpgap" of the task row is 5.4's
+  patchlistaux + lasttarget machinery), line info (relative deltas,
+  ABSLINEINFO anchors at LIMLINEDIFF/MAXIWTHABS=128, removeLastLineInfo
+  rollback), the luaK_finish post-pass (RETURN0/1→RETURN promotion, vararg
+  C field, needclose k bit, JMP-chain resolution with the 100-hop cap),
+  and the Proto tree (main chunk: VARARGPREP + _ENV upvalue + final
+  return; nested-body scaffolding). Expression/statement codegen are
+  CMP-004/CMP-005 and fail loudly until then; goto/label is Phase 5.
+  Error model: sticky first error mirroring the official single longjmp
+  per chunk, sentinel results after an error. Verification: 24 unit tests
+  (register-allocation trace, constant dedup incl. the probe-verified
+  cross-function staleness scenario, patch-list correctness observed
+  through the disassembler, line-info anchors cross-checked against
+  Proto.LineAt, finish-pass promotions, LOADNIL merge, error discipline);
+  TestCompilerMainChunkMatchesOfficial compares empty/comment/blank chunks
+  against official `luac -l -l` byte-for-byte after address normalization.
+  Coverage 92.4%.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

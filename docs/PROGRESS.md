@@ -6,57 +6,60 @@
 
 ```text
 Current Phase: Phase 4 进行中 — CMP-001（bytecode 核心）、CMP-002（反汇编器 +
-               opcode 清单文档）DONE；下一个 CMP-003（Compiler 核心）
-Current Task: CMP-003 Compiler 核心（internal/compiler）：FuncState/寄存器
-               分配、常量池去重、跳转回填、行号信息、Proto 树构建——
-               流程照旧：官方源码核对（lparser.c/lcode.c）+ 探针 →
-               测试 → 实现 → 反汇编 golden 观测 → 差分
-Last Completed Task: CMP-002（internal/bytecode/disasm.go +
-               docs/specifications/opcodes.md + tests/differential/
-               disasm_diff_test.go）：luac -l -l 格式反汇编（PrintCode/
-               PrintHeader/PrintDebug/PrintString/PrintConstant 逐 case
-               对照），TestDisasmD1Parity 官方输出归一化 %p 后逐字节相等，
-               6 语料脚本格式契约 + 12 算术事件名实测；opcodes.md 83 条
-               全集清单（编码/k 位五角色/RKC/EXTRAARG 规则/边界/兼容记录，
-               核验日期 2026-12-13）；internal/bytecode 覆盖率 100.0%；
-               此前 CMP-001（1a96c2f，opcode 全集 + 指令字编解码 + Proto/
-               LineAt，覆盖率 100.0%）、RTB-001..006（8a935e2、0d73cb9）
-Last Commit: 8b79faa feat(bytecode): add luac -l -l disassembler and
-               opcode listing（CMP-002，含 1a96c2f 之后的全部代码/测试/文档）
-Working Tree Status: clean（CMP-002 已提交 8b79faa）
-Files Changed: internal/bytecode/disasm.go、internal/bytecode/disasm_test.go、
-               tests/differential/disasm_diff_test.go、
-               docs/specifications/opcodes.md、docs/TASKS.md、
-               docs/PROGRESS.md、docs/ROADMAP.md、CHANGELOG.md、
-               .gitignore（luac.out 官方副作用产物，任意深度）
+               opcode 清单文档）、CMP-003（Compiler 核心）DONE；
+               下一个 CMP-004（表达式 codegen）
+Current Task: CMP-004 表达式 codegen（internal/compiler）：算术/位运算/逻辑
+               运算 opcode 选择（ADD/SUB/…+ K/I 立即数变体）、and/or 短路
+               （JMP/TESTSET）、比较、CONCAT、一元 -/not/~/#、表构造
+               （NEWTABLE+SETLIST）、CALL/SELF、字面量、括号表达式——
+               流程照旧：官方源码核对（lparser.c expr 系列/lcode.c）+
+               探针 → 测试 → 实现 → 反汇编 golden → 差分
+Last Completed Task: CMP-003（internal/compiler 6 文件：compiler.go/
+               funcstate.go/code.go/lineinfo.go/constpool.go/finish.go）：
+               FuncState 寄存器分配（nactvar 局部槽 + freereg 表达式临时 +
+               maxstacksize/MAXREGS=255 上限 + regLevel 跳过 RDKCTC）、
+               常量池 addk 去重（共享扫描表语义：跨函数陈旧索引 tag+value
+               复核；整值浮点替代键 2^-52 分离；nil 哨兵键）、跳转回填
+               （patch list 经 JMP sJ 串接 + lasttarget + patchtestreg
+               TESTSET 降级/升级）、行号信息（相对 delta / LIMLINEDIFF /
+               MAXIWTHABS=128 锚 + removelastlineinfo）、Proto 树（main
+               chunk VARARGPREP+_ENV+luaK_finish 提升）、CompileMain 边界
+               （语句列表非空 → 显式错误）；覆盖率 92.4%（≥90% 目标）；
+               差分：空/注释/空行三脚本与官方 luac -l -l 归一化输出
+               逐字节相等；此前 CMP-002（8b79faa）、CMP-001（1a96c2f）
+Last Commit: （本提交）feat(compiler): implement compiler core — FuncState,
+               constant pool, jump patching, line info, proto tree (CMP-003)
+Working Tree Status: clean（CMP-003 已提交，hash 见 docs/TASKS.md）
+Files Changed: internal/compiler/{compiler,funcstate,code,lineinfo,constpool,
+               finish}.go、internal/compiler/compiler_test.go、
+               tests/differential/compiler_diff_test.go、docs/TASKS.md、
+               docs/PROGRESS.md、docs/ROADMAP.md、CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
-               2026-12-13）；go test -race ./internal/bytecode/
+               2026-12-13）；go test -race ./internal/compiler/
                ./tests/differential/（全绿）；go test -cover
-               internal/bytecode 100.0%（实测）；TestDisasmD1Parity（官方
-               luac -l -l 逐字节对照，cat -A 字节级核验 + 归一化 %p）；
-               TestDisasmFormatParity 6 语料（loops/funcs/oops/tables/
-               varargs/globals，官方 luac 全部 clean 编译）；官方探针
-               d1.lua（反汇编格式）+ /tmp/disasm-corpus 6 脚本编译核验
+               internal/compiler 92.4%（实测）；TestCompilerMainChunk-
+               MatchesOfficial 3 语料（empty/comments/blank，官方 luac -l -l
+               归一化 %p 后逐字节相等）；官方探针 /tmp/cmp003-probe/
+               （empty/dedup/stale/comments/blank/jmp 骨架与池序核验）
 Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿；
-               d1 反汇编与官方归一化输出完全相等；golden 推导过程发现并
-               修正 4 处（main chunk is_vararg=1 → "0+ params" + VARARGPREP、
-               MMBINI/MMBINK 事件序号、SETLIST 无 ISK 后缀、SS(1) 单数
-               "param"）——均以官方源码/输出为准修正测试侧；测试输入
-               \t 缺失（printString tab 分支）补全；printString %03d 为
-               十进制（golden 曾误写八进制样式）；build/vet/gofmt/race 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..017、TD-001..002；KI-015
-               TCO 探针事实（VM-003 OP_TCALL 复核）、KI-016 CLI nCcalls
-               基线偏移、KI-017 never-shrink 栈策略）
+               compiler 单测 24 项（含子测试）全过；差分 3 语料逐字节相等；
+               实现期修正：patchTestReg 曾内联 getJumpControl 谓词（重复
+               逻辑、getJumpControl 0% 覆盖）→ 改为返回控制指令位置的官方
+               等价形式并复用；rangeint 风格提示按仓库惯例清理；golden
+               全部先由官方源码/探针人工推导再实测复核，无一次靠跑测试
+               反推期望值
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..017、TD-001..002）
 Blocking Issues: 无
-Next Action: CMP-003 Compiler 核心（internal/compiler）：FuncState 寄存器
-               分配（nloc + 表达式临时 + checkregister，lparser.c 核实）、
-               常量池 addk 去重、跳转回填（patchlistaux 等价）、行号信息
-               （SETLINEINFO/ABSLINEINFO 发射规则）、Proto 树构建；验收经
-               反汇编 golden 观测（CMP-002 基础设施已就绪）。随后
-               CMP-004..006 → VM-001..006（VM-003 已补登
-               GETUPVAL/SETUPVAL/CLOSE——opcodes.md 清单核对发现的缺口；
-               TBC/<close> 属 Phase 5）。
+Next Action: CMP-004 表达式 codegen（internal/compiler）：exp 系列
+               （lparser.c expr/*/subexpr 的官方寄存器策略：luaK_prefix/
+               infix/postfix、exp2reg/exp2anyval/exp2nextreg/exp2RK、
+               constfolding 边界）、and/or 短路链（jumplist + patchlistaux）、
+               比较运算 + K/I 变体选择、CONCAT 合并、表构造数组/哈希划分
+               （newtable/setlist/setrow）、调用编码（nresults 0/1/MULTRET、
+               SELF）；验收：反汇编 golden（指令选择经 CMP-002 观测）+
+               差分。随后 CMP-005（语句 codegen，含 break 标签机制）→
+               CMP-006（闭包/上值解析）→ VM-001..006。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -71,7 +74,28 @@ Next Action: CMP-003 Compiler 核心（internal/compiler）：FuncState 寄存�
 
 ## 最近完成
 
-- Phase 4 bytecode（CMP-001..002，1a96c2f + 本次提交）：internal/bytecode——
+- Phase 4 Compiler 核心（CMP-003，本次提交）：internal/compiler——
+  FuncState（官方 lparser.h 字段等价：pc/nk/np 由 Proto 切片长度派生防
+  分歧；寄存器分配 nactvar 局部槽 + freereg 表达式临时 + maxstacksize
+  预算/MAXREGS=255；regLevel 跳过 RDKCTC 常折叠局部；MAXVARS=200/
+  MAXUPVAL=255 官方消息形式）、常量池（addk 共享扫描表语义：跨函数
+  陈旧索引经 tag+value 复核拒绝复用；整值浮点替代键 r+r·2^-52 与整数键
+  分离；nil 哨兵键；NaN 显式 "table index is NaN"）、跳转回填（patch
+  list 经 JMP sJ 串接、lasttarget 基本块标记、getJumpControl/
+  patchTestReg TESTSET↔TEST 降级升级、patchListAux 值/默认双目标、
+  fixJump sJ 双边界 ±16777215/16777216）、行号信息（saveLineInfo 相对
+  delta / LIMLINEDIFF=0x80 / MAXIWTHABS=128 强制 ABSLINEINFO 锚 +
+  removeLastLineInfo 相对回退/绝对弹锚，Proto.LineAt 交叉核对）、
+  luaK_finish 后处理（RETURN0/1→RETURN 提升、vararg C=numparams+1、
+  needclose k=1、JMP 链 finalTarget + 100 跳上限）、Proto 树（mainfunc：
+  VARARGPREP + _ENV upvalue + closeFunc；addProto/openFunc/closeFunc；
+  locvar startpc/endpc；leaveBlock CLOSE upvalue 块；LOADNIL 合并 +
+  lasttarget 守卫）。边界显式报错（CMP-004/005 语句、CMP-005 break 标签、
+  Phase 5 goto/label），错误纪律：首错粘滞 + 哨兵返回。验证：
+  compiler_test.go 24 项全过、覆盖率 92.4%；差分 TestCompilerMainChunk-
+  MatchesOfficial（empty/comments/blank）官方 luac -l -l 归一化后逐字节
+  相等；官方探针核验骨架/池序/跨函数陈旧复用/JMP 注释公式。
+- Phase 4 bytecode（CMP-001..002，1a96c2f + 2679fdb）：internal/bytecode——
   Lua 5.4.9 opcode 全集 83 条（枚举序/名/五种格式与官方 lopcodes.h/
   luaP_opmodes 程序化提取核对，纠正 LOADKX=iABx 误判）、32 位指令字
   编解码（字段布局/偏置存储/掩码，官方 raw-word golden）、Proto 结构 +
@@ -128,6 +152,38 @@ Next Action: CMP-003 Compiler 核心（internal/compiler）：FuncState 寄存�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 4（compiler 核心，CMP-003，2026-12-13）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac`：通过。
+- `go test -count=1 ./...`：全部 ok（含新增 internal/compiler 与
+  tests/differential 编译器差分）。`go test -race ./internal/compiler/
+  ./tests/differential/`：全绿。
+- 覆盖率：internal/compiler **92.4%**（go test -coverprofile 实测；
+  Compiler/VM 目标 ≥90% 达标）。
+- TestCompilerMainChunkMatchesOfficial（tests/differential/
+  compiler_diff_test.go）：empty.lua/comments.lua/blank.lua 三语料，
+  官方 `luac -l -l`（tempdir 内运行，luac.out 副作用隔离）归一化 %p
+  （头部 " at <addr>" 移除 + 地址 → `<name:0,0>` 身份）后与
+  `bytecode.DisassembleString` **逐字节相等**。
+- TestCompilerStatementBoundary：`x = 1` 官方可编译、golua54 显式
+  "statement code generation not implemented (CMP-004/CMP-005)"——
+  边界登记而非伪造对齐。
+- 官方探针（/tmp/cmp003-probe/，2026-12-13）：empty/comments/blank
+  三脚本官方骨架 = VARARGPREP + 提升 RETURN + _ENV（[1] 行号恒定）；
+  dedup.lua 池行为（0.0→LOADF 无池、-0.0→LOADF+UNM 源码级一元减、
+  1→LOADI、1.0→LOADF、0/0 不折叠→除零 MMBIN 路径、"s" 去重）；
+  stale.lua 跨函数池（main [s u print] / nested [u]——共享扫描表
+  陈旧复用语义实证）；jmp.lua JMP 注释公式（sj+pc+2，luac.c:557-560
+  与实测一致）。
+- golden 推导纪律：期望值先人工对照官方源码（lcode.c/lparser.c/
+  luac.c 逐行引用见实现注释）推导，再实测复核；本轮无期望值返工。
+  实现期修正 1 处：patchTestReg 内联了 getJumpControl 谓词（重复
+  逻辑且致 getJumpControl 0% 覆盖）→ 重构为 getJumpControl 返回
+  控制指令位置（官方 Instruction* 的 Go 等价）并复用。
+- 任务行 "jmpgap" 为 Lua 5.1 旧名登记笔误；5.4 等价机制 =
+  patchlistaux + lasttarget（compiler.go 包文档已说明，按 5.4 实现）。
 
 Phase 4（bytecode，CMP-001..002，2026-12-13）：
 
