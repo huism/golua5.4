@@ -119,6 +119,15 @@ func Str(s string) Value { return Value{t: KindString, o: &Object{t: KindString,
 // reference-kind object (function/userdata/thread/table).
 func Ref(o *Object) Value { return Value{t: o.t, o: o} }
 
+// NewRefObject allocates a reference-kind object (function/userdata/
+// thread/table) carrying payload — the concrete Go object owned by the
+// package implementing that kind. Per the ADR-0002 invariant exactly one
+// object is allocated per Lua object, so object pointers are valid
+// identity for reference comparison and table keys.
+func NewRefObject(kind Kind, payload any) *Object {
+	return &Object{t: kind, Payload: payload}
+}
+
 // Kind returns the value's type tag.
 func (v Value) Kind() Kind { return v.t }
 

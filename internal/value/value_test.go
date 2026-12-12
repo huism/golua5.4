@@ -233,3 +233,23 @@ func TestTypeNamesAndAccessors(t *testing.T) {
 		t.Error("different-pointer references must not be equal")
 	}
 }
+
+func TestNewRefObject(t *testing.T) {
+	// NewRefObject allocates the reference object with the given kind and
+	// payload; Ref adopts its kind, and the pointer is the identity.
+	type payload struct{ x int }
+	p := &payload{x: 7}
+	obj := NewRefObject(KindTable, p)
+	if obj.t != KindTable || obj.Payload != any(p) {
+		t.Errorf("NewRefObject kind/payload = %v/%v, want KindTable/%v", obj.t, obj.Payload, p)
+	}
+	v := Ref(obj)
+	if v.Kind() != KindTable || v.Object() != obj {
+		t.Errorf("Ref(NewRefObject) = %v/%p, want KindTable/%p", v.Kind(), v.Object(), obj)
+	}
+	// Two calls allocate distinct objects: pointers stay valid identity
+	// even for equal payloads (ADR-0002 one-object-per-Lua-object rule).
+	if a, b := NewRefObject(KindUserdata, p), NewRefObject(KindUserdata, p); a == b {
+		t.Error("NewRefObject must allocate a fresh object per call")
+	}
+}
