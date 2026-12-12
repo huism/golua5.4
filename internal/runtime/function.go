@@ -1,0 +1,90 @@
+package runtime
+
+import (
+	"golua54/internal/value"
+)
+
+// Function is a callable object — the Go analog of the official closure
+// family (lobject.h): a C closure (CClosure), a light C function (the
+// VLCF tag), or a Lua closure (LClosure). Exactly one of Native/Closure
+// is set; the value wraps a *Function as the payload of a KindFunction
+// object (value.NewRefObject), so reference identity is the pointer —
+// the ADR-0002 one-object-per-Lua-object rule.
+type Function struct {
+	// Native is the Go function to run (official CClosure.f / VLCF value).
+	// Results are pushed on the stack; nres counts them; a non-nil error
+	// aborts the call with the Lua error value it carries (ADR-0008
+	// explicit propagation replaces the official longjmp channel).
+	Native NativeFunc
+
+	// Closure is the Lua function state (official LClosure: prototype +
+	// upvalues). Set from Phase 4/5 onward; Phase 3 never creates one, so
+	// a Call on a Closure-valued function reports the unimplemented
+	// boundary rather than faking success (CLAUDE.md §6).
+	Closure *Closure
+}
+
+// NativeFunc is a Go function callable from the runtime (the official
+// lua_CFunction shape, lapi.c): on entry the frame's function slot holds
+// the Function value and the arguments sit above it up to Top; results are
+// pushed on the stack (L.Push) and counted in nres. The call machinery
+// moves the results down to the function slot (luaD_poscall/moveresults)
+// when the call returns.
+//
+// err != nil aborts the call: the *Error's value becomes the Lua error
+// object at the enclosing protection boundary. A Go panic inside a native
+// function is caught at the boundary and converted to a Lua error
+// (ADR-0008 native-panic rule) — it never crosses into the host.
+type NativeFunc func(L *State) (nres int, err error)
+
+// Closure is a Lua function (Phase 4/5): prototype plus upvalue chain
+// (official LClosure). The runtime only needs the debug-info view of the
+// prototype for error decoration (luaG_addinfo); the full prototype type
+// lives in internal/bytecode and is wired by the VM without adding a
+// runtime -> bytecode dependency (docs/architecture/overview.md §2).
+type Closure struct {
+	Proto    ProtoInfo
+	Upvalues []*Upvalue
+}
+
+// Upvalue is a captured variable slot (official UpVal; open/closed
+// distinction per ADR-0005/ADR-0002 — filled by Phase 5).
+type Upvalue struct {
+	// Value is the closed value; open upvalues reference stack slots
+	// (index) instead. Phase 5.
+	Value value.Value
+	// StackIdx is the referenced stack slot for open upvalues (slotNone
+	// when closed).
+	StackIdx int
+}
+
+// ProtoInfo is the debug-info view of a Prototype that the runtime needs
+// for official error decoration (luaG_addinfo, ldebug.c:823: "src:line: "
+// from the prototype's source and the current instruction's line).
+// *bytecode.Proto implements it from Phase 4; keeping the interface here
+// preserves the dependency direction runtime -> {value,table,gc,memory}.
+type ProtoInfo interface {
+	// Source returns the chunk source name (official Proto->source, raw
+	// before chunkid formatting).
+	Source() string
+	// LineAt returns the source line of instruction index pc (official
+	// getlinetable; -1 when unknown).
+	LineAt(pc int) int
+}
+
+// WrapFunction wraps f as a Lua function value (reference identity: the
+// same *Function yields equal values, value.Equal compares payloads by
+// pointer for reference kinds).
+func WrapFunction(f *Function) value.Value {
+	return value.Ref(value.NewRefObject(value.KindFunction, f))
+}
+
+// AsFunction extracts the callable from a function value; ok is false for
+// non-function values or values whose payload is not a *Function.
+func AsFunction(v value.Value) (f *Function, ok bool) {
+	if v.Kind() != value.KindFunction || v.Object() == nil {
+		return nil, false
+	}
+	f, ok = v.Object().Payload.(*Function)
+	return f, ok
+}
