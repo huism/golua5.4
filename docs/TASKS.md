@@ -47,7 +47,11 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 | PAR-007 | Parser Fuzz + 差分（非法输入拒绝与官方一致） | P1 | PAR-002..006 | DONE | `tests/fuzz/parser_fuzz_test.go`：FuzzParser，33 种子（合法程序、语法/语义错误、深嵌套、MAXVARS 边界）；不变量：不 panic、错误必为 *parser.Error/*lexer.Error 且消息非空、clean 必产出非 nil AST、确定性（重解析比对 kind/msg/near/line 或 ast.Dump）。`tests/differential/parser_diff_test.go`：TestParserDifferential，对 testdata/scripts/parser_diff/*.lua 逐一运行官方 `luac -o /dev/null`，比对首个错误 Msg/Near/Line；官方 clean 必须通过解析。参考构建缺失时诚实 SKIP。范围边界：parser 管线不做 codegen，官方 codegen 错误不入语料。15s fuzz：1,239,542 execs、538 interesting inputs、0 崩溃；28 语料用例对官方 5.4.9 全部 PASS（2026-12-12 实测） | FuzzParser（种子 + fuzz run）；TestParserDifferential 28/28 PASS | 175dfd5 |
 | PAR-008 | Parser 覆盖率 ≥95% | P2 | PAR-001..007 | DONE | 最终签核（2026-12-12，PAR-007 后复测）：internal/parser 96.7%、internal/ast 100%（Lexer/Parser ≥95% 达标）；internal/semantic 94.2%（≥90%，未覆盖为防御分支）。go test -coverprofile 实测 | go test -cover ./internal/parser/ ./internal/semantic/ + go tool cover -func | 175dfd5 |
 
-## Phase 3 — Value / Table（进行中）
+## Phase 3 — Value / Table / Runtime（完成，2026-12-13）
+
+VAL-001..007、TBL-001..008、RTB-001..006 全部 DONE（证据见各行 Commit
+列）。Table 的弱表模式与 Ephemeron 属 GC 阶段（Phase 7，internal/table
+仅预留 flags 字段）。
 
 | ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
 |---|---|---|---|---|---|---|---|
@@ -73,17 +77,38 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 | RTB-005 | Runtime 测试补全：属性测试（随机 Push/Call/Pcall 序列 vs 影子模型：top/帧不变量、错误纪律、确定性）+ 调用机制 fuzz（可选）+ 覆盖率签核（internal/runtime ≥90%） | P2 | RTB-001..004 | DONE | 测试+coverage | runtime_prop_test.go：48 种子 × 120 操作 vs 影子模型（top/frames/nCcalls 逐操作精确对照 + 结构不变量 + 错误纪律 + 确定性双跑转录相等，2026-12-13 实测）；差分 33/33 行全 PASS（TestRuntimeDifferential，官方 5.4.9）；internal/runtime 覆盖率 98.5%（目标 ≥90% 达标，go test -cover 实测）；go test -race 清洁 | 0d73cb9 |
 | RTB-006 | Runtime 文档：包文档（官方结构对照表）、ADR-0008 实现注记（显式传播 vs setjmp 的 Go 化映射）、KNOWN_ISSUES 登记（CLI nCcalls 基线偏移观测：p41b n=197 → 差分测试用远离边界的阈值 150/300；TCO 探针事实）、TASKS/PROGRESS/CHANGELOG | P1 | RTB-001..005 | DONE | 文档 | KNOWN_ISSUES KI-015..017（TCO 探针事实、CLI nCcalls 基线偏移、never-shrink 栈策略）；ADR-0008 实现注记（setjmp → Go 显式传播映射 + 验证状态）；TASKS/PROGRESS/ROADMAP/CHANGELOG 更新 | （本提交） |
 
-## Phase 3+（占位，随开发展开）
+## Phase 4 — Compiler / 基础 VM（2026-12-13 登记）
 
-VAL-001..007、TBL-001..008 与 RTB-001..006（Runtime 基础）均登记于上方
-«Phase 3 — Value / Table» 节（全部 DONE，证据见各行 Commit 列；
-Phase 3 完成，2026-12-13）。Table 的弱表模式与 Ephemeron 属 GC 阶段
-（Phase 7，internal/table 仅预留 flags 字段）。
+范围调整（CLAUDE.md §29 允许，须记录）：Closure/Upvalue/Vararg/多返回/
+尾调用自原 Phase 5 划入 Phase 4（PROGRESS «Next Action» 已承诺 VM 接线
+移除 runtime 的 Lua-closure ErrUnimplemented 边界；无函数的"基础程序
+端到端"无验收意义）。Phase 5 剩余：元方法（含 __call/MMBIN 执行）、
+goto/label codegen、<close> 关闭变量、error 对象细化（level 参数完整
+语义/traceback）、协程错误传播。官方基准：lparser.c/lcode.c/lvm.c/
+lopcodes.h/lfunc.h（固定 5.4.9，行为核对 + 探针，不移植代码）。
+
+| ID | 描述 | 优先级 | 依赖 | 状态 | 测试 | 测试/证据 | Commit |
+|---|---|---|---|---|---|---|---|
+| CMP-001 | bytecode 核心（internal/bytecode）：Lua 5.4 opcode 全集（lopcodes.h：OP_MOVE..OP_EXTRAARG 枚举与值、iABC/iABx/iAsBx/iAx/isJ 五种格式、字段宽度 A/B/C=8 位、Bx/sBx=17 位（OFFSET_sBx=2^16）、Ax/sJ=25 位（OFFSET_sJ=2^24）、32 位指令字、getOpMode/指令构造与操作数存取宏的 Go 化）；Proto 结构（code/常量池 k+sizek/子原型 p+sizep/upvalue 描述/调试信息 abslineinfo+lineinfo/locvars/numparams/is_vararg/maxstacksize，lfunc.h 核实）；bytecode.Proto 实现 runtime.ProtoInfo（Source()/LineAt(pc)——runtime 装饰链路的真实帧数据源）；逐 opcode 编解码 golden（round-trip + MAXARG_*/OFFSET_* 边界核实） | P0 | RTB-006 | TODO | 单元 | bytecode_test.go：指令编码/解码 round-trip 表、操作数边界（0/MAXARG）、ProtoInfo 接线（LineAt 经 SETLINEINFO/ABSLINEINFO 解析） | — |
+| CMP-002 | 反汇编器 + opcode 清单文档：luac -l -l 风格（助记符/操作数字段名与官方一致）；docs/specifications/opcodes.md 登记每 opcode 的定义/参数编码/执行语义/边界/测试（ADR-0001 要求，从 lopcodes.h/lvm.c 建立清单，不移植代码）；golden 反汇编为手写脚本（ADR-0007：指令序列允许差异，不要求与官方逐指令相同） | P1 | CMP-001 | TODO | 单元+golden | disasm_test.go：逐 opcode 反汇编 golden；opcodes.md 覆盖全集 | — |
+| CMP-003 | Compiler 核心（internal/compiler）：FuncState（寄存器分配：局部槽 nloc + 表达式临时 + checkregister 上限检查，lparser.c 核实）、常量池（addk 去重——官方 freelist/hash 语义的 Go 等价，可观测行为一致）、跳转回填基础设施（patch list/jmpgap，lcode.c patchlistaux 等价）、行号信息（LINENO 等价 → SETLINEINFO/ABSLINEINFO 指令发射规则）、Proto 树构建（main chunk 入口 + 嵌套函数体） | P0 | CMP-001..002 | TODO | 单元+反汇编 golden | compiler_test.go：寄存器分配轨迹、常量去重、回填正确性（经反汇编 golden 观测） | — |
+| CMP-004 | 表达式 codegen：算术/位运算/逻辑运算（官方 OP_* 选择规则：ADD/SUB/MUL/DIV/IDIV/MOD/POW/BAND/BOR/BXOR/SHL/SHR + K/I 立即数变体；and/or 短路 → JMP/TESTSET；比较 → LT/LE/EQ + K/I 变体 + 跳转）、.. 拼接（CONCAT，单操作数优化）、一元 -/not/~/#（UNM/BNOT/NOT/LEN）、表构造（NEWTABLE + SETLIST/SETMAP/SETROW，数组/哈希划分规则 lparser.c）、调用（CALL：nresults 0/1/MULTRET 编码；方法调用 → SELF）、字面量（LOADK/LOADI/LOADF/LOADTRUE/LOADFALSE/LOADNIL/LOADKX）、括号表达式 | P0 | CMP-003 | TODO | 单元+差分 | codegen 表驱动 golden（反汇编观测指令选择）；行为差分经 VM（VM-005 后全量） | — |
+| CMP-005 | 语句 codegen：赋值（含多赋值旋转，lparser.c assignment 等价）、局部声明、if/elseif/else（跳转回填）、while/repeat（循环结构 + break 补丁链）、数字 for（FORPREP/FORLOOP + 隐藏 "(for state)" 状态寄存器——KI-009 codegen 侧补全）、通用 for（TFORPREP/TFORCALL/TFORLOOP + 迭代器 upvalue）、do-end、break、local function；goto/label codegen 明确不实现（Phase 5 登记，编译器报明确错误不伪装） | P0 | CMP-004 | TODO | 单元+差分 | 语句级 golden + 执行差分（VM 接线后） | — |
+| CMP-006 | 函数/closure codegen + upvalue 解析：嵌套 Proto（函数体、参数寄存器布局、vararg 标记）、upvalue 解析（lparser.c singleupvalue/searchvar：本函数局部 → 直接寄存器；外层函数局部 → upvalue（CLOSURE 捕获 + GETUPVAL/SETUPVAL）；全局 → _ENV GETTABUP/SETTABUP）、作用域规则（CLOSE/TBC 发射点；<close> 完整语义 Phase 5）、vararg（VARARG/VARARGPREP 发射） | P0 | CMP-005 | TODO | 单元+差分 | closure/upvalue golden（反汇编观测）；执行差分（嵌套函数/vararg 程序） | — |
+| VM-001 | VM 骨架（internal/vm）：寄存器文件 = runtime.State 栈连续区块（base + 帧隔离，ADR-0001）、执行循环（Go switch 分派，ADR-0001 决议）、Lua 帧执行准备（参数/结果/vararg 栈布局，ldo.c luaD_precall Lua 分支核实）、RETURN 帧恢复、指令边界检查（pc 范围、寄存器范围 → 明确"非法指令"类错误，不越界不 panic） | P0 | CMP-001、RTB-001..006 | TODO | 单元 | vm_test.go：帧布局、RETURN、边界检查；经 native 测试函数观测 | — |
+| VM-002 | 算术/比较/跳转/表基础 opcode 执行：MOVE/LOAD*/算术位运算全家族/UNM/BNOT/NOT/LEN/CONCAT/EQ*/LT*/LE*/GTI/GEI/TEST/TESTSET/JMP/GETTABUP/GETTABLE/GETI/GETFIELD/SETTABUP/SETTABLE/SETI/SETFIELD/NEWTABLE/SELF——值操作经 internal/value 原语（VAL 层已差分核实）；类型错误消息对齐官方（luaG_opinterror/ordererror/concat 家族）；MMBIN* 执行明确报错登记（元方法 Phase 5；Phase 4 纯 Lua 代码不可达） | P0 | VM-001 | TODO | 单元+差分 | 逐 opcode 执行测试 + 错误消息 golden；差分：算术语料复用 value_diff 表达式经 VM 执行 | — |
+| VM-003 | 调用 opcode 执行 + runtime 接线：CALL/TAILCALL/RETURN/RETURN0/RETURN1/FORPREP/FORLOOP/TFORPREP/TFORCALL/TFORLOOP/SETLIST/CLOSURE/VARARG/VARARGPREP；Lua closure 执行接线：runtime.Precall Lua 分支 → VM 在帧上执行 closure Proto（移除 ErrUnimplemented 边界，回归测试改写）；nCcalls 预算仅计 C 调用（官方 luaE_incCstack 语义）；Lua 递归深度受栈预算约束（"stack overflow"；KI-015 复核：OP_TCALL 尾调用不增帧深度、2M 层尾调用不溢出） | P0 | VM-002 | TODO | 单元+差分 | 调用机制测试（多返回/尾调用/vararg）；差分：递归/尾调用/closure 程序 vs 官方；KI-015 复核记录 | — |
+| VM-004 | 错误展开与装饰：真实 Lua 帧（SavedPc → LineAt）→ runtime 装饰 isLua 规则在真实帧生效（替换 runtime 测试中的合成帧路径，合成帧保留为单元测试夹具）；错误对象边界置位（seterrorobj 语义经 Pcall）；pcall 风格保护调用端到端（native error 函数 + Lua 错误穿透 VM 帧）；traceback/钩子 Phase 5/8 | P0 | VM-003 | TODO | 单元+差分 | 错误装饰 golden（真实行号）；差分：错误消息全语料（p38/p39/p43 形态经真实 VM） | — |
+| VM-005 | 端到端：编译 + 执行真实 Lua 程序（测试 harness 注册 native 如 print/type 到 _ENV），程序覆盖算术/控制流/表/字符串/closure/vararg/尾调用/错误；官方行为对照流程（探针 → 测试 → 实现 → 差分）；逐指令测试汇总为执行 golden | P0 | VM-001..004 | TODO | 集成+差分 | e2e 测试集 + tests/differential 新增 VM 语料（脚本 stdout/exit code vs 官方 5.4.9） | — |
+| VM-006 | Phase 4 验收签核：go test 全绿 + race 清洁 + 覆盖率（internal/compiler、internal/vm ≥90% 目标，CLAUDE.md §7；bytecode ≥90%）+ 差分全 PASS + 文档（specifications/opcodes.md、TASKS/PROGRESS/CHANGELOG/ROADMAP 更新） | P1 | VM-001..005 | TODO | coverage+门禁 | go test -coverprofile 实测数字；全门禁记录 | — |
+
+## Phase 5+（占位，随开发展开）
+
+COR/GC/LIB 及 Phase 5 剩余项（元方法、goto/label codegen、<close>、
+error 细化、协程错误传播）随启动展开为具体任务行。
 
 | ID | 描述 | 状态 |
 |---|---|---|
-| CMP-001..00n | Compiler：寄存器分配、常量池、upvalue 解析、跳转回填、尾调用、调试信息 | TODO |
-| VM-001..00n | VM：分派、帧、保护调用、错误展开、traceback、hook、协程挂起恢复 | TODO |
 | COR-001..00n | Coroutine 完整 API 与语义 | TODO |
 | GC-001..00n | GC：Root、写屏障、弱表、finalizer、增量/分代、collectgarbage | TODO |
 | LIB-001..00n | 标准库十模块（函数级矩阵） | TODO |
