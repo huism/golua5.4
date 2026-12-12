@@ -36,16 +36,16 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 
 ## Phase 2 — Parser / AST / 语义
 
-| ID | 描述 | 优先级 | 依赖 | 状态 |
-|---|---|---|---|---|
-| PAR-001 | AST 节点定义（全部语句/表达式）、位置、遍历、稳定序列化 | P0 | LEX-010 | TODO |
-| PAR-002 | 递归下降 Parser：块/语句/表达式、优先级与结合性全集 | P0 | PAR-001 | TODO |
-| PAR-003 | 函数定义/调用/方法调用、多重赋值、多返回、vararg、table 构造 | P0 | PAR-002 | TODO |
-| PAR-004 | goto/label 限制、`<const>`、`<close>`、return/break 位置限制 | P0 | PAR-002 | TODO |
-| PAR-005 | 数值 for / 泛型 for 解析 | P0 | PAR-002 | TODO |
-| PAR-006 | 语义分析：词法作用域、遮蔽、生命周期、左值/右值、常量与关闭变量限制 | P1 | PAR-002..005 | TODO |
-| PAR-007 | Parser Fuzz + 差分（非法输入拒绝与官方一致） | P1 | PAR-002..006 | TODO |
-| PAR-008 | Parser 覆盖率 ≥95% | P2 | PAR-001..007 | TODO |
+| ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
+|---|---|---|---|---|---|---|---|
+| PAR-001 | AST 节点定义（全部语句/表达式）、位置、遍历、稳定序列化 | P0 | LEX-010 | DONE | 节点集覆盖官方 lparser.c 全部语法（30 项语法探针 + 源码核对：per-name 属性、localfunc 无属性、call 糖 desugar、`;` 无节点、链式赋值非法、return 末位）；Walk（前置序 + Inspector 剪枝）与 Dump（确定性单行 S-表达式）对部分构建树全覆盖（typed-nil 守卫）；无外部依赖 | ast_test.go：遍历序/剪枝/nil 容忍/全节点 Dump golden；覆盖率 100%（2026-12-12 实测） | 11bc57c |
+| PAR-002 | 递归下降 Parser：块/语句/表达式、优先级与结合性全集 | P0 | PAR-001 | TODO | — | — | — |
+| PAR-003 | 函数定义/调用/方法调用、多重赋值、多返回、vararg、table 构造 | P0 | PAR-002 | TODO | — | — | — |
+| PAR-004 | goto/label 限制、`<const>`、`<close>`、return/break 位置限制 | P0 | PAR-002 | TODO | — | — | — |
+| PAR-005 | 数值 for / 泛型 for 解析 | P0 | PAR-002 | TODO | — | — | — |
+| PAR-006 | 语义分析：词法作用域、遮蔽、生命周期、左值/右值、常量与关闭变量限制 | P1 | PAR-002..005 | TODO | — | — | — |
+| PAR-007 | Parser Fuzz + 差分（非法输入拒绝与官方一致） | P1 | PAR-002..006 | TODO | — | — | — |
+| PAR-008 | Parser 覆盖率 ≥95% | P2 | PAR-001..007 | TODO | — | — | — |
 
 ## Phase 3+（占位，随开发展开）
 

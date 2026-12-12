@@ -10,6 +10,11 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 2 (in progress): AST node set (`internal/ast`) covering the full
+  Lua 5.4 grammar — every statement and expression kind verified against
+  the official parser and reference probes, source positions, pre-order
+  `Walk` with inspector pruning, and deterministic single-line S-expression
+  `Dump` for golden testing (100% statement coverage).
 - Phase 1: Lua 5.4.9 lexer (`internal/lexer`) and token set (`internal/token`)
   — full token vocabulary, position tracking with official line-break rules,
   names/keywords, numerals (decimal/hex integers, floats, hex floats with

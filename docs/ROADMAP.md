@@ -7,9 +7,9 @@
 
 | Phase | 工作内容 | 验收标准 | 状态 |
 |---|---|---|---|
-| 0 | 环境、Git、Go module、目录、许可证、上游核验、测试设施、CI、CLAUDE.md、路线、架构 ADR | 构建通过、基础测试、文档齐全、初始提交 | **IN_PROGRESS** |
-| 1 | Lexer（全部 token、数字、字符串、长字符串、注释、错误、位置） | 单元测试、边界测试、差分测试、Fuzz | TODO |
-| 2 | Parser / AST / 语义分析 | 合法解析、非法拒绝、作用域/goto/const/close 限制正确 | TODO |
+| 0 | 环境、Git、Go module、目录、许可证、上游核验、测试设施、CI、CLAUDE.md、路线、架构 ADR | 构建通过、基础测试、文档齐全、初始提交 | **DONE**（2026-12-12，073fd45） |
+| 1 | Lexer（全部 token、数字、字符串、长字符串、注释、错误、位置） | 单元测试、边界测试、差分测试、Fuzz | **DONE**（2026-12-12，3100f1c/6e27f5d/0f443f6；LEX-001..011） |
+| 2 | Parser / AST / 语义分析 | 合法解析、非法拒绝、作用域/goto/const/close 限制正确 | **IN_PROGRESS**（PAR-001 AST 完成 11bc57c；PAR-002 Parser 进行中） |
 | 3 | Value / Table / Runtime 基础 | 类型与数值语义差分、Table 差分 | TODO |
 | 4 | Compiler / 基础 VM | 逐指令测试、基础程序端到端 | TODO |
 | 5 | 完整核心语言 | Closure、Upvalue、Vararg、多返回、元方法、尾调用、goto、错误、关闭变量 | TODO |
