@@ -1,0 +1,232 @@
+// Package parser turns a token stream into the Lua 5.4 abstract syntax
+// tree defined in internal/ast.
+//
+// The parser mirrors the recursive-descent structure of official Lua
+// 5.4.9's parser (src/lparser.c): the same non-terminals (statement,
+// simpleexp, suffixedexp, primaryexp, constructor, subexpr, ...), the
+// same operator priority table (lparser.c 'priority'), the same error
+// messages and the same recursion-depth guard ("C stack overflow",
+// LUAI_MAXCCALLS = 200). Where official Lua interleaves code generation
+// into parsing, golua54 separates the stages: this package produces a
+// pure AST, and all compile-time analysis lives in internal/semantic
+// and internal/compiler.
+//
+// Error discipline: the first error is sticky. Every method checks
+// p.err on entry and returns immediately once an error is set, so a
+// failed sub-parse unwinds without cascading diagnostics — the same
+// observable behavior as official Lua's longjmp-based error handling.
+package parser
+
+import (
+	"fmt"
+
+	"golua54/internal/token"
+)
+
+// maxDepth is LUAI_MAXCCALLS (llimits.h): the parser recursion-depth
+// limit. Official Lua increments the interpreter C-call counter at three
+// recursion sites (subexpr, the restassign recursion, statement) and
+// raises "C stack overflow" when the counter reaches 200.
+const maxDepth = 200
+
+// TokenSource is the lexical interface consumed by a Parser.
+//
+// *lexer.Lexer satisfies it directly. Next returns the EOS token at the
+// end of the source (end of source is not an error); a lexical error is
+// reported as a non-nil error and stops parsing. Peek returns the token
+// that follows the one Next would return without consuming it, mirroring
+// official luaX_lookahead (used by constructor field disambiguation).
+type TokenSource interface {
+	Next() (token.Token, error)
+	Peek() (token.Token, error)
+}
+
+// funcState records what the parser needs to know about the function it
+// is currently inside. Official Lua tracks the same facts in FuncState
+// (lparser.c); the only parser-visible one here is 'is_vararg', which
+// gates '...' inside function bodies.
+type funcState struct {
+	varParam bool // official fs->f->is_vararg
+}
+
+// Parser is a recursive-descent parser for Lua 5.4.
+type Parser struct {
+	src TokenSource // token source (the lexer)
+	tok token.Token // current token (result of the last successful next)
+	err error       // first error; sticky
+
+	depth int         // parser recursion depth; Parse starts it at 1
+	funcs []funcState // function stack; funcs[0] is the main chunk
+}
+
+// setErr stores err unless an error is already set (first error wins,
+// mirroring official Lua's single longjmp per parse).
+func (p *Parser) setErr(err error) {
+	if p.err == nil {
+		p.err = err
+	}
+}
+
+// next advances to the next token (official luaX_next). A lexical error
+// is stored sticky; p.tok keeps its previous value in that case, but
+// every entry point checks p.err first, so the stale token is never read.
+func (p *Parser) next() {
+	if p.err != nil {
+		return
+	}
+	tok, err := p.src.Next()
+	if err != nil {
+		p.setErr(err)
+		return
+	}
+	p.tok = tok
+}
+
+// testNext skips the current token if it is k (official testnext).
+func (p *Parser) testNext(k token.Kind) bool {
+	if p.err != nil {
+		return false
+	}
+	if p.tok.Kind == k {
+		p.next()
+		return true
+	}
+	return false
+}
+
+// check raises "'k' expected" unless the current token is k (official
+// check + error_expected). The token name renders via token.TokenText,
+// mirroring luaX_token2str: quoted for operators/reserved words ('end'),
+// bare for <eof>/<name>/<number>/...
+func (p *Parser) check(k token.Kind) {
+	if p.err != nil {
+		return
+	}
+	if p.tok.Kind != k {
+		p.errorExpected(k)
+	}
+}
+
+// checkNext checks that the current token is k and skips it (official
+// checknext).
+func (p *Parser) checkNext(k token.Kind) {
+	if p.err != nil {
+		return
+	}
+	p.check(k)
+	p.next()
+}
+
+// lookahead returns the token after the current one without consuming it
+// (official luaX_lookahead). On error it returns the zero token.
+func (p *Parser) lookahead() token.Token {
+	if p.err != nil {
+		return token.Token{}
+	}
+	tok, err := p.src.Peek()
+	if err != nil {
+		p.setErr(err)
+		return token.Token{}
+	}
+	return tok
+}
+
+// syntaxError raises an error attached to the current token (official
+// luaX_syntaxerror: lexerror with ls->t.token, so the message gets a
+// "near X" suffix rendering the current token).
+func (p *Parser) syntaxError(msg string) {
+	if p.err != nil {
+		return
+	}
+	p.setErr(&Error{
+		Msg:  msg,
+		Near: p.tok.Near(),
+		Line: p.tok.Pos.Line,
+		Col:  p.tok.Pos.Col,
+	})
+}
+
+// semError raises an error with no "near" token (official luaK_semerror,
+// lcode.c: it clears ls->t.token first "to remove 'near <token>' from
+// final message"). Used for the semantic-error family that official Lua
+// raises from parser code: unknown attribute, multiple to-be-closed
+// variables, and (in internal/semantic) label/const/goto diagnostics.
+func (p *Parser) semError(msg string) {
+	if p.err != nil {
+		return
+	}
+	p.setErr(&Error{Msg: msg, Line: p.tok.Pos.Line, Col: p.tok.Pos.Col})
+}
+
+// errorExpected raises "'k' expected" (official error_expected).
+func (p *Parser) errorExpected(k token.Kind) {
+	p.syntaxError(token.TokenText(k) + " expected")
+}
+
+// checkCondition raises msg unless cond holds (official check_condition).
+func (p *Parser) checkCondition(cond bool, msg string) {
+	if p.err != nil {
+		return
+	}
+	if !cond {
+		p.syntaxError(msg)
+	}
+}
+
+// checkMatch skips the current token if it is 'what', otherwise raises
+// the official check_match error. When 'where' — the line the opening
+// token appeared on — differs from the current line, the message takes
+// the complex form: "'what' expected (to close 'who' at line N)".
+// The comparison uses the current token's line (official ls->linenumber).
+func (p *Parser) checkMatch(what, who token.Kind, where int) {
+	if p.err != nil {
+		return
+	}
+	if p.testNext(what) {
+		return
+	}
+	if where == p.tok.Pos.Line {
+		p.errorExpected(what)
+	} else {
+		p.syntaxError(fmt.Sprintf("%s expected (to close %s at line %d)",
+			token.TokenText(what), token.TokenText(who), where))
+	}
+}
+
+// enterLevel increments the parser recursion depth and raises
+// "C stack overflow" once the depth reaches maxDepth (official
+// enterlevel -> luaE_incCstack; LUAI_MAXCCALLS = 200). The official
+// message carries neither a line number nor a "near" token.
+//
+// Call sites match official lparser.c exactly: subexpr, the restassign
+// recursion, and statement. Sequential statements do NOT accumulate:
+// leaveLevel balances each enterLevel as the parser unwinds, so depth
+// grows only through nesting (verified: ';'×500 never overflows).
+func (p *Parser) enterLevel() {
+	p.depth++
+	if p.depth >= maxDepth {
+		p.setErr(&Error{Msg: "C stack overflow"})
+	}
+}
+
+// leaveLevel decrements the parser recursion depth (official leavelevel:
+// a bare decrement, no check).
+func (p *Parser) leaveLevel() {
+	p.depth--
+}
+
+// pushFunc pushes a function state onto the function stack.
+func (p *Parser) pushFunc(fs funcState) {
+	p.funcs = append(p.funcs, fs)
+}
+
+// popFunc pops the innermost function state.
+func (p *Parser) popFunc() {
+	p.funcs = p.funcs[:len(p.funcs)-1]
+}
+
+// curFunc returns the current function state. The main chunk occupies
+// funcs[0] and is always vararg, so this is never empty while parsing.
+func (p *Parser) curFunc() funcState {
+	return p.funcs[len(p.funcs)-1]
+}
