@@ -5,35 +5,36 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 2（Parser / AST / 语义）——Parser 语法完成，语义分析待启动
-Current Task: PAR-006（语义分析）准备中；PAR-007（Parser Fuzz + 差分）随后
-Last Completed Task: PAR-001（AST，11bc57c）、PAR-002/003/005（Parser 语法，
-               56d49ba/57177aa，证据见 docs/TASKS.md）；PAR-004 语法侧完成、
-               限制强制移交 PAR-006（IN_PROGRESS）
-Last Commit: 57177aa feat(parser): implement the Lua 5.4 grammar
-               （另有 56d49ba feat(parser) 核心、0b614ed feat(token) TokenText、
-               5a31b37 test(lexer) 数字固定；本快照的文档更新随下一次 docs 提交）
-Working Tree Status: 文档更新待提交（代码全部已提交）
-Files Changed: internal/parser/（parser.go、error.go、expr.go、stat.go +
-               3 个测试文件）、internal/ast/ast.go（Pos 约定文档）、
-               internal/token/（TokenText）、docs、CHANGELOG
+Current Phase: Phase 2（Parser / AST / 语义）——Parser 语法 + 语义分析完成
+Current Task: PAR-007（Parser Fuzz + 差分）待启动；PAR-008（覆盖率 ≥95%）随后
+Last Completed Task: PAR-006（语义分析接线，e7289fb 分析器 + 7244ad2 parser
+               驱动）、PAR-004（限制强制，经 PAR-006 落地）；此前 PAR-001
+               （AST，11bc57c）、PAR-002/003/005（Parser 语法，56d49ba/57177aa）
+Last Commit: 7244ad2 feat(parser): drive the semantic analyzer at official
+               check points (PAR-006)（另有 e7289fb feat(semantic) 分析器、
+               f9933a1 docs ADR-0011；本快照的文档更新随下一次 docs 提交）
+Working Tree Status: 文档更新待提交（代码与测试已全部提交于 7244ad2）
+Files Changed: internal/parser/（parser.go、expr.go、stat.go、
+               semantic_integration_test.go、grammar_test.go）、
+               internal/semantic/（semantic.go、semantic_test.go）、docs、CHANGELOG
 Tests Executed: go build ./...；go vet ./...；gofmt -l .（clean）；
-               go test -count=1 ./...；官方参考探针（luac -o /dev/null：
-               深度阈值 ~20 例、错误消息 ~50 例、MAXVARS/break/goto 限制）
-Actual Test Results: 全部通过（2026-12-12 实测）：
-               internal/parser 17 个顶层测试全绿（TestParseGoldens 129 表项、
-               TestParseErrors ~50 错误消息、TestDepthThresholds 18 例、
-               TestParseAccepts、TestLeftAssocUnlimited、TestBlockPos、
-               TestFuncBodyWhereLines 等）；go test -count=1 ./... 全绿；
-               build/vet/gofmt 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..008、TD-001..002；
-               新增 KI-006 深度基线、KI-007 构造器项数上限、KI-008 label 贪心跳过）
+               go test -count=1 ./...；go test -race（parser/semantic）；
+               go test -cover（parser 96.7%、semantic 94.2%）；官方参考探针
+               （luac -o /dev/null：const/close、dup-label、goto 可见性、
+               jumpscope、break、属性、MAXVARS near——逐例核实 Msg/Near/Line）
+Actual Test Results: 全部通过（2026-12-12 实测）：go test -count=1 ./... 全绿；
+               semantic_integration_test.go 全部子例通过（语义错误 Msg/Near/Line
+               对官方探针逐例一致 + 合法程序无误报）；semantic_test.go 22 子例
+               （含 MAXVARS near 线程化断言）；internal/parser 既有测试全绿；
+               build/vet/gofmt/race 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..009、TD-001..002；新增
+               KI-009 for 隐藏状态局部 MAXVARS 少计；KI-008 补充连续重复
+               label 行号差异）
 Blocking Issues: 无
-Next Action: PAR-006（语义分析：作用域/遮蔽/生命周期、check_readonly、
-               checkrepeated/undefgoto、repeat 条件作用域、MAXVARS=200；
-               官方消息已探针核实，见 docs/TASKS.md PAR-006 验收）→
-               PAR-007（Parser Fuzz + 差分，复用 /tmp/depth-probe 语料思路）→
-               PAR-008（覆盖率 ≥95%）
+Next Action: PAR-007（Parser Fuzz + 差分：非法输入拒绝与官方 luac 一致，
+               复用 /tmp/sem-probe、/tmp/semwire 语料思路，扩展
+               tests/differential）→ PAR-008（覆盖率 ≥95% 最终签核，当前
+               parser 96.7% 已达标）→ Phase 3（Compiler，按 ROADMAP）
 ```
 
 ## 环境事实（2026-12-12 实测）

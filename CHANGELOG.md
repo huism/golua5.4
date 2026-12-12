@@ -20,6 +20,19 @@ Project versioning is independent from the Lua language version targeted
   verified against the official 5.4.9 reference. 17 top-level tests: 129
   golden/error/accept table entries, depth-threshold table, left-associativity
   and flat-statement non-overflow checks (commits 56d49ba, 57177aa).
+- Phase 2 (in progress): compile-time semantic analysis (`internal/semantic`,
+  driven by the parser at the official check points per ADR-0011) — lexical
+  scope/local tracking with shadowing and lifetime, read-only `<const>`/`<close>`
+  assignment checks (including const upvalues across nested functions), the
+  MAXVARS=200 local limit (errorlimit message carrying the official "near"
+  token), label duplication / goto visibility / jump-into-local-scope checks,
+  `break` resolution across while/repeat/for loop blocks, and repeat-until
+  condition scoping. Error Msg/Near/Line match official Lua 5.4.9 exactly,
+  verified case-by-case against the reference; parser coverage 96.7%, semantic
+  94.2% (commits e7289fb, 7244ad2). Known deviations: for-loop hidden "(for
+  state)" locals are codegen internals not modeled (MAXVARS undercount at the
+  200-local boundary, KI-009); consecutive-label greedy-skip omitted (dup-label
+  line number, KI-008).
 - Phase 2 (in progress): AST node set (`internal/ast`) covering the full
   Lua 5.4 grammar — every statement and expression kind verified against
   the official parser and reference probes, source positions, pre-order
