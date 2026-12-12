@@ -1,0 +1,615 @@
+// Package table implements the Lua 5.4 table object (ADR-0003): an
+// array+hash hybrid with the official 5.4.9 behavioral contract, verified
+// against the reference implementation (ltable.c study + probes p26-p33).
+//
+// Layout (Go-ized, unobservable per ADR-0003 — behavior is the contract):
+//
+//   - The array part is a slice whose length is always a power of two (or
+//     zero); slot i holds integer key i+1 and holes are allowed. Array
+//     sizing mirrors the official computesizes: live integer keys are
+//     counted per power-of-two range (nums, maintained incrementally),
+//     and an integer key that does not fit the current array triggers the
+//     official optimal-size computation over all live keys plus itself.
+//     The official rehashes only when its hash part runs out of free
+//     nodes; recomputing on every non-fitting insertion yields the same
+//     sizes at O(64) per trigger instead of O(n), and the stale official
+//     arrays are never larger than the fresh optimum, so the layouts stay
+//     behaviorally equivalent (probe p33: powers-of-two keys keep the
+//     official array at 4 — the sizing must not run away).
+//   - The hash part keeps insertion-ordered live and dead entries in
+//     parallel slices plus a key->index map, giving O(1) Get/Set and O(1)
+//     Next() resumption. Dead entries (key retained, value nil) mirror the
+//     official luaH_finishset node retention, which is what makes
+//     deleting the current key during pairs() traversal legal.
+//   - Invariant: integer keys stored in the hash part are all greater
+//     than the array length (official luaH_getint relies on the same
+//     invariant).
+//
+// The package implements RAW operations only (no metamethod dispatch);
+// __index/__newindex/__len/__pairs belong to the runtime/VM layer
+// (luaV_finishget/luaV_finishset, Phase 4/5). Metatable storage lives
+// here. Weak-table modes and ephemerons are reserved (flags field) for
+// the GC layer (Phase 7, ADR-0003/ADR-0004).
+//
+// Documented deviations from the official implementation (see
+// docs/KNOWN_ISSUES.md):
+//
+//   - The array never shrinks (official luaH_resize shrinking is an
+//     allocation optimization with no observable effect).
+//   - Dead hash entries are purged when the array grows (the rehash
+//     equivalent). The official purges them when the hash part runs out
+//     of free nodes, which is layout- and history-dependent; next() with
+//     a deleted key is outside the manual's documented contract either
+//     way (KI-012).
+//   - "#" replicates the official getn state machine including its alimit
+//     border-hint cache, so border selection matches for identical
+//     histories; the remaining divergence is that the array never
+//     shrinks, so after histories where the official rehash shrinks it
+//     (mass deletion then a hash-full rehash) the two may return
+//     different valid borders (KI-013).
+//   - "table overflow" (official setnodevector at MAXHBITS) is unreachable
+//     here: Go maps grow until the runtime refuses, and resource caps are
+//     a SEC-phase concern (KI-014).
+package table
+
+import (
+	"math"
+	"math/bits"
+
+	"golua54/internal/value"
+)
+
+// maxArrayCap bounds the array part length. The official bound is
+// memory-driven (MAXASIZE via luaM_limitN); this cap keeps a single
+// pathological table from allocating unbounded Go memory before the SEC
+// phase introduces explicit resource limits. Reaching it requires ~2^24
+// densely packed integer keys (512 MB of slots), comparable to the
+// official memory-limited behavior.
+const maxArrayCap = int64(1) << 24
+
+// numsRanges is the number of power-of-two key ranges tracked in nums:
+// ranges 0..24 cover the array-eligible keys 1..2^24 (= maxArrayCap),
+// mirroring the official nums[MAXABITS+1] / countint bookkeeping.
+const numsRanges = 25
+
+// Error is a table-operation error carrying the official Lua message text.
+// The runtime layer turns these into protected-call errors with source
+// positions (the luaG_runerror sites), exactly as it does for
+// value.OpError.
+type Error struct {
+	Msg string
+}
+
+// Error implements the error interface.
+func (e *Error) Error() string { return e.Msg }
+
+// Table is a Lua table (ADR-0003). The zero value is not usable; create
+// tables with New. Tables are not safe for concurrent use (mirroring the
+// official single-threaded-per-state model).
+type Table struct {
+	// array holds integer keys 1..len(array); its length is always a
+	// power of two (or zero) and holes are allowed. It never shrinks.
+	array []value.Value
+
+	// Hash part: hkeys/hvals are parallel slices in insertion order;
+	// hvals[i].IsNil() marks a dead entry (key retained, value cleared —
+	// official node-retention semantics). hpos maps each key (live or
+	// dead) to its index for O(1) Next() resumption. Integer keys stored
+	// here are all > len(array) (invariant).
+	hkeys []key
+	hvals []value.Value
+	hpos  map[key]int // lazily created; nil while the hash part is empty
+
+	// nums[i] counts live integer keys k in (2^(i-1), 2^i] with
+	// 1 <= k <= maxArrayCap — the official countint/nums bookkeeping,
+	// maintained incrementally so computesizesOpt is O(len(nums)) instead
+	// of a full key scan. Keys outside [1, maxArrayCap] are never counted
+	// (official arrayindex excludes them) and live in the hash part only.
+	nums [numsRanges]int64
+
+	// alimit/alimitReal replicate the official array-size hint state
+	// (t->alimit + the BITRAS "not real size" flag): alimit is the real
+	// array size when alimitReal, otherwise a cached border hint below the
+	// real size. luaH_getn consults and updates it (ltable.c getn), and it
+	// selects which valid border "#" returns for tables with holes, so it
+	// is replicated for border fidelity (see Len and KI-013). Invariant:
+	// alimit <= len(array); realAsize() <= len(array) always.
+	alimit int64
+	// alimitReal mirrors isrealasize(t) (the BITRAS flag inverted).
+	alimitReal bool
+
+	// obj is the single value.Object wrapping this table, created lazily
+	// by Wrap. The ADR-0002 invariant (one object per Lua object) makes
+	// object pointers valid reference-key identity.
+	obj *value.Object
+
+	// mt is the metatable (storage only in Phase 3; dispatch lives in the
+	// runtime/VM layer).
+	mt *Table
+
+	// flags reserves the weak-key/weak-value/ephemeron mode bits for the
+	// GC layer (Phase 7, ADR-0003/ADR-0004). Always zero so far; no weak
+	// semantics are implemented yet.
+	flags uint8
+}
+
+// New returns an empty table.
+func New() *Table {
+	return &Table{alimitReal: true} // official: alimit=0 with the real-size flag set
+}
+
+// Wrap returns t as a table-kind value.Value. The first call allocates
+// t's single value.Object (Payload holds *Table); later calls reuse it,
+// preserving the reference identity that keyRef comparison relies on.
+func (t *Table) Wrap() value.Value {
+	if t.obj == nil {
+		t.obj = value.NewRefObject(value.KindTable, t)
+	}
+	return value.Ref(t.obj)
+}
+
+// Metatable returns the table's metatable, or nil.
+func (t *Table) Metatable() *Table { return t.mt }
+
+// SetMetatable sets the table's metatable (nil removes it). Phase 3 only
+// stores it; metamethod dispatch happens in the runtime/VM layer.
+func (t *Table) SetMetatable(mt *Table) { t.mt = mt }
+
+// Get returns t[key], mirroring the official luaH_get (raw, no __index):
+// a nil key and any absent key yield nil; integral float keys normalize
+// to integer keys (F2Ieq, including -0.0 -> 0); NaN keys never match;
+// string keys compare by content; reference keys by object identity.
+func (t *Table) Get(k value.Value) value.Value {
+	switch k.Kind() {
+	case value.KindNil:
+		return value.Nil()
+	case value.KindInt:
+		return t.getInt(k.Int())
+	case value.KindFloat:
+		f := k.Float()
+		if i, ok := value.FltToInt(f, value.F2Ieq); ok {
+			return t.getInt(i)
+		}
+		// Non-integral or out-of-range float: hash lookup with tag-exact
+		// matching. NaN falls out naturally: Go map equality rejects it
+		// and no NaN key can ever be stored (official numeq: NaN != NaN).
+		return t.getHash(key{t: keyFloat, f: f})
+	default:
+		nk, _ := normalizeKey(k)
+		return t.getHash(nk)
+	}
+}
+
+// getInt mirrors official luaH_getint for the raw path: integer keys in
+// [1, len(array)] read array slots; all others read the hash part. (The
+// official "Xmilia trick" is an internal alimit-cache optimization with
+// no behavioral content and is not replicated.)
+func (t *Table) getInt(i int64) value.Value {
+	if i >= 1 && i <= int64(len(t.array)) {
+		return t.array[i-1]
+	}
+	return t.getHash(key{t: keyInt, i: i})
+}
+
+// getHash looks up k in the hash part. Dead entries are present with nil
+// values and read as nil, matching the official dead-node behavior.
+func (t *Table) getHash(k key) value.Value {
+	if t.hpos != nil {
+		if pos, ok := t.hpos[k]; ok {
+			return t.hvals[pos]
+		}
+	}
+	return value.Nil()
+}
+
+// Set assigns t[key] = v, mirroring the official luaH_finishset /
+// luaH_newkey (raw, no __newindex):
+//
+//   - a nil key raises the official "table index is nil" error;
+//   - a NaN float key raises "table index is NaN" (checked before the
+//     nil-value rule, matching newkey's order — probe p26 family);
+//   - integral float keys (F2Ieq) normalize to integer keys;
+//   - assigning nil to an existing key clears the value but retains the
+//     key (official node retention: pairs() may delete the current key,
+//     and next(t, deletedKey) resumes from it until a purge);
+//   - assigning nil to an absent key is a no-op (official newkey returns
+//     without inserting nil values);
+//   - integer keys within the array part write array slots directly;
+//     others follow the growth policy or land in the hash part.
+func (t *Table) Set(k, v value.Value) error {
+	nk, ok := normalizeKey(k)
+	if !ok {
+		return &Error{Msg: "table index is nil"}
+	}
+	if nk.t == keyFloat && math.IsNaN(nk.f) {
+		return &Error{Msg: "table index is NaN"}
+	}
+	if nk.t == keyInt && nk.i >= 1 {
+		i := nk.i
+		if i <= int64(len(t.array)) {
+			if t.array[i-1].IsNil() && !v.IsNil() {
+				t.nums[ceilLog2(i)]++ // slot goes live
+			} else if !t.array[i-1].IsNil() && v.IsNil() {
+				t.nums[ceilLog2(i)]-- // slot goes dead
+			}
+			t.array[i-1] = v // covers both clear (v nil) and store
+			return nil
+		}
+		if i <= maxArrayCap && !v.IsNil() {
+			// Official rehash sizing: the optimal array size for all
+			// live integer keys plus this one. Growing only when the
+			// optimum exceeds the current length keeps sparse key sets
+			// (powers of two, huge keys) out of a runaway array (p33).
+			// The sizing runs only for keys NOT already present: the
+			// official newkey is reached only for absent keys (an existing
+			// key goes through luaH_finishset, which updates the node
+			// without any sizing), and re-running it for a present key
+			// would double-count the key in computesizesOpt (the key is
+			// already live in nums) and grow the array needlessly.
+			if _, present := t.hpos[key{t: keyInt, i: i}]; !present {
+				if opt := t.computesizesOpt(i); opt > int64(len(t.array)) {
+					t.growFor(opt)
+					if i <= int64(len(t.array)) {
+						// The slot is in the freshly grown region (i exceeded
+						// the old length), hence nil; the key goes live.
+						t.nums[ceilLog2(i)]++
+						t.array[i-1] = v
+						return nil
+					}
+				}
+			}
+		}
+		// Fall through to the hash part.
+	}
+	if v.IsNil() {
+		if pos, ok := t.hpos[nk]; ok {
+			if !t.hvals[pos].IsNil() {
+				t.hvals[pos] = value.Nil() // dead entry: key retained
+				if nk.t == keyInt && t.countsInt(nk.i) {
+					t.nums[ceilLog2(nk.i)]-- // live -> dead
+				}
+			}
+		}
+		return nil // absent key + nil value: nothing inserted
+	}
+	t.setHash(nk, v)
+	return nil
+}
+
+// countsInt reports whether integer key i participates in the nums
+// bookkeeping (official countint: only keys in [1, MAXASIZE] are array
+// candidates; here [1, maxArrayCap]).
+func (t *Table) countsInt(i int64) bool {
+	return i >= 1 && i <= maxArrayCap
+}
+
+// computesizesOpt mirrors the official computesizes loop (ltable.c): the
+// optimal array size given nums (live integer keys per power-of-two
+// range) plus the tentative extra key. It does not mutate nums; the
+// caller's insertion path owns the bookkeeping. The loop stops when the
+// candidate size twotoi satisfies pna <= twotoi/2 (fewer keys than half
+// the array would hold), exactly like the official.
+func (t *Table) computesizesOpt(extra int64) int64 {
+	r := ceilLog2(extra)
+	var pna int64
+	for _, c := range t.nums {
+		pna += c
+	}
+	pna++ // the extra key joins the live set (official: na += countint(ek))
+	var a, opt int64
+	for i := 0; i < len(t.nums); i++ {
+		twotoi := int64(1) << i
+		if pna <= twotoi/2 {
+			break
+		}
+		a += t.nums[i]
+		if i == r {
+			a++ // extra key counted in its range
+		}
+		if a > twotoi/2 {
+			opt = twotoi
+		}
+	}
+	return opt
+}
+
+// ceilLog2 returns the smallest n with 2^n >= x (official luaO_ceillog2
+// for x >= 1: the bit length of x-1).
+func ceilLog2(x int64) int {
+	return bits.Len64(uint64(x) - 1)
+}
+
+// growFor grows the array part to newLen (a power of two), moves every
+// live integer hash key <= newLen into its array slot, and purges dead
+// hash entries (the rehash equivalent; see the package doc and KI-012).
+// The hash invariant (integer hash keys > len(array)) holds afterwards:
+// keys <= newLen moved; survivors were > oldLen and any survivor <= newLen
+// would have moved, so survivors are > newLen. Liveness of every key is
+// unchanged, so nums needs no adjustment.
+func (t *Table) growFor(newLen int64) {
+	newArr := make([]value.Value, newLen)
+	copy(newArr, t.array)
+	var keys []key
+	var vals []value.Value
+	var pos map[key]int
+	if len(t.hkeys) > 0 {
+		pos = make(map[key]int, len(t.hkeys))
+		keys = make([]key, 0, len(t.hkeys))
+		vals = make([]value.Value, 0, len(t.hkeys))
+		for j, k := range t.hkeys {
+			v := t.hvals[j]
+			if v.IsNil() {
+				continue // purge dead entries (rehash equivalent)
+			}
+			if k.t == keyInt && k.i >= 1 && k.i <= newLen {
+				newArr[k.i-1] = v // move into the array part
+				continue
+			}
+			pos[k] = len(keys)
+			keys = append(keys, k)
+			vals = append(vals, v)
+		}
+	}
+	t.array = newArr
+	t.hkeys, t.hvals, t.hpos = keys, vals, pos
+	// Official luaH_resize ends with alimit = newasize and the real-size
+	// flag set (setlimittosize at rehash entry normalized any stale hint).
+	t.alimit = newLen
+	t.alimitReal = true
+}
+
+// setHash inserts or replaces k in the hash part. An existing dead entry
+// is revived in place (its traversal position is preserved, matching the
+// official in-place node update); a new key appends to the insertion
+// order. Live-integer-key bookkeeping (nums) is updated here for keys
+// that were not already counted by the Set insertion path.
+func (t *Table) setHash(k key, v value.Value) {
+	if t.hpos == nil {
+		t.hpos = make(map[key]int)
+	}
+	if pos, ok := t.hpos[k]; ok {
+		if t.hvals[pos].IsNil() && k.t == keyInt && t.countsInt(k.i) {
+			t.nums[ceilLog2(k.i)]++ // revive: dead -> live
+		}
+		t.hvals[pos] = v
+		return
+	}
+	if k.t == keyInt && t.countsInt(k.i) {
+		t.nums[ceilLog2(k.i)]++ // new live integer key
+	}
+	t.hpos[k] = len(t.hkeys)
+	t.hkeys = append(t.hkeys, k)
+	t.hvals = append(t.hvals, v)
+}
+
+// Next implements the official luaH_next/findindex traversal: it returns
+// the first live key/value pair strictly after k in traversal order —
+// array-part keys 1..len(array) in index order, then hash-part keys in
+// insertion order. A nil key starts from the beginning.
+//
+// Positional resume rules (verified by probes p27/p30/p31):
+//   - an integer key in [1, len(array)] resumes at the next array slot
+//     even when its own slot is empty (no presence check, no error);
+//   - any other key must exist in the hash part (dead entries count, so
+//     next(t, deletedKey) resumes from it), else Next reports the
+//     official "invalid key to 'next'" error;
+//   - float keys are never normalized here: next(t, 2.0) does not match
+//     integer key 2 (official findindex checks ttisinteger only).
+//
+// When no live entry follows, more is false. The stdlib layer builds
+// next()/pairs() on top of this primitive.
+func (t *Table) Next(k value.Value) (nk, nv value.Value, more bool, err error) {
+	arrayStart := -1 // >= 0: scan the array from this 0-based slot
+	hashStart := 0
+	switch k.Kind() {
+	case value.KindNil:
+		arrayStart = 0
+	case value.KindInt:
+		i := k.Int()
+		if i >= 1 && i <= int64(len(t.array)) {
+			arrayStart = int(i) // 0-based slot of key i+1: strictly after i
+		} else {
+			pos, ok := t.hpos[key{t: keyInt, i: i}]
+			if !ok {
+				return nk, nv, false, &Error{Msg: "invalid key to 'next'"}
+			}
+			hashStart = pos + 1
+		}
+	default:
+		// Float/bool/string/reference keys: hash part only, tag-exact,
+		// no normalization (mirrors findindex's getgeneric path).
+		var hk key
+		switch k.Kind() {
+		case value.KindFloat:
+			hk = key{t: keyFloat, f: k.Float()}
+		case value.KindBool:
+			hk = key{t: keyBool}
+			if k.Bool() {
+				hk.i = 1
+			}
+		case value.KindString:
+			hk = key{t: keyStr, s: k.Str()}
+		default:
+			hk = key{t: keyRef, o: k.Object()}
+		}
+		pos, ok := t.hpos[hk]
+		if !ok {
+			return nk, nv, false, &Error{Msg: "invalid key to 'next'"}
+		}
+		hashStart = pos + 1
+	}
+	if arrayStart >= 0 {
+		for i := arrayStart; i < len(t.array); i++ {
+			if v := t.array[i]; !v.IsNil() {
+				return value.Int(int64(i) + 1), v, true, nil
+			}
+		}
+		hashStart = 0
+	}
+	for i := hashStart; i < len(t.hkeys); i++ {
+		if v := t.hvals[i]; !v.IsNil() {
+			return t.hkeys[i].keyValue(), v, true, nil
+		}
+	}
+	return nk, nv, false, nil
+}
+
+// Len returns a border for the table's sequence part, replicating the
+// official luaH_getn state machine exactly (ltable.c; verified by probes
+// p28/p29/p34/p37 and the differential corpus):
+//
+//  1. If the hint key (alimit) slot is empty, a border exists before it:
+//     alimit-1 when the slot before is live (caching it as the new hint
+//     when the real size is a power of two), else a binary search over
+//     the array (official binsearch, hint-cached the same way).
+//  2. If the hint is not the real size and the hint slot holds a live
+//     value: when the slot after the hint is empty the hint is the border;
+//     otherwise the search extends over the real size (binsearch from the
+//     old hint, cached as the new one).
+//  3. Otherwise the array tail is live: if key alimit+1 is absent (or the
+//     hash part is empty) alimit is the border; else the search continues
+//     into the hash part (official hash_search: double until absent, then
+//     binary-search; a present MaxInt64 is its own border).
+//
+// The alimit/BITRAS hint state is part of the official behavior: it
+// selects WHICH valid border "#" returns for tables with holes (the
+// manual only requires n == 0 or (t[n] live and t[n+1] absent)). It is
+// replicated here so border selection matches the official reference for
+// identical operation histories. The remaining divergence (KI-013): this
+// implementation never shrinks the array, so after histories where the
+// official rehash shrinks it (mass deletion followed by a hash-full
+// rehash) the two may return different valid borders.
+func (t *Table) Len() int64 {
+	limit := t.alimit
+	if limit > 0 && t.array[limit-1].IsNil() {
+		// Case (1): a border precedes the hint slot.
+		if limit >= 2 && !t.array[limit-2].IsNil() {
+			// 'limit - 1' is a border; cache it as the new hint when the
+			// real size is a power of two (official ispow2realasize).
+			if t.ispow2realAsize() && !isPow2(limit-1) {
+				t.alimit = limit - 1
+				t.alimitReal = false
+			}
+			return limit - 1
+		}
+		// Search for a border in [0, limit].
+		boundary := int64(binsearch(t.array, 0, int(limit)))
+		if t.ispow2realAsize() && boundary > t.realAsize()/2 {
+			t.alimit = boundary
+			t.alimitReal = false
+		}
+		return boundary
+	}
+	// The hint is zero or its slot holds a live value.
+	if !t.limitequalsAsize() {
+		// Case (2): the hint is below the real size.
+		if t.array[limit].IsNil() {
+			return limit // the slot after the hint is empty: it is the border
+		}
+		limit = t.realAsize()
+		if t.array[limit-1].IsNil() {
+			// A border exists in the array after the old hint; it is a
+			// valid new limit (official caches it unconditionally here).
+			boundary := int64(binsearch(t.array, int(t.alimit), int(limit)))
+			t.alimit = boundary
+			return boundary
+		}
+		// Else the tail is live: fall through to case (3).
+	}
+	// Case (3): limit is the real size and its slot is live.
+	if t.getInt(limit + 1).IsNil() {
+		return limit // key limit+1 is absent (empty hash included)
+	}
+	return t.hashSearch(limit)
+}
+
+// realAsize mirrors the official luaH_realasize: alimit itself when
+// limitequalsAsize, else the smallest power of two >= alimit. It never
+// exceeds len(array) (alimit <= len(array) and len is a power of two).
+func (t *Table) realAsize() int64 {
+	if t.limitequalsAsize() {
+		return t.alimit
+	}
+	size := t.alimit
+	size |= size >> 1
+	size |= size >> 2
+	size |= size >> 4
+	size |= size >> 8
+	size |= size >> 16
+	size |= size >> 32
+	return size + 1
+}
+
+// limitequalsAsize mirrors the official macro: isrealasize(t) ||
+// ispow2(alimit). Note the official ispow2(0) is true (0 & -1 == 0).
+func (t *Table) limitequalsAsize() bool {
+	return t.alimitReal || isPow2(t.alimit)
+}
+
+// ispow2realAsize mirrors the official helper of the same name (the same
+// predicate as limitequalsAsize, under a name describing its getn use).
+func (t *Table) ispow2realAsize() bool {
+	return t.alimitReal || isPow2(t.alimit)
+}
+
+// isPow2 is the official ispow2 macro: x & (x-1) == 0 (true for 0).
+func isPow2(x int64) bool {
+	return x&(x-1) == 0
+}
+
+// binsearch mirrors the official ltable.c binsearch: arr is 0-based,
+// keys are 1-based (arr[m-1] is key m); it returns the largest known
+// present index in [i, j) whose successor is the first known absent one.
+func binsearch(arr []value.Value, i, j int) int {
+	for j-i > 1 {
+		m := (i + j) / 2
+		if arr[m-1].IsNil() {
+			j = m
+		} else {
+			i = m
+		}
+	}
+	return i
+}
+
+// hashSearch mirrors the official ltable.c hash_search. Precondition:
+// t[limit+1] is live (case 3 caller), which also makes t[limit] live
+// (or limit == 0, bumped to 1). It doubles j from limit until getInt(j)
+// is absent, then binary-searches between the last present and first
+// absent key. A present MaxInt64 is returned directly (the official
+// "weird case": the maximum integer is its own border).
+func (t *Table) hashSearch(limit int64) int64 {
+	// Unsigned arithmetic mirrors the official lua_Unsigned j/i/m: the
+	// binary search's (i+j)/2 must not overflow when i and j approach
+	// MaxInt64 (both <= MaxInt64, so the uint64 sum fits).
+	j := uint64(limit)
+	if j == 0 {
+		j++ // caller guarantees t[1] is live
+	}
+	const maxI = uint64(math.MaxInt64)
+	var i uint64
+	for {
+		i = j
+		if j <= maxI/2 {
+			j *= 2
+		} else {
+			j = maxI
+			if t.getInt(int64(j)).IsNil() {
+				break // j is now absent
+			}
+			return int64(j) // MaxInt64 present: it is the border
+		}
+		if t.getInt(int64(j)).IsNil() {
+			break
+		}
+	}
+	for j-i > 1 {
+		m := (i + j) / 2
+		if t.getInt(int64(m)).IsNil() {
+			j = m
+		} else {
+			i = m
+		}
+	}
+	return int64(i)
+}

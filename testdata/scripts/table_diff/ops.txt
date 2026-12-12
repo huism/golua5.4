@@ -1,0 +1,417 @@
+# Table operation-sequence corpus for TestTableDifferential.
+#
+# Grammar (one op per line, '#' starts a comment):
+#   NEW <name>            declare a table (local <name> = {})
+#   SET <name> <k> <v>    <name>[<k>] = <v>    (must not error; use PSET for error cases)
+#   PSET <name> <k> <v>   pcall-wrapped set: prints OK or ERR <message>
+#   GET <name> <k>        print(<name>[<k>])   (the value must not be a table)
+#   TYPE <name> <k>       print(type(<name>[<k>]))
+#   LEN <name>            print(#<name>)
+#   NEXT <name> <k>       pcall(next, <name>, <k>) -> END / ERR <msg> / "<k>\t<v>"
+#   PAIRS <name>          print(sorted tostring(k) keys joined by ",")
+#
+# Key/value tokens: number literals (decimal/hex, optional sign, fraction,
+# exponent), 'strings' and "strings" with the official escape set, nil,
+# true, false, nan (PSET keys only), or a declared table name (reference key).
+#
+# Determinism rules — the official hash iteration order is seed-randomized
+# per state, so the corpus only contains order-independent observations:
+#   - NEXT/PAIRS run only on tables without reference keys (addresses are
+#     not comparable across implementations);
+#   - NEXT resumes only where the result is order-independent: array-part
+#     keys, single-hash-key tables, dead-key resume, and error cases;
+#   - no nan values (platform-dependent rendering); no tabs/newlines inside
+#     strings (output parsing); NUL bytes are fine (raw byte comparison).
+#
+# The LEN/NEXT/# cases below carry probe-verified goldens (p26-p36 in the
+# development log): they double as differential guards for the sizing and
+# border algorithms (computesizes / binsearch / hash_search fidelity).
+
+# --- t1: array part, key normalization, positional resume, delete/revive
+NEW t1
+SET t1 1 "one"
+SET t1 2 "two"
+SET t1 3 "three"
+GET t1 1
+GET t1 2
+GET t1 3
+GET t1 0
+GET t1 4
+SET t1 1.0 "one-float"
+GET t1 1
+GET t1 1.0
+SET t1 2.0 "two-float"
+GET t1 2
+LEN t1
+NEXT t1 nil
+NEXT t1 1
+NEXT t1 2
+NEXT t1 3
+PAIRS t1
+SET t1 3 nil
+GET t1 3
+LEN t1
+NEXT t1 2
+NEXT t1 1
+PAIRS t1
+SET t1 3 "three-again"
+GET t1 3
+LEN t1
+PAIRS t1
+SET t1 -1 "neg"
+GET t1 -1
+LEN t1
+
+# --- t2: hash-part keys (string/bool/float), error discipline, deletes
+NEW t2
+SET t2 "alpha" 1
+SET t2 "beta" 2
+SET t2 true 3
+SET t2 false 4
+SET t2 1.5 "frac"
+GET t2 "alpha"
+GET t2 "beta"
+GET t2 true
+GET t2 false
+GET t2 1.5
+GET t2 1
+GET t2 "gamma"
+LEN t2
+PAIRS t2
+PSET t2 nil 5
+PSET t2 nan 6
+GET t2 nan
+SET t2 "alpha" nil
+GET t2 "alpha"
+PAIRS t2
+LEN t2
+SET t2 "alpha" "alpha2"
+GET t2 "alpha"
+PAIRS t2
+
+# --- t3: single-key table: deterministic NEXT resume (node retention)
+NEW t3
+SET t3 "solo" 1
+NEXT t3 "solo"
+NEXT t3 nil
+PAIRS t3
+SET t3 "solo" nil
+NEXT t3 "solo"
+GET t3 "solo"
+PAIRS t3
+SET t3 "solo" 2
+GET t3 "solo"
+NEXT t3 nil
+LEN t3
+
+# --- t4: array holes and # borders (probe goldens p28/p29)
+NEW t4
+SET t4 1 10
+SET t4 2 20
+SET t4 3 30
+SET t4 4 40
+SET t4 5 50
+LEN t4
+GET t4 5
+SET t4 4 nil
+LEN t4
+NEXT t4 3
+NEXT t4 4
+SET t4 4 44
+LEN t4
+SET t4 2 nil
+LEN t4
+NEXT t4 1
+PAIRS t4
+SET t4 2 22
+LEN t4
+PAIRS t4
+NEW t5
+SET t5 1 1
+SET t5 2 2
+SET t5 3 3
+SET t5 4 4
+SET t5 5 5
+SET t5 5 nil
+SET t5 3 nil
+SET t5 2 nil
+LEN t5
+NEXT t5 1
+PAIRS t5
+
+# --- t6/t7: reference keys (object identity)
+NEW t6
+NEW t7
+SET t6 t6 "self"
+GET t6 t6
+TYPE t6 t6
+TYPE t6 1
+TYPE t6 t7
+SET t6 t7 42
+GET t6 t7
+LEN t6
+NEXT t6 t1
+SET t7 t7 1
+NEXT t7 t7
+GET t7 t7
+NEXT t7 1
+
+# --- t8: bool/float/huge int keys; hex wraparound; PAIRS determinism
+NEW t8
+SET t8 true "T"
+SET t8 false "F"
+SET t8 2.5 "two-half"
+SET t8 100 "big"
+SET t8 9223372036854775807 "maxint"
+SET t8 0x8000000000000000 "wrapped-min"
+SET t8 1099511627776 "2pow40"
+SET t8 -9223372036854775808 "neg2pow63"
+SET t8 9223372036854775808 "2pow63-float"
+GET t8 true
+GET t8 false
+GET t8 2.5
+GET t8 100
+GET t8 9223372036854775807
+GET t8 0x8000000000000000
+GET t8 1099511627776
+GET t8 -9223372036854775808
+GET t8 9223372036854775808
+LEN t8
+PAIRS t8
+
+# --- t11: error discipline + empty table
+NEW t11
+PSET t11 nil "x"
+PSET t11 nan "y"
+GET t11 1
+GET t11 nan
+LEN t11
+PAIRS t11
+NEXT t11 nil
+NEXT t11 5
+NEXT t11 "x"
+PSET t11 0 "zero"
+GET t11 0
+LEN t11
+PAIRS t11
+
+# --- t12: string edge keys (empty, NUL, long)
+NEW t12
+SET t12 "" "empty"
+SET t12 "a\0b" "nul"
+SET t12 "ab" "plain"
+SET t12 "L60L60L60L60L60L60L60L60L60L60L60L60L60" "long"
+GET t12 ""
+GET t12 "a\0b"
+GET t12 "ab"
+GET t12 "a"
+PAIRS t12
+LEN t12
+
+# --- t13: float normalization and negative int keys
+NEW t13
+SET t13 2.0 "f2"
+GET t13 2
+GET t13 2.0
+SET t13 2 "i2"
+GET t13 2.0
+SET t13 -2.0 "fn2"
+GET t13 -2
+LEN t13
+NEXT t13 nil
+NEXT t13 2
+PAIRS t13
+
+# --- t17/t18/t19: tag-exactness of next() and single-key resume
+NEW t17
+SET t17 1.5 "solo-float"
+NEXT t17 1.5
+NEXT t17 nil
+GET t17 1.5
+LEN t17
+NEXT t17 2.0
+NEW t18
+SET t18 2 "i2"
+NEXT t18 2.0
+NEXT t18 2
+NEW t19
+SET t19 true "bt"
+NEXT t19 true
+NEXT t19 false
+NEXT t19 nil
+
+# --- t20: nil-value no-op, -0.0 and large/small float rendering
+NEW t20
+SET t20 "ghost" nil
+GET t20 "ghost"
+LEN t20
+NEXT t20 nil
+PAIRS t20
+SET t20 "negzero" -0.0
+GET t20 "negzero"
+SET t20 "big" 9223372036854775808
+GET t20 "big"
+SET t20 "small" 1e-7
+GET t20 "small"
+PAIRS t20
+
+# --- t21: powers-of-two sizing fidelity (probe p33: array stays small, # = 4)
+NEW t21
+SET t21 1 "p0"
+SET t21 2 "p1"
+SET t21 4 "p2"
+SET t21 8 "p3"
+SET t21 16 "p4"
+SET t21 32 "p5"
+SET t21 64 "p6"
+SET t21 128 "p7"
+SET t21 256 "p8"
+SET t21 512 "p9"
+SET t21 1024 "p10"
+SET t21 2048 "p11"
+SET t21 4096 "p12"
+SET t21 8192 "p13"
+SET t21 16384 "p14"
+SET t21 32768 "p15"
+SET t21 65536 "p16"
+SET t21 131072 "p17"
+SET t21 262144 "p18"
+SET t21 524288 "p19"
+SET t21 1048576 "p20"
+SET t21 2097152 "p21"
+SET t21 4194304 "p22"
+SET t21 8388608 "p23"
+SET t21 16777216 "p24"
+LEN t21
+GET t21 1
+GET t21 4
+GET t21 16777216
+NEXT t21 nil
+NEXT t21 2
+PAIRS t21
+
+# --- t22: delete-then-insert border (probe p34 golden: # = 4)
+NEW t22
+SET t22 1 1
+SET t22 2 2
+SET t22 3 3
+SET t22 4 4
+SET t22 5 5
+SET t22 6 6
+SET t22 7 7
+SET t22 8 8
+SET t22 5 nil
+SET t22 6 nil
+SET t22 7 nil
+SET t22 8 nil
+SET t22 9 9
+LEN t22
+GET t22 9
+NEXT t22 4
+PAIRS t22
+
+# --- t23: even keys + 100 (probe p31 golden: # = 0, all in hash)
+NEW t23
+SET t23 2 2
+SET t23 4 4
+SET t23 6 6
+SET t23 8 8
+SET t23 10 10
+SET t23 12 12
+SET t23 14 14
+SET t23 16 16
+SET t23 18 18
+SET t23 20 20
+SET t23 22 22
+SET t23 24 24
+SET t23 26 26
+SET t23 28 28
+SET t23 30 30
+SET t23 32 32
+SET t23 34 34
+SET t23 36 36
+SET t23 38 38
+SET t23 40 40
+SET t23 42 42
+SET t23 44 44
+SET t23 46 46
+SET t23 48 48
+SET t23 50 50
+SET t23 100 100
+LEN t23
+GET t23 2
+GET t23 50
+GET t23 100
+PAIRS t23
+
+# --- t24: mixed growth/interleaving (deterministic ops only)
+NEW t24
+SET t24 1 "a"
+SET t24 "s" "S"
+SET t24 2 "b"
+SET t24 3 "c"
+SET t24 100 "h"
+LEN t24
+NEXT t24 nil
+GET t24 "s"
+GET t24 100
+PAIRS t24
+SET t24 "s" nil
+PAIRS t24
+LEN t24
+SET t24 100 "h2"
+GET t24 100
+LEN t24
+PAIRS t24
+# --- t25-t28: getn hint-state machine deep paths (official luaH_getn
+# --- case (1)/(2) hint caching, realAsize rounding, ispow2 quirks).
+# --- Expected values traced from the official algorithm; the official
+# --- run confirms the replication (unit mirror: TestLenHintStateMachine).
+NEW t25
+SET t25 1 1
+SET t25 2 2
+SET t25 3 3
+SET t25 4 4
+SET t25 5 5
+LEN t25
+SET t25 6 6
+LEN t25
+SET t25 7 7
+LEN t25
+SET t25 8 8
+LEN t25
+SET t25 8 nil
+LEN t25
+SET t25 7 nil
+LEN t25
+LEN t25
+SET t25 4 nil
+LEN t25
+NEW t26
+SET t26 1 1
+SET t26 2 2
+SET t26 3 3
+SET t26 4 4
+SET t26 5 5
+SET t26 5 nil
+LEN t26
+LEN t26
+SET t26 3 nil
+LEN t26
+NEW t27
+SET t27 1 "a"
+SET t27 2 "b"
+LEN t27
+SET t27 2 nil
+LEN t27
+LEN t27
+SET t27 1 nil
+LEN t27
+NEW t28
+SET t28 1 "a"
+SET t28 2 "b"
+SET t28 3 "c"
+SET t28 4 "d"
+SET t28 4 nil
+LEN t28
+LEN t28
