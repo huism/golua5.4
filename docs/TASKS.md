@@ -47,11 +47,25 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 | PAR-007 | Parser Fuzz + 差分（非法输入拒绝与官方一致） | P1 | PAR-002..006 | DONE | `tests/fuzz/parser_fuzz_test.go`：FuzzParser，33 种子（合法程序、语法/语义错误、深嵌套、MAXVARS 边界）；不变量：不 panic、错误必为 *parser.Error/*lexer.Error 且消息非空、clean 必产出非 nil AST、确定性（重解析比对 kind/msg/near/line 或 ast.Dump）。`tests/differential/parser_diff_test.go`：TestParserDifferential，对 testdata/scripts/parser_diff/*.lua 逐一运行官方 `luac -o /dev/null`，比对首个错误 Msg/Near/Line；官方 clean 必须通过解析。参考构建缺失时诚实 SKIP。范围边界：parser 管线不做 codegen，官方 codegen 错误不入语料。15s fuzz：1,239,542 execs、538 interesting inputs、0 崩溃；28 语料用例对官方 5.4.9 全部 PASS（2026-12-12 实测） | FuzzParser（种子 + fuzz run）；TestParserDifferential 28/28 PASS | 175dfd5 |
 | PAR-008 | Parser 覆盖率 ≥95% | P2 | PAR-001..007 | DONE | 最终签核（2026-12-12，PAR-007 后复测）：internal/parser 96.7%、internal/ast 100%（Lexer/Parser ≥95% 达标）；internal/semantic 94.2%（≥90%，未覆盖为防御分支）。go test -coverprofile 实测 | go test -cover ./internal/parser/ ./internal/semantic/ + go tool cover -func | 175dfd5 |
 
+## Phase 3 — Value / Table（进行中）
+
+| ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
+|---|---|---|---|---|---|---|---|
+| VAL-001 | Value 表示与类型系统（ADR-0002）：显式 tagged struct（无 unsafe/NaN-boxing）、Kind/TypeName（官方类型名）、Object（字符串哈希缓存 0 哨兵、Payload）、构造器/谓词/访问器、ToString（nil/bool/number/string；引用 kind panic 留 runtime 格式化） | P0 | PRJ-006 | DONE | 单元 | value_test.go：TestKindAndTypeName、TestIsTrueFalse、TestRawEqual（25 例：false≠true、跨 variant 数字、NUL 字符串、表同一性、-0==0、NaN≠NaN）、TestToString、TestStringObjectHash、TestTypeNamesAndAccessors、引用 kind panic 守卫；hash.go（maphash 种子，哈希值 Lua 不可观测） | 48ecee9 |
+| VAL-002 | 数值转换与格式化：Str2Num（luaO_str2num：str2int 溢出检查 MAXBY10/MAXLASTD、hex 回绕 mod 2^64；str2float mode（".xXnN" strpbrk）；lua_strx2number MAXSIGDIG=30 + KI-005 指数饱和（与 lexer satExp 同策略，2^20 封顶保 32 位可移植）；ParseFloat ErrRange 接受 ±inf）、NumberToString（tostringbuff：%.14g + ".0" 规则、inf/nan/±0 符号渲染）、FltToInt（luaV_flttointeger + F2Imode）、intFitsFloat（l_intfitsf） | P0 | VAL-001 | DONE | 单元+差分 | number_test.go：TestStr2Num（~70 golden）、TestStr2NumNegativeZero（含饱和 ±0 符号）、TestNumberToStringFloats/Ints、TestFltToInt（20 例）、TestIntFitsFloat、TestValueToInt；差分 tonumber 语料 48 例；locale 偏差 KI-011、饱和策略 KI-005 | 48ecee9 |
+| VAL-003 | 算术原语：Add/Sub/Mul/Div/IDiv/Mod/Pow/Unm——op_arith 家族（int+int 回绕 intop，否则双 float）、Div 恒 float、luaV_idiv（n==0 → "attempt to divide by zero"、n==-1 → 0-m、floor 校正）、luaV_mod（n==0 → "attempt to perform 'n%0'"、n==-1 → 0、符号校正）、luai_nummod（glibc fmod -nan 域错误特判）、luai_numpow（y==2 → x*x；glibc NaN 符号归一：NaN 指数/负底非整指数/NaN 底非奇整指数 → -nan，KI-010）、Unm（int 回绕、float ±0 符号翻转）；非数字操作数 panic（内部不变量，Lua 级错误归 runtime） | P0 | VAL-001 | DONE | 单元+差分 | arith_test.go：TestArithIntWrap、TestArithMixedAndFloat、TestIDivModInt（floor/mod 符号表 + MinInt 例）、TestDivModByZero（OpError Kind+消息）、TestUnmSign、TestPowNaNAndInfinitySigns（30 例，probes p16-p24）；差分算术语料 | 48ecee9 |
+| VAL-004 | 位运算与移位：Band/Bor/Bxor/Bnot/Shl/Shr——luaV_shiftl（y<0 逻辑右移（unsigned intop 语义）、y≥64/y≤-64 → 0）、Shr 经 shiftl(x, 0-y)（0-MinInt 回绕）、toBitInt F2Ieq 强制（非整 float → "number has no integer representation"） | P0 | VAL-001 | DONE | 单元+差分 | bitwise_test.go：TestBitwiseOps（run 闭包 + errors.As + Kind 检查）、TestShifts（逻辑右移 golden：-1>>1→MaxInt64、-1>>63→1、minint>>1→2^62、-1>>-64→0 等）；差分位运算语料 | 48ecee9 |
+| VAL-005 | 比较与 Raw Equality：Equal（luaV_equalobj：false≠true（不同 variant tag）、跨 variant 数字 F2Ieq、NaN≠NaN、字符串内容、引用指针）、Less/LessEqual（LTnum/LEnum 精确 int-float 规则：l_intfitsf 快路径、ceil/floor 回退、越界符号规则 f>0/f<0、NaN 全 false）、OpNoOrder 消息（luaG_ordererror 双形式：同类 "attempt to compare two %s values"、异类 "attempt to compare %s with %s"） | P0 | VAL-001 | DONE | 单元+差分 | compare_test.go：TestCompareNumbers（28 例：2^53 边界、±2^63、±Inf vs int、NaN 全 false）、TestCompareStrings（字节序含 NUL）、TestCompareOrderError（双形式）、TestCompareFloatIntPrecision（可表示浮点边界）；差分比较语料 | 48ecee9 |
+| VAL-006 | 官方 5.4.9 差分（值语义）：tests/differential/value_diff_test.go（refLua + GOLUA54_REF_LUA 覆盖、参考缺失诚实 SKIP）+ testdata/scripts/value_diff/exprs.txt；严格 test-local 求值器（官方优先级表、'!' 错误例、越界输入大声报错） | P1 | VAL-001..005 | DONE | 差分 | TestValueDifferential：212 行语料（197 表达式 + 15 错误例）全 PASS（2026-12-12 实测）；差分发现并修复 2 个保真缺陷：luaG_ordererror 同类消息形式（ldebug.c:812-819）、glibc pow NaN 符号位（probes p16-p24）；另核实 >/>= 操作数交换的错误消息顺序（p19/p20） | 48ecee9 |
+| VAL-007 | Value 覆盖率 ≥90% | P2 | VAL-001..006 | DONE | coverage 报告 | internal/value 96.4%（2026-12-12 实测，go test -coverprofile + go tool cover -func；Value/Table/GC 目标 ≥90% 达标） | — |
+
 ## Phase 3+（占位，随开发展开）
+
+VAL 任务已登记于上方 «Phase 3 — Value / Table» 节；TBL 属 Phase 3（下一个），
+随启动展开为具体任务行。
 
 | ID | 描述 | 状态 |
 |---|---|---|
-| VAL-001..00n | Value 类型系统：int64/float64 区分、溢出回绕、混合运算、比较、Raw Equality、边界差分 | TODO |
 | TBL-001..00n | Table：array/hash、扩容、稀疏、键归一、next/pairs/ipairs、长度、metatable、弱表、Ephemeron | TODO |
 | CMP-001..00n | Compiler：寄存器分配、常量池、upvalue 解析、跳转回填、尾调用、调试信息 | TODO |
 | VM-001..00n | VM：分派、帧、保护调用、错误展开、traceback、hook、协程挂起恢复 | TODO |

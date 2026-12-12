@@ -10,7 +10,7 @@
 | 0 | 环境、Git、Go module、目录、许可证、上游核验、测试设施、CI、CLAUDE.md、路线、架构 ADR | 构建通过、基础测试、文档齐全、初始提交 | **DONE**（2026-12-12，073fd45） |
 | 1 | Lexer（全部 token、数字、字符串、长字符串、注释、错误、位置） | 单元测试、边界测试、差分测试、Fuzz | **DONE**（2026-12-12，3100f1c/6e27f5d/0f443f6；LEX-001..011） |
 | 2 | Parser / AST / 语义分析 | 合法解析、非法拒绝、作用域/goto/const/close 限制正确 | **DONE**（2026-12-12；PAR-001 AST 11bc57c、PAR-002/003/005 语法 56d49ba/57177aa、PAR-004/006 语义 e7289fb/7244ad2、PAR-007 fuzz/差分 175dfd5、PAR-008 覆盖率签核；parser 96.7%、semantic 94.2%、差分 28/28） |
-| 3 | Value / Table / Runtime 基础 | 类型与数值语义差分、Table 差分 | TODO |
+| 3 | Value / Table / Runtime 基础 | 类型与数值语义差分、Table 差分 | **IN_PROGRESS**（2026-12-12，Value 层完成：VAL-001..007，internal/value 96.4%、差分 212 例全 PASS，48ecee9；Table 下一个） |
 | 4 | Compiler / 基础 VM | 逐指令测试、基础程序端到端 | TODO |
 | 5 | 完整核心语言 | Closure、Upvalue、Vararg、多返回、元方法、尾调用、goto、错误、关闭变量 | TODO |
 | 6 | Coroutine | yield/resume/close、嵌套、错误、Root | TODO |

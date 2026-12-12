@@ -10,6 +10,19 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 3: Lua 5.4 value representation (`internal/value`, ADR-0002) —
+  explicit tagged Value struct (no unsafe, no NaN-boxing; TD-001), Object
+  with cached string hash, and the primitive operation set verified against
+  the official 5.4.9 reference (probes p1-p25): op_arith family with
+  two's-complement integer wrap and luaV_idiv/luaV_mod special cases,
+  logical right shifts via unsigned intop, luaV_equalobj raw equality
+  (false ~= true, cross-variant numbers) and exact int-float comparison
+  precision rules, luaO_str2num (hex wrap, KI-005 exponent saturation
+  shared with the lexer), tostringbuff %.14g rendering, glibc NaN-sign
+  normalization for pow/mod (KI-010), and both luaG_ordererror message
+  forms. TestValueDifferential compares a 212-line corpus (197
+  expressions + 15 error cases) against official Lua 5.4.9 with a strict
+  test-local evaluator; all PASS. Coverage 96.4% (commit 48ecee9).
 - Phase 2: recursive-descent Lua 5.4 parser (`internal/parser`)
   mirroring the official lparser.c structure — full statement and expression
   grammar with the official operator priority table (`^`/`..` right-associative),

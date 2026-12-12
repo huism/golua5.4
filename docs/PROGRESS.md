@@ -5,35 +5,33 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 2 DONE（Parser / AST / 语义全部 8 任务完成）→ 进入 Phase 3
-Current Task: Phase 3（Value / Table / Runtime 基础）待启动；v0.1 范围
+Current Phase: Phase 3 进行中 — Value 层完成（VAL-001..007，48ecee9）；Table 下一个
+Current Task: internal/table（ADR-0003 array+hash 混合）待启动；v0.1 范围
                （Phase 0–2）工程上已齐备（打 tag 须用户授权，未打）
-Last Completed Task: PAR-007（FuzzParser + TestParserDifferential，175dfd5）、
-               PAR-008（覆盖率签核：parser 96.7%、ast 100%、semantic 94.2%）；
-               此前 PAR-006/004（e7289fb/7244ad2）、PAR-001..005
-Last Commit: 175dfd5 test(parser): add fuzz target and differential harness
-               (PAR-007)（本快照的文档更新随下一次 docs 提交）
+Last Completed Task: VAL-001..007（internal/value：表示/转换/算术/位运算/比较 +
+               差分 212 例 + 覆盖率 96.4%，48ecee9）；此前 PAR-007/008（175dfd5）、
+               PAR-001..006（56d49ba/57177aa/e7289fb/7244ad2/11bc57c）
+Last Commit: 48ecee9 feat(value): implement the Lua 5.4 value representation
+               (ADR-0002)（本快照的文档更新随下一次 docs 提交）
 Working Tree Status: docs 更新待提交（代码与测试已全部提交）
-Files Changed: tests/fuzz/parser_fuzz_test.go、tests/differential/
-               parser_diff_test.go、testdata/scripts/parser_diff/（28 例）、
-               docs/TASKS.md、docs/ROADMAP.md、docs/PROGRESS.md、CHANGELOG.md
+Files Changed: docs/TASKS.md、docs/ROADMAP.md、docs/PROGRESS.md、CHANGELOG.md
 Tests Executed: go build ./...；go vet ./...；gofmt -l .（clean）；
-               go test -count=1 ./...（全绿）；go test -fuzz=FuzzParser
-               -fuzztime=15s（1,239,542 execs、538 interesting inputs、0 崩溃）；
-               TestParserDifferential 28/28 PASS（官方 luac 5.4.9 逐例比对
-               Msg/Near/Line）；go test -cover（parser 96.7%、semantic 94.2%）；
-               语法错误探针 14 例（luac -o /dev/null，逐例核实消息）
+               go test -count=1 ./...（全绿）；go test -race
+               ./internal/value/ ./tests/differential/（全绿）；
+               TestValueDifferential 212 例（197 表达式 + 15 错误例）全 PASS；
+               go test -cover（internal/value 96.4%）；官方探针 p16-p25
+               （pow NaN 符号、ordererror 双形式、比较操作数顺序、hex 指数饱和）
 Actual Test Results: 全部通过（2026-12-12 实测）：go test -count=1 ./... 全绿；
-               28 差分用例（9 语义错误 + MAXVARS near + 13 语法错误探针 +
-               6 合法程序）与官方 5.4.9 完全一致；FuzzParser 无崩溃且确定性；
-               build/vet/gofmt 通过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..009、TD-001..002；KI-008/KI-009
-               为 Phase 2 已登记偏差）
+               212 差分语料与官方 5.4.9 完全一致（含错误消息逐例）；
+               差分发现并修复 2 个保真缺陷（luaG_ordererror 同类消息形式、
+               glibc pow NaN 符号位）；build/vet/gofmt/race 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..011、TD-001..002；KI-010 pow
+               ulp/NaN 符号、KI-011 locale 为 Phase 3 登记；KI-005 扩展至 value）
 Blocking Issues: 无
-Next Action: Phase 3（Value / Table / Runtime 基础，按 ROADMAP：类型与数值
-               语义差分、Table 差分）。建议起点：internal/value（ADR-0002
-               tagged 结构，无 unsafe）+ internal/table（ADR-0003 array+hash
-               混合），先写数值/字符串语义单测与官方探针差分，再 Table。
+Next Action: internal/table（ADR-0003）：array+hash 混合、键归一（float→int
+               键、-0.0、NaN 键规则、字符串哈希缓存复用）、扩容/再哈希、
+               next/pairs/ipairs、长度、metatable、弱表、Ephemeron。流程照旧：
+               官方源码核对（ltable.c）+ 探针 → 测试 → 实现 → 差分。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -48,6 +46,14 @@ Next Action: Phase 3（Value / Table / Runtime 基础，按 ROADMAP：类型与�
 
 ## 最近完成
 
+- Phase 3 Value 层（VAL-001..007，48ecee9）：internal/value——显式 tagged
+  Value（ADR-0002，无 unsafe/NaN-boxing）、Object（字符串哈希缓存、Payload）、
+  算术原语（op_arith 回绕、luaV_idiv/mod 特例、glibc -nan 渲染、pow NaN
+  符号归一）、位运算（逻辑右移 unsigned intop）、比较（luaV_equalobj、
+  LTnum/LEnum 精确规则、luaG_ordererror 双形式）、数值转换（luaO_str2num、
+  tostringbuff %.14g、luaV_flttointeger、KI-005 指数饱和与 lexer 同策略）。
+  差分语料 212 行（197 表达式 + 15 错误例）对官方 5.4.9 全 PASS；覆盖率
+  96.4%。差分发现并修复：ordererror 同类消息形式、glibc pow NaN 符号位。
 - Phase 2 Parser 语法（PAR-002/003/005，PAR-004 语法侧）：
   internal/parser 递归下降 Parser，镜像官方 lparser.c 结构——全部语句
   （if/while/repeat/for/local/function/label/goto/break/return/表达式语句）、
@@ -71,6 +77,32 @@ Next Action: Phase 3（Value / Table / Runtime 基础，按 ROADMAP：类型与�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为 2026-12-12 实际执行）
+
+Phase 3（Value，VAL-001..007，48ecee9）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出。
+- `go test -count=1 ./...`：全部 ok（ast/lexer/parser/semantic/token/value/
+  differential/fuzz）。
+- `go test -race ./internal/value/ ./tests/differential/`：全绿。
+- `TestValueDifferential`：212 行语料（197 表达式 + 15 错误例）全 PASS——
+  官方 lua 5.4.9 print 输出与 golua54 value 原语 ToString 逐行比对；
+  错误例消息与 *value.OpError 逐例比对（含 "attempt to compare two nil
+  values"/"two boolean values" 同类形式、">"/">=" 操作数交换顺序 p19/p20）。
+  差分发现并修复 2 个保真缺陷：(1) luaG_ordererror 同类消息形式
+  （ldebug.c:812-819）；(2) glibc pow NaN 符号位（域错误/NaN 传播 → -nan，
+  NaN 底 × 奇整指数 → +nan；probes p16-p24 核实，KI-010）。
+- 覆盖率：internal/value 96.4%（Value/Table/GC 目标 ≥90% 达标；
+  go tool cover -func 实测）。
+- 官方探针（p1-p25）：整数回绕、floor div/mod 符号表、inf/NaN 渲染、
+  2^53 比较边界、逻辑右移、%.14g 格式化、48 例 tonumber 转换 golden、
+  hex 浮点指数饱和（KI-005 策略与 lexer 共享；p25 核实 ±inf/±0 符号保持）、
+  pow NaN 符号、ordererror 形式。
+- 源码核对（lvm.c/luaconf.h/lobject.c/lstrlib.c/ldebug.c）：op_arith 家族、
+  luaV_idiv/mod、luaV_shiftl（intop unsigned 右移）、luaV_equalobj、
+  LTnum/LEnum/LTintfloat 精度规则、tostringbuff、luaO_str2num/l_str2d/
+  l_str2dloc（L_MAXLENNUM 仅约束 locale 重试路径）、lua_strx2number
+  （MAXSIGDIG/e*=4）、luaG_ordererror/luaG_tointerror、string metatable
+  （字符串算术强制属 stdlib 层，非 VM 原语）。
 
 Phase 2（语义 + fuzz/差分，PAR-006..008）：
 
