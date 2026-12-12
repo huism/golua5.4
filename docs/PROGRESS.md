@@ -5,28 +5,35 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 1（Lexer）完成，进入 Phase 2（Parser / AST / 语义）
-Current Task: PAR-001（AST 节点定义）
-Last Completed Task: LEX-001..011（Phase 1 全部，证据见 docs/TASKS.md）
-Last Commit: 0f443f6 test(lexer): add fuzz target and official-reference
-               differential harness（另有 3100f1c feat(token)、
-               6e27f5d feat(lexer)；本快照的文档更新随下一次 docs 提交）
-Working Tree Status: clean（代码提交后；文档更新另行提交）
-Files Changed: internal/token/（2 文件）、internal/lexer/（8 文件）、
-               tests/fuzz/、tests/differential/、testdata/lexer/（15 种子）、
-               testdata/scripts/lexer_diff/（26 用例）、docs、CHANGELOG
+Current Phase: Phase 2（Parser / AST / 语义）——Parser 语法完成，语义分析待启动
+Current Task: PAR-006（语义分析）准备中；PAR-007（Parser Fuzz + 差分）随后
+Last Completed Task: PAR-001（AST，11bc57c）、PAR-002/003/005（Parser 语法，
+               56d49ba/57177aa，证据见 docs/TASKS.md）；PAR-004 语法侧完成、
+               限制强制移交 PAR-006（IN_PROGRESS）
+Last Commit: 57177aa feat(parser): implement the Lua 5.4 grammar
+               （另有 56d49ba feat(parser) 核心、0b614ed feat(token) TokenText、
+               5a31b37 test(lexer) 数字固定；本快照的文档更新随下一次 docs 提交）
+Working Tree Status: 文档更新待提交（代码全部已提交）
+Files Changed: internal/parser/（parser.go、error.go、expr.go、stat.go +
+               3 个测试文件）、internal/ast/ast.go（Pos 约定文档）、
+               internal/token/（TokenText）、docs、CHANGELOG
 Tests Executed: go build ./...；go vet ./...；gofmt -l .（clean）；
-               go test -count=1 ./...；go test -fuzz=FuzzLexer
-               -fuzztime=20s ./tests/fuzz/；go test -coverprofile
-               ./internal/lexer/ 与 ./internal/token/
+               go test -count=1 ./...；官方参考探针（luac -o /dev/null：
+               深度阈值 ~20 例、错误消息 ~50 例、MAXVARS/break/goto 限制）
 Actual Test Results: 全部通过（2026-12-12 实测）：
-               internal/lexer、internal/token、tests/differential（26 用例，
-               参考实现存在）、tests/fuzz 均 ok；FuzzLexer 20s：
-               2,428,708 execs、416 interesting inputs、0 崩溃；
-               覆盖率 internal/lexer 98.6%、internal/token 100%（目标 ≥95% 达成）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..005、TD-001..002）
+               internal/parser 17 个顶层测试全绿（TestParseGoldens 129 表项、
+               TestParseErrors ~50 错误消息、TestDepthThresholds 18 例、
+               TestParseAccepts、TestLeftAssocUnlimited、TestBlockPos、
+               TestFuncBodyWhereLines 等）；go test -count=1 ./... 全绿；
+               build/vet/gofmt 通过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..008、TD-001..002；
+               新增 KI-006 深度基线、KI-007 构造器项数上限、KI-008 label 贪心跳过）
 Blocking Issues: 无
-Next Action: PAR-001 → PAR-008（Phase 2 Parser 全链路；PAR-001 依赖 LEX-010 已满足）
+Next Action: PAR-006（语义分析：作用域/遮蔽/生命周期、check_readonly、
+               checkrepeated/undefgoto、repeat 条件作用域、MAXVARS=200；
+               官方消息已探针核实，见 docs/TASKS.md PAR-006 验收）→
+               PAR-007（Parser Fuzz + 差分，复用 /tmp/depth-probe 语料思路）→
+               PAR-008（覆盖率 ≥95%）
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -41,6 +48,15 @@ Next Action: PAR-001 → PAR-008（Phase 2 Parser 全链路；PAR-001 依赖 LEX
 
 ## 最近完成
 
+- Phase 2 Parser 语法（PAR-002/003/005，PAR-004 语法侧）：
+  internal/parser 递归下降 Parser，镜像官方 lparser.c 结构——全部语句
+  （if/while/repeat/for/local/function/label/goto/break/return/表达式语句）、
+  表达式（官方优先级表、`^`/`..` 右结合、后缀链、构造器、函数表达式、
+  vararg 门控）、官方错误纪律（sticky 首错、check_match 双形式、
+  semerror 无 near 家族）；三处递归深度站点保持官方结构，
+  "C stack overflow" 阈值与官方实测一致（KI-006 记录基线偏差）。
+  internal/ast 补 Pos 约定文档（算子节点记算子 token，其余记引入 token）。
+  提交：56d49ba（核心）、57177aa（语法 + 测试）。
 - Phase 1 全部任务（LEX-001..011）：internal/token（token 全集，100% 覆盖）、
   internal/lexer（Lua 5.4.9 词法分析器：位置跟踪、名称/关键字、数字
   （十进制/十六进制/浮点/十六进制浮点 + 指数饱和策略 KI-005）、字符串全转义、
@@ -55,6 +71,28 @@ Next Action: PAR-001 → PAR-008（Phase 2 Parser 全链路；PAR-001 依赖 LEX
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为 2026-12-12 实际执行）
+
+Phase 2（Parser 语法）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出。
+- `go test -count=1 ./...`：internal/ast、internal/lexer、internal/parser、
+  internal/token、tests/differential、tests/fuzz 全部 ok。
+- internal/parser：17 个顶层测试全绿——TestParseGoldens（golden Dump，
+  含全语法构型）、TestParseErrors（~50 条官方错误消息逐例固定：
+  Msg/Near/Line 精确匹配）、TestParseAccepts、TestDepthThresholds
+  （18 例深度阈值：do/not/括号/多目标/concat/嵌套表/嵌套函数/纯函数）、
+  TestLeftAssocUnlimited（5000 项 `+` 链、`;`×500、300 条顺序 local）、
+  TestBlockPos、TestFuncBodyWhereLines、TestParseBoolLiterals。
+- 官方参考探针（luac -o /dev/null，~/code/lua-ref/ 已构建）：
+  深度阈值（do^199 错 / do^198 过、not^197 错 / not^196 过、
+  198 逗号目标、198 项 concat 链、199 层嵌套函数、`function f()^199 end^199`）、
+  错误消息语料（~50 例）、限制消息（"too many local variables (limit is 200)
+  in main function near <eof>"、"break outside loop at line 1"、
+  "no visible label 'nolabel' for <goto> at line 1"）。
+- 源码核对（lparser.c/llex.c/lcode.c/lstate.c/llimits.h）：subexpr 优先级表、
+  restassign 递归、statement enterlevel、check_match 复杂形式、
+  luaK_semerror 清 token、funcargs check_match 位置、parlist/body/constructor、
+  MAXVARS=200、errorlimit 消息格式、labelstat 贪心跳过、undefgoto。
 
 Phase 1（Lexer）：
 

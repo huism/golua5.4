@@ -39,11 +39,11 @@ VAL、TBL、CMP、VM、FUN、COR、GC、LIB、BC、API、CLI、SEC、TEST、DOC�
 | ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
 |---|---|---|---|---|---|---|---|
 | PAR-001 | AST 节点定义（全部语句/表达式）、位置、遍历、稳定序列化 | P0 | LEX-010 | DONE | 节点集覆盖官方 lparser.c 全部语法（30 项语法探针 + 源码核对：per-name 属性、localfunc 无属性、call 糖 desugar、`;` 无节点、链式赋值非法、return 末位）；Walk（前置序 + Inspector 剪枝）与 Dump（确定性单行 S-表达式）对部分构建树全覆盖（typed-nil 守卫）；无外部依赖 | ast_test.go：遍历序/剪枝/nil 容忍/全节点 Dump golden；覆盖率 100%（2026-12-12 实测） | 11bc57c |
-| PAR-002 | 递归下降 Parser：块/语句/表达式、优先级与结合性全集 | P0 | PAR-001 | TODO | — | — | — |
-| PAR-003 | 函数定义/调用/方法调用、多重赋值、多返回、vararg、table 构造 | P0 | PAR-002 | TODO | — | — | — |
-| PAR-004 | goto/label 限制、`<const>`、`<close>`、return/break 位置限制 | P0 | PAR-002 | TODO | — | — | — |
-| PAR-005 | 数值 for / 泛型 for 解析 | P0 | PAR-002 | TODO | — | — | — |
-| PAR-006 | 语义分析：词法作用域、遮蔽、生命周期、左值/右值、常量与关闭变量限制 | P1 | PAR-002..005 | TODO | — | — | — |
+| PAR-002 | 递归下降 Parser：块/语句/表达式、优先级与结合性全集 | P0 | PAR-001 | DONE | 语法全集（全部语句/表达式/构造器）；官方优先级表与结合性（`^`/`..` 右结合，左结合链无限深）；错误消息与官方对齐（sticky 首错、check_match 简单/复杂双形式、semerror 无 near 家族）；递归深度三站点（subexpr/restassign/statement）保持官方结构，"C stack overflow" 阈值与官方实测一致（do^199、not^197、198 逗号目标、198 项 concat 链、199 层嵌套函数等，TestDepthThresholds 18 例） | grammar_test.go：129 条 golden/error/accept 表项 + 深度阈值表 + 左结合/平坦语句非溢出检查 + Block Pos 与 check_match 行形式；parser_test.go 核心原语；17 个顶层测试全部通过（2026-12-12 实测，go test -count=1 ./... 全绿） | 56d49ba, 57177aa |
+| PAR-003 | 函数定义/调用/方法调用、多重赋值、多返回、vararg、table 构造 | P0 | PAR-002 | DONE | funcstat/localfunc/匿名函数（含 `a.b.c:m()` 形状，self 参数留编译期）；调用三形式（括号/字符串/表糖 desugar 为单参数）；方法调用；多重赋值（restassign 递归保持官方深度站点）；多返回值；vararg 门控（`...` 仅 vararg 函数内，主块恒 vararg）；table 构造（位置/记录/`[exp]` 键、`,`/`;` 分隔、NAME 键 lookahead 消歧） | grammar_test.go golden 覆盖全部构型（含嵌套构造器、全字段混合构造、`f() = 1` 拒绝、`(a) = 2` 拒绝经 luaK_dischargevars 语义核实）；2026-12-12 实测通过 | 57177aa |
+| PAR-004 | goto/label 限制、`<const>`、`<close>`、return/break 位置限制 | P0 | PAR-002 | IN_PROGRESS | 语法侧已完成（57177aa）：return 末位由 statlist 强制（官方无显式消息，后续 token 以期望 token 错误浮现，实测一致）；goto/label/`<const>`/`<close>` 解析 + 单列表双 `<close>` 拒绝（官方 luaK_semerror 消息）。**限制强制属 PAR-006**（需块/作用域跟踪）：官方消息已探针核实——"break outside loop at line %d"、"no visible label '%s' for <goto> at line %d"（均 luaK_semerror，无 near，行号为当前 token 行）、"too many local variables (limit is 200) in %s"（luaX_syntaxerror，带 near；MAXVARS=200，lparser.c:35） | 解析形状由 grammar_test.go 覆盖；限制强制的测试随 PAR-006 | 57177aa（语法侧） |
+| PAR-005 | 数值 for / 泛型 for 解析 | P0 | PAR-002 | DONE | fornum（`=` exp `,` exp [`exp`]，缺 step 留 nil 由后续解析默认 1）；forlist（多控制变量、`in` explist）；`'=' or 'in' expected` 错误；`end` 匹配（check_match 行形式） | grammar_test.go：fornum 带/不带 step、forin 单/多变量、错误用例；2026-12-12 实测通过 | 57177aa |
+| PAR-006 | 语义分析：词法作用域、遮蔽、生命周期、左值/右值、常量与关闭变量限制 | P1 | PAR-002..005 | TODO | 作用域/遮蔽/生命周期；左值检查（check_readonly：`<const>` 赋值拒绝）；`<close>` 生命周期；label 重复（checkrepeated）/goto 可见性（undefgoto："break outside loop at line %d"、"no visible label '%s' for <goto> at line %d"，semerror 无 near）；repeat 条件作用域；MAXVARS=200（"too many local variables (limit is 200) in %s"，syntaxerror 带 near）；MAXUPVAL（"too many upvalues"，编译期）；上述消息均已对官方 5.4.9 探针核实（2026-12-12） | 待实现 | — |
 | PAR-007 | Parser Fuzz + 差分（非法输入拒绝与官方一致） | P1 | PAR-002..006 | TODO | — | — | — |
 | PAR-008 | Parser 覆盖率 ≥95% | P2 | PAR-001..007 | TODO | — | — | — |
 

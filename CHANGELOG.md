@@ -10,6 +10,16 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 2 (in progress): recursive-descent Lua 5.4 parser (`internal/parser`)
+  mirroring the official lparser.c structure — full statement and expression
+  grammar with the official operator priority table (`^`/`..` right-associative),
+  official error discipline (sticky first error, check_match simple/complex
+  forms, semantic-family errors without "near"), and the official recursion-depth
+  guard ("C stack overflow", LUAI_MAXCCALLS = 200) at the same three sites
+  (subexpr, restassign, statement), keeping the observable depth thresholds
+  verified against the official 5.4.9 reference. 17 top-level tests: 129
+  golden/error/accept table entries, depth-threshold table, left-associativity
+  and flat-statement non-overflow checks (commits 56d49ba, 57177aa).
 - Phase 2 (in progress): AST node set (`internal/ast`) covering the full
   Lua 5.4 grammar — every statement and expression kind verified against
   the official parser and reference probes, source positions, pre-order
@@ -40,7 +50,12 @@ Project versioning is independent from the Lua language version targeted
 - "lexical element too long" buffer cap not implemented (unreachable in
   practice; KI-004). Hex-float exponent overflow handled with a documented
   saturating strategy matching the reference build's measured behavior
-  (KI-005).
+  (KI-005). Parser recursion depth starts at 1 (CLI parity; direct embedders
+  would officially start at 0 — one-level deviation at extreme nesting,
+  KI-006). Constructor item caps ("too many items in a constructor") not
+  implemented — unreachable in practice (KI-007). Official labelstat's greedy
+  skip of `;`/`::` no-op statements omitted — AST-observationally equivalent,
+  differs only in depth for 199+ consecutive labels (KI-008).
 
 - Phase 0: project skeleton, engineering rules (CLAUDE.md), ROADMAP, TASKS,
   PROGRESS, KNOWN_ISSUES, 10 architecture ADRs, MIT LICENSE, CI/benchmark/
