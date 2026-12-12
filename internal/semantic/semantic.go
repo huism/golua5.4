@@ -1,0 +1,402 @@
+// Package semantic performs the Lua 5.4 compile-time semantic analysis
+// that official lparser.c interleaves with parsing: lexical scopes and
+// local-variable tracking (shadowing/lifetime), read-only (const/close)
+// assignment checks, label and goto visibility, and the local-variable
+// count limit.
+//
+// Staging (ADR-0011): the Analyzer is DRIVEN BY the parser (internal/parser
+// imports this package), which calls it at the same points official Lua
+// performs the checks and passes the current token position. Error line
+// numbers therefore match official Lua exactly — the official messages
+// report the current token's line at check time (a position a standalone
+// AST walk cannot reconstruct; see ADR-0011).
+//
+// This package depends only on internal/ast (for the assignment-target
+// expression shape); it does not import token, lexer or parser.
+package semantic
+
+import (
+	"strconv"
+
+	"golua54/internal/ast"
+)
+
+// VarKind mirrors the official Vardesc kind (lparser.c VDKREG/VDKCONST/
+// RDKTOCLOSE/RDKCTC). KindCTC (compile-time constant) is a compiler
+// optimization and is never produced here.
+type VarKind int
+
+const (
+	// KindReg is a regular local/upvalue (VDKREG).
+	KindReg VarKind = iota
+	// KindConst is a <const> local (VDKCONST).
+	KindConst
+	// KindClose is a <close> local (RDKTOCLOSE).
+	KindClose
+)
+
+// Diagnostic is a semantic error. Near is empty for the official
+// luaK_semerror family (no "near <token>" suffix); Line/Col are the
+// position of the current token at check time, which the parser supplies.
+type Diagnostic struct {
+	Msg  string
+	Near string
+	Line int
+	Col  int
+}
+
+// Sink receives the first Diagnostic the Analyzer reports. The parser
+// supplies one that stores it as its sticky *parser.Error. A nil sink is
+// allowed (tests may inspect Err instead).
+type Sink func(Diagnostic)
+
+// Pos is a source position supplied by the parser (the current token when
+// a check fires). It mirrors ast.Pos.
+type Pos struct {
+	Line int
+	Col  int
+}
+
+// maxVars is the official MAXVARS (lparser.c:35): the local-variable limit
+// per function, enforced by new_localvar.
+const maxVars = 200
+
+// localVar is one active local/upvalue candidate.
+type localVar struct {
+	name string
+	kind VarKind
+}
+
+// blockCnt mirrors the official BlockCnt (lparser.c enterblock/leaveblock).
+type blockCnt struct {
+	isloop     bool // a loop block: 'break' resolves here on LeaveBlock
+	nactvar    int  // active-local count at block entry
+	firstlabel int  // label-list length at block entry (truncate point)
+	firstgoto  int  // pending-goto count at block entry
+}
+
+// labelDesc mirrors the official Labeldesc (name + defining line + the
+// nactvar used by the goto-scope check; bytecode patch fields are a
+// compiler concern).
+type labelDesc struct {
+	name    string
+	line    int
+	nactvar int
+}
+
+// gotoDesc mirrors the official pending-goto entry.
+type gotoDesc struct {
+	name    string
+	line    int
+	nactvar int
+}
+
+// funcState is the per-function analysis state (official FuncState minus
+// code generation). Functions own their locals, block stack and label/goto
+// tables; the tables do not survive PopFunc.
+type funcState struct {
+	line    int // definition line; 0 for the main chunk ("main function")
+	locals  []localVar
+	nactvar int
+	blocks  []blockCnt
+	labels  []labelDesc
+	gotos   []gotoDesc
+}
+
+// Analyzer performs semantic analysis, driven by the parser (ADR-0011).
+// The first Diagnostic is sticky: later checks are no-ops, mirroring
+// official Lua's single longjmp per compile.
+type Analyzer struct {
+	funcs []funcState
+	sink  Sink
+	diag  *Diagnostic // first reported Diagnostic (sticky)
+}
+
+// NewAnalyzer creates an Analyzer. sink receives the first Diagnostic and
+// may be nil (inspect Err instead).
+func NewAnalyzer(sink Sink) *Analyzer {
+	return &Analyzer{sink: sink}
+}
+
+// cur returns the current function state. The parser pushes the main chunk
+// before any other call, so this is never empty.
+func (a *Analyzer) cur() *funcState {
+	return &a.funcs[len(a.funcs)-1]
+}
+
+// Err returns the first reported Diagnostic, or nil.
+func (a *Analyzer) Err() *Diagnostic { return a.diag }
+
+// report records the first Diagnostic and notifies the sink.
+func (a *Analyzer) report(msg, near string, pos Pos) {
+	if a.diag != nil {
+		return
+	}
+	a.diag = &Diagnostic{Msg: msg, Near: near, Line: pos.Line, Col: pos.Col}
+	if a.sink != nil {
+		a.sink(*a.diag)
+	}
+}
+
+// PushFunc enters a new function state. line is the function's definition
+// line (official fs->f->linedefined); 0 means the main chunk, whose limit
+// messages say "main function" (official errorlimit).
+func (a *Analyzer) PushFunc(line int) {
+	a.funcs = append(a.funcs, funcState{line: line})
+}
+
+// PopFunc leaves the current function state (official close_func). The
+// parser calls LeaveBlock for the function's outermost block first (which
+// reports unresolved gotos); PopFunc then drops the state.
+func (a *Analyzer) PopFunc() {
+	a.funcs = a.funcs[:len(a.funcs)-1]
+}
+
+// EnterBlock pushes a block (official enterblock). isloop marks a loop
+// block, where 'break' resolves on LeaveBlock.
+func (a *Analyzer) EnterBlock(isloop bool) {
+	f := a.cur()
+	f.blocks = append(f.blocks, blockCnt{
+		isloop:     isloop,
+		nactvar:    f.nactvar,
+		firstlabel: len(f.labels),
+		firstgoto:  len(f.gotos),
+	})
+}
+
+// LeaveBlock pops the innermost block (official leaveblock):
+//   - block locals go out of scope (nactvar restored to block entry);
+//   - a loop block creates the "break" label, resolving pending breaks;
+//   - labels defined inside the block are dropped (truncated to the entry
+//     length);
+//   - the function's outermost block reports any still-pending goto
+//     (undefgoto). pos is the current token position (the official error
+//     line for undefgoto).
+func (a *Analyzer) LeaveBlock(pos Pos) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
+	bl := f.blocks[len(f.blocks)-1]
+	f.blocks = f.blocks[:len(f.blocks)-1]
+
+	f.nactvar = bl.nactvar // removevars
+
+	if bl.isloop {
+		// Resolve pending 'break's (official: createlabel("break", 0, 0)
+		// when bl->isloop). last=false: the break label's nactvar is the
+		// current count (= bl.nactvar after removevars), so a break never
+		// trips the goto-scope check. gotoStart = bl.firstgoto: only breaks
+		// added inside this loop block resolve here.
+		a.createLabel("break", 0, false, bl.firstgoto, pos)
+	}
+
+	// Drop block-local labels (official truncates dyd->label to
+	// bl->firstlabel).
+	f.labels = f.labels[:bl.firstlabel]
+
+	// The function's outermost block: a still-pending goto is unresolvable.
+	if len(f.blocks) == 0 && len(f.gotos) > 0 {
+		a.undefgoto(f.gotos[0], pos)
+	}
+}
+
+// DeclareLocal declares one local variable (official new_localvar). It
+// enforces MAXVARS (errorlimit: "too many local variables (limit is 200)
+// in %s") and registers the variable. pos is the position of the token
+// AFTER the name — the official check fires with that token current — so
+// the error line matches official Lua.
+func (a *Analyzer) DeclareLocal(name string, kind VarKind, pos Pos) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
+	if f.nactvar+1 > maxVars {
+		a.report(limitMsg("local variables", maxVars, f.line), "", pos)
+		return
+	}
+	f.locals = append(f.locals, localVar{name: name, kind: kind})
+	f.nactvar++
+}
+
+// limitMsg builds the official errorlimit message:
+// "too many %s (limit is %d) in %s", where %s is "main function" for the
+// main chunk or "function at line %d" otherwise.
+func limitMsg(what string, limit, line int) string {
+	where := "main function"
+	if line != 0 {
+		where = "function at line " + strconv.Itoa(line)
+	}
+	return "too many " + what + " (limit is " + strconv.Itoa(limit) + ") in " + where
+}
+
+// resolve finds a name in the active scope chain. It searches the current
+// function's locals innermost-out (official searchvar); if not found, it
+// walks enclosing functions (official singlevaraux), so a const/close
+// upvalue is still recognized as read-only. A name found in no function is
+// a global (not read-only).
+func (a *Analyzer) resolve(name string) (VarKind, bool) {
+	for i := len(a.funcs) - 1; i >= 0; i-- {
+		f := &a.funcs[i]
+		for j := f.nactvar - 1; j >= 0; j-- {
+			if f.locals[j].name == name {
+				return f.locals[j].kind, true
+			}
+		}
+	}
+	return KindReg, false
+}
+
+// CheckAssignTarget reports an assignment to a read-only (const/close)
+// variable (official check_readonly, called from restassign and funcstat).
+// Only a bare name can be read-only: an indexed/selected target (t.x = 1)
+// is official VINDEXED, which check_readonly never flags (the const protects
+// the variable, not the table contents — verified). pos is the current
+// token position at check time (the official error line).
+func (a *Analyzer) CheckAssignTarget(target ast.Expr, pos Pos) {
+	if a.diag != nil {
+		return
+	}
+	name, ok := targetName(target)
+	if !ok {
+		return // indexed/selector target: never read-only
+	}
+	kind, found := a.resolve(name)
+	if !found || kind == KindReg {
+		return // global or regular local: assignable
+	}
+	a.report("attempt to assign to const variable '"+name+"'", "", pos)
+}
+
+// targetName extracts the name of a bare-name assignment target.
+func targetName(e ast.Expr) (string, bool) {
+	if n, ok := e.(*ast.NameExpr); ok {
+		return n.Name, true
+	}
+	return "", false
+}
+
+// DefineLabel defines a label (official labelstat → checkrepeated +
+// createlabel). openLine is the line of the opening '::'; pos is the
+// current token AFTER the label (the official check fires there). last
+// reports whether the label is the block's last statement (block_follow),
+// which sets the label's nactvar to the block-entry count (official
+// createlabel 'last').
+func (a *Analyzer) DefineLabel(name string, openLine int, pos Pos, last bool) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
+	if lb := a.findLabel(f, name); lb != nil {
+		a.report("label '"+name+"' already defined on line "+
+			strconv.Itoa(lb.line), "", pos)
+		return
+	}
+	// gotoStart: only gotos pending since the current block was entered can
+	// resolve to this label (official solvegotos scans from bl->firstgoto —
+	// a label is not visible in enclosing blocks).
+	gotoStart := 0
+	if n := len(f.blocks); n > 0 {
+		gotoStart = f.blocks[n-1].firstgoto
+	}
+	a.createLabel(name, openLine, last, gotoStart, pos)
+}
+
+// findLabel returns the visible label descriptor with this name, or nil
+// (official findlabel: the current function's still-in-scope labels).
+func (a *Analyzer) findLabel(f *funcState, name string) *labelDesc {
+	for i := range f.labels {
+		if f.labels[i].name == name {
+			return &f.labels[i]
+		}
+	}
+	return nil
+}
+
+// createLabel adds a label and resolves pending gotos to it (official
+// createlabel + solvegotos). gotoStart bounds the resolution scan: only
+// gotos pending since index gotoStart (the current block's firstgoto) may
+// resolve to this label — a label is not visible in enclosing blocks
+// (verified: an outer goto to an inner label is "no visible label"). pos is
+// the current token position (used for a jumpscope error raised while
+// resolving).
+func (a *Analyzer) createLabel(name string, line int, last bool, gotoStart int, pos Pos) {
+	f := a.cur()
+	nactvar := f.nactvar
+	if last && len(f.blocks) > 0 {
+		nactvar = f.blocks[len(f.blocks)-1].nactvar
+	}
+	f.labels = append(f.labels, labelDesc{name: name, line: line, nactvar: nactvar})
+	// Resolve pending gotos with this name at or after gotoStart.
+	for i := gotoStart; i < len(f.gotos); i++ {
+		if f.gotos[i].name != name {
+			continue
+		}
+		if !a.solveGoto(i, pos) {
+			return // jumpscope error aborted the analysis
+		}
+		// solveGoto removed entry i; the next pending goto shifted into i,
+		// so do not advance.
+		i--
+	}
+}
+
+// solveGoto resolves pending goto i against the label just created
+// (official solvegoto). It reports true if the goto was resolved (and
+// removed), false if a jumpscope error aborted the analysis.
+func (a *Analyzer) solveGoto(i int, pos Pos) bool {
+	f := a.cur()
+	gt := f.gotos[i]
+	lb := f.labels[len(f.labels)-1] // the label createLabel just appended
+	if gt.nactvar < lb.nactvar {
+		// jumpscopeerror: "<goto %s> at line %d jumps into the scope of
+		// local '%s'"; the local sits at slot gt.nactvar.
+		varname := ""
+		if gt.nactvar >= 0 && gt.nactvar < len(f.locals) {
+			varname = f.locals[gt.nactvar].name
+		}
+		a.report("<goto "+gt.name+"> at line "+strconv.Itoa(gt.line)+
+			" jumps into the scope of local '"+varname+"'", "", pos)
+		return false
+	}
+	f.gotos = append(f.gotos[:i], f.gotos[i+1:]...) // resolved: remove
+	return true
+}
+
+// AddGoto registers a 'goto NAME' (official gotostat). If a visible label
+// with this name exists, the goto is a backward jump, resolved here without
+// error (official gotostat patches backward jumps directly and does not
+// scope-check them); otherwise it is pending, resolved when the label is
+// defined or reported at function end.
+func (a *Analyzer) AddGoto(name string, gotoLine int) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
+	if a.findLabel(f, name) != nil {
+		return // backward jump: resolved, no error
+	}
+	f.gotos = append(f.gotos, gotoDesc{name: name, line: gotoLine, nactvar: f.nactvar})
+}
+
+// AddBreak registers a 'break' (official breakstat). It is pending until an
+// enclosing loop's LeaveBlock creates the "break" label; if no loop encloses
+// it, the function's outermost LeaveBlock reports "break outside loop".
+func (a *Analyzer) AddBreak(gotoLine int) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
+	f.gotos = append(f.gotos, gotoDesc{name: "break", line: gotoLine, nactvar: f.nactvar})
+}
+
+// undefgoto reports an unresolvable goto/break (official undefgoto, from
+// leaveblock at the function's outermost block). pos is the current token
+// position (the official error line).
+func (a *Analyzer) undefgoto(gt gotoDesc, pos Pos) {
+	if gt.name == "break" {
+		a.report("break outside loop at line "+strconv.Itoa(gt.line), "", pos)
+		return
+	}
+	a.report("no visible label '"+gt.name+"' for <goto> at line "+strconv.Itoa(gt.line), "", pos)
+}
