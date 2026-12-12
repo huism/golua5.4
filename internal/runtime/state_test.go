@@ -278,12 +278,12 @@ func TestFrameChainPushPop(t *testing.T) {
 	L := NewState()
 	base := L.Ci()
 	f1 := &CallInfo{Func: 0, Top: 10}
-	L.pushFrame(f1)
+	L.PushFrame(f1)
 	if L.Ci() != f1 || f1.Prev != 0 {
 		t.Errorf("frame 1: ci=%v prev=%d, want f1/0", L.Ci(), f1.Prev)
 	}
 	f2 := &CallInfo{Func: 5, Top: 20}
-	L.pushFrame(f2)
+	L.PushFrame(f2)
 	if L.Ci() != f2 || f2.Prev != 1 {
 		t.Errorf("frame 2: ci=%v prev=%d, want f2/1", L.Ci(), f2.Prev)
 	}
@@ -291,7 +291,7 @@ func TestFrameChainPushPop(t *testing.T) {
 		t.Errorf("frame count = %d, want 3", got)
 	}
 	// Pop back to f1: the chain truncates, current returns to f1.
-	L.popFrameTo(f2.Prev)
+	L.PopFrameTo(f2.Prev)
 	if L.Ci() != f1 {
 		t.Error("after pop, current frame must be f1")
 	}
@@ -299,12 +299,12 @@ func TestFrameChainPushPop(t *testing.T) {
 		t.Errorf("frame count after pop = %d, want 2", got)
 	}
 	// Pop to base.
-	L.popFrameTo(base.Prev)
+	L.PopFrameTo(base.Prev)
 	if L.Ci() != base || L.FrameCount() != 1 {
 		t.Errorf("after pop-to-base: ci=%v count=%d, want base/1", L.Ci(), L.FrameCount())
 	}
 	// Re-appending reuses the chain (official CI reuse): f1 is back.
-	L.pushFrame(&CallInfo{Func: 1, Top: 3})
+	L.PushFrame(&CallInfo{Func: 1, Top: 3})
 	if L.Ci().Func != 1 {
 		t.Error("reused frame not current")
 	}
@@ -316,7 +316,7 @@ func TestArgsView(t *testing.T) {
 	if err := L.PushMany([]value.Value{value.Int(10), value.Int(20)}); err != nil {
 		t.Fatal(err)
 	}
-	L.pushFrame(&CallInfo{Func: 0, Top: L.Top() + MinStack})
+	L.PushFrame(&CallInfo{Func: 0, Top: L.Top() + MinStack})
 	args := L.Args()
 	if len(args) != 2 {
 		t.Fatalf("Args len = %d, want 2", len(args))

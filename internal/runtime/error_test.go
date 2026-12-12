@@ -27,7 +27,7 @@ func pushLuaFrame(L *State, src string, line, savedPc int) int {
 		panic(err)
 	}
 	funcIdx := L.Top() - 1
-	L.pushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack, Nresults: 0, SavedPc: savedPc})
+	L.PushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack, Nresults: 0, SavedPc: savedPc})
 	return funcIdx
 }
 
@@ -116,9 +116,9 @@ func TestRaiseRunErrorDecoration(t *testing.T) {
 			if tt.lua {
 				pushLuaFrame(L, "=chunk.lua", tt.line, 3)
 			} else {
-				// A C frame: push a native function value and a cistC frame.
+				// A C frame: push a native function value and a CistC frame.
 				idx := pushNative(L, func(L *State) (int, error) { return 0, nil })
-				L.pushFrame(&CallInfo{Func: idx, Top: L.Top() + MinStack, Status: cistC})
+				L.PushFrame(&CallInfo{Func: idx, Top: L.Top() + MinStack, Status: CistC})
 			}
 			err := L.Pcall(func() error { return L.raiseRunError("boom") })
 			var e *Error

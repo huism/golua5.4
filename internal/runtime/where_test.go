@@ -21,7 +21,7 @@ func TestWhereDecisionTable(t *testing.T) {
 	// Stack layout (indices): 0 base(C) | 1 C | 2 Lua(line 5) | 3 Lua(line 7)
 	L := NewState()
 	cIdx := pushNative(L, func(L *State) (int, error) { return 0, nil })
-	L.pushFrame(&CallInfo{Func: cIdx, Top: L.Top() + MinStack, Status: cistC})
+	L.PushFrame(&CallInfo{Func: cIdx, Top: L.Top() + MinStack, Status: CistC})
 	pushLuaFrame(L, "=chunk.lua", 5, 0) // idx 2
 	pushLuaFrame(L, "=chunk.lua", 7, 0) // idx 3, current
 
@@ -71,7 +71,7 @@ func TestWhereClosureWithoutProto(t *testing.T) {
 		t.Fatal(err)
 	}
 	funcIdx := L.Top() - 1
-	L.pushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack})
+	L.PushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack})
 	if got := L.Where(0); got != "" {
 		t.Errorf("Where(0) without proto = %q, want %q", got, "")
 	}

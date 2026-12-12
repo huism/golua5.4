@@ -223,7 +223,7 @@ func TestCallErrorDecoratedFromLuaFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	funcIdx := L.Top() - 1
-	L.pushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack}) // Status 0 = Lua
+	L.PushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack}) // Status 0 = Lua
 	bad := L.Top()
 	L.Set(bad, value.Int(1))
 	err := L.Pcall(func() error { return L.Call(bad, 0) })
@@ -247,7 +247,7 @@ func TestCallErrorBareWhenLuaFrameHasNoLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	funcIdx := L.Top() - 1
-	L.pushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack})
+	L.PushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack})
 	bad := L.Top()
 	L.Set(bad, value.Int(1))
 	err := L.Pcall(func() error { return L.Call(bad, 0) })

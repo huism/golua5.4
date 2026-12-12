@@ -27,15 +27,15 @@ type CallInfo struct {
 // are defined; later phases add the rest as they become real (no dead
 // constants).
 const (
-	// cistC marks a frame running a C (native) function: isLua(ci) is the
+	// CistC marks a frame running a C (native) function: isLua(ci) is the
 	// official test behind the error-position rule (luaG_runerror,
 	// ldebug.c:856) and the call-error name lookup (ldebug.c:674).
-	cistC uint16 = 1 << 1
+	CistC uint16 = 1 << 1
 )
 
 // IsLua reports whether the frame runs a Lua function (official isLua,
 // lstate.h:236: the CIST_C bit clear).
-func (ci *CallInfo) IsLua() bool { return ci.Status&cistC == 0 }
+func (ci *CallInfo) IsLua() bool { return ci.Status&CistC == 0 }
 
 // IsC reports whether the frame runs a native function.
-func (ci *CallInfo) IsC() bool { return ci.Status&cistC != 0 }
+func (ci *CallInfo) IsC() bool { return ci.Status&CistC != 0 }

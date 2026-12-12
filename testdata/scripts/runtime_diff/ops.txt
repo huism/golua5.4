@@ -1,0 +1,75 @@
+# runtime_diff corpus — one operation per line, tab-separated fields.
+#
+# The Go harness (tests/differential/runtime_diff_test.go) executes each
+# operation against internal/runtime (Phase 3, ADR-0008); the same operation
+# list is compiled into one Lua script that the official 5.4.9 interpreter
+# runs. Both sides print one "LABEL\tvalue" line per operation and the lines
+# are compared verbatim, with one exception: STACKOVF values carry the
+# official "<src>:<line>: " decoration, which the harness strips before
+# comparison (golua54 has no Lua frames yet, so its side is the bare message
+# body — the comparison target is the message itself).
+#
+# Phase 3 has no VM: operations mirror the runtime primitives (Call, Raise,
+# the errfunc mechanism, Where/chunkID decoration) with the official
+# constructs they correspond to (pcall, error, xpcall, luaL_where). Frame
+# layouts are mirrored exactly (the harness counts frames the same way the
+# generated script's do), so position prefixes must match line for line.
+#
+# Operations:
+#   CALLERR <kind>          call a non-function value at top level
+#                           (kinds: nil, boolean, number, string, table)
+#   CALLERRLUA <kind>       call a non-function value from inside a Lua
+#                           function (decorated with that function's line)
+#   RAISESTR <msg>          error with a string via top-level pcall
+#                           (msg: no tabs, newlines, quotes or backslashes)
+#   RAISEOBJ <kind>         error with a non-string object
+#                           (kinds: table, number, nil; identity observed)
+#   XPCALL <case>           protected call with an error handler
+#                           (cases: pass, replace, handlererr)
+#   CDEPTH <n>              nested-call depth; 150 must succeed, 300 must
+#                           hit "C stack overflow" (thresholds kept away
+#                           from the boundary — see KNOWN_ISSUES for the
+#                           CLI nCcalls base-offset observation)
+#   WHERE <level>           error("y", level): the level -> frame ->
+#                           decoration decision table (p38 A-D/M shape)
+#   CHUNKID <sub> [args]    chunkid decoration forms:
+#                             EQSHORT            "=short"
+#                             EQLONG <c> <n>     "=" + c*n   (n > 60)
+#                             ATSHORT            "@/some/path.lua"
+#                             ATLONG <c> <n>     "@" + c*n   (n > 60)
+#                             PLAINSHORT         load body without a name
+#                             PLAINLONG <c> <n> <tail>
+#                                                name = c*n .. "\n" .. tail
+#   STACKOVF                non-tail recursion -> "stack overflow" body
+CALLERR	nil
+CALLERR	boolean
+CALLERR	number
+CALLERR	string
+CALLERR	table
+CALLERRLUA	nil
+CALLERRLUA	number
+CALLERRLUA	table
+RAISESTR	boom
+RAISESTR	x
+RAISESTR	plain err
+RAISEOBJ	table
+RAISEOBJ	number
+RAISEOBJ	nil
+XPCALL	pass
+XPCALL	replace
+XPCALL	handlererr
+CDEPTH	150
+CDEPTH	300
+WHERE	0
+WHERE	1
+WHERE	2
+WHERE	3
+WHERE	4
+WHERE	10
+CHUNKID	EQSHORT
+CHUNKID	EQLONG	L	70
+CHUNKID	ATSHORT
+CHUNKID	ATLONG	p	70
+CHUNKID	PLAINSHORT
+CHUNKID	PLAINLONG	S	80	more
+STACKOVF

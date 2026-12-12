@@ -99,11 +99,11 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) error {
 	if err := L.checkStack(MinStack); err != nil {
 		return err
 	}
-	L.pushFrame(&CallInfo{
+	L.PushFrame(&CallInfo{
 		Func:     funcIdx,
 		Top:      L.top + MinStack,
 		Nresults: nresults,
-		Status:   cistC,
+		Status:   CistC,
 	})
 	nres, err := f(L)
 	if err != nil {
@@ -119,7 +119,7 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) error {
 func (L *State) poscall(nres int) {
 	ci := L.Ci()
 	L.moveResults(ci.Func, nres, ci.Nresults)
-	L.popFrameTo(ci.Prev)
+	L.PopFrameTo(ci.Prev)
 }
 
 // moveResults mirrors moveresults (ldo.c:459-504): move nres results
@@ -179,19 +179,19 @@ func (L *State) callError(v value.Value) error {
 
 // --- frame chain management -------------------------------------------------
 
-// pushFrame appends a frame and makes it current (official next_ci +
+// PushFrame appends a frame and makes it current (official next_ci +
 // prepCallInfo, ldo.c:521-527: L->ci = new frame). Prev chains to the
 // frame that was current.
-func (L *State) pushFrame(ci *CallInfo) {
+func (L *State) PushFrame(ci *CallInfo) {
 	ci.Prev = L.ci
 	L.frames = append(L.frames, ci)
 	L.ci = len(L.frames) - 1
 }
 
-// popFrameTo restores the frame chain to chain index target (official
+// PopFrameTo restores the frame chain to chain index target (official
 // poscall tail: L->ci = ci->previous; the chain is reused, and so is the
 // backing array — appending after a pop overwrites the stale frames).
-func (L *State) popFrameTo(target int) {
+func (L *State) PopFrameTo(target int) {
 	L.frames = L.frames[:target+1]
 	L.ci = target
 }

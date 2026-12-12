@@ -97,7 +97,7 @@ func NewState() *State {
 	L.frames = append(L.frames, &CallInfo{
 		Func:   0,
 		Top:    1 + MinStack,
-		Status: cistC,
+		Status: CistC,
 	})
 	L.stack[0] = value.Nil() // 'function' entry for the base frame
 	L.top = 1
