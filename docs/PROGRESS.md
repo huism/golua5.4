@@ -21,12 +21,9 @@ Last Completed Task: CMP-002（internal/bytecode/disasm.go +
                核验日期 2026-12-13）；internal/bytecode 覆盖率 100.0%；
                此前 CMP-001（1a96c2f，opcode 全集 + 指令字编解码 + Proto/
                LineAt，覆盖率 100.0%）、RTB-001..006（8a935e2、0d73cb9）
-Last Commit: 1a96c2f feat(bytecode): opcode set, instruction encoding,
-               Proto（CMP-001）；本快照的 docs + CMP-002 代码/测试为下一次
-               提交（feat(bytecode) 或按粒度拆分）
-Working Tree Status: CMP-002 代码+测试+文档待提交（disasm.go、
-               disasm_test.go、disasm_diff_test.go、opcodes.md、
-               TASKS/PROGRESS/CHANGELOG/ROADMAP 更新）
+Last Commit: 8b79faa feat(bytecode): add luac -l -l disassembler and
+               opcode listing（CMP-002，含 1a96c2f 之后的全部代码/测试/文档）
+Working Tree Status: clean（CMP-002 已提交 8b79faa）
 Files Changed: internal/bytecode/disasm.go、internal/bytecode/disasm_test.go、
                tests/differential/disasm_diff_test.go、
                docs/specifications/opcodes.md、docs/TASKS.md、
