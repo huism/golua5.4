@@ -410,7 +410,7 @@ Project versioning is independent from the Lua language version targeted
   reference kinds (address-based rendering is not comparable). Coverage
   internal/vm 90.9%, runtime 97.6%, global 94.4% (targets met); full
   suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green (commit
-  （本提交）). Deviation KI-026 (stack-overflow depth: official ~500K
+  2b4e0e8). Deviation KI-026 (stack-overflow depth: official ~500K
   levels vs golua54 ~333K — the compiled frame size is 3 slots vs the
   official 2; message and exit class identical).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official

@@ -52,8 +52,8 @@ Last Completed Task: VM-004（错误展开与装饰，internal/vm 新 callerr.go
                VM-001（c66736e）、CMP-006（c3b3f00）、CMP-005（a9e90f4）、
                CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
                CMP-001（1a96c2f）
-Last Commit: （本提交）feat(vm): error unwinding and decoration over real frames (VM-004)
-Working Tree Status: clean（VM-004 已提交（本提交））
+Last Commit: 2b4e0e8feat(vm): error unwinding and decoration over real frames (VM-004)
+Working Tree Status: clean（VM-004 已提交2b4e0e8）
 Files Changed: internal/vm/callerr.go（新）、internal/vm/{exec_error_test}.go
                （新）、tests/differential/vm_error_diff_test.go（新）、
                internal/runtime/call.go（callExtraNamer seam + callError
@@ -114,7 +114,7 @@ Next Action: VM-005 端到端编译+执行真实 Lua 程序（测试 harness 注
 
 ## 最近完成
 
-- Phase 4 错误展开与装饰（VM-004，（本提交））：
+- Phase 4 错误展开与装饰（VM-004，2b4e0e8）：
   **装饰链核实**：经官方源码（ldebug.c:848-860 luaG_runerror isLua 规则/
   86-103 getfuncline/getcurrentline + ldebug.h:14 pcRel、lvm.c:1113-1140
   savepc/Protect 更新点、ldo.c:268-300 growstack 溢出分支、ldo.c:91-109
