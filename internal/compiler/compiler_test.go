@@ -134,23 +134,46 @@ func TestCompileMainSkeleton(t *testing.T) {
 	}
 }
 
-func TestCompileMainStatementBoundary(t *testing.T) {
-	// CMP-003 boundary: statements are an explicit error (CMP-004/005),
-	// never a fake success.
-	_, err := compileMainSource(t, "x = 1")
-	if err == nil {
-		t.Fatal("CompileMain accepted a statement; want boundary error")
+func TestCompileMainRemainingBoundaries(t *testing.T) {
+	// CMP-005 wired statement code generation — the old "statement code
+	// generation not implemented (CMP-004/CMP-005)" boundary is gone and
+	// the byte-exact listing gate lives in tests/differential. The
+	// constructs still out of scope must keep failing loudly with the
+	// official wording, never a fake success (CLAUDE.md §6/§10).
+	if _, err := compileMainSource(t, "x = 1"); err != nil {
+		t.Errorf("CompileMain(\"x = 1\") = %v; want success (CMP-005)", err)
 	}
-	ce, ok := err.(*Error)
-	if !ok {
-		t.Fatalf("error type %T; want *compiler.Error", err)
+	boundaries := []struct {
+		name, src, want string
+	}{
+		{"function statement", "function f() end",
+			"function body code generation not implemented (CMP-006)"},
+		{"local function statement", "local function f() end",
+			"function body code generation not implemented (CMP-006)"},
+		{"function expression", "local f = function() end",
+			"function body code generation not implemented (CMP-006)"},
+		// The gotos/labels below are semantically valid (the parser's
+		// semantic analysis resolves unresolved gotos first — ADR-0011),
+		// so they reach the compiler's Phase 5 boundary.
+		{"goto", "goto skip\n::skip::\n", "goto/label code generation not implemented (Phase 5)"},
+		{"label", "::skip::\nlocal x = 1\n", "goto/label code generation not implemented (Phase 5)"},
+		{"close local", "local x <close>",
+			"to-be-closed variables (<close>) not implemented (Phase 5)"},
 	}
-	want := "statement code generation not implemented (CMP-004/CMP-005)"
-	if ce.Msg != want {
-		t.Errorf("Msg = %q; want %q", ce.Msg, want)
-	}
-	if ce.Line != 1 {
-		t.Errorf("Line = %d; want 1", ce.Line)
+	for _, b := range boundaries {
+		t.Run(b.name, func(t *testing.T) {
+			_, err := compileMainSource(t, b.src)
+			if err == nil {
+				t.Fatalf("CompileMain(%q) = nil error; want %q", b.src, b.want)
+			}
+			ce, ok := err.(*Error)
+			if !ok {
+				t.Fatalf("error type %T; want *compiler.Error", err)
+			}
+			if ce.Msg != b.want {
+				t.Errorf("Msg = %q; want %q", ce.Msg, b.want)
+			}
+		})
 	}
 }
 
@@ -938,12 +961,51 @@ func TestLeaveBlockCloseAndBoundaries(t *testing.T) {
 			t.Errorf("freereg = %d; want 0 (reset to stklevel)", fs.freereg)
 		}
 	})
-	t.Run("loop block is an explicit boundary", func(t *testing.T) {
+	t.Run("loop block resolves pending breaks", func(t *testing.T) {
 		c, fs, _ := newTestFunc(t, 0)
-		fs.enterBlock(&BlockCnt{}, true)
+		outer := fs.bl
+		loop := &BlockCnt{}
+		fs.enterBlock(loop, true)
+		jp := c.jump(fs) // a pending 'break' JMP (breakstat records one)
+		c.newGotoEntry("break", 3, jp)
+		c.leaveBlock() // IsLoop -> createlabel("break") solves the goto
+		if c.err != nil {
+			t.Fatalf("err = %v; want nil", c.err)
+		}
+		if fs.bl != outer {
+			t.Error("block chain not popped")
+		}
+		if len(c.gts) != 0 {
+			t.Errorf("pending gotos not consumed: %d; want 0", len(c.gts))
+		}
+		// The break JMP now targets the pc where the loop block's break
+		// label was created (createlabel marks getlabel() after the last
+		// instruction of the block).
+		if got := fs.getJump(jp); got != 1 {
+			t.Errorf("break target = %d; want 1 (label pc)", got)
+		}
+		// The synthetic "break" label is truncated with the block
+		// (labels list back to bl.FirstLabel).
+		if len(c.labels) != 0 {
+			t.Errorf("labels not truncated: %v; want empty", c.labels)
+		}
+	})
+	t.Run("outermost block reports undefined gotos", func(t *testing.T) {
+		c, fs, _ := newTestFunc(t, 0)
+		jp := c.jump(fs)
+		c.newGotoEntry("skip", 7, jp) // no label anywhere resolves it
+		c.leaveBlock()                // outermost block -> undefgoto
+		if c.err == nil || !strings.Contains(c.err.Error(), "no visible label 'skip' for <goto> at line 7") {
+			t.Errorf("err = %v; want the undefgoto error", c.err)
+		}
+	})
+	t.Run("break outside a loop is reported", func(t *testing.T) {
+		c, fs, _ := newTestFunc(t, 0)
+		jp := c.jump(fs)
+		c.newGotoEntry("break", 4, jp) // never inside a loop block
 		c.leaveBlock()
-		if c.err == nil || !strings.Contains(c.err.Error(), "break label resolution not implemented (CMP-005") {
-			t.Errorf("err = %v; want the CMP-005 boundary error", c.err)
+		if c.err == nil || !strings.Contains(c.err.Error(), "break outside loop at line 4") {
+			t.Errorf("err = %v; want the break-outside-loop error", c.err)
 		}
 	})
 }

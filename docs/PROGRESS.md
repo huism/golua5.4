@@ -7,64 +7,77 @@
 ```text
 Current Phase: Phase 4 进行中 — CMP-001（bytecode 核心）、CMP-002（反汇编器 +
                opcode 清单文档）、CMP-003（Compiler 核心）、CMP-004（表达式
-               codegen）DONE；下一个 CMP-005（语句 codegen）
-Current Task: CMP-005 语句 codegen（internal/compiler）：赋值（含多赋值
-               旋转 + check_conflict/adjust_assign）、局部声明（localstat
-               CTC 折叠经 exp2Const——CMP-004 已单测该消费面）、
-               if/while/repeat + break 标签机制、数字 for（FORPREP/FORLOOP）、
-               通用 for（TFORPREP/TFORCALL/TFORLOOP）、do-end、return、
-               local function；goto/label → Phase 5 显式错误
-Last Completed Task: CMP-004（internal/compiler 6 文件：expdesc.go/expr.go/
-               exprval.go/exprlogic.go/exprarith.go + expr_test.go）：
-               表达式 codegen 全套——compileExpr 分发镜像官方 simpleexp/
-               primaryexp/suffixedexp 决策结构、算术/位运算/移位的
-               immediate/K/no-K 选择（ADDI/ADDK/ADD + 交换 flip、SHLI/SHRI
-               立即数侧不对称、MMBINI/MMBINK/MMBIN 事件）、比较全变体
-               （isSCnumber 立即数路径、EQK 三 singleton、k 位极性）、
-               and/or 短路（goiftrue/goiffalse + TESTSET/TEST 补丁链 +
-               LFALSESKIP/LOADTRUE 物化）、CONCAT 列表合并、名字解析
-               （singlevaraux/searchvar → 局部；全局 _ENV GETTABUP）、
-               后缀链（GETFIELD/GETI/GETTABLE/GETTABUP、CALL 0/1/multret、
-               SELF）、表构造（NEWTABLE+settablesize 回填、SETLIST
-               LFIELDS_PER_FLUSH=50 flush + EXTRAARG 拆分）、常量面
-               （tonumeral/validop/rawarith 含 NaN 与 -0.0 拒绝规则；
-               exp2Const/const2Val/const2Exp 单测）；覆盖率 92.0%（≥90%
-               目标，setList/setTableSize 100%）；边界显式报错：
-               function body/upvalue → CMP-006；
-               此前 CMP-003（570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: 2f88ea1 feat(compiler): expression codegen —
-               arithmetic/bitwise/logic/comparison/concat/calls/constructors
-               with official opcode selection (CMP-004)
-Working Tree Status: clean（CMP-004 已提交 2f88ea1）
-Files Changed: internal/compiler/{expdesc,expr,exprval,exprlogic,exprarith,
-               expr_test}.go、docs/TASKS.md、docs/PROGRESS.md、
-               docs/ROADMAP.md、CHANGELOG.md
+               codegen）、CMP-005（语句 codegen）DONE；下一个 CMP-006
+               （函数/闭包 codegen + upvalue 解析）
+Current Task: CMP-006 函数/closure codegen + upvalue 解析（internal/compiler）：
+               嵌套 Proto（函数体、参数寄存器布局、vararg 标记）、upvalue
+               解析（singleupvalue/newupvalue：CLOSURE 捕获 + GETUPVAL/
+               SETUPVAL）、作用域规则（CLOSE 发射点补全；<close> 完整语义
+               Phase 5）、vararg（VARARG/VARARGPREP 发射）；随后 VM-001..006
+               （寄存器 VM 接线——语句执行差分在此之后补做）
+Last Completed Task: CMP-005（internal/compiler 3 文件：labels.go/statement.go
+               + statement_test.go，另改 funcstate.go/compiler.go/expr.go/
+               compiler_test.go）：语句 codegen 全套——statement 分发镜像官方
+               statement()（lparser.c:1846-1922）；赋值（restassign 递归：
+               目标左到右编译、store 右到左经 default tail init_exp(VNONRELOC,
+               freereg-1)；nexps==nvars 快速路径 setOneRet+storeVar；
+               check_conflict 安全复制；check_readonly；adjust_assign nil
+               补齐/multret setreturns）；局部声明（localstat：CTC 折叠
+               nvars==nexps 经 exp2Const——CMP-004 消费面接线；无值
+               LOADNIL）；if/elseif/else（test_then_block + escapelist 回填；
+               特判 break 路径 goiffalse + else 归最外层节点）；while/repeat
+               （break 标签机制经 leaveblock createlabel）；数字 for
+               （FORPREP/FORLOOP + 3 隐藏 "(for state)" 寄存器 + 默认步长
+               loadInt）；通用 for（TFORPREP/TFORCALL/TFORLOOP + 4 状态
+               寄存器 + marktobeclosed → CLOSE + needclose k=1 + 尾调用
+               抑制）；return（retstat：TAILCALL 提升 SET_OPCODE 保 A/B/C/k、
+               LUA_MULTRET B=0 "all out"、finish vararg C=1）；exprstat
+               （CALL C 修 0 结果）；labels.go 全套标签机制（LabelDesc/
+               newlabelentry/findlabel/solvegoto/createlabel/movegotosout/
+               undefgoto/marktobeclosed——break 解析消费，goto/label 语句
+               本身 Phase 5）；边界显式报错：function body/upvalue → CMP-006、
+               goto/label/<close> → Phase 5；覆盖率 90.8%（≥90% 达标）；
+               此前 CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
+               CMP-001（1a96c2f）
+Last Commit: （本提交，待哈希登记）feat(compiler): statement codegen —
+               assignments/local declarations/if-while-repeat/for loops/return
+               with break label machinery and boundary errors (CMP-005)
+Working Tree Status: CMP-005 已提交（本提交），工作树 clean
+Files Changed: internal/compiler/{labels,statement,statement_test,funcstate,
+               compiler,expr,compiler_test}.go、tests/differential/
+               compiler_diff_test.go、docs/{TASKS,PROGRESS,ROADMAP,
+               KNOWN_ISSUES}.md、CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
-               2026-12-13）；go test -race ./internal/compiler/（全绿）；
-               go test -coverprofile internal/compiler 92.0%（实测）；
-               expr 系列 127 测试节点全过；官方探针 /tmp/cmp004-probe/
-               （p2.lua 44 表达式行 120 指令语料）+ /tmp/cmp004-probe350/
-               （p350.lua 350 字段构造，SETLIST EXTRAARG 拆分核对）
-Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿；
-               expr_test.go 127 测试节点（9 顶层）全过；golden 纪律：全部
-               先由官方源码/探针人工推导再实测复核；5 处不符均裁定为
-               golden 推导错误而非实现缺陷（PrintConstant 整值浮点 ".0"
-               规则 luac.c:311-313、MMBINI sB 编码转写、OP_VARARG 双字段
-               lopcodes.h:305、JMP p_t 目标 + LOADK pc 位移 lcode.c:285-300、
-               SETLIST nelems 语义 = 已存计数 cc.na 而非 na+tostore
-               lparser.c:882-909——第 5 处经实测捕获后按官方调用点更正）
-               ——实现未迁就测试；stringsseq/rangeint 风格提示（expr_test.go
-               测试代码）按仓库惯例保持 strings.Split 与 1 基域循环
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..017、TD-001..002）
+               12 包，2026-12-13）；go test -race ./internal/compiler/
+               ./tests/differential/（全绿）；go test -coverprofile
+               internal/compiler 90.8%（实测，≥90% 达标）；语句系列 48 测试
+               节点全过；差分 43/43（37 单行逐字节 + 6 多行形状级）；官方探针
+               /tmp/cmp005-probe/（46 语句脚本 luac -l -l 语料）
+Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿
+               （12 包）；statement_test.go 48 测试节点（4 顶层：golden 33 例 +
+               KI-018 形状 1 + 边界 6 + leaveBlock 4）全过；差分 43/43：37 单行
+               语句形式与官方 luac -l -l 归一化后逐字节相等、6 多行指令形状级
+               相等（行号归属为文档化精化）；golden 纪律：全部先由官方源码
+               人工推导（lparser.c 1306-1922 语句函数族 + lcode.c
+               luaK_storevar/luaK_ret/condjump/fixforjump/luaK_finish 逐字
+               核对）+ /tmp/cmp005-probe 46 脚本探针再实测复核；2 处实现缺陷
+               经差分捕获并按官方源码裁定修复（ifStat elseif hasMore 须查
+               最外层 Else——parser elseIfChain 节点从不携带；testThenBlock
+               特判条件应为 Stats[0] 为 BreakStmt——官方以 THEN 后首 token
+               为 TK_BREAK 触发）——实现未迁就测试；`; break` 形状差异登记
+               KI-018（AST 观测等价，官方 7 指令常规路径 vs golua54 6 指令
+               特判路径，语义逐指令核实一致）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..018、TD-001..002）
 Blocking Issues: 无
-Next Action: CMP-005 语句 codegen（internal/compiler）：assignment
-               （多赋值旋转、check_conflict/adjust_assign、CTC 折叠经
-               exp2Const）、localstat、if/while/repeat + break 标签机制、
-               数字 for/通用 for、do-end、return、local function；goto/label
-               → Phase 5 显式错误；验收：语句级 golden + 执行差分（VM 接线
-               后）。随后 CMP-006（函数/闭包 codegen + upvalue 解析）→
-               VM-001..006。
+Next Action: CMP-006 函数/closure codegen + upvalue 解析（internal/compiler）：
+               嵌套 Proto（函数体、参数寄存器布局、vararg 标记）、upvalue
+               解析（singleupvalue/newupvalue：CLOSURE 捕获 + GETUPVAL/
+               SETUPVAL）、作用域规则（CLOSE 发射点补全；<close> 完整语义
+               Phase 5）、vararg 发射；验收：closure/upvalue golden（反汇编
+               观测）+ 执行差分（嵌套函数/vararg 程序）。随后 VM-001..006
+               （寄存器 VM 接线；语句执行差分在 VM 接线后补做——CMP-005
+               验收注记）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -79,7 +92,43 @@ Next Action: CMP-005 语句 codegen（internal/compiler）：assignment
 
 ## 最近完成
 
-- Phase 4 表达式 codegen（CMP-004，本次提交）：internal/compiler——
+- Phase 4 语句 codegen（CMP-005，本次提交）：internal/compiler——
+  statement 分发镜像官方 statement()（lparser.c:1846-1922）；赋值
+  （restassign 递归 lparser.c:1376-1405：目标左到右编译入 LHS_assign
+  链、store 右到左——快速路径 nexps==nvars 在最深端 setOneRet+storeVar
+  后 return，每个 ',' 层回落 default tail init_exp(VNONRELOC,
+  freereg-1)+storevar；check_conflict 索引/表寄存器冲突的安全复制
+  （MOVE/GETUPVAL + IndIdx/IndT 重定向）；check_readonly const 拒绝；
+  adjust_assign multret setreturns/nil 补齐/寄存器水位）；局部声明
+  （localstat：CTC 折叠——nvars==nexps 且 RdkConst 且 exp2Const 成功 →
+  RdkCtc 无寄存器无调试信息 + adjustLocalVars(nvars-1) + nactvar++；
+  无值 LOADNIL；<close> → Phase 5 显式错误）；if/elseif/else
+  （test_then_block：escapelist 跨分支回填、特判 break 路径 goiffalse +
+  newgotoentry("break", v.t)、block_follow 早退；else 归最外层节点——
+  parser elseIfChain 从不携带 Else）；while/repeat（whileinit/condexit/
+  回跳 + break 标签机制经 leaveblock→createlabel；repeat 的 bl2.Upval
+  CLOSE 链忠实保留——CMP-006 才激活）；数字 for（fornum：3 隐藏
+  "(for state)" 寄存器 + exp1 init/limit + 默认步长 loadInt(freereg,1)；
+  forbody：FORPREP/FORLOOP + fixforjump Bx 偏移 = dest-(pc+1)、回跳取
+  负、仅上界 "control structure too long"——官方忠实）；通用 for
+  （forlist：4 状态寄存器 + adjust_assign(4) 开放生成器 CALL C=5 +
+  marktobeclosed → leaveblock CLOSE + needclose k=1 + InsideTbc 尾调用
+  抑制；TFORCALL B=可见控制变量数）；return（retstat：TAILCALL 提升
+  SET_OPCODE 保 A/B/C/k、LUA_MULTRET B=0 "all out"、luaK_finish vararg
+  C=1 + RETURN0/1 提升）；exprstat（VCall 检查 + SETARG_C 修 0 结果）；
+  labels.go 全套标签机制（官方 Labeldesc/Labellist：newlabelentry/
+  findlabel/solvegoto（jumpscopeerror 回退）/createlabel/movegotosout/
+  undefgoto——break 解析消费，goto/label 语句本身 Phase 5）；行号模型
+  （AST 节点行 vs 官方 last-consumed-token 行——单行逐字节、多行文档化
+  精化，同 Error near 后缀族）。验证：statement_test.go 48 节点全过、
+  差分 43/43、覆盖率 90.8%；golden 纪律——全部先由官方源码人工推导
+  （逐函数引注 + luaK_storevar/luaK_ret/condjump/fixforjump/
+  luaK_finish/retstat/restassign/check_conflict/forlist/forbody/
+  test_then_block 逐字核对）+ 官方探针（46 脚本）再实测复核；2 处
+  实现缺陷经差分捕获按官方裁定修复（ifStat hasElse 归属、testThenBlock
+  特判条件），实现未迁就测试；KI-018 登记（`; break` AST 不可见 →
+  特判路径形状差异，语义一致）。
+- Phase 4 表达式 codegen（CMP-004，2f88ea1）：internal/compiler——
   compileExpr 分发镜像官方 simpleexp/primaryexp/suffixedexp 决策结构
   （AST 节点逐个对应，后缀链递归重现官方 suffix loop）；算术/位运算/
   移位按官方 immediate/K/no-K 选择规则（codecommutative 交换 flip、

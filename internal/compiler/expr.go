@@ -302,15 +302,20 @@ func (c *Compiler) compileMethodCall(fs *FuncState, n *ast.MethodCallExpr, out *
 }
 
 // explist compiles a comma-separated expression list (official explist,
-// lparser.c:1006-1012): all but the last expression are fixed to one
+// lparser.c:1013-1024): all but the last expression are fixed to one
 // result in the next register; the last keeps its multi-ret nature for
-// funcargs to detect.
-func (c *Compiler) explist(fs *FuncState, exprs []ast.Expr, out *ExpDesc) {
+// funcargs/retstat to detect. Returns the number of expressions — the
+// grammar guarantees at least one at every call site (an empty list is
+// handled by the caller before reaching here).
+func (c *Compiler) explist(fs *FuncState, exprs []ast.Expr, out *ExpDesc) int {
 	c.compileExpr(fs, exprs[0], out)
+	n := 1
 	for _, e := range exprs[1:] {
 		c.exp2nextReg(fs, out)
 		c.compileExpr(fs, e, out)
+		n++
 	}
+	return n
 }
 
 // funcArgs emits the CALL for a call expression (official funcargs,

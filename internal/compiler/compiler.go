@@ -4,10 +4,10 @@
 // (instruction emission, constant pool, jump patching), ldebug.h/lcode.c
 // (line info) and lopcodes.h (instruction set).
 //
-// # Scope (CMP-003 — compiler core)
+// # Scope (CMP-003 compiler core · CMP-004 expressions · CMP-005 statements)
 //
-// This package currently provides the code-generation infrastructure the
-// official compiler is built from:
+// This package provides the code-generation infrastructure the official
+// compiler is built from:
 //
 //   - FuncState: per-function state with the official register allocation
 //     (local slots below nactvar, expression temporaries above, the
@@ -26,13 +26,24 @@
 //     return) and the open/close scaffolding nested function bodies hang
 //     from; plus the luaK_finish post-pass (RETURN0/1 → RETURN promotion,
 //     vararg C field, needclose k bit, JMP chain resolution).
+//   - Statements (CMP-005): the official statement grammar of lparser.c —
+//     assignments (restassign recursion with the multi-assignment
+//     rotation, check_conflict, adjust_assign), local declarations (with
+//     the <const> compile-time-constant fold), if/while/repeat/do with
+//     jump backpatching and the block-level break label machinery,
+//     numeric for (FORPREP/FORLOOP over the hidden "(for state)"
+//     registers) and generic for (TFORPREP/TFORCALL/TFORLOOP), return
+//     (with the official tail-call promotion) and local function
+//     scaffolding.
+//   - Labels (labels.go): the official Labeldesc list / pending-goto list
+//     machinery (newlabelentry/findlabel/solvegoto/createlabel/
+//     movegotosout/undefgoto) — what break resolution consumes; the
+//     label/goto statements themselves are Phase 5.
 //
-// Expression code generation is CMP-004, statement code generation is
-// CMP-005, closure/upvalue resolution is CMP-006 (docs/TASKS.md). Until
-// those land, CompileMain accepts only an empty statement list and says so
-// explicitly (CLAUDE.md §6/§10: unimplemented features must fail loudly,
-// never fake success). goto/label code generation is Phase 5; break-label
-// resolution lands with CMP-005 — leaveBlock marks both boundaries.
+// Boundaries fail loudly (CLAUDE.md §6/§10 — never fake success):
+// function bodies / upvalue capture → CMP-006 (docs/TASKS.md);
+// goto/label statements, <close> locals, goto-in-break scope errors are
+// Phase 5. Everything else in the Lua 5.4 statement grammar compiles.
 //
 // # Error model
 //
@@ -73,11 +84,12 @@ import (
 //
 // The official renders code-generation errors with a "near <token>"
 // suffix (the token current at the error site). golua54's compiler walks
-// the AST and has no token stream; the near-suffix wiring is a documented
-// refinement point for CMP-004/005 (AST nodes carry positions). Until
-// then Error renders the semantic-error family form "LINE: MSG" (which is
-// also the official form for errors raised without a token, e.g.
-// "C stack overflow").
+// the AST and has no token stream; the line carried is the AST node's
+// position (documented refinement, same family as the near-suffix —
+// see funcstate.go's errorLimit and statement.go's line handling). Error
+// renders the semantic-error family form "LINE: MSG" (which is also the
+// official form for errors raised without a token, e.g. "C stack
+// overflow").
 type Error struct {
 	Msg  string
 	Line int
@@ -98,6 +110,8 @@ type Compiler struct {
 	source string           // official ls->source (chunk name, '@'/'=' prefix convention)
 	kmap   map[constKey]int // official ls->h constant cache: key -> index in the current function's K
 	actvar []Vardesc        // official dyd->actvar (all functions share one array)
+	labels []LabelDesc      // official dyd->label (one list for the whole chunk; per-function via fs.firstlabel)
+	gts    []LabelDesc      // official dyd->gt (pending gotos; per-block via BlockCnt.FirstGoto)
 	line   int              // official ls->lastline ("line of last token consumed")
 	fs     *FuncState       // current function (official ls->fs); nil when no function is open
 	err    error            // sticky first error (official single longjmp per parse)
@@ -128,23 +142,20 @@ func (c *Compiler) fail(msg string) {
 // (VARARGPREP A=numparams=0), the _ENV upvalue (instack, idx 0), the
 // statement list, then close_func (final return + luaK_finish).
 //
-// CMP-003 boundary: the statement list must be empty — statement and
-// expression code generation land with CMP-004/CMP-005 (docs/TASKS.md).
-// A non-empty list is an explicit error, not a fake success.
+// Statement code generation is wired in (CMP-005); the remaining loud
+// boundaries are the function bodies (CMP-006) and goto/label/<close>
+// (Phase 5) — see the package scope above.
 func (c *Compiler) CompileMain(block *ast.Block) (*bytecode.Proto, error) {
 	main := &bytecode.Proto{SourceName: c.source}
 	fs := c.openFunc(main, &BlockCnt{})
 	c.setVararg(fs, 0) // main function is always declared vararg (lparser.c:1932)
 	env := c.allocUpvalue()
-	env.InStack = true // official env->instack = 1
-	env.Idx = 0        // official env->idx = 0 (register 0 holds _ENV at runtime)
-	env.Kind = VdkReg  // official env->kind = VDKREG
-	env.Name = "_ENV"  // official ls->envn (LUA_ENVIRONNAME)
-	// statlist(ls) + check(ls, TK_EOS): statement code generation is
-	// CMP-004/CMP-005; until then any statement is a clear boundary error.
-	if len(block.Stats) > 0 {
-		c.fail("statement code generation not implemented (CMP-004/CMP-005)")
-	}
+	env.InStack = true          // official env->instack = 1
+	env.Idx = 0                 // official env->idx = 0 (register 0 holds _ENV at runtime)
+	env.Kind = VdkReg           // official env->kind = VDKREG
+	env.Name = "_ENV"           // official ls->envn (LUA_ENVIRONNAME)
+	c.statList(fs, block.Stats) // official statlist(ls) (CMP-005); the
+	// official check(ls, TK_EOS) is the parser's job and already ran.
 	c.closeFunc()
 	if c.err != nil {
 		return nil, c.err

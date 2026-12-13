@@ -37,17 +37,18 @@ type Vardesc struct {
 }
 
 // BlockCnt controls one lexical block (official BlockCnt, lparser.c:49-59).
-//
-// The official also records firstlabel/firstgoto (indices into the
-// label/goto lists); those land with the label machinery (CMP-005 for
-// break resolution, Phase 5 for goto/label) and are deliberately absent
-// here rather than carried as dead fields.
+// FirstLabel/FirstGoto record where this block's labels/pending gotos
+// start in the shared lists (enterblock, lparser.c:645-646) — leaveBlock
+// truncates the label list back to FirstLabel, and solvegotos/movegotosout
+// scan only from FirstGoto so outer-block entries stay untouched.
 type BlockCnt struct {
-	Previous  *BlockCnt // chain (official struct BlockCnt *previous)
-	Nactvar   int       // # active locals outside the block
-	Upval     bool      // true if some variable in the block is an upvalue (CMP-006 sets it)
-	IsLoop    bool      // true if the block is a loop
-	InsideTbc bool      // true inside the scope of a to-be-closed variable (<close>, Phase 5)
+	Previous   *BlockCnt // chain (official struct BlockCnt *previous)
+	Nactvar    int       // # active locals outside the block
+	Upval      bool      // true if some variable in the block is an upvalue (CMP-006 sets it)
+	IsLoop     bool      // true if the block is a loop
+	InsideTbc  bool      // true inside the scope of a to-be-closed variable (<close>, Phase 5)
+	FirstLabel int       // index into Compiler.labels where this block's labels start
+	FirstGoto  int       // index into Compiler.gts where this block's pending gotos start
 }
 
 // FuncState is the code-generation state of one function (official
@@ -62,6 +63,7 @@ type FuncState struct {
 	lasttarget   int             // pc of the last jump-target mark (luaK_getlabel)
 	previousline int             // last line saved in lineinfo (official fs->previousline)
 	firstlocal   int             // index of this function's first local in Compiler.actvar
+	firstlabel   int             // index into Compiler.labels where this function's labels start (open_func)
 	nactvar      int             // number of active local variables
 	freereg      int             // first free register (official lu_byte freereg)
 	iwthabs      int             // instructions issued since last absolute line info
@@ -82,6 +84,7 @@ func (c *Compiler) openFunc(f *bytecode.Proto, bl *BlockCnt) *FuncState {
 		c:            c,
 		previousline: f.Linedefined,
 		firstlocal:   len(c.actvar),
+		firstlabel:   len(c.labels), // official: fs->firstlabel = dyd->label.n (lparser.c:747)
 	}
 	f.MaxStacksize = 2
 	c.fs = fs
@@ -113,10 +116,15 @@ func (c *Compiler) addProto() *bytecode.Proto {
 }
 
 // enterBlock pushes a block onto the chain (official enterblock,
-// lparser.c:642-652).
+// lparser.c:640-650). The official enter/leavelevel pair at each
+// statement is a C-stack recursion guard (luaE_enterCstack/leaveCstack);
+// the Go compiler has no C stack to guard, so it is intentionally absent
+// here (statement.go documents the omission).
 func (fs *FuncState) enterBlock(bl *BlockCnt, isLoop bool) {
 	bl.IsLoop = isLoop
 	bl.Nactvar = fs.nactvar
+	bl.FirstLabel = len(fs.c.labels) // official bl->firstlabel = dyd->label.n
+	bl.FirstGoto = len(fs.c.gts)     // official bl->firstgoto = dyd->gt.n
 	bl.Upval = false
 	bl.InsideTbc = fs.bl != nil && fs.bl.InsideTbc
 	bl.Previous = fs.bl
@@ -126,35 +134,38 @@ func (fs *FuncState) enterBlock(bl *BlockCnt, isLoop bool) {
 
 // leaveBlock pops the current block (official leaveblock, lparser.c:672-694).
 //
-// The faithful core runs here: block locals are removed (locvar endpcs
-// stamped at the current pc), the register level resets to the level
-// outside the block, and an upvalue-capturing block emits CLOSE at that
-// level. Two official branches need machinery that does not exist yet and
-// fail loudly instead of faking success (CLAUDE.md §6/§10):
-//
-//   - a loop block resolves pending 'break's through the label machinery
-//     (createlabel) — CMP-005 (goto/label statements themselves are Phase 5);
-//   - nested blocks move pending gotos out (movegotosout) / the outermost
-//     block reports undefined gotos (undefgoto) — Phase 5 (no goto can
-//     exist until then, so this branch is unreachable in CMP-003).
+// The faithful sequence: block locals are removed (locvar endpcs stamped
+// at the current pc); a loop block resolves pending 'break's through
+// createlabel (the official "break" label is synthetic — breakstat just
+// records a goto, lparser.c:1438-1442); an upvalue-capturing block whose
+// break label did not already need a close emits CLOSE at the level
+// outside the block; the register level and the label list truncate back
+// to the block's entry; nested blocks move pending gotos out, and the
+// outermost block reports undefined gotos (undefgoto — unreachable for
+// CMP-005 because the semantic analysis rejects "break outside loop"
+// first; kept faithful for the Phase 5 label implementation).
 func (c *Compiler) leaveBlock() {
 	fs := c.fs
 	bl := fs.bl
 	stklevel := fs.regLevel(bl.Nactvar) // level outside the block
 	fs.removeVars(bl.Nactvar)           // remove block locals
-	if bl.IsLoop {
-		// Official: if (bl->isloop) hasclose = createlabel(ls, "break", 0, 0);
-		c.fail("break label resolution not implemented (CMP-005; goto/label is Phase 5)")
-		return
+	hasclose := false
+	if bl.IsLoop { // has to fix pending breaks?
+		hasclose = c.createLabel("break", 0, false)
 	}
-	hasclose := false // official: set when the break label already existed
-	if !hasclose && bl.Previous != nil && bl.Upval {
+	if !hasclose && bl.Previous != nil && bl.Upval { // still need a 'close'?
 		c.codeABC(fs, bytecode.OpClose, stklevel, 0, 0)
 	}
-	fs.freereg = stklevel // free registers
-	// Official: dyd->label.n = bl->firstlabel; fs->bl = bl->previous;
-	// movegotosout / undefgoto — label machinery (CMP-005 / Phase 5).
-	fs.bl = bl.Previous
+	fs.freereg = stklevel               // free registers
+	c.labels = c.labels[:bl.FirstLabel] // remove local labels (official dyd->label.n)
+	fs.bl = bl.Previous                 // current block now is previous one
+	if bl.Previous != nil {             // was it a nested block?
+		c.moveGotosOut(fs, bl) // update pending gotos to enclosing block
+	} else {
+		if bl.FirstGoto < len(c.gts) { // still pending gotos?
+			c.undefGoto(&c.gts[bl.FirstGoto]) // error
+		}
+	}
 }
 
 // nvarStack returns the number of variables in the register stack

@@ -97,6 +97,52 @@ Project versioning is independent from the Lua language version targeted
   fit a test. Verification: 127 test nodes pass; coverage 92.0% (≥90%
   target); full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all
   green.
+- Phase 4: Statement codegen (`internal/compiler`, CMP-005) — the
+  statement half of the official compiler, re-derived from the fixed
+  official sources (lparser.c statement grammar + lcode.c) — nothing
+  ported. Assignments mirror the official restassign recursion (targets
+  compiled left-to-right into the LHS_assign chain, stores completing
+  right-to-left through the default tail; the nexps==nvars fast path;
+  check_conflict's safe-copy for conflicting index/table registers;
+  check_readonly; adjust_assign's multret/nil completion), local
+  declarations with the <const> compile-time-constant fold (RdkCtc —
+  no register, no instructions, no debug info), if/elseif/else with the
+  escapelist backpatching and the special "if x then break" jump
+  threading (goiffalse + break goto bound to the jump-when-true chain),
+  while/repeat loops with the block-level break label machinery
+  (leaveblock → createlabel("break")), numeric for (FORPREP/FORLOOP
+  over the hidden "(for state)" registers, the official Bx offset rule
+  including its upper-bound-only "control structure too long"), generic
+  for (TFORPREP/TFORCALL/TFORLOOP + marktobeclosed's CLOSE and
+  needclose k=1 chain, tail-call promotion suppressed inside), return
+  with the official tail-call promotion (SET_OPCODE preserving
+  A/B/C/k, LUA_MULTRET "all out", luaK_finish's vararg C fix-up) and
+  the zero-result call fix-up of expression statements. labels.go
+  carries the full official Labeldesc/Labellist machinery (solvegoto/
+  createlabel/movegotosout/undefgoto) that break resolution consumes;
+  goto/label statements themselves, <close> locals and function bodies
+  fail loudly at their phase boundaries (CLAUDE.md §6/§10). Line
+  attribution is a documented refinement (official last-consumed-token
+  line vs AST node line — single-line listings byte-exact, multi-line
+  compared as instruction shapes). Golden discipline: every expected
+  instruction sequence derived by hand from the official sources
+  (luaK_storevar/luaK_ret/condjump/fixforjump/luaK_finish/retstat/
+  restassign/check_conflict/forlist/forbody/test_then_block read
+  verbatim) and the official `luac -l -l` probes (46-statement corpus)
+  FIRST, then verified against actual output; the differential caught
+  two implementation defects (the elseif branches' hasMore must consult
+  the OUTERMOST node's Else — the parser's elseIfChain nodes never
+  carry it; the special break path fires on Stats[0] being a break,
+  not on single-statement blocks) — both adjudicated against the
+  official sources and fixed there, the implementation was never bent
+  to fit a test. KI-018 registered: `then ; break` takes the special
+  path in golua54 (the parser drops empty statements, so the ';' is
+  AST-invisible) where the official takes the regular one —
+  semantically identical, instruction shapes differ. Verification: 48
+  statement test nodes pass; differential 43/43 (37 single-line forms
+  byte-exact + 6 multi-line shape-exact vs the reference luac);
+  coverage 90.8% (≥90% target); full suite, vet, gofmt, race,
+  CGO_ENABLED=0 CLI build all green.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base
@@ -229,7 +275,10 @@ Project versioning is independent from the Lua language version targeted
   (p41b fires at script n=197 vs static prediction); differential tests
   use thresholds away from the boundary (KI-016). Protection boundaries
   never shrink the stack (deviation from luaD_shrinkstack; memory-only
-  effect, KI-017).
+  effect, KI-017). "then ; break" takes the special break path in
+  golua54 (empty statements are AST-invisible) where the official takes
+  the regular one — semantically identical, instruction shapes differ
+  (KI-018).
 
 - Phase 0: project skeleton, engineering rules (CLAUDE.md), ROADMAP, TASKS,
   PROGRESS, KNOWN_ISSUES, 10 architecture ADRs, MIT LICENSE, CI/benchmark/
