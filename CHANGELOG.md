@@ -350,6 +350,69 @@ Project versioning is independent from the Lua language version targeted
   Coverage internal/vm 90.7%, runtime 98.4%, table 99.6% (≥90% targets
   met); full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
   (commit cdc9208). Deviations KI-023..025.
+- Phase 4: Error unwinding and decoration (`internal/vm`,
+  `internal/runtime`, VM-004) — error decoration over REAL frames. The
+  decoration chain was verified complete against the official sources and
+  the p50/p52 probe batches (2026-12-14): SavedPc is stamped per
+  instruction (vm.go), Proto.LineInfo/SourceName come from the compiler,
+  and raiseRunError's isLua rule mirrors luaG_runerror (ldebug.c:848-860).
+  The single implementation gap was found and closed: runtime.callError
+  lacked the funcnamefromcall/varinfo operand description (its own comment
+  carried the "arrives with Phase 4" note; probes p52b-e/q prove the
+  official appends it). New third wiring seam: runtime.callExtraNamer +
+  SetCallExtraNamer (the same write-once registry pattern as
+  luaFramePrep/luaExecute), consulted by callError; internal/vm/callerr.go
+  registers the namer — C frames stay bare (funcnamefromcall returns NULL
+  for non-Lua frames, ldebug.c:676-677; probes p39/p52k), OP_CALL/
+  OP_TAILCALL name the function operand via getObjName (the official
+  getobjname, ldebug.c:575-611 — probe-verified "(local 'f')", "(upvalue
+  'f')", "(field 'nofunc')", "(global 'nosuchglobal')" forms), OP_TFORCALL
+  hard-codes "(for iterator 'for iterator')" (ldebug.c:628-630), and an
+  unresolved operand falls back to varinfo (ldebug.c:776) through the
+  VM-002 objname machinery. The namer resolves non-panicking (frameClosure
+  panics on contract violations; the namer runs on error paths).
+  CIST_HOOKED/CIST_FIN namer branches arrive with Phase 5/7/8; the
+  funcnamefromcode metamethod opcodes belong to the Phase 5 tmExec path
+  (the VM's own tmmeta callError already carries the "(metamethod 'Y')"
+  suffix since VM-002). Tests: internal/vm/exec_error_test.go — a
+  compiled-source harness (parser -> lexer -> compiler.CompileMain ->
+  PrecallLua + Execute inside L.Pcall; the synthetic runtime fixtures stay
+  as unit fixtures per the task line) with 24 RUN nodes: 12 decoration-line
+  goldens with real line numbers (arithmetic/index/SET-index/call
+  local/upvalue/field/global/for-iterator/for-limit/for-step/compare/
+  concat), callee-frame and tail-frame-reuse decoration (p52m shape),
+  stack-overflow decoration over a controlled self-recursive proto
+  ("deco.lua:7: stack overflow"), protected-call boundary restoration
+  (frames/top/nCcalls), error object identity through the boundary,
+  boundary CloseUpvalues (a stored closure keeps its captured value),
+  errfunc over real frames (handler receives the DECORATED object and its
+  result replaces it; a failing handler bottoms out at "error in error
+  handling" via the nCcalls window), and Where over a real frame.
+  Differential: tests/differential/vm_error_diff_test.go — 19 programs
+  (error levels/objects/nested frames/level 2, call
+  local/upvalue/field/global/for-iterator, index/SET on nil, for limit/
+  step, compare/concat, xpcall handler replace/passthrough/fail, nested
+  pcall, tail-frame reuse, uncaught arithmetic, uncaught stack overflow)
+  compared against official 5.4.9 stdout / first-stderr-line + exit code,
+  all PASS (harness natives print/error/pcall/xpcall mirror the official
+  builtins — lb_error level semantics, finishpcall layout, errfunc via
+  SetErrfunc — test scaffolding for the Phase 8 stdlib). One harness
+  defect was caught by the differential and fixed per the official
+  sources: the first xpcall native called f in place, so f's frame
+  registers clobbered the handler slot (f's R[0] held the error function)
+  and the errfunc channel re-entered error() until the nCcalls window
+  forced "error in error handling" — the official luaB_xpcall
+  (lbaselib.c:487-501) rearranges the stack to <f, err, true, f-copy> and
+  runs the protected call on the COPY, keeping the handler below the call
+  region where no callee frame can reach it (finishpcall's extra=2 then
+  returns [true, results...]). Corpus constraints: no string arithmetic
+  (KI-020 string-metatable path is a Phase 8 boundary); print refuses
+  reference kinds (address-based rendering is not comparable). Coverage
+  internal/vm 90.9%, runtime 97.6%, global 94.4% (targets met); full
+  suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green (commit
+  （本提交）). Deviation KI-026 (stack-overflow depth: official ~500K
+  levels vs golua54 ~333K — the compiled frame size is 3 slots vs the
+  official 2; message and exit class identical).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

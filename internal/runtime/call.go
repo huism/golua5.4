@@ -51,6 +51,23 @@ func SetLuaExecute(fn func(L *State, ci *CallInfo) error) {
 	luaExecute = fn
 }
 
+// callExtraNamer builds the optional " (kind 'name')" operand description
+// of a call error (official funcnamefromcall, ldebug.c:664-678). It needs
+// the erroring frame's prototype debug info — the local/field/upvalue/
+// global names of the function operand — which only the VM package owns
+// (bytecode.Proto); the vm package registers the namer in its init
+// (wire.go), same pattern as luaFramePrep/luaExecute. Without a namer
+// (a runtime-only embedder, or the runtime package's own tests) the
+// message stays bare — the official C-frame form (probes p39/p52k).
+var callExtraNamer func(L *State, ci *CallInfo, v value.Value) string
+
+// SetCallExtraNamer registers the call-error operand namer (official
+// funcnamefromcall). Called once by the vm package's init; tests may
+// override it temporarily (package-internal assignments).
+func SetCallExtraNamer(fn func(L *State, ci *CallInfo, v value.Value) string) {
+	callExtraNamer = fn
+}
+
 // Call mirrors the official ccall entry point (luaD_call, ldo.c:672-674): it
 // raises the C-call depth, enforces the LUAI_MAXCCALLS budget, then
 // dispatches through Precall. Native functions run inline (precallC +
@@ -250,14 +267,18 @@ func (L *State) moveResults(res, nres, wanted int) {
 }
 
 // callError raises the official call error for a non-function value
-// (luaG_callerror, ldebug.c:772-777): "attempt to call a %s value". The
-// optional " (kind 'name')" operand description (funcnamefromcall/varinfo,
-// ldebug.c:674-720) needs prototype debug info (local/field/upvalue names
-// of the erroring Lua frame) and arrives with Phase 4; probe p39 confirms
-// the bare form from a C-frame context. Position decoration follows the
-// isLua rule inside raiseRunError (C-frame errors arrive bare).
+// (luaG_callerror, ldebug.c:772-778): "attempt to call a %s value" plus
+// the optional " (kind 'name')" operand description built by the registered
+// VM namer (funcnamefromcall/varinfo — local/upvalue/field/global/for-
+// iterator forms, probes p52b-e/q; the bare form from a C-frame context,
+// p39/p52k, and when no namer is registered). Position decoration follows
+// the isLua rule inside raiseRunError (C-frame errors arrive bare).
 func (L *State) callError(v value.Value) error {
-	return L.raiseRunError("attempt to call a " + v.TypeName() + " value")
+	extra := ""
+	if callExtraNamer != nil {
+		extra = callExtraNamer(L, L.Ci(), v)
+	}
+	return L.raiseRunError("attempt to call a " + v.TypeName() + " value" + extra)
 }
 
 // --- frame chain management -------------------------------------------------

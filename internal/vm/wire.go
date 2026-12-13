@@ -24,4 +24,8 @@ func init() {
 	runtime.SetLuaExecute(func(L *runtime.State, ci *runtime.CallInfo) error {
 		return Execute(L, ci)
 	})
+	// VM-004: the call-error operand namer (official funcnamefromcall,
+	// ldebug.c:664-678) — the third seam; runtime.callError consults it for
+	// the " (kind 'name')" suffix (callerr.go).
+	runtime.SetCallExtraNamer(callExtraNamer)
 }

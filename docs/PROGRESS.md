@@ -7,111 +7,99 @@
 ```text
 Current Phase: Phase 4 进行中 — CMP-001..006（compiler 全套）、VM-001（VM
                骨架）、VM-002（算术/比较/跳转/表基础 opcode 执行）、VM-003
-               （调用 opcode 执行 + runtime 接线）DONE；下一个 VM-004（错误
-               展开与装饰）
-Current Task: VM-004..006（错误展开与装饰：真实 Lua 帧 SavedPc→LineAt 装饰、
-               seterrorobj 经 Pcall、pcall 风格保护调用端到端；端到端编译+
-               执行真实程序 + 差分语料扩展；Phase 4 验收签核）；语句/函数
-               执行差分已由 VM-003 提前补做（TestVMCallDifferential 8 程序
-               编译主 chunk 端到端，CMP-005/CMP-006 验收注记关闭）
-Last Completed Task: VM-003（调用 opcode 执行 + runtime 接线，internal/vm
-               新 6 实现文件 exec_call.go/exec_for.go/exec_closure.go/
-               exec_vararg.go/exec_setlist.go/wire.go + internal/runtime/
-               {upvalue.go 新，call/call_test/callinfo/function/pcall/state}
-               + internal/table SetList + 新 5 测试文件与
-               tests/differential/vm_call_diff_test.go）：OP_CALL/OP_TAILCALL
-               （precall → Lua 递归 Execute / native inline precallC；B=0 从
-               top 计数、C=0 MultRet；TAILCALL Lua 重写帧复用不增帧 + vararg
-               delta=nextraargs+C + k=1 先关 upvalue）；FORPREP/FORLOOP 整数
-               +浮点双分支（forlimit/floatforloop lvm.c:178-281）+ 通用 for
-               TFORPREP/TFORCALL/TFORLOOP（lvm.c:1818-1852 布局逐句）；
-               CLOSURE/GETUPVAL/SETUPVAL/CLOSE（pushclosure instack/inherit
-               双分支）；VARARG/VARARGPREP（ltm.c:238-271 双循环逐句——
-               nil 补齐钳制缺陷经测试捕获修复）；SETLIST（B=0 top 计数 /
-               k=1 EXTRAARG 拼接消费 / resize 预分配）；runtime.Precall Lua
-               分支接线移除 ErrUnimplemented 边界（wire.go 双 seam write-once
-               注册，嵌入方不链接 vm 仍显式报错）；nCcalls 仅计 C 入口、Lua
-               错误计数泄漏至保护边界回卷；RETURN/TAILCALL k=1 open-upvalue
-               close 实现（tbc close = Phase 5，KI-025）。KI-015 复核：2M 层
-               尾调用单帧实测 0.06s 不溢出；非尾递归 ~10K 层 "stack overflow"
-               边界 FrameCount/top/nCcalls 完全回卷。测试：internal/vm 新 5
-               测试文件 76 RUN 节点（包 471 全过，2026-12-14 实测）+ runtime
-               upvalue_test.go + call_test.go 接线契约改写 + table
-               setlist_test.go；差分 TestVMCallDifferential 8 程序（factorial/
-               fib 非尾递归、尾调用累加器 10 万层、互递归尾调用 10 万层、
-               closure 计数器、vararg 转发、数字 for、通用 for 闭包迭代器）
-               编译主 chunk 首次端到端执行，官方 print golden
-               （3628800/6765/5000050000/true/4/123/5050/1275）vs
-               value.ToString 全 PASS（differential 包 152 RUN 节点）。golden
-               纪律：官方源码人工推导先行（lvm.c/ldo.c/ltm.c/lfunc.c/lcode.c/
-               lopcodes.h 逐行引注）再探针复核（/tmp/probe_{a2,c2,c3,d2,e2,
-               f2,g2}.lua luac -l -l + 官方 lua 运行）；opcodes.md 转写更正
-               2 处（TFORCALL C=可见控制变量数 nvars lparser.c:1561 非
-               「结果数+1」；TFORLOOP 以 lvm.c:1847-1849 为准检查 R[A+4] 写
-               R[A+2]，官方 lopcodes.h:299 注释陈旧）——实现未迁就测试；
-               覆盖率 internal/vm 90.7%、internal/runtime 98.4%、
-               internal/table 99.6%（实测达标）；此前 VM-002（5e94d9d）、
+               （调用 opcode 执行 + runtime 接线）、VM-004（错误展开与装饰）
+               DONE；下一个 VM-005（端到端编译+执行真实程序）
+Current Task: VM-005..006（端到端：编译 + 执行真实 Lua 程序（测试 harness
+               注册 print/type 等 native 到 _ENV），程序覆盖算术/控制流/表/
+               字符串/closure/vararg/尾调用/错误；官方行为对照流程
+               （探针 → 测试 → 实现 → 差分）；Phase 4 验收签核：覆盖率实测
+               + 全门禁记录）；VM-004 的 harness native（print/error/pcall/
+               xpcall）可在 VM-005 提取泛化
+Last Completed Task: VM-004（错误展开与装饰，internal/vm 新 callerr.go +
+               internal/runtime/call.go 第三 seam callExtraNamer/
+               SetCallExtraNamer + internal/vm/exec_error_test.go +
+               tests/differential/vm_error_diff_test.go）：装饰链经官方源码
+               + p50/p52 探针（2026-12-14）核实已完整于真实帧——SavedPc 逐
+               指令 stamped（vm.go:89）+ 编译器供给 Proto.LineInfo/
+               SourceName + raiseRunError isLua 规则（ldebug.c:848-860）无需
+               新管线；唯一缺口 = runtime.callError 缺 funcnamefromcall/
+               varinfo 后缀（原注释 "arrives with Phase 4"；探针 p52b-e/q
+               证明官方附加）→ callError consult 注册 namer（C 帧裸
+               p39/p52k；OP_CALL/OP_TAILCALL → getObjName ldebug.c:575-611；
+               OP_TFORCALL → for iterator ldebug.c:628-630；无名 → varinfo
+               fallback ldebug.c:776；CIST_HOOKED/FIN = Phase 5/7/8、元方法
+               opcode 分支 = Phase 5 tmExec）。测试 exec_error_test.go
+               编译源 harness（parser→lexer→compiler.CompileMain→
+               PrecallLua+Execute 经 L.Pcall；runtime 合成帧夹具保留为单元
+               夹具）24 RUN 节点——装饰行号 golden 12 例 + callee/尾帧复用
+               （p52m）+ 栈溢出装饰（ldo.c:289-294）+ 边界回卷（luaD_pcall
+               ldo.c:976-995）+ 对象身份（luaD_seterrorobj ldo.c:91-109）+
+               边界 CloseUpvalues + errfunc 真实帧（p52i/p52j；nCcalls 窗口
+               lstate.c:170-175）+ Where 真实帧（lauxlib.c:217-230）。
+               差分 vm_error_diff_test.go 19 程序 vs 官方 5.4.9 stdout/首行
+               stderr+exit 全 PASS——harness native print/error/pcall/xpcall
+               镜像官方 builtin（lb_error level 语义 lbaselib.c:114-124、
+               finishpcall 布局、errfunc 经 SetErrfunc）；1 处 harness 缺陷
+               经差分捕获按官方裁定修复——xpcall 初版就地调用 f，f 帧寄存器
+               覆写 handler 槽，errfunc 通道重入 error() 直至 nCcalls 窗口
+               强制 "error in error handling"；官方 luaB_xpcall
+               （lbaselib.c:487-501）重排 <f, err, true, f-copy> 并对副本
+               调用，handler 恒在调用区下方。internal/vm 495 RUN 节点全过；
+               differential 172 RUN 节点。覆盖率 internal/vm 90.9%、
+               internal/runtime 97.6%、全局 94.4%（实测达标）；KI-026 登记
+               （溢出深度 3 槽窗口 ~333K 层 vs 官方 2 槽 ~500K 层，消息/exit
+               一致）。此前 VM-003（cdc9208）、VM-002（5e94d9d）、
                VM-001（c66736e）、CMP-006（c3b3f00）、CMP-005（a9e90f4）、
                CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
                CMP-001（1a96c2f）
-Last Commit: cdc9208 feat(vm): call opcode execution and runtime wiring (VM-003)
-Working Tree Status: clean（VM-003 已提交 cdc9208）
-Files Changed: internal/vm/{exec_call,exec_for,exec_closure,exec_vararg,
-               exec_setlist,wire}.go（新）、internal/vm/{exec_call_test,
-               exec_for_test,exec_closure_test,exec_vararg_test,
-               exec_setlist_test}.go（新）、tests/differential/
-               vm_call_diff_test.go（新）、internal/runtime/upvalue.go
-               （新）、internal/runtime/{upvalue_test.go（新）、call,
-               call_test,callinfo,function,pcall,state}.go、internal/table/
-               {table.go、setlist_test.go（新）}、internal/vm/{exec,
-               exec_test,vm_test}.go（修改）、docs/{TASKS,PROGRESS,ROADMAP,
-               KNOWN_ISSUES}.md、docs/specifications/opcodes.md、
-               CHANGELOG.md
+Last Commit: （本提交）feat(vm): error unwinding and decoration over real frames (VM-004)
+Working Tree Status: clean（VM-004 已提交（本提交））
+Files Changed: internal/vm/callerr.go（新）、internal/vm/{exec_error_test}.go
+               （新）、tests/differential/vm_error_diff_test.go（新）、
+               internal/runtime/call.go（callExtraNamer seam + callError
+               consult）、internal/vm/wire.go（第三 seam 注册）、
+               docs/{TASKS,PROGRESS,ROADMAP,KNOWN_ISSUES}.md、CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test ./...（全绿，
-               2026-12-14）；go test -race ./internal/vm/ ./internal/runtime/
-               ./internal/table/ ./tests/differential/（全绿）；
-               go test -coverprofile：internal/vm 90.7%、internal/runtime
-               98.4%、internal/table 99.6%（实测达标）；internal/vm 471 RUN
-               节点全过；差分 TestVMCallDifferential 8/8 PASS
+               2026-12-14）；go test -race ./internal/runtime/
+               ./internal/vm/ ./tests/differential/（全绿）；
+               go test -coverprofile：internal/vm 90.9%（1203/1324 stmts）、
+               internal/runtime 97.6%（248/254）、全局 94.4%（实测达标）；
+               internal/vm 495 RUN 节点全过；差分 TestVMErrorDifferential
+               19/19 PASS
 Actual Test Results: 全部通过（2026-12-14 实测）：go test ./... 全绿；
-               internal/vm 471 RUN 节点全过——call 14（fixed 截断/MultRet
-               全收/Lua 闭包递归/多返回/非函数/B=0 top 计数/栈溢出边界/
-               CistTail 观测/参数移动+nil 补齐/vararg delta/k=1 关闭/
-               非函数尾调用/2M 尾调用）+ for 26（升序/空跳/降序/步长整除/
-               step 0 整数+浮点/浮点循环/巨 limit/字符串 limit/非数值字符串
-               limit/巨负 limit 跳/坏操作数 ×5/窗口/FORLOOP step 类型/通用
-               for native/零结果/双变量/Lua 迭代器/tbc 边界/窗口）+ closure
-               12（捕获双调用/自引用/upvalue 身份共享/三层继承链/CLOSE/
-               边界违规 ×6）+ vararg 9（固定计数 3 例含 nil 补齐/固定参数+
-               余数/MultRet 转发/VARARGPREP 窗口/负计数/目标窗口）+ setlist
-               15（plain {1,2,3}/MultRet 空+3 值/洞 #=4/k=1 高索引 257/
-               not enough memory/操作数违规 ×4/EXTRAARG 边界 ×2）；runtime
-               110、table 79、differential 152 RUN 节点全过；golden 纪律：
-               实现未迁就测试（exec_vararg.go nil 补齐钳制缺陷经测试捕获，
-               按 ltm.c:265-268 官方裁定修复——`local a, b = ...` 单额外
-               参数 [100, nil] 钉死；opcodes.md TFORCALL/TFORLOOP 转写更正
-               2 处按 lparser.c:1561/lvm.c:1847-1849 裁定）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..025、TD-001..002；本次新增
-               KI-023..025——__call on call = Phase 5 边界（precall 非函数
-               直接报 luaG_callerror "attempt to call a %s value"，tryfuncTM
-               属 Phase 5）、SetList 扩容重插顺序（KI-013 族：官方经 luaH_set
-               重插可中途 rehash，golua54 直接搬迁，探针核实可观测量一致）、
-               <close>/tbc = Phase 5（TFORPREP 非 false 显式 ErrUnimplemented
-               "to-be-closed upvalue creation"、CLOSE 不执行 __close、k=1
-               open-upvalue close 已实现））
+               internal/vm 495 RUN 节点全过（+24）——exec_error_test.go：
+               装饰行号 golden 12 例（算术 nil local/索引 nil/SET 索引 nil/
+               调用 local/upvalue/field/global/for 迭代器/for limit/step 0/
+               比较/拼接）+ callee 帧行 + 尾帧复用（p52m）+ 栈溢出装饰
+               （"deco.lua:7: stack overflow"）+ 保护边界回卷 + 对象身份 +
+               CloseUpvalues + errfunc（替换/失败 handler）+ Where 真实帧；
+               既有夹具不变（TestCallNonFunction/TestTailcallNonFunction/
+               TestExecTmNonFunction 裸/元方法形式仍过）；runtime 110、
+               differential 172 RUN 节点全过（+20：TestVMErrorDifferential
+               1 父 + 19 子）。golden 纪律：期望值先由官方源码人工推导
+               （ldebug.c 装饰/callerror/errfunc 链、ldo.c seterrorobj/
+               pcall/growstack、lbaselib.c lb_error/pcall/xpcall、lauxlib.c
+               luaL_where）再探针复核（/tmp/vm004 p50/p52 批 31 脚本 +
+               未捕获 stderr 形状现场复核）；1 处 harness 缺陷经差分捕获按
+               官方裁定修复（xpcall 副本调用布局，lbaselib.c:487-501）——
+               实现未迁就测试；TDD 红→绿记录：实现前 5 例 callError 后缀
+               失败（裸消息）、实现后全过
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..002；本次新增
+               KI-026——栈溢出深度：官方 ~500K 层（p50d "skipping 499974
+               levels"，2 槽帧窗口）vs golua54 ~333K 层（maxstack=3 实测，
+               1M/3 推导）；消息/装饰/exit 类一致，traceback 层数比较属
+               Phase 5）
 Blocking Issues: 无
-Next Action: VM-004 错误展开与装饰（internal/vm + internal/runtime）：真实
-               Lua 帧（SavedPc → LineAt）装饰 isLua 规则在真实帧生效（替换
-               runtime 测试合成帧路径，合成帧保留为单元测试夹具）；错误对象
-               边界置位（seterrorobj 语义经 Pcall）；pcall 风格保护调用端到端
-               （native error 函数 + Lua 错误穿透 VM 帧）；traceback/钩子
-               Phase 5/8。验收：错误装饰 golden（"src:line: " 前缀全链，
-               luaG_getfuncline/getcurrentline ldebug.c:101-103 + pcRel）+
-               pcall 保护边界差分。随后 VM-005（端到端编译+执行真实程序 +
-               差分语料扩展，harness 注册 print/type 等 native 到 _ENV）、
-               VM-006（Phase 4 验收签核：覆盖率 internal/compiler、
-               internal/vm ≥90%、bytecode ≥90% + 全门禁记录）。
+Next Action: VM-005 端到端编译+执行真实 Lua 程序（测试 harness 注册
+               print/type 等 native 到 _ENV）：程序覆盖算术/控制流/表/
+               字符串/closure/vararg/尾调用/错误；官方行为对照流程
+               （探针 → 测试 → 实现 → 差分）；VM-004 的 harness native
+               （print/error/pcall/xpcall）可提取泛化。验收：e2e 测试集 +
+               tests/differential 新增 VM 语料（脚本 stdout/exit code vs
+               官方 5.4.9）。随后 VM-006（Phase 4 验收签核：go test 全绿 +
+               race 清洁 + 覆盖率 internal/compiler、internal/vm ≥90%、
+               bytecode ≥90% + 差分全 PASS + 文档/全门禁记录）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -125,6 +113,89 @@ Next Action: VM-004 错误展开与装饰（internal/vm + internal/runtime）：
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- Phase 4 错误展开与装饰（VM-004，（本提交））：
+  **装饰链核实**：经官方源码（ldebug.c:848-860 luaG_runerror isLua 规则/
+  86-103 getfuncline/getcurrentline + ldebug.h:14 pcRel、lvm.c:1113-1140
+  savepc/Protect 更新点、ldo.c:268-300 growstack 溢出分支、ldo.c:91-109
+  seterrorobj、ldo.c:976-995 luaD_pcall、lstate.c:170-175 checkCStack
+  窗口、lauxlib.c:217-238 luaL_where/lualib_error、lbaselib.c:114-124
+  luaB_error）+ p50/p52 探针批（31 脚本，2026-12-14）核实：装饰管线在
+  真实帧已完整——SavedPc 逐指令 stamped（vm.go:89，与官方 savedpc 仅
+  savepc/Protect 点更新的观测等价性文档化于 vm.go 包注）+ Proto.LineInfo/
+  SourceName 编译器供给（saveLineInfo/open_func SourceName）+ raiseRunError
+  isLua 规则镜像 luaG_runerror。**唯一实现缺口**：runtime.callError 缺
+  funcnamefromcall/varinfo 操作数描述（原注释 "arrives with Phase 4"；
+  探针 p52b-e/q 证明官方附加 "(local 'f')"/"(upvalue 'f')"/"(field
+  'nofunc')"/"(global 'nosuchglobal')"/"(for iterator 'for iterator')"）。
+  **实现**：runtime/call.go 第三 seam——callExtraNamer 包变量 +
+  SetCallExtraNamer（与 luaFramePrep/luaExecute 同一 write-once 注册表
+  模式）+ callError consult（namer nil → 裸消息，runtime 自有测试与
+  runtime-only 嵌入方保持 p39/p52k 形式）；internal/vm/callerr.go namer：
+  C 帧 → ""（funcnamefromcall NULL，ldebug.c:676-677）；OP_CALL/
+  OP_TAILCALL → getObjName(proto, code, pc, A)（getobjname ldebug.c:
+  575-611 镜像，VM-002 已探针核实）→ formatVarInfo；OP_TFORCALL →
+  "(for iterator 'for iterator')"（ldebug.c:628-630 硬编码）；无名 →
+  varinfo fallback（ldebug.c:776）经 VM-002 objname 机制（最小 execCtx：
+  base=ci.Func+1/fsize/code/pc）；namer 非 panic 解析（frameClosure panic
+  契约不适用于错误路径——防御性守卫文档化）；CIST_HOOKED（"hook"，
+  Phase 5/8）/CIST_FIN（"metamethod '__gc'"，Phase 7）分支随其阶段；
+  funcnamefromcode 元方法 opcode 分支属 Phase 5 tmExec 路径（VM 自有
+  tmmeta callError 自 VM-002 已携 "(metamethod 'Y')"）；wire.go 三 seam
+  注册。**测试**：internal/vm/exec_error_test.go 编译源 harness
+  （compileChunk/runChunk/runCompiled：parser→lexer→compiler.CompileMain
+  →_ENV 闭包 upvalue→PrecallLua+Execute 经 L.Pcall；main chunk upvalue
+  契约断言；runtime 合成帧夹具按任务行保留为单元测试夹具）24 RUN 节点：
+  TestExecErrorDecorationLines 12 例（装饰行号 golden，真实编译器行号：
+  算术 nil local "(local 't')"/索引 nil/SET 索引 nil（"index" 消息，
+  p52s 形态）/调用 local/upvalue（return f() 编译为 OP_TAILCALL）/field/
+  global/for 迭代器/for limit/step 0/比较（luaG_ordererror 双形式
+  ldebug.c:812-820）/拼接（luaG_concaterror ldebug.c:787-790））+
+  TestExecErrorDecorationCalleeFrame（callee 帧行 + 尾调用帧复用 p52m
+  形状——复用帧的 SavedPc 装饰）+ TestExecStackOverflowDecoration（自
+  递归 proto fsize=990000 + LineInfo=[0,6] → "deco.lua:7: stack
+  overflow"，ldo.c:289-294；FrameCount 回卷断言）+
+  TestExecProtectedCallCrossingFrames（裸 "boom" 穿透两 Lua 帧 + C 帧；
+  FrameCount/Top/NCCalls/Ci 回卷）+ TestExecProtectedCallObjectIdentity
+  （table 对象身份穿透，value.Equal）+ TestExecProtectedCallClosesOpen
+  Upvalues（边界后 OpenUpvalues()==0；存储闭包 h() 仍返回捕获值 42）+
+  TestExecErrfuncRealFrame（handler 收装饰后对象并替换 "H:"+msg / 失败
+  handler → "error in error handling" + 回卷断言）+
+  TestExecWhereRealFrame（native Where(1) → "deco.lua:1: "）。
+  internal/vm 495 RUN 节点全过（+24）。**差分**：
+  tests/differential/vm_error_diff_test.go TestVMErrorDifferential 19
+  程序（error-default-level/error-levels-and-objects（42/nil/true 对象
+  穿透 p52k）/error-nested-frames（p52n）/error-level-two（p52r）/call
+  local/upvalue/field/global/for 迭代器/index-nil-local/index-nil-set/
+  for-limit-step/compare-concat/xpcall-handler（替换+直通 p52i）/
+  xpcall-handler-fail（p52j）/nested-pcall（p52l）/tail-frame-reuse
+  （p52m）/arith-nil-uncaught（p52a 未捕获）/stack-overflow-uncaught
+  （p50d 未捕获））vs 官方 5.4.9：pcall 包裹程序比 stdout 逐行，未捕获
+  程序比首行 stderr（去 "<binary>: " 前缀，现场复核格式）+ exit code；
+  全 PASS（differential 包 172 RUN 节点）。harness native print/error/
+  pcall/xpcall 镜像官方 builtin（lb_error level 语义/finishpcall 布局/
+  errfunc 经 SetErrfunc——Phase 8 stdlib 的测试脚手架，文档化于测试文件
+  头）；官方侧 cmd.Dir + 裸文件名运行使 chunk 名 "name.lua" 与 golua54
+  侧 "@name.lua" 对齐（装饰行属比较输出）。**1 处 harness 缺陷经差分
+  捕获按官方裁定修复**：xpcall native 初版就地调用 f（base=Ci().Func+1）
+  ——f 帧寄存器覆写 handler 槽（f 的 R[0] = error 函数），errfunc 通道
+  重入 error() 直至 nCcalls 窗口强制 "error in error handling"（trace
+  诊断：errorNative 重入 + nCcalls 单调增长）；官方 luaB_xpcall
+  （lbaselib.c:487-501）lua_rotate 重排 <f, err, true, f-copy> 并对副本
+  执行保护调用——handler（index 2）恒在调用区下方不可被 callee 帧覆写，
+  finishpcall(extra=2) 跳过 2 返回 [true, results...]；harness 按官方
+  布局改写（push true + push f 副本 + Call(copyIdx) + 返回 Top-(fIdx+2)）
+  后 xpcall-handler 两行全过。**TDD 记录**：实现前 5 例 callError 后缀
+  差分/单测失败（裸消息）、其余 14 差分程序与全部边界测试即过（装饰/
+  边界/errfunc 管线无需改动）；实现后全绿。**语料约束**：无字符串算术
+  （KI-020 字符串元表 Phase 8 边界——p50a/b/c/f 探针触发 trymt 形式，
+  语料改用 nil/table 操作数）；print 拒绝引用类型（地址渲染不可比，
+  大声失败不伪造）。**覆盖率**：internal/vm 90.9%（1203/1324 stmts）、
+  internal/runtime 97.6%（248/254）、全局 94.4%（实测，≥90%/≥85% 达标）。
+  **门禁**：go build/vet/gofmt 清洁；go test ./... 全绿；go test -race
+  （runtime/vm/differential）绿；CGO_ENABLED=0 go build ./cmd/lua
+  ./cmd/luac 通过。**边界登记**：KI-026（栈溢出深度 3 槽窗口 vs 官方
+  2 槽，消息/exit 一致）。
 
 - Phase 4 调用 opcode 执行 + runtime 接线（VM-003，cdc9208）：
   internal/vm 新 6 实现文件——exec_call.go（OP_CALL/OP_TAILCALL：
@@ -443,6 +514,51 @@ Next Action: VM-004 错误展开与装饰（internal/vm + internal/runtime）：
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 4（VM-004，2026-12-14）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出（3 新
+  文件 gofmt -w 后清洁）；`CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac`：
+  通过。
+- `go test ./...`：全部 ok（TEST-EXIT=0，2026-12-14 实测）。
+  `go test -race ./internal/runtime/ ./internal/vm/ ./tests/differential/`：
+  全绿（RACE-EXIT=0）。
+- 覆盖率（go test -coverprofile 实测）：全局 **94.4%**；internal/vm
+  **90.9%**（1203/1324 stmts）、internal/runtime **97.6%**（248/254）、
+  internal/bytecode 100.0%、internal/compiler 91.6%、internal/value
+  96.4%、internal/table 99.6%、internal/lexer 98.6%、internal/parser
+  96.7%——Compiler/VM ≥90%、Value/Table/GC ≥90%、全局 ≥85% 目标达标。
+- internal/vm **495 RUN 节点**全过（+24：exec_error_test.go 8 顶层 +
+  16 子测试）；tests/differential **172 RUN 节点**全过（+20：
+  TestVMErrorDifferential 1 父 + 19 子程序）；internal/runtime 110 不变。
+- 官方探针/源码核实（2026-12-14）：未捕获错误 stderr 形状现场复核
+  （perr1.lua：首行 "<lua 二进制绝对路径>: perr1.lua:2: attempt to
+  perform arithmetic on a nil value (local 't')" + "stack traceback:" 段，
+  exit 1）；luaB_xpcall/luaB_pcall/finishpcall（lbaselib.c:462-501）
+  逐行——lua_rotate 重排语义经 reverse 三步算法手工推演核实
+  （<f, err, true, f-copy>，保护调用对副本，errfunc=index 2 handler，
+  finishpcall extra=2 跳过 f/handler 保留 true）；lua_pcallk errfunc
+  savestack/restorestack 机制（lapi.c:1043-1090 + ldebug.c:836-840）；
+  luaG_ordererror 双形式（ldebug.c:812-820——与 golua54 tmmeta
+  orderError 逐分支核对一致）、luaG_concaterror（787-790）、
+  luaG_callerror/funcnamefromcall/funcnamefromcode（772-778/664-678/
+  617-660）、getobjname（575-611）、varinfo/formatvarinfo（732-745/
+  720-726）；growStack 分支核实（state.go:256-279：>MaxStack →
+  raiseErrErr（已在溢出处理中）、倍增钳制 MaxStack、溢出 →
+  reallocStack(ErrorStackSize) + raiseRunError("stack overflow")）。
+- TDD 红→绿记录：实现前 go test 仅 5 例 callError 后缀失败
+  （exec_error_test.go 5 子测试 + vm_error_diff_test.go 5 程序，均为
+  裸消息 vs 官方后缀），其余装饰/边界/errfunc/Where 测试与 14 差分
+  程序即过——证实缺口定位准确；实现 callExtraNamer seam 后全绿。
+- harness 缺陷诊断记录：xpcall 初版就地调用 f 的 runaway 经临时 trace
+  （error.go applyErrfunc/checkCStack + 差分 native 插入 stderr trace，
+  诊断后完整恢复）定位为 handler 槽被 f 帧寄存器覆写（f 的 R[0] =
+  error 函数 → errfunc 通道重入 error() → nCcalls 单调增长至 220 窗口）；
+  按官方 luaB_xpcall 副本调用布局修复，诊断用临时文件已全部移除
+  （git status 仅含预期变更）。
+- 帧窗口测量：internal/compiler 编译 `local function rec(n) return 1 +
+  rec(n + 1) end` 的 rec proto maxstack=3（临时测试测量后移除）；官方
+  同程序 2 槽（p50d "skipping 499974 levels" ~500K 层）→ KI-026。
 
 Phase 4（VM-002，2026-12-14）：
 
