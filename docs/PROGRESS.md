@@ -39,10 +39,10 @@ Last Completed Task: CMP-005（internal/compiler 3 文件：labels.go/statement.
                goto/label/<close> → Phase 5；覆盖率 90.8%（≥90% 达标）；
                此前 CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
                CMP-001（1a96c2f）
-Last Commit: （本提交，待哈希登记）feat(compiler): statement codegen —
+Last Commit: a9e90f4 feat(compiler): statement codegen —
                assignments/local declarations/if-while-repeat/for loops/return
                with break label machinery and boundary errors (CMP-005)
-Working Tree Status: CMP-005 已提交（本提交），工作树 clean
+Working Tree Status: clean（CMP-005 已提交 a9e90f4）
 Files Changed: internal/compiler/{labels,statement,statement_test,funcstate,
                compiler,expr,compiler_test}.go、tests/differential/
                compiler_diff_test.go、docs/{TASKS,PROGRESS,ROADMAP,
@@ -92,7 +92,7 @@ Next Action: CMP-006 函数/closure codegen + upvalue 解析（internal/compiler
 
 ## 最近完成
 
-- Phase 4 语句 codegen（CMP-005，本次提交）：internal/compiler——
+- Phase 4 语句 codegen（CMP-005，a9e90f4）：internal/compiler——
   statement 分发镜像官方 statement()（lparser.c:1846-1922）；赋值
   （restassign 递归 lparser.c:1376-1405：目标左到右编译入 LHS_assign
   链、store 右到左——快速路径 nexps==nvars 在最深端 setOneRet+storeVar
