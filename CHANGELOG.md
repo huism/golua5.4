@@ -413,6 +413,51 @@ Project versioning is independent from the Lua language version targeted
   2b4e0e8). Deviation KI-026 (stack-overflow depth: official ~500K
   levels vs golua54 ~333K — the compiled frame size is 3 slots vs the
   official 2; message and exit class identical).
+- Phase 4: End-to-end Lua program corpus (`tests/harness`,
+  `tests/integration`, `tests/differential`, VM-005) — real Lua programs
+  compiled and executed through the REAL compiler + VM and compared
+  against official 5.4.9. New shared `tests/harness` package: a `Run`
+  helper (parser -> lexer -> compiler.CompileMain -> _ENV upvalue
+  assertion -> PrecallLua + Execute inside L.Pcall) and a test `_ENV`
+  registering the natives the corpus needs (print/type/error/pcall/xpcall),
+  each mirroring the official builtin (print's tostring rendering + loud
+  refusal of reference kinds; type -> value.TypeName; error's level
+  semantics + luaL_where decoration, lbaselib.c:114-124; pcall/xpcall's
+  finishpcall layout + the xpcall copy-call arrangement that keeps the
+  handler below the call region, lbaselib.c:462-501). corpus.go holds 18
+  programs + their official goldens as the single source of truth,
+  generated from a probe batch (/tmp/vm005) run with the interpreter's own
+  binary invoked on the BARE file name so the chunk name matches the
+  golua54 side. The corpus covers all eight task areas + type (int
+  wraparound / float mix / right-assoc ^ / bitwise / inf / NaN sign,
+  truthiness / while / repeat / numeric for / generic for with a
+  hand-built closure iterator, table constructors / # / nested / nil
+  deletion / SETLIST multi-flush, string concat / # / compare / escapes /
+  long strings, closure upvalue sharing, vararg packing / forwarding /
+  multi-return, deep + mutual tail calls, pcall / xpcall / uncaught /
+  partial-output errors), aggregating the per-instruction VM-001..004 unit
+  tests into execution-level goldens across every major opcode family.
+  Tests: tests/integration/e2e_test.go (18 subtests, self-contained fixed
+  official goldens — no reference implementation needed) and
+  tests/differential/vm_prog_diff_test.go (18 subtests, live comparison:
+  exit 0 -> byte-exact stdout, uncaught -> first stderr line + exit class)
+  — golua54 output is byte-identical to official 5.4.9 (float %.14g
+  rendering, NaN sign, error decoration, exit code).
+  tests/differential/vm_error_diff_test.go was refactored to reuse the
+  shared harness natives (single source of truth, preventing drift between
+  the two copies; its 19 error programs still all PASS). Coverage:
+  internal/vm 90.9%, compiler 91.6%, bytecode 100%, value 96.4%, table
+  99.6%, lexer 98.6%, parser 96.7% (all targets met); production-only
+  global 94.4% (raw 92.7% — tests/harness is a test-support package with
+  no own test files, so the per-package profile shows 0%; measured from
+  the consuming corpora with -coverpkg it is 77.6%, the remainder being
+  defensive error paths no corpus program triggers). Full suite, vet,
+  gofmt, race (./tests/...), and the CGO_ENABLED=0 CLI build all green
+  (commit （本提交）). Corpus constraints documented in the harness package
+  doc: no string arithmetic (KI-020, a Phase 8 boundary), no goto/label or
+  <close> (Phase 5), no pairs/ipairs/next/select (Phase 8 stdlib — generic
+  for hand-builds its iterator), print refuses reference kinds. No new
+  KNOWN_ISSUES.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

@@ -15,8 +15,10 @@ package differential
 // seterrorobj/pcall/growstack, lbaselib.c lb_error/pcall/xpcall,
 // lauxlib.c luaL_where/lualib_error).
 //
-// Harness natives (print/error/pcall/xpcall) are test scaffolding
-// mirroring the official builtins for the corpus shapes:
+// Harness natives (print/error/pcall/xpcall/type) are test scaffolding
+// mirroring the official builtins for the corpus shapes; they live in the
+// shared tests/harness package (VM-005) — the single source of truth also
+// used by the e2e and program-differential corpora:
 //   - error mirrors luaB_error (lbaselib.c:114-124): level = second
 //     argument (default 1); STRING objects with level > 0 are prefixed
 //     with luaL_where(level); the object then throws via the raw lua_error
@@ -38,21 +40,13 @@ package differential
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"golua54/internal/compiler"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
-	"golua54/internal/vm"
+	"golua54/tests/harness"
 )
 
 // errProgram is one corpus entry.
@@ -215,185 +209,17 @@ func firstLine(s string) string {
 }
 
 // runErrScript compiles src as the main chunk named chunkName and executes
-// it end-to-end (vm.PrecallLua + vm.Execute) inside a protection boundary
-// with the harness env; print output goes to out. Returns the boundary
-// error, if any.
+// it end-to-end through the shared harness (tests/harness) inside a
+// protection boundary; print output goes to out. Returns the boundary error,
+// if any. Parse/compile/harness failures are test bugs (t.Fatalf), not Lua
+// errors — the harness natives themselves are the single source of truth in
+// tests/harness (VM-005), shared with the e2e and program-differential
+// corpora.
 func runErrScript(t *testing.T, chunkName, src string, out *bytes.Buffer) error {
 	t.Helper()
-	block, err := parser.Parse(lexer.NewString(src))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+	err := harness.Run(chunkName, src, out)
+	if err != nil && !harness.IsLuaError(err) {
+		t.Fatalf("compile/run infra error: %v", err)
 	}
-	main, err := compiler.New("@" + chunkName).CompileMain(block)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	if len(main.Upvalues) != 1 || !main.Upvalues[0].InStack || main.Upvalues[0].Idx != 0 {
-		t.Fatalf("main chunk upvalue set = %v, want the single _ENV (instack, idx 0)", main.Upvalues)
-	}
-	env := newErrEnv(t, out)
-	envUp := runtime.NewClosedUpvalue(env.Wrap())
-	fn := runtime.WrapFunction(&runtime.Function{
-		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
-	})
-	L := runtime.NewState()
-	if err := L.Push(fn); err != nil {
-		t.Fatalf("push closure: %v", err)
-	}
-	idx := L.Top() - 1
-	return L.Pcall(func() error {
-		ci, err := vm.PrecallLua(L, idx, 1)
-		if err != nil {
-			return err
-		}
-		return vm.Execute(L, ci)
-	})
-}
-
-// newErrEnv builds the _ENV table with the harness natives.
-func newErrEnv(t *testing.T, out *bytes.Buffer) *table.Table {
-	t.Helper()
-	env := table.New()
-	setErrEnv(t, env, "print", printNative(out))
-	setErrEnv(t, env, "error", errorNative)
-	setErrEnv(t, env, "pcall", pcallNative)
-	setErrEnv(t, env, "xpcall", xpcallNative)
-	return env
-}
-
-func setErrEnv(t *testing.T, env *table.Table, name string, f runtime.NativeFunc) {
-	t.Helper()
-	if err := env.Set(value.Str(name), runtime.WrapFunction(&runtime.Function{Native: f})); err != nil {
-		t.Fatalf("set env %s: %v", name, err)
-	}
-}
-
-// printNative mirrors print (lbaselib.c: tostring rendering per value,
-// tab-separated, newline-terminated). Reference kinds are refused loudly
-// (corpus constraint — see file header).
-func printNative(out *bytes.Buffer) runtime.NativeFunc {
-	return func(L *runtime.State) (int, error) {
-		var b strings.Builder
-		funcIdx := L.Ci().Func
-		for i := funcIdx + 1; i < L.Top(); i++ {
-			if i > funcIdx+1 {
-				b.WriteByte('\t')
-			}
-			v := L.Get(i)
-			switch v.Kind() {
-			case value.KindNil, value.KindBool, value.KindInt, value.KindFloat, value.KindString:
-				b.WriteString(value.ToString(v))
-			default:
-				return 0, fmt.Errorf("harness print: %s value (arg %d) is not comparable (corpus constraint)",
-					v.TypeName(), i-funcIdx-1)
-			}
-		}
-		b.WriteByte('\n')
-		out.WriteString(b.String())
-		return 0, nil
-	}
-}
-
-// errorNative mirrors luaB_error (lbaselib.c:114-124): level = the second
-// argument (default 1); a STRING object with level > 0 is prefixed with
-// luaL_where(level) ("src:line: " of the frame that many levels above the
-// error call — lauxlib.c:217-230); the object then throws via the raw
-// lua_error channel (L.Raise — bare; the builtin decorates strings
-// itself).
-func errorNative(L *runtime.State) (int, error) {
-	funcIdx := L.Ci().Func
-	obj := L.Get(funcIdx + 1)
-	level := int64(1)
-	if L.Top() > funcIdx+2 {
-		if lv := L.Get(funcIdx + 2); lv.IsNumber() {
-			level = lv.Int()
-		}
-	}
-	if obj.IsString() && level > 0 {
-		obj = value.Str(L.Where(int(level)) + obj.Str())
-	}
-	return 0, L.Raise(obj)
-}
-
-// pcallNative mirrors luaB_pcall/finishpcall (lbaselib.c:462-483): the
-// protected call runs through L.Call (nCcalls accounting per official
-// ccall); a Lua error becomes false + error object; Go-level errors
-// (never Lua values — pcall.go taxonomy) propagate.
-func pcallNative(L *runtime.State) (int, error) {
-	base := L.Ci().Func + 1 // f
-	err := L.Pcall(func() error { return L.Call(base, runtime.MultRet) })
-	if err != nil {
-		return finishProtectedError(L, err)
-	}
-	return finishProtected(L, base)
-}
-
-// xpcallNative mirrors luaB_xpcall (lbaselib.c:487-501): the stack is
-// rearranged to <f, err, true, f-copy> and the protected call runs on the
-// COPY at the top — the handler stays below the call region, so the
-// callee's frame registers can never overwrite it. (Calling f in place was
-// diagnosed live as a runaway: f's R[0] clobbered the handler slot, the
-// errfunc channel re-entered error(), and the nCcalls window forced
-// "error in error handling".) The handler is installed as the errfunc for
-// the duration of the protected call (the official luaD_pcall ef
-// parameter, ldo.c:976-995); errors pass through it at their raise site
-// (applyErrfunc <- luaG_errormsg) and its single result replaces the
-// object. The official luaL_checktype on the handler is Phase 8 stdlib
-// territory; the corpus always passes a function (documented
-// simplification).
-func xpcallNative(L *runtime.State) (int, error) {
-	fIdx := L.Ci().Func + 1 // f
-	hIdx := fIdx + 1        // handler (errfunc)
-	// lua_pushboolean(1) + lua_pushvalue(1) + lua_rotate: the protected
-	// call runs on the copy, leaving <f, handler, true, f-copy> laid out
-	// so finishpcall can return [true, results...] by skipping 2.
-	if err := L.Push(value.Bool(true)); err != nil {
-		return 0, err
-	}
-	if err := L.Push(L.Get(fIdx)); err != nil {
-		return 0, err
-	}
-	copyIdx := L.Top() - 1
-	saved := L.ErrfuncSlot()
-	L.SetErrfunc(hIdx)
-	err := L.Pcall(func() error { return L.Call(copyIdx, runtime.MultRet) })
-	L.SetErrfunc(saved)
-	if err != nil {
-		return finishProtectedError(L, err)
-	}
-	// finishpcall success path (lbaselib.c:462-476): return everything
-	// above <f, handler> — [true, results...]; the 'true' already sits in
-	// place at fIdx+2.
-	return L.Top() - (fIdx + 2), nil
-}
-
-// finishProtectedError turns a boundary error into the false + object
-// result pair (Lua error values only; Go-level errors propagate).
-func finishProtectedError(L *runtime.State, err error) (int, error) {
-	var e *runtime.Error
-	if !errors.As(err, &e) {
-		return 0, err // Go-level failure: propagate
-	}
-	if perr := L.Push(value.Bool(false)); perr != nil {
-		return 0, perr
-	}
-	if perr := L.Push(e.Value); perr != nil {
-		return 0, perr
-	}
-	return 2, nil
-}
-
-// finishProtected lays out the success results as [true, results...]
-// (official luaB_pcall pushed 'true' before the call; finishpcall —
-// lbaselib.c:462-483 — returns everything from the saved top onward).
-func finishProtected(L *runtime.State, base int) (int, error) {
-	nres := L.Top() - base // results sit at [base, Top)
-	if err := L.Push(value.Bool(true)); err != nil {
-		return 0, err
-	}
-	for i := L.Top() - 2; i >= base; i-- {
-		L.Set(i+1, L.Get(i))
-	}
-	L.Set(base, value.Bool(true))
-	return nres + 1, nil
+	return err
 }

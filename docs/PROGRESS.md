@@ -7,99 +7,103 @@
 ```text
 Current Phase: Phase 4 进行中 — CMP-001..006（compiler 全套）、VM-001（VM
                骨架）、VM-002（算术/比较/跳转/表基础 opcode 执行）、VM-003
-               （调用 opcode 执行 + runtime 接线）、VM-004（错误展开与装饰）
-               DONE；下一个 VM-005（端到端编译+执行真实程序）
-Current Task: VM-005..006（端到端：编译 + 执行真实 Lua 程序（测试 harness
-               注册 print/type 等 native 到 _ENV），程序覆盖算术/控制流/表/
-               字符串/closure/vararg/尾调用/错误；官方行为对照流程
-               （探针 → 测试 → 实现 → 差分）；Phase 4 验收签核：覆盖率实测
-               + 全门禁记录）；VM-004 的 harness native（print/error/pcall/
-               xpcall）可在 VM-005 提取泛化
-Last Completed Task: VM-004（错误展开与装饰，internal/vm 新 callerr.go +
-               internal/runtime/call.go 第三 seam callExtraNamer/
-               SetCallExtraNamer + internal/vm/exec_error_test.go +
-               tests/differential/vm_error_diff_test.go）：装饰链经官方源码
-               + p50/p52 探针（2026-12-14）核实已完整于真实帧——SavedPc 逐
-               指令 stamped（vm.go:89）+ 编译器供给 Proto.LineInfo/
-               SourceName + raiseRunError isLua 规则（ldebug.c:848-860）无需
-               新管线；唯一缺口 = runtime.callError 缺 funcnamefromcall/
-               varinfo 后缀（原注释 "arrives with Phase 4"；探针 p52b-e/q
-               证明官方附加）→ callError consult 注册 namer（C 帧裸
-               p39/p52k；OP_CALL/OP_TAILCALL → getObjName ldebug.c:575-611；
-               OP_TFORCALL → for iterator ldebug.c:628-630；无名 → varinfo
-               fallback ldebug.c:776；CIST_HOOKED/FIN = Phase 5/7/8、元方法
-               opcode 分支 = Phase 5 tmExec）。测试 exec_error_test.go
-               编译源 harness（parser→lexer→compiler.CompileMain→
-               PrecallLua+Execute 经 L.Pcall；runtime 合成帧夹具保留为单元
-               夹具）24 RUN 节点——装饰行号 golden 12 例 + callee/尾帧复用
-               （p52m）+ 栈溢出装饰（ldo.c:289-294）+ 边界回卷（luaD_pcall
-               ldo.c:976-995）+ 对象身份（luaD_seterrorobj ldo.c:91-109）+
-               边界 CloseUpvalues + errfunc 真实帧（p52i/p52j；nCcalls 窗口
-               lstate.c:170-175）+ Where 真实帧（lauxlib.c:217-230）。
-               差分 vm_error_diff_test.go 19 程序 vs 官方 5.4.9 stdout/首行
-               stderr+exit 全 PASS——harness native print/error/pcall/xpcall
-               镜像官方 builtin（lb_error level 语义 lbaselib.c:114-124、
-               finishpcall 布局、errfunc 经 SetErrfunc）；1 处 harness 缺陷
-               经差分捕获按官方裁定修复——xpcall 初版就地调用 f，f 帧寄存器
-               覆写 handler 槽，errfunc 通道重入 error() 直至 nCcalls 窗口
-               强制 "error in error handling"；官方 luaB_xpcall
-               （lbaselib.c:487-501）重排 <f, err, true, f-copy> 并对副本
-               调用，handler 恒在调用区下方。internal/vm 495 RUN 节点全过；
-               differential 172 RUN 节点。覆盖率 internal/vm 90.9%、
-               internal/runtime 97.6%、全局 94.4%（实测达标）；KI-026 登记
-               （溢出深度 3 槽窗口 ~333K 层 vs 官方 2 槽 ~500K 层，消息/exit
-               一致）。此前 VM-003（cdc9208）、VM-002（5e94d9d）、
-               VM-001（c66736e）、CMP-006（c3b3f00）、CMP-005（a9e90f4）、
-               CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
-               CMP-001（1a96c2f）
-Last Commit: 2b4e0e8feat(vm): error unwinding and decoration over real frames (VM-004)
-Working Tree Status: clean（VM-004 已提交2b4e0e8）
-Files Changed: internal/vm/callerr.go（新）、internal/vm/{exec_error_test}.go
-               （新）、tests/differential/vm_error_diff_test.go（新）、
-               internal/runtime/call.go（callExtraNamer seam + callError
-               consult）、internal/vm/wire.go（第三 seam 注册）、
-               docs/{TASKS,PROGRESS,ROADMAP,KNOWN_ISSUES}.md、CHANGELOG.md
+               （调用 opcode 执行 + runtime 接线）、VM-004（错误展开与装饰）、
+               VM-005（端到端程序语料）DONE；下一个 VM-006（Phase 4 验收签核）
+Current Task: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆盖率
+               internal/compiler、internal/vm ≥90%、bytecode ≥90% + 差分全
+               PASS + 文档（specifications/opcodes.md、TASKS/PROGRESS/
+               CHANGELOG/ROADMAP 更新）+ 全门禁记录）
+Last Completed Task: VM-005（端到端：编译 + 执行真实 Lua 程序，tests/harness
+               共享包 + tests/integration/e2e_test.go + tests/differential/
+               vm_prog_diff_test.go）：新共享 tests/harness 包——harness.go
+               （Run 编译+执行助手 parser→lexer→compiler.CompileMain→_ENV
+               upvalue 断言（单 instack idx0）→runtime.WrapFunction
+               closure→vm.PrecallLua+vm.Execute 经 L.Pcall 保护边界；NewEnv
+               注册 natives print/type/error/pcall/xpcall 到 _ENV；
+               IsLuaError/LuaError 判别助手）+ corpus.go（18 程序 + 官方
+               golden 单一事实源，由探针批 /tmp/vm005 生成）。natives 镜像
+               官方 builtin（print tostring 渲染 + 引用类型大声拒绝 / type→
+               value.TypeName / error luaB_error:114-124 level 语义 +
+               luaL_where 装饰 / pcall·xpcall luaB:462-501 + finishpcall
+               副本调用布局——handler 恒在调用区下方，VM-004 差分诊断成果
+               复用）。语料覆盖任务线八域 + type（算术 int 回绕/位运算/
+               float 混合/2^3^2 右结合/0.1+0.2→%.14g 0.3/inf/NaN 符号 -nan、
+               控制流 truthiness 全值/while/repeat+until 局部/数字 for 负步长
+               浮点步长/通用 for 手写闭包迭代器、表 构造器/#/嵌套/nil 删除/
+               SETLIST 120 字段多 flush、字符串 拼接/#/比较/转义 \t\n\"\'\\
+               \65\x41\u{48}/长字符串 [[..]][==[..]]==]、closure upvalue 共享
+               计数器、vararg {...} 打包/转发/多返回/括号单值、尾调用
+               sum(100000) 单帧 KI-015 复核/互递归前向声明 local、错误
+               pcall+error level·对象·level0/xpcall handler 替换·直通/未捕获
+               /部分输出、type 全类型名）——逐指令 VM-001..004 单测汇总为
+               执行级 golden 覆盖全部主要 opcode 家族。测试：e2e_test.go
+               TestE2EPrograms 18 子测试（自包含固定官方 golden，无需参考
+               实现）全过 + vm_prog_diff_test.go TestVMProgramDifferential
+               18 子测试（实时对照：exit 0→stdout 逐字节、未捕获→首行 stderr
+               剥前缀+exit 类）全过——golua54 与官方 5.4.9 逐字节一致。
+               vm_error_diff_test.go 重构复用共享 natives（单一事实源防双
+               副本漂移，TestVMErrorDifferential 19 程序仍全过）。流程
+               探针→测试→实现→差分。覆盖率 internal/vm 90.9%/compiler
+               91.6%/bytecode 100%/value 96.4%/table 99.6%/lexer 98.6%/
+               parser 96.7% 全达标、生产代码全局 94.4%（raw 92.7%——
+               tests/harness 测试支持包无自身单测 per-package profile 显 0%
+               为测量口径伪象，-coverpkg 消费方归因实测 77.6% 未覆盖为防御性
+               错误路径）。无新增 KI。此前 VM-004（2b4e0e8）、VM-003
+               （cdc9208）、VM-002（5e94d9d）、VM-001（c66736e）、
+               CMP-006（c3b3f00）、CMP-005（a9e90f4）、CMP-004（2f88ea1）、
+               CMP-003（570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
+Last Commit: （本提交）feat(tests): end-to-end VM program corpus (VM-005)
+Working Tree Status: clean（VM-005 已提交（本提交））
+Files Changed: tests/harness/harness.go（新）、tests/harness/corpus.go（新，
+               生成）、tests/integration/e2e_test.go（新）、tests/differential/
+               vm_prog_diff_test.go（新）、tests/differential/
+               vm_error_diff_test.go（重构复用共享 harness natives）、
+               docs/{TASKS,PROGRESS,ROADMAP}.md、CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test ./...（全绿，
-               2026-12-14）；go test -race ./internal/runtime/
-               ./internal/vm/ ./tests/differential/（全绿）；
+               2026-12-14）；go test -race ./tests/...（全绿）；
                go test -coverprofile：internal/vm 90.9%（1203/1324 stmts）、
-               internal/runtime 97.6%（248/254）、全局 94.4%（实测达标）；
-               internal/vm 495 RUN 节点全过；差分 TestVMErrorDifferential
-               19/19 PASS
+               internal/compiler 91.6%（1381/1507）、internal/bytecode
+               100%、internal/value 96.4%、internal/table 99.6%、internal/
+               lexer 98.6%、internal/parser 96.7%、生产代码全局 94.4%
+               （raw 92.7%——tests/harness 测试支持包无自身单测，per-package
+               profile 显 0% 为测量口径伪象，-coverpkg 消费方归因实测
+               77.6%）；e2e TestE2EPrograms 18/18 PASS；差分
+               TestVMProgramDifferential 18/18 PASS；重构后
+               TestVMErrorDifferential 19/19 PASS
 Actual Test Results: 全部通过（2026-12-14 实测）：go test ./... 全绿；
-               internal/vm 495 RUN 节点全过（+24）——exec_error_test.go：
-               装饰行号 golden 12 例（算术 nil local/索引 nil/SET 索引 nil/
-               调用 local/upvalue/field/global/for 迭代器/for limit/step 0/
-               比较/拼接）+ callee 帧行 + 尾帧复用（p52m）+ 栈溢出装饰
-               （"deco.lua:7: stack overflow"）+ 保护边界回卷 + 对象身份 +
-               CloseUpvalues + errfunc（替换/失败 handler）+ Where 真实帧；
-               既有夹具不变（TestCallNonFunction/TestTailcallNonFunction/
-               TestExecTmNonFunction 裸/元方法形式仍过）；runtime 110、
-               differential 172 RUN 节点全过（+20：TestVMErrorDifferential
-               1 父 + 19 子）。golden 纪律：期望值先由官方源码人工推导
-               （ldebug.c 装饰/callerror/errfunc 链、ldo.c seterrorobj/
-               pcall/growstack、lbaselib.c lb_error/pcall/xpcall、lauxlib.c
-               luaL_where）再探针复核（/tmp/vm004 p50/p52 批 31 脚本 +
-               未捕获 stderr 形状现场复核）；1 处 harness 缺陷经差分捕获按
-               官方裁定修复（xpcall 副本调用布局，lbaselib.c:487-501）——
-               实现未迁就测试；TDD 红→绿记录：实现前 5 例 callError 后缀
-               失败（裸消息）、实现后全过
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..002；本次新增
-               KI-026——栈溢出深度：官方 ~500K 层（p50d "skipping 499974
-               levels"，2 槽帧窗口）vs golua54 ~333K 层（maxstack=3 实测，
-               1M/3 推导）；消息/装饰/exit 类一致，traceback 层数比较属
-               Phase 5）
+               e2e_test.go TestE2EPrograms 18 子测试全过（p01-p18：算术 int
+               回绕 2^63-1+1/−2 回绕/位运算/float 混合/2^3^2 右结合/
+               0.1+0.2→0.3/inf/NaN 符号 -nan、控制流 truthiness/while/
+               repeat+until 局部/数字 for 负步长浮点步长/通用 for 闭包
+               迭代器、表 构造器/#/嵌套/nil 删除/SETLIST 120 字段、字符串
+               拼接/#/比较/转义/长字符串、closure 计数器 upvalue 共享、
+               vararg 打包/转发/多返回、尾调用 sum(100000) 单帧/互递归、
+               pcall/xpcall/未捕获/部分输出、type 全类型名）；差分
+               TestVMProgramDifferential 18 子测试全过——golua54 输出与官方
+               5.4.9 逐字节一致（float %.14g→0.3/NaN 符号 -nan/错误装饰
+               local 't'/exit code）；TestVMErrorDifferential 重构复用共享
+               harness natives 后 19/19 仍全过（harness natives 对更富错误
+               形态行为等价）。golden 纪律：golden 为官方 5.4.9 实测（探针
+               批 /tmp/vm005 18 脚本，裸文件名 + cmd.Dir 调用 → chunk 名
+               "name.lua" 与 golua54 侧 "@name.lua" 一致，装饰行属比较
+               输出），与官方源码人工推导交叉核验；corpus.go 由探针输出脚本
+               生成（消除 golden/源码转写错误）；实现未迁就测试（无实现
+               改动——VM 对全部 18 程序首轮即与官方逐字节一致）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..002；本次无
+               新增——VM-005 为测试语料任务，未发现新偏差；既有 KI-020
+               （字符串算术 Phase 8）、KI-025（<close> Phase 5）、KI-015
+               （尾调用单帧）为语料约束依据）
 Blocking Issues: 无
-Next Action: VM-005 端到端编译+执行真实 Lua 程序（测试 harness 注册
-               print/type 等 native 到 _ENV）：程序覆盖算术/控制流/表/
-               字符串/closure/vararg/尾调用/错误；官方行为对照流程
-               （探针 → 测试 → 实现 → 差分）；VM-004 的 harness native
-               （print/error/pcall/xpcall）可提取泛化。验收：e2e 测试集 +
-               tests/differential 新增 VM 语料（脚本 stdout/exit code vs
-               官方 5.4.9）。随后 VM-006（Phase 4 验收签核：go test 全绿 +
-               race 清洁 + 覆盖率 internal/compiler、internal/vm ≥90%、
-               bytecode ≥90% + 差分全 PASS + 文档/全门禁记录）。
+Next Action: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆盖率
+               internal/compiler、internal/vm ≥90%、bytecode ≥90% + 差分全
+               PASS + 文档（specifications/opcodes.md、TASKS/PROGRESS/
+               CHANGELOG/ROADMAP 更新）+ 全门禁记录）。VM-005 已交付 e2e
+               测试集（tests/integration/e2e_test.go 18 程序固定官方
+               golden）与差分 VM 语料（tests/differential/
+               vm_prog_diff_test.go 18 程序实时对照官方 5.4.9），验收
+               「e2e 测试集 + tests/differential 新增 VM 语料」已满足；
+               VM-006 为 Phase 4 收尾签核。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -114,6 +118,50 @@ Next Action: VM-005 端到端编译+执行真实 Lua 程序（测试 harness 注
 
 ## 最近完成
 
+- Phase 4 端到端程序语料（VM-005，（本提交））：
+  **交付**：共享 tests/harness 包 + e2e 测试集 + 差分 VM 语料。
+  tests/harness/harness.go——Run 编译+执行助手（parser→lexer→compiler.
+  CompileMain→_ENV upvalue 断言（单 instack idx0）→runtime.WrapFunction
+  closure→vm.PrecallLua+vm.Execute 经 L.Pcall 保护边界）+ NewEnv 注册
+  natives print/type/error/pcall/xpcall 到 _ENV + IsLuaError/LuaError 判别
+  助手；tests/harness/corpus.go——18 程序 + 官方 golden 单一事实源（由探针
+  批 /tmp/vm005 脚本生成，消除 golden/源码转写错误）。**natives 镜像官方
+  builtin**：print（lbaselib.c tostring 渲染 + 引用类型大声拒绝——地址渲染
+  不可比）；type（luaB_type → value.TypeName 官方类型名映射）；error
+  （luaB_error lbaselib.c:114-124：level = 第二参数默认 1、字符串对象
+  level>0 经 luaL_where 装饰、裸 lua_error 通道）；pcall/xpcall（luaB_pcall/
+  luaB_xpcall lbaselib.c:462-501 + finishpcall 布局——xpcall 副本调用布局：
+  lua_rotate 重排 <f, err, true, f-copy>、保护调用对副本执行、handler 恒在
+  调用区下方不可被 callee 帧覆写，VM-004 差分诊断成果复用）。**语料覆盖
+  任务线八域 + type**：算术（p01 int 回绕 2^63-1+1/−2 回绕/// % 负操作数/
+  位运算 & | ~ << >>、p02 float 混合/2^3^2 右结合/-2^2 优先级/0.1+0.2→
+  %.14g 0.3/1e300²→inf/1·0→±inf/0·0→-nan 符号位）、控制流（p03 truthiness
+  全 nil/false/0/""/1、p04 while/repeat+until 可见局部/数字 for 负步长+浮点
+  步长、p05 通用 for 手写闭包迭代器）、表（p06 构造器/#/嵌套/nil 删除、
+  p07 SETLIST 多 flush 120 字段）、字符串（p08 拼接/#/比较/转义 \t\n\"\'\\
+  \65\x41\u{48}/长字符串 [[..]] 与 [==[..]]==]）、closure（p09 计数器
+  upvalue 共享 + inc/dec 共享 local、p05 迭代器闭包）、vararg（p10 {...}
+  打包/#/转发/多返回/括号单值/{multi()} 表打包）、尾调用（p11 深尾递归
+  sum(100000) 单帧 KI-015 复核、p12 互递归 isEven/isOdd 前向声明 local）、
+  错误（p13 pcall+error level/对象/level0、p14 xpcall handler 装饰替换/
+  直通、p15 未捕获算术 nil、p17 pcall 装饰 blame、p18 部分输出+未捕获）、
+  type（p16 全类型名）。逐指令 VM-001..004 单测汇总为执行级 golden 覆盖
+  全部主要 opcode 家族（算术/比较/跳转/表/调用/closure/upvalue/vararg/for/
+  return/concat）。**测试**：tests/integration/e2e_test.go TestE2EPrograms
+  18 子测试（自包含：固定官方 golden，无需参考实现）全过；tests/differential/
+  vm_prog_diff_test.go TestVMProgramDifferential 18 子测试（实时官方对照：
+  exit 0 → stdout 逐字节相等、未捕获 → 首行 stderr（剥 <binary>: 前缀）+
+  exit 类）全过——golua54 输出与官方 5.4.9 逐字节一致。**重构**：
+  vm_error_diff_test.go 改用共享 harness natives（单一事实源，防双副本
+  漂移）——TestVMErrorDifferential 19 程序仍全过（harness natives 对更富
+  错误形态行为等价）。**流程**（任务线「探针 → 测试 → 实现 → 差分」）：
+  探针（18 脚本官方实测捕获 golden）→ 测试（e2e 固定 golden）→ 实现
+  （harness 包）→ 差分（实时对照）。**门禁**：build/vet/gofmt 清洁；
+  go test ./... 全绿；-race ./tests/... 绿；CGO_ENABLED=0 CLI 通过；覆盖率
+  internal/vm 90.9%/compiler 91.6%/bytecode 100%/value 96.4%/table 99.6%/
+  lexer 98.6%/parser 96.7% 全达标、生产代码全局 94.4%（raw 92.7%——
+  tests/harness 测试支持包无自身单测 per-package profile 显 0% 为测量口径
+  伪象，-coverpkg 归因 77.6%）。无新增 KI。
 - Phase 4 错误展开与装饰（VM-004，2b4e0e8）：
   **装饰链核实**：经官方源码（ldebug.c:848-860 luaG_runerror isLua 规则/
   86-103 getfuncline/getcurrentline + ldebug.h:14 pcRel、lvm.c:1113-1140
@@ -514,6 +562,42 @@ Next Action: VM-005 端到端编译+执行真实 Lua 程序（测试 harness 注
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 4（VM-005，2026-12-14）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出（2 新测试
+  文件 + corpus.go/harness.go gofmt -w 后清洁）；`CGO_ENABLED=0 go build
+  ./cmd/lua ./cmd/luac`：通过。
+- `go test ./...`：全部 ok（FULL-TEST-EXIT=0，2026-12-14 实测）。
+  `go test -race ./tests/...`：全绿（RACE-EXIT=0）。
+- 覆盖率（go test -coverprofile 实测）：全局 raw **92.7%**（≥85% 达标）、
+  生产代码全局 **94.4%**（tests/harness 测试支持包无自身单测，per-package
+  profile 显 0% 为测量口径伪象；-coverpkg 消费方归因实测 **77.6%**
+  （163/210 stmts），未覆盖为防御性错误路径）；internal/vm **90.9%**
+  （1203/1324 stmts）、internal/compiler **91.6%**（1381/1507）、
+  internal/bytecode 100.0%、internal/value 96.4%、internal/table 99.6%、
+  internal/lexer 98.6%、internal/parser 96.7%——Compiler/VM ≥90%、
+  Value/Table ≥90%、Lexer/Parser ≥95%、全局 ≥85% 目标达标。无生产代码
+  改动（覆盖率与 VM-004 一致）。
+- 测试节点：tests/integration/e2e_test.go TestE2EPrograms 18 子测试全过
+  （新包，+18）；tests/differential/vm_prog_diff_test.go
+  TestVMProgramDifferential 18 子测试全过（+18）；TestVMErrorDifferential
+  重构后仍全过（19 程序，harness natives 行为等价经更富错误形态验证）。
+- 官方探针/golden 捕获（2026-12-14，/tmp/vm005）：18 语料脚本经官方
+  5.4.9 实测捕获 stdout/stderr/exit（裸文件名 + cmd.Dir → chunk 名
+  "name.lua" 与 golua54 "@name.lua" 一致，装饰行属比较输出）；corpus.go
+  由捕获输出脚本生成（golden 与源码逐字，消除转写错误）；golden 与官方
+  源码人工推导交叉核验（luaK_setlist lcode.c:1811 nelems≤MAXARG_C 分支 /
+  OP_SETLIST lvm.c:1853-1876 C=起始提示 B=计数 B=0 取 top——luac -l -l
+  实测 p07 120 字段 → NEWTABLE+EXTRAARG/SETLIST 50·50·20 形状核实）。
+- golden 纪律：无实现改动需要——VM 对全部 18 程序首轮即与官方逐字节
+  一致（本任务为测试语料任务，VM 已由 VM-001..004 实现）；golden 全部
+  官方实测，实现未迁就测试。
+- 测量口径注记：tests/harness 为测试支持包（无自身 _test.go），默认
+  per-package 覆盖不跨包归因使用 → 显 0%；经消费方（integration+
+  differential）-coverpkg=golua54/tests/harness 归因实测 77.6%，未覆盖
+  为防御性错误路径（NewEnv set 失败分支、finishProtectedError Go 级错误
+  传播等——语料程序不触发）。
 
 Phase 4（VM-004，2026-12-14）：
 
