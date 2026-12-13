@@ -32,10 +32,10 @@ Last Completed Task: CMP-004（internal/compiler 6 文件：expdesc.go/expr.go/
                目标，setList/setTableSize 100%）；边界显式报错：
                function body/upvalue → CMP-006；
                此前 CMP-003（570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: （本提交，待哈希登记）feat(compiler): expression codegen —
+Last Commit: 2f88ea1 feat(compiler): expression codegen —
                arithmetic/bitwise/logic/comparison/concat/calls/constructors
                with official opcode selection (CMP-004)
-Working Tree Status: CMP-004 已提交（本提交），工作树 clean
+Working Tree Status: clean（CMP-004 已提交 2f88ea1）
 Files Changed: internal/compiler/{expdesc,expr,exprval,exprlogic,exprarith,
                expr_test}.go、docs/TASKS.md、docs/PROGRESS.md、
                docs/ROADMAP.md、CHANGELOG.md
