@@ -135,23 +135,27 @@ func TestCompileMainSkeleton(t *testing.T) {
 }
 
 func TestCompileMainRemainingBoundaries(t *testing.T) {
-	// CMP-005 wired statement code generation — the old "statement code
-	// generation not implemented (CMP-004/CMP-005)" boundary is gone and
-	// the byte-exact listing gate lives in tests/differential. The
-	// constructs still out of scope must keep failing loudly with the
-	// official wording, never a fake success (CLAUDE.md §6/§10).
-	if _, err := compileMainSource(t, "x = 1"); err != nil {
-		t.Errorf("CompileMain(\"x = 1\") = %v; want success (CMP-005)", err)
+	// CMP-005 wired statement code generation and CMP-006 wired function
+	// bodies (funcstat/localfunc/function expressions, upvalue capture) —
+	// those boundaries are gone; the byte-exact listing gates live in
+	// tests/differential and TestFuncCodegenGolden. The constructs still
+	// out of scope must keep failing loudly with the official wording,
+	// never a fake success (CLAUDE.md §6/§10).
+	implemented := []string{
+		"x = 1",                    // CMP-005
+		"function f() end",         // CMP-006 funcstat
+		"local function f() end",   // CMP-006 localfunc
+		"local f = function() end", // CMP-006 function expression
+		"local x = 1\nlocal function f() return x end", // CMP-006 upvalue capture
+	}
+	for _, src := range implemented {
+		if _, err := compileMainSource(t, src); err != nil {
+			t.Errorf("CompileMain(%q) = %v; want success", src, err)
+		}
 	}
 	boundaries := []struct {
 		name, src, want string
 	}{
-		{"function statement", "function f() end",
-			"function body code generation not implemented (CMP-006)"},
-		{"local function statement", "local function f() end",
-			"function body code generation not implemented (CMP-006)"},
-		{"function expression", "local f = function() end",
-			"function body code generation not implemented (CMP-006)"},
 		// The gotos/labels below are semantically valid (the parser's
 		// semantic analysis resolves unresolved gotos first — ADR-0011),
 		// so they reach the compiler's Phase 5 boundary.
@@ -295,13 +299,13 @@ func TestLocalAndUpvalueLimits(t *testing.T) {
 		}
 	})
 	t.Run("MAXUPVAL", func(t *testing.T) {
-		c, _, _ := newTestFunc(t, 3)
+		c, fs, _ := newTestFunc(t, 3)
 		for i := range 255 {
-			if c.allocUpvalue() == nil {
+			if c.allocUpvalue(fs) == nil {
 				t.Fatalf("allocUpvalue failed at %d before the limit", i)
 			}
 		}
-		c.allocUpvalue() // 256th
+		c.allocUpvalue(fs) // 256th
 		want := "3: too many upvalues (limit is 255) in function at line 3"
 		if c.err == nil || c.err.Error() != want {
 			t.Errorf("err = %v; want %q", c.err, want)
@@ -1126,7 +1130,7 @@ func TestErrorDiscipline(t *testing.T) {
 		if v := c.newLocalVar("x"); v != -1 {
 			t.Errorf("newLocalVar returned %d; want -1", v)
 		}
-		if u := c.allocUpvalue(); u != nil {
+		if u := c.allocUpvalue(fs); u != nil {
 			t.Errorf("allocUpvalue returned %v; want nil", u)
 		}
 		if len(p.Code) != 0 || len(p.K) != 0 {

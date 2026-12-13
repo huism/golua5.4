@@ -7,77 +7,93 @@
 ```text
 Current Phase: Phase 4 进行中 — CMP-001（bytecode 核心）、CMP-002（反汇编器 +
                opcode 清单文档）、CMP-003（Compiler 核心）、CMP-004（表达式
-               codegen）、CMP-005（语句 codegen）DONE；下一个 CMP-006
-               （函数/闭包 codegen + upvalue 解析）
-Current Task: CMP-006 函数/closure codegen + upvalue 解析（internal/compiler）：
-               嵌套 Proto（函数体、参数寄存器布局、vararg 标记）、upvalue
-               解析（singleupvalue/newupvalue：CLOSURE 捕获 + GETUPVAL/
-               SETUPVAL）、作用域规则（CLOSE 发射点补全；<close> 完整语义
-               Phase 5）、vararg（VARARG/VARARGPREP 发射）；随后 VM-001..006
-               （寄存器 VM 接线——语句执行差分在此之后补做）
-Last Completed Task: CMP-005（internal/compiler 3 文件：labels.go/statement.go
-               + statement_test.go，另改 funcstate.go/compiler.go/expr.go/
-               compiler_test.go）：语句 codegen 全套——statement 分发镜像官方
-               statement()（lparser.c:1846-1922）；赋值（restassign 递归：
-               目标左到右编译、store 右到左经 default tail init_exp(VNONRELOC,
-               freereg-1)；nexps==nvars 快速路径 setOneRet+storeVar；
-               check_conflict 安全复制；check_readonly；adjust_assign nil
-               补齐/multret setreturns）；局部声明（localstat：CTC 折叠
-               nvars==nexps 经 exp2Const——CMP-004 消费面接线；无值
-               LOADNIL）；if/elseif/else（test_then_block + escapelist 回填；
-               特判 break 路径 goiffalse + else 归最外层节点）；while/repeat
-               （break 标签机制经 leaveblock createlabel）；数字 for
-               （FORPREP/FORLOOP + 3 隐藏 "(for state)" 寄存器 + 默认步长
-               loadInt）；通用 for（TFORPREP/TFORCALL/TFORLOOP + 4 状态
-               寄存器 + marktobeclosed → CLOSE + needclose k=1 + 尾调用
-               抑制）；return（retstat：TAILCALL 提升 SET_OPCODE 保 A/B/C/k、
-               LUA_MULTRET B=0 "all out"、finish vararg C=1）；exprstat
-               （CALL C 修 0 结果）；labels.go 全套标签机制（LabelDesc/
-               newlabelentry/findlabel/solvegoto/createlabel/movegotosout/
-               undefgoto/marktobeclosed——break 解析消费，goto/label 语句
-               本身 Phase 5）；边界显式报错：function body/upvalue → CMP-006、
-               goto/label/<close> → Phase 5；覆盖率 90.8%（≥90% 达标）；
-               此前 CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
-               CMP-001（1a96c2f）
-Last Commit: a9e90f4 feat(compiler): statement codegen —
-               assignments/local declarations/if-while-repeat/for loops/return
-               with break label machinery and boundary errors (CMP-005)
-Working Tree Status: clean（CMP-005 已提交 a9e90f4）
-Files Changed: internal/compiler/{labels,statement,statement_test,funcstate,
-               compiler,expr,compiler_test}.go、tests/differential/
-               compiler_diff_test.go、docs/{TASKS,PROGRESS,ROADMAP,
-               KNOWN_ISSUES}.md、CHANGELOG.md
+               codegen）、CMP-005（语句 codegen）、CMP-006（函数/closure
+               codegen + upvalue 解析）DONE；下一个 VM-001（寄存器 VM 骨架）
+Current Task: VM-001..006（internal/vm 寄存器 VM 接线：执行循环、算术/比较/
+               跳转/表 opcode、调用机制 CALL/TAILCALL/RETURN/CLOSURE/VARARG/
+               GETUPVAL/SETUPVAL/CLOSE + runtime.Precall Lua 分支、错误展开
+               与装饰、端到端编译+执行真实程序）；语句/函数执行差分
+               （嵌套函数/vararg 程序 stdout/exit code vs 官方）在 VM 接线后
+               补做（CMP-005/CMP-006 验收注记）
+Last Completed Task: CMP-006（internal/compiler 新文件 funcbody.go +
+               funcbody_test.go，另改 funcstate.go/statement.go/expr.go/
+               compiler.go/statement_test.go/expr_test.go/compiler_test.go、
+               internal/ast/ast.go、internal/parser/expr.go、
+               tests/differential/compiler_diff_test.go）：函数/closure
+               codegen + upvalue 解析全套——compileBody 镜像官方 body()
+               （lparser.c:993-1012）逐句：addprototype→linedefined→
+               open_func（补 SourceName）→ismethod 插 self（先于 parlist，
+               计入 numparams）→parList（numparams=nactvar、setvararg
+               A=numparams、reserveregs）→statList→lastlinedefined='end' 行
+               →codeClosure（CLOSURE A=0 Bx=父 P 索引、exp2nextreg 固定末
+               寄存器——语句边界不变量使 localfunc 闭包直落局部寄存器）→
+               closeFunc；funcStat（官方 funcstat:1783-1792 funcname→body→
+               check_readonly→storevar→fixline）/localFunc（官方
+               localfunc:1690-1699 局部先于 body 入作用域——递归经
+               singlevaraux 命中父局部→markupval→newupvalue；startpc 修正为
+               body 后 pc）；newUpvalue 官方双分支（VLOCAL→instack=1
+               idx=ridx kind=owner Vardesc kind；VUPVAL→instack=0——
+               upvalue 链）；ast.FuncExpr 增 DefLine/End（body() 两个
+               token 流线号）+ parser 接线；allocUpvalue/checkLimit/
+               errorLimit 改显式 fs（官方 allocupvalue(fs)/checklimit(fs)/
+               errorlimit 读 fs->f->linedefined——嵌套 body 打开时
+               singlevaraux 在中间层建 upvalue，c.fs 会分配错 Proto）；
+               **既有缺陷修复**：removeVars 未截断共享 actvar（官方
+               lparser.c:329）——陈旧条目致 newLocalVar/adjustLocalVars
+               视图失同步（后续局部 locvar 名继承陈旧条目、MAXVARS 含死
+               变量），截断移 leaveBlock 末尾（movegotosout 须先读陈旧
+               ridx——观测等价），回归测试 TestActvarTruncationRegression
+               （官方 listing 逐字节核验）；覆盖率 internal/compiler 91.6%
+               （≥90% 达标）、全局 95.6%、lexer 98.6%、parser 96.7%；
+               此前 CMP-005（a9e90f4）、CMP-004（2f88ea1）、CMP-003
+               （570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
+Last Commit: （本提交） feat(compiler): function/closure codegen — nested
+               protos, upvalue capture chains, methods, vararg bodies with
+               official body/parlist/codeclosure/funcstat/localfunc parity
+               (CMP-006)
+Working Tree Status: clean（CMP-006 已提交（本提交））
+Files Changed: internal/compiler/{funcbody,funcbody_test,funcstate,statement,
+               statement_test,expr,expr_test,compiler,compiler_test}.go、
+               internal/ast/ast.go、internal/parser/expr.go、
+               tests/differential/compiler_diff_test.go、
+               docs/{TASKS,PROGRESS,ROADMAP}.md、CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
-               12 包，2026-12-13）；go test -race ./internal/compiler/
-               ./tests/differential/（全绿）；go test -coverprofile
-               internal/compiler 90.8%（实测，≥90% 达标）；语句系列 48 测试
-               节点全过；差分 43/43（37 单行逐字节 + 6 多行形状级）；官方探针
-               /tmp/cmp005-probe/（46 语句脚本 luac -l -l 语料）
+               12 包，2026-12-13）；go test -race ./...（全绿）；
+               go test -coverprofile：internal/compiler 91.6%、全局 95.6%
+               （实测，达标）；函数系列：funcbody_test.go 14 golden 节点 +
+               回归/边界/正向翻转节点全过；差分 funcCorpus 23 单行逐字节 +
+               funcMultiLineCorpus 3 形状级（SKIP 0——参考实现在场）；官方
+               探针 /tmp/cmp006-probe/（26 函数脚本 luac -l -l 语料）+
+               /tmp/reg006/（actvar 回归 listing 核验）
 Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿
-               （12 包）；statement_test.go 48 测试节点（4 顶层：golden 33 例 +
-               KI-018 形状 1 + 边界 6 + leaveBlock 4）全过；差分 43/43：37 单行
-               语句形式与官方 luac -l -l 归一化后逐字节相等、6 多行指令形状级
-               相等（行号归属为文档化精化）；golden 纪律：全部先由官方源码
-               人工推导（lparser.c 1306-1922 语句函数族 + lcode.c
-               luaK_storevar/luaK_ret/condjump/fixforjump/luaK_finish 逐字
-               核对）+ /tmp/cmp005-probe 46 脚本探针再实测复核；2 处实现缺陷
-               经差分捕获并按官方源码裁定修复（ifStat elseif hasMore 须查
-               最外层 Else——parser elseIfChain 节点从不携带；testThenBlock
-               特判条件应为 Stats[0] 为 BreakStmt——官方以 THEN 后首 token
-               为 TK_BREAK 触发）——实现未迁就测试；`; break` 形状差异登记
-               KI-018（AST 观测等价，官方 7 指令常规路径 vs golua54 6 指令
-               特判路径，语义逐指令核实一致）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..018、TD-001..002）
+               （12 包）；internal/compiler 234 测试节点全过（41 顶层）；
+               tests/differential 142 节点全过（SKIP 0）；funcbody_test.go
+               14 例全量递归反汇编 listing 与人工推导 golden 逐字节相等
+               （funcstat 全局/索引/方法、localfunc 空体/递归/自引用、匿名
+               局部/全局、upvalue 直接捕获/三层链/const 内联、vararg
+               return/tailcall、closure 计数器、多返回值）；差分 23+3 与官方
+               luac -l -l 归一化（多 proto addr→<name:l1,l2> 身份）后相等；
+               golden 纪律：全部先由官方源码人工推导（body/parlist/
+               codeclosure/funcstat/localfunc/singlevaraux/newupvalue/
+               luaK_finish/funcargs/luaK_ret 逐字核对）+ /tmp/cmp006-probe
+               26 脚本探针再实测复核——实现未迁就测试（首轮 14 例全败于
+               CMP-006 边界为测试先行基线；实现后一次全过）；既有缺陷
+               （actvar 截断）经探针捕获、按官方 removevars lparser.c:329
+               裁定修复并附回归测试；allocUpvalue 显式 fs 修正经
+               three-level-chain 用例捕获（-1 哨兵 panic → 官方
+               newupvalue(fs) 语义核对）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..018、TD-001..002；本次无新增
+               ——actvar 缺陷已修复并附回归测试，多行行号归属精化沿用
+               CMP-005 文档化决定）
 Blocking Issues: 无
-Next Action: CMP-006 函数/closure codegen + upvalue 解析（internal/compiler）：
-               嵌套 Proto（函数体、参数寄存器布局、vararg 标记）、upvalue
-               解析（singleupvalue/newupvalue：CLOSURE 捕获 + GETUPVAL/
-               SETUPVAL）、作用域规则（CLOSE 发射点补全；<close> 完整语义
-               Phase 5）、vararg 发射；验收：closure/upvalue golden（反汇编
-               观测）+ 执行差分（嵌套函数/vararg 程序）。随后 VM-001..006
-               （寄存器 VM 接线；语句执行差分在 VM 接线后补做——CMP-005
-               验收注记）。
+Next Action: VM-001 VM 骨架（internal/vm）：寄存器文件 = runtime.State 栈
+               连续区块（base + 帧隔离，ADR-0001）、执行循环（Go switch
+               分派）、Lua 帧执行准备（参数/结果/vararg 栈布局，ldo.c
+               luaD_precall Lua 分支核实）、RETURN 帧恢复、指令边界检查；
+               验收：vm_test.go 帧布局/RETURN/边界检查（经 native 测试函数
+               观测）。随后 VM-002..006；语句/函数执行差分在 VM-005 端到端
+               接线后补做（CMP-005/CMP-006 验收注记）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -92,6 +108,58 @@ Next Action: CMP-006 函数/closure codegen + upvalue 解析（internal/compiler
 
 ## 最近完成
 
+- Phase 4 函数/closure codegen + upvalue 解析（CMP-006，（本提交））：
+  internal/compiler 新文件 funcbody.go——compileBody 镜像官方 body()
+  （lparser.c:993-1012）逐句：addprototype→linedefined（DefLine）→
+  open_func（补 SourceName=f->source）→ismethod 插 self
+  （new_localvarliteral+adjustlocalvars(1) 先于 parlist，计入
+  numparams）→parList（newLocalVar×n→adjustLocalVars→numparams=
+  nactvar→setvararg A=numparams→reserveregs）→statList→
+  lastlinedefined='end' 行→codeClosure（官方 codeclosure:722-726：
+  CLOSURE A=0 Bx=父 P 索引发入父函数、exp2nextreg 固定末寄存器——
+  语句边界不变量 freereg==nvarstack 使 localfunc 闭包直落局部寄存器）
+  →closeFunc；statement.go funcStat（官方 funcstat:1783-1792：
+  funcname→body→check_readonly→storevar→fixline"定义发生在首行"）/
+  localFunc（官方 localfunc:1690-1699：fvar=nactvar→newLocalVar→
+  adjustLocalVars(1)→body→localdebuginfo.startpc=fs.pc——"调试信息只
+  在此点之后看到变量"）；expr.go newUpvalue（官方 newupvalue:365-385
+  双分支：VLOCAL→instack=1 idx=v.ridx kind=getlocalvardesc(prev,
+  vidx).kind；VUPVAL→instack=0 idx=v.info kind=prev.f.upvalues[idx].
+  kind——upvalue 链）；funcstate.go allocUpvalue/checkLimit/errorLimit
+  改显式 fs 参数（官方三者均读传入 fs——嵌套 body 打开时 singleVarAux
+  在中间层创建 upvalue，c.fs 会分配错 Proto 并返回 -1 哨兵，
+  three-level-chain 用例捕获）；openFunc 补 f.SourceName=c.source
+  （官方 open_func:748）；ast.FuncExpr 增 DefLine/End（官方 body() 两个
+  token 流线号：'line' 参数=Proto.linedefined、'end' 位置=
+  lastlinedefined+CLOSURE/最终 RETURN 行章）+ parser funcBody 接线；
+  **既有缺陷发现并修复**：removeVars 未截断共享 actvar 数组（官方
+  removevars lparser.c:329 dyd->actvar.n -= nactvar-tolevel）——块关闭
+  后陈旧 Vardesc 条目使 newLocalVar（尾部追加、返回 len-1-firstlocal）
+  与 adjustLocalVars（nactvar 索引）失同步：`do local x = 1 end; local
+  y = 2` 的第二个 locvar 名继承陈旧条目 "x"（官方探针捕获），MAXVARS
+  计数含死变量；修复：截断移 leaveBlock 末尾——官方先截断后
+  movegotosout 读陈旧 ridx 决定 close 位（C 内存仍分配、读取安全），
+  Go 切片须保持可读至 movegotosOut 完成（观测等价：循环只写 LocVars
+  不写 Vardesc）；回归测试 TestActvarTruncationRegression（官方
+  luac -l -l listing 经 /tmp/reg006 探针逐字节核验后嵌入）；
+  funcbody_test.go 14 golden（全量递归反汇编 listing；官方探针
+  /tmp/cmp006-probe 26 脚本→14 归一化 golden，逐例人工推导
+  body/parlist/codeclosure/funcstat/localfunc/singlevaraux/newupvalue/
+  luaK_finish/funcargs/luaK_ret 引注，实现未迁就测试——测试先行基线
+  14/14 败于边界，实现后一次全过）；覆盖 funcstat 三形态/localfunc
+  空体·递归·自引用/匿名局部·全局/upvalue 直接捕获·三层链·const 内联
+  （RdkCtc 不经 searchvar→零 upvalue）/vararg return·tailcall·{...}/
+  方法 self·vararg 方法/closure 计数器（SETUPVAL）/多返回值/needclose
+  k 位+finish vararg C 提升；差分 normalizeProtoListings 多 proto 归一化
+  （header addr→<name:l1,l2> 身份映射，尖括号与 header/CLOSURE 注释/
+  section 头一致）+ funcCorpus 23 单行逐字节 + funcMultiLineCorpus 3
+  形状级（parser 级错误脚本不入语料）；边界测试正向翻转
+  （TestExprCodegenFuncExpr/TestCompileMainRemainingBoundaries）；
+  覆盖率 internal/compiler 91.6%（compileBody 93.8/codeClosure 100/
+  leaveBlock 100/removeVars 100/allocUpvalue 100/singleVarAux 100）、
+  全局 95.6%、lexer 98.6%、parser 96.7%；go test -race ./... 全绿；
+  go vet/gofmt 清洁；CGO_ENABLED=0 CLI 构建 OK；执行差分（嵌套函数/
+  vararg 程序 stdout）按验收注记推迟至 VM-001..006 接线后
 - Phase 4 语句 codegen（CMP-005，a9e90f4）：internal/compiler——
   statement 分发镜像官方 statement()（lparser.c:1846-1922）；赋值
   （restassign 递归 lparser.c:1376-1405：目标左到右编译入 LHS_assign

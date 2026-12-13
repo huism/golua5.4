@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"testing"
+
+	"golua54/internal/bytecode"
 )
 
 // CMP-005 statement codegen unit tests.
@@ -405,5 +407,44 @@ func TestSemibreakSpecialPath(t *testing.T) {
 	if got := instructionLines(p); got != want {
 		t.Errorf("KI-018 special-path listing mismatch:\n--- got ---\n%s\n--- want ---\n%s",
 			got, want)
+	}
+}
+
+// TestActvarTruncationRegression pins the fix for a pre-existing bug that
+// surfaced while wiring CMP-006 function bodies: removeVars must truncate
+// the shared actvar array (official removevars, lparser.c:326-334:
+// dyd->actvar.n -= (fs->nactvar - tolevel)). Without the truncation, stale
+// Vardesc entries accumulate after a block closes: a later newLocalVar
+// appends past them while adjustLocalVars indexes by nactvar, so the two
+// views desynchronize — the new local inherits the STALE entry's name (the
+// second locvar below listed "x" instead of "y" on the pre-fix compiler)
+// and the MAXVARS check counts dead variables.
+//
+// Golden discipline: the expected listing is the official `luac -l -l`
+// output for this script (Lua 5.4.9 reference build, probe 2026-12-13,
+// chunk renamed t.lua), address-normalized to the <t.lua:0,0> identity —
+// verified byte-exact against the reference listing before being embedded.
+func TestActvarTruncationRegression(t *testing.T) {
+	const src = "do local x = 1 end\nlocal y = 2\n"
+	p, err := compileMainSource(t, src)
+	if err != nil {
+		t.Fatalf("CompileMain(%q): %v", src, err)
+	}
+	want := `
+main <t.lua:0,0> (4 instructions)
+0+ params, 2 slots, 1 upvalue, 2 locals, 0 constants, 0 functions
+	1	[1]	VARARGPREP	0
+	2	[1]	LOADI    	0 1
+	3	[2]	LOADI    	0 2
+	4	[2]	RETURN   	1 1 1	; 0 out
+constants (0) for <t.lua:0,0>:
+locals (2) for <t.lua:0,0>:
+	0	x	3	3
+	1	y	4	5
+upvalues (1) for <t.lua:0,0>:
+	0	_ENV	1	0
+`
+	if got := bytecode.DisassembleString(p); got != want {
+		t.Errorf("listing mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 }

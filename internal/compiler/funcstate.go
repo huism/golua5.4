@@ -87,6 +87,7 @@ func (c *Compiler) openFunc(f *bytecode.Proto, bl *BlockCnt) *FuncState {
 		firstlabel:   len(c.labels), // official: fs->firstlabel = dyd->label.n (lparser.c:747)
 	}
 	f.MaxStacksize = 2
+	f.SourceName = c.source // official open_func: f->source = ls->source
 	c.fs = fs
 	fs.enterBlock(bl, false)
 	return fs
@@ -148,6 +149,7 @@ func (c *Compiler) leaveBlock() {
 	fs := c.fs
 	bl := fs.bl
 	stklevel := fs.regLevel(bl.Nactvar) // level outside the block
+	nactvarIn := fs.nactvar             // block-local count, for the truncation below
 	fs.removeVars(bl.Nactvar)           // remove block locals
 	hasclose := false
 	if bl.IsLoop { // has to fix pending breaks?
@@ -166,6 +168,15 @@ func (c *Compiler) leaveBlock() {
 			c.undefGoto(&c.gts[bl.FirstGoto]) // error
 		}
 	}
+	// Official removevars truncates the shared actvar array (lparser.c:329:
+	// dyd->actvar.n -= (fs->nactvar - tolevel)), restoring the invariant
+	// actvar.n == firstlocal + nactvar that new_localvar's append index and
+	// MAXVARS check rely on. The official truncates BEFORE movegotosout,
+	// which then reads the removed variables' (still-allocated in C) ridx
+	// values to decide the close bit; the Go slice shrink must wait until
+	// those reads are done, so the truncation lands here — the last point
+	// where it is observationally identical to the official order.
+	fs.c.actvar = fs.c.actvar[:len(fs.c.actvar)-(nactvarIn-bl.Nactvar)]
 }
 
 // nvarStack returns the number of variables in the register stack
@@ -207,7 +218,7 @@ func (c *Compiler) newLocalVar(name string) int {
 		return -1
 	}
 	fs := c.fs
-	c.checkLimit(len(c.actvar)+1-fs.firstlocal, maxVars, "local variables")
+	c.checkLimit(fs, len(c.actvar)+1-fs.firstlocal, maxVars, "local variables")
 	c.actvar = append(c.actvar, Vardesc{Kind: VdkReg, Name: name})
 	return len(c.actvar) - 1 - fs.firstlocal
 }
@@ -240,8 +251,15 @@ func (fs *FuncState) registerLocalVar(name string) int {
 }
 
 // removeVars closes the scope of all variables down to 'tolevel' (official
-// removevars, lparser.c:326-334): each closed variable's locvar entry gets
-// endpc = current pc. RdkCtc variables have no debug info (skipped).
+// removevars, lparser.c:326-334): the shared actvar array is truncated back
+// (official: dyd->actvar.n -= (fs->nactvar - tolevel)) — without it a later
+// newLocalVar would append past stale entries while adjustLocalVars indexes
+// by nactvar, desynchronizing the two views of the same variable; then each
+// closed variable's locvar entry gets endpc = current pc. RdkCtc variables
+// have no debug info (skipped).
+// The official also truncates the shared actvar array here (lparser.c:329);
+// leaveBlock performs that truncation instead (after movegotosout has read
+// the removed entries — see its comment).
 func (fs *FuncState) removeVars(tolevel int) {
 	for fs.nactvar > tolevel {
 		fs.nactvar--
@@ -262,16 +280,18 @@ func (fs *FuncState) localDebugInfo(vidx int) *bytecode.LocVar {
 	return &fs.f.LocVars[vd.Pidx]
 }
 
-// allocUpvalue adds a new upvalue slot to the current function and returns
+// allocUpvalue adds a new upvalue slot to the given function and returns
 // it (official allocupvalue, lparser.c:352-362), enforcing MAXUPVAL=255.
-// Returns nil after an error is latched — callers must check c.err before
-// using the result (sentinel discipline, see package doc).
-func (c *Compiler) allocUpvalue() *bytecode.Upvaldesc {
+// 'fs' is the function the slot belongs to — NOT necessarily c.fs: while a
+// nested body is open, singleVarAux creates upvalues at intermediate levels
+// (newupvalue's fs argument), and the official allocates on exactly that
+// level. Returns nil after an error is latched — callers must check c.err
+// before using the result (sentinel discipline, see package doc).
+func (c *Compiler) allocUpvalue(fs *FuncState) *bytecode.Upvaldesc {
 	if c.err != nil {
 		return nil
 	}
-	fs := c.fs
-	c.checkLimit(len(fs.f.Upvalues)+1, maxUpval, "upvalues")
+	c.checkLimit(fs, len(fs.f.Upvalues)+1, maxUpval, "upvalues")
 	fs.f.Upvalues = append(fs.f.Upvalues, bytecode.Upvaldesc{})
 	return &fs.f.Upvalues[len(fs.f.Upvalues)-1]
 }
@@ -285,18 +305,19 @@ func (c *Compiler) setVararg(fs *FuncState, nparams int) {
 }
 
 // checkLimit raises the official errorlimit message when v > l
-// (official checklimit, lparser.c:87-89).
-func (c *Compiler) checkLimit(v, l int, what string) {
+// (official checklimit, lparser.c:87-89). 'fs' is the function the limit
+// is reported for (official errorlimit reads fs->f->linedefined).
+func (c *Compiler) checkLimit(fs *FuncState, v, l int, what string) {
 	if v > l {
-		c.errorLimit(l, what)
+		c.errorLimit(fs, l, what)
 	}
 }
 
 // errorLimit builds "too many <what> (limit is <limit>) in <where>", where
 // <where> is "main function" for the main chunk or "function at line %d"
 // otherwise (official errorlimit, lparser.c:74-85).
-func (c *Compiler) errorLimit(limit int, what string) {
-	line := c.fs.f.Linedefined
+func (c *Compiler) errorLimit(fs *FuncState, limit int, what string) {
+	line := fs.f.Linedefined
 	where := "main function"
 	if line != 0 {
 		where = fmt.Sprintf("function at line %d", line)

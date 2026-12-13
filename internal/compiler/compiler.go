@@ -149,7 +149,7 @@ func (c *Compiler) CompileMain(block *ast.Block) (*bytecode.Proto, error) {
 	main := &bytecode.Proto{SourceName: c.source}
 	fs := c.openFunc(main, &BlockCnt{})
 	c.setVararg(fs, 0) // main function is always declared vararg (lparser.c:1932)
-	env := c.allocUpvalue()
+	env := c.allocUpvalue(fs)
 	env.InStack = true          // official env->instack = 1
 	env.Idx = 0                 // official env->idx = 0 (register 0 holds _ENV at runtime)
 	env.Kind = VdkReg           // official env->kind = VDKREG

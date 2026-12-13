@@ -1,13 +1,16 @@
 // Differential tests: internal/compiler main-chunk output vs the official
-// Lua 5.4.9 `luac -l -l` listing (CMP-003 core · CMP-005 statements).
+// Lua 5.4.9 `luac -l -l` listing (CMP-003 core · CMP-005 statements ·
+// CMP-006 function bodies).
 //
 // Scope: the empty-chunk skeleton (the exact official byte sequence for a
 // token-less chunk — VARARGPREP, promoted RETURN, _ENV upvalue — plus the
-// disassembly header/summary formats) and the CMP-005 statement corpus:
-// every single-line statement form byte-exact, multi-line statements as
-// instruction shapes (line attribution is a documented refinement).
-// Function statements are the CMP-006 boundary and stay out of the
-// corpus; "if x then ; break" is KI-018 (see statementCorpus).
+// disassembly header/summary formats), the CMP-005 statement corpus (every
+// single-line statement form byte-exact, multi-line statements as
+// instruction shapes — line attribution is a documented refinement) and
+// the CMP-006 function corpus (single-line function forms byte-exact,
+// including multi-proto listings: funcstat/localfunc/function expressions,
+// methods, upvalue capture chains, vararg bodies, const-local inlining).
+// "if x then ; break" is KI-018 (see statementCorpus).
 //
 // Normalization mirrors tests/differential/disasm_diff_test.go: luac prints
 // raw proto addresses ("(%d instruction%s at %p)" and "constants (%d) for
@@ -32,15 +35,28 @@ import (
 	"golua54/internal/parser"
 )
 
-// compilerDiffAddrRe matches the header address " at 0x..." (luac.c:677).
-var compilerDiffAddrRe = regexp.MustCompile(`at (0x[0-9a-f]+)`)
+// protoHeaderRe matches an official proto header line (luac.c:677-680):
+// "\nmain <t.lua:0,0> (4 instructions at 0x55c23498fcc0)" or the
+// "function <name:l1,l2>" form for nested protos. The identity capture
+// includes the angle brackets — the section headers and CLOSURE comments
+// print the bare %p, and the deterministic identity replaces it exactly
+// in the <name:l1,l2> form (matching the header and our disassembler).
+var protoHeaderRe = regexp.MustCompile(`\n(main|function) (<[^>]+:\d+,\d+>) \(\d+ instructions? at (0x[0-9a-f]+)\)`)
 
-// normalizeOfficialListing strips the header "at <addr>" and replaces every
-// occurrence of the proto address (header + constants/locals/upvalues
-// headers) with the deterministic identity "<name>:0,0" for the main chunk.
-func normalizeOfficialListing(out, name, addr string) string {
-	out = strings.ReplaceAll(out, " at "+addr, "")
-	return strings.ReplaceAll(out, addr, "<"+name+":0,0>")
+// normalizeProtoListings makes an official multi-proto listing comparable
+// with golua54's deterministic output: every proto header carries a raw
+// address (" at %p") and the section headers (constants/locals/upvalues)
+// print it as the proto identity. The header line itself carries the
+// deterministic identity <source:l1,l2> — so each header's address is
+// mapped to that identity, the " at <addr>" suffix stripped, and every
+// remaining occurrence of the address (the section headers) replaced.
+// Single-proto listings are the same machinery with one entry.
+func normalizeProtoListings(out string) string {
+	for _, m := range protoHeaderRe.FindAllStringSubmatch(out, -1) {
+		out = strings.ReplaceAll(out, " at "+m[3], "")
+		out = strings.ReplaceAll(out, m[3], m[2])
+	}
+	return out
 }
 
 // compileOurs compiles src through the golua54 pipeline and disassembles.
@@ -85,12 +101,7 @@ func TestCompilerMainChunkMatchesOfficial(t *testing.T) {
 			if err != nil {
 				t.Fatalf("official luac -l -l failed: %v", err)
 			}
-			official := string(out)
-			addrs := compilerDiffAddrRe.FindAllStringSubmatch(official, -1)
-			if len(addrs) != 1 {
-				t.Fatalf("expected 1 proto header address, got %d:\n%s", len(addrs), official)
-			}
-			normalized := normalizeOfficialListing(official, sc.name, addrs[0][1])
+			normalized := normalizeProtoListings(string(out))
 
 			ours := compileOurs(t, sc.name, sc.src)
 			if normalized != ours {
@@ -103,7 +114,8 @@ func TestCompilerMainChunkMatchesOfficial(t *testing.T) {
 
 // officialListing runs the reference luac -l -l on src inside a temp dir
 // (luac dumps to "luac.out" in the CWD even in listing mode — luac.c:35-38)
-// and normalizes the proto addresses to the deterministic identity.
+// and normalizes the proto addresses to the deterministic identities
+// (multi-proto aware — normalizeProtoListings).
 func officialListing(t *testing.T, luacPath, name, src string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -117,19 +129,14 @@ func officialListing(t *testing.T, luacPath, name, src string) string {
 	if err != nil {
 		t.Fatalf("official luac -l -l failed: %v", err)
 	}
-	listing := string(out)
-	addrs := compilerDiffAddrRe.FindAllStringSubmatch(listing, -1)
-	if len(addrs) != 1 {
-		t.Fatalf("expected 1 proto header address, got %d:\n%s", len(addrs), listing)
-	}
-	return normalizeOfficialListing(listing, name, addrs[0][1])
+	return normalizeProtoListings(string(out))
 }
 
 // statementCorpus is the CMP-005 statement differential corpus: every
 // statement form of the Lua 5.4 grammar on a single line (line
 // attribution is then identical under both line models — the official
 // 'last consumed token' line and golua54's AST-node line). Function
-// statements are excluded (CMP-006 boundary); "if x then ; break" is
+// statements live in funcCorpus (CMP-006); "if x then ; break" is
 // excluded (KI-018: our parser drops the empty statement, so the
 // special break path fires where the official takes the regular one —
 // semantically identical, instruction shapes differ; covered by
@@ -217,6 +224,92 @@ var lineTagRe = regexp.MustCompile(`\t\[\d+\]\t`)
 func TestCompilerMultiLineStatementShapes(t *testing.T) {
 	luacPath := refLuac(t) // SKIP honestly without the reference
 	for _, sc := range multiLineCorpus {
+		t.Run(sc.name, func(t *testing.T) {
+			normalized := officialListing(t, luacPath, sc.name, sc.src)
+			ours := compileOurs(t, sc.name, sc.src)
+			officialShape := lineTagRe.ReplaceAllString(normalized, "\t")
+			ourShape := lineTagRe.ReplaceAllString(ours, "\t")
+			if officialShape != ourShape {
+				t.Errorf("shape mismatch for %s:\n--- official ---\n%s\n--- ours ---\n%s",
+					sc.name, officialShape, ourShape)
+			}
+		})
+	}
+}
+
+// funcCorpus is the CMP-006 function differential corpus: every single-line
+// function form of the grammar, byte-exact against the official listing
+// (multi-proto aware normalization). It covers funcstat (global/indexed/
+// method targets), localfunc (including the recursion idiom and the
+// startpc fixup), function expressions (anonymous, assigned to locals and
+// globals), upvalue capture (direct locals, upvalue-of-upvalue chains,
+// const-local inlining without capture), vararg bodies (return ...,
+// tail-call over varargs, {...} construction), methods with explicit self
+// and vararg methods, and the needclose/vararg finish-pass fixes on the
+// main chunk. Excluded: '...' outside a vararg and 'return ...' in a
+// non-vararg function — both are parser-level errors that never reach
+// codegen (internal/parser gates).
+var funcCorpus = []struct{ name, src string }{
+	{"fn-localfunc-empty.lua", "local function f() end"},
+	{"fn-funcstat-global.lua", "function f() end"},
+	{"fn-funcstat-indexed.lua", "function t.a() end"},
+	{"fn-method.lua", "function t:a() end"},
+	{"fn-recursion.lua", "local function fact(n) if n == 0 then return 1 else return n * fact(n - 1) end end"},
+	{"fn-params.lua", "local function add(a, b) return a + b end"},
+	{"fn-vararg-return.lua", "local function va(...) return ... end"},
+	{"fn-vararg-tailcall.lua", "local function va2(...) return select(2, ...) end"},
+	{"fn-capture.lua", "local x = 1; local function f() return x end; print(f())"},
+	{"fn-nested.lua", "local function outer() local y = 2 return function() return y end end"},
+	{"fn-closure-counter.lua", "local function mk() local c = 0 return function() c = c + 1 return c end end; local f = mk(); print(f() .. f())"},
+	{"fn-anon-local.lua", "local f = function(a) return a end; print(f(3))"},
+	{"fn-anon-global.lua", "f = function() end"},
+	{"fn-method-self.lua", "function t.m(self, x) return self .. x end"},
+	{"fn-three-level.lua", "local function deep() local a = 1 local function mid() return function() return a end end return mid() end"},
+	{"fn-vararg-table.lua", "local function v(...) return {...} end; print(v(1, 2))"},
+	{"fn-two-results.lua", "local function f() return 1, 2 end; print(f())"},
+	{"fn-const-inline.lua", "local a <const> = 1; local function f() return a end; print(f())"},
+	{"fn-two-localfuncs.lua", "local function f() return 1 end; local function g() return 2 end; print(f(), g())"},
+	{"fn-method-vararg.lua", "function t:n(...) return ... end"},
+	{"fn-global-recursion.lua", "function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end"},
+	{"fn-closure-state.lua", "local function ctr() local n = 0 return function() n = n + 1 return n end end; local c = ctr(); c(); c(); print(c())"},
+	{"fn-self-reference.lua", "local function f() return f end"},
+}
+
+// TestCompilerFuncsMatchOfficial is the CMP-006 byte-exact gate: every
+// single-line function form compiles to the official listing (after the
+// multi-proto address normalization). The golden-level derivation of these
+// shapes lives in internal/compiler/funcbody_test.go; this gate compares
+// against the live reference binary.
+func TestCompilerFuncsMatchOfficial(t *testing.T) {
+	luacPath := refLuac(t) // SKIP honestly without the reference
+	for _, sc := range funcCorpus {
+		t.Run(sc.name, func(t *testing.T) {
+			normalized := officialListing(t, luacPath, sc.name, sc.src)
+			ours := compileOurs(t, sc.name, sc.src)
+			if normalized != ours {
+				t.Errorf("listing mismatch for %s:\n--- official ---\n%s\n--- ours ---\n%s",
+					sc.name, normalized, ours)
+			}
+		})
+	}
+}
+
+// funcMultiLineCorpus exercises multi-line function heads/bodies. Same
+// line-attribution refinement as multiLineCorpus: the official stamps the
+// lexer's last-consumed-token line, golua54 the AST node's line — the
+// comparison strips the [line] tags and checks instruction shapes,
+// operands and pc layout only.
+var funcMultiLineCorpus = []struct{ name, src string }{
+	{"fnml-params.lua", "local function f(\n  a,\n  b\n)\n  return a + b\nend\nprint(f(1, 2))\n"},
+	{"fnml-body.lua", "local function f()\n  if x then\n    return 1\n  end\n  return 2\nend\n"},
+	{"fnml-nested.lua", "local function outer()\n  local y = 2\n  return function()\n    return y\n  end\nend\n"},
+}
+
+// TestCompilerFuncMultiLineShapes is the CMP-006 shape gate for
+// multi-line functions (line tags stripped — see funcMultiLineCorpus).
+func TestCompilerFuncMultiLineShapes(t *testing.T) {
+	luacPath := refLuac(t) // SKIP honestly without the reference
+	for _, sc := range funcMultiLineCorpus {
 		t.Run(sc.name, func(t *testing.T) {
 			normalized := officialListing(t, luacPath, sc.name, sc.src)
 			ours := compileOurs(t, sc.name, sc.src)

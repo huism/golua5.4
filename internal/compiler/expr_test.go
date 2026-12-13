@@ -62,7 +62,7 @@ func compileExprHarness(t *testing.T, src string, vararg, env bool) (*Compiler, 
 		fs.f.IsVararg = 1
 	}
 	if env {
-		e := c.allocUpvalue()
+		e := c.allocUpvalue(fs)
 		e.InStack = true
 		e.Idx = 0
 		e.Kind = VdkReg
@@ -301,12 +301,25 @@ func TestExprCodegenVararg(t *testing.T) {
 	}
 }
 
-func TestExprCodegenBoundaries(t *testing.T) {
-	// Function bodies in expressions are the CMP-006 boundary: the compiler
-	// must fail loudly, never fake a CLOSURE (CLAUDE.md §6/§10).
-	c, _ := compileExprHarnessRaw(t, "function() end")
-	if c.err == nil || !strings.Contains(c.err.Error(), "CMP-006") {
-		t.Errorf("function body error = %v; want a CMP-006 boundary error", c.err)
+func TestExprCodegenFuncExpr(t *testing.T) {
+	// An anonymous function expression compiles to a CLOSURE in the
+	// enclosing function (official simpleexp TK_FUNCTION -> body ->
+	// codeclosure, lparser.c:722-726): the CMP-006 boundary is gone. The
+	// harness pre-creates five locals (ridx 0-4), so the closure lands at
+	// register 5; the child is the empty body — a lone final RETURN0
+	// (not vararg, no captures: luaK_finish leaves it alone).
+	c, p := compileExprHarnessRaw(t, "function() end")
+	if c.err != nil {
+		t.Fatalf("compile: %v", c.err)
+	}
+	if len(p.P) != 1 {
+		t.Fatalf("child protos = %d; want 1", len(p.P))
+	}
+	// instructionLines covers the full recursive listing, so the child's
+	// final RETURN0 follows the CLOSURE line.
+	want := "CLOSURE  \t5 0\t; <t.lua:1,1>\nRETURN0  \t"
+	if got := instructionLines(p); got != want {
+		t.Errorf("closure mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 }
 

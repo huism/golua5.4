@@ -433,7 +433,9 @@ func (p *Parser) funcBody(funcPos ast.Pos, where int, ismethod bool) *ast.FuncEx
 	p.analyzer.PushFunc(where)
 	p.analyzer.EnterBlock(false)
 	p.checkNext(token.LParen)
-	node := &ast.FuncExpr{Pos: funcPos}
+	// DefLine is official body()'s 'line' argument (the value 'where'
+	// carries): it becomes the compiled Proto's linedefined.
+	node := &ast.FuncExpr{Pos: funcPos, DefLine: where}
 	if ismethod {
 		// official body(): new_localvarliteral(ls, "self") before parlist.
 		p.analyzer.DeclareLocal("self", semantic.KindReg, p.spos(), p.tok.Near())
@@ -450,6 +452,10 @@ func (p *Parser) funcBody(funcPos ast.Pos, where int, ismethod bool) *ast.FuncEx
 	// The body statlist sits directly in the function's outermost block
 	// (official body() calls statlist, not a nested block()).
 	node.Body = p.statList(funcPos)
+	// official body(): lastlinedefined = ls->linenumber at check_match(END)
+	// — the 'end' token is current here (statlist stopped at it without
+	// consuming), and the CLOSURE / final return are stamped with its line.
+	node.End = ast.Pos(p.tok.Pos)
 	p.checkMatch(token.End, token.Function, where)
 	// official close_func: leaveblock (reports unresolved gotos at the
 	// function's outermost block), then pop the function state.

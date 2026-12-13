@@ -143,6 +143,45 @@ Project versioning is independent from the Lua language version targeted
   byte-exact + 6 multi-line shape-exact vs the reference luac);
   coverage 90.8% (≥90% target); full suite, vet, gofmt, race,
   CGO_ENABLED=0 CLI build all green.
+- Phase 4: Function/closure codegen + upvalue resolution
+  (`internal/compiler`, CMP-006) — the function half of the official
+  compiler, re-derived from the fixed official sources (lparser.c
+  body/parlist/codeclosure/funcstat/localfunc/singlevaraux/newupvalue +
+  lcode.c) — nothing ported. `compileBody` mirrors the official body()
+  statement-for-statement: addprototype → linedefined → open_func (now
+  stamping the proto source) → the implicit `self` local for methods
+  (before parlist, so it counts toward numparams) → parlist (registers +
+  debug info, `numparams = nactvar`, VARARGPREP A=numparams for `...`,
+  reserved parameter registers) → statlist → lastlinedefined → codeclosure
+  (CLOSURE A=0 Bx=proto index emitted in the PARENT function, fixed at the
+  last register — the statement-boundary freereg == nvarstack invariant
+  lands a local function's closure directly in its own register) →
+  close_func. `funcStat` follows the official order funcname → body →
+  check_readonly → storevar → fixline ("definition happens in the first
+  line"); `localFunc` scopes the local before the body (recursion resolves
+  through it) and fixes the locvar startpc after the body. `newUpvalue`
+  implements both official capture branches: a parent's local (instack=1,
+  idx=ridx, kind from the owner's Vardesc) and an existing upvalue
+  (instack=0 — the upvalue-of-upvalue chain). The two token-stream line
+  numbers official body() derives (its `line` argument and the `end`
+  token's line) are now carried by `ast.FuncExpr.DefLine/End` and wired
+  by the parser. Upvalue allocation moved to the explicit capturing
+  FuncState (official allocupvalue(fs)/checklimit(fs)/errorlimit read the
+  fs argument — while a nested body is open, singlevaraux creates
+  upvalues at intermediate levels, not at c.fs). Golden discipline: 14
+  full recursive disassembly listings derived by hand from the official
+  sources FIRST (per-case citations: body/parlist/codeclosure/funcstat/
+  localfunc/singlevaraux/newupvalue/luaK_finish/funcargs/luaK_ret) and
+  the official `luac -l -l` probes (26-script corpus), then verified
+  against actual output — closures, methods, recursion, vararg returns
+  and tail calls, capture chains, const-local inlining without capture,
+  needclose k-bits and the vararg finish fixes. Differential:
+  multi-proto address normalization (header addr → `<name:l1,l2>`
+  identity) + 23 single-line function forms byte-exact + 3 multi-line
+  function shapes vs the reference luac. Verification: compiler package
+  234 test nodes pass; coverage 91.6% (≥90% target); full suite, vet,
+  gofmt, race, CGO_ENABLED=0 CLI build all green. Execution differentials
+  (nested-function/vararg programs) follow the VM wiring (VM-001..006).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base
@@ -252,6 +291,24 @@ Project versioning is independent from the Lua language version targeted
 - `tests/differential`: lexer differential harness comparing error
   Msg/Near/Line against official Lua 5.4.9 luac output over a 26-case
   corpus; SKIPs honestly when the reference build is absent.
+
+### Fixed
+
+- Compiler: `removeVars` now truncates the shared actvar array like the
+  official removevars (lparser.c:329 `dyd->actvar.n -= (nactvar -
+  tolevel)`). Pre-existing bug surfaced while wiring CMP-006 function
+  bodies: after a block closed, stale Vardesc entries accumulated, so a
+  later `newLocalVar` (appends at the array tail) and `adjustLocalVars`
+  (indexes by nactvar) disagreed about which entry a new local owned —
+  the new local inherited the stale entry's name in the debug info
+  (probe: `do local x = 1 end; local y = 2` listed both locals as "x"),
+  and the MAXVARS check counted dead variables. The truncation lives at
+  the end of `leaveBlock` rather than inside `removeVars` because the
+  official movegotosout then reads the removed variables' (still
+  allocated in C) ridx values to decide the close bit — the Go slice
+  must stay readable until those reads are done; observationally
+  identical. Regression test: TestActvarTruncationRegression (golden
+  listing verified byte-exact against the reference luac).
 
 ### Changed
 

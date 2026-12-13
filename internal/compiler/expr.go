@@ -93,9 +93,10 @@ func (c *Compiler) compileExpr(fs *FuncState, e ast.Expr, out *ExpDesc) {
 		c.constructor(fs, n, out)
 	case *ast.FuncExpr:
 		c.line = n.Pos.Line
-		// official simpleexp TK_FUNCTION -> body() (codeclosure/CLOSURE +
-		// child FuncState) is CMP-006; refuse explicitly, never fake.
-		c.fail("function body code generation not implemented (CMP-006)")
+		// official simpleexp TK_FUNCTION: body(ls, v, 0, ls->linenumber) —
+		// an anonymous function is never a method; the CLOSURE lands in
+		// 'out' (VRELOC at the last register of THIS function).
+		c.compileBody(out, n, false)
 	default:
 		c.fail("unknown expression node") // unreachable: the switch is exhaustive
 	}
@@ -228,16 +229,37 @@ func (c *Compiler) markupVal(fs *FuncState, level int) {
 	fs.needclose = true
 }
 
-// newUpvalue creates a new upvalue capturing variable v (official
-// newupvalue, lparser.c:373-390). The closure machinery — searching the
-// enclosing functions, allocating the upvalue slot in the ENCLOSING
-// proto's list when new, wiring instack/idx capture — is CMP-006; until
-// then this fails explicitly (CLAUDE.md §6/§10). In CMP-004 only the main
-// chunk's FuncState exists and singleVarAux is called with base=true, so
-// this path is unreachable; the boundary is registered here, not faked.
-func (c *Compiler) newUpvalue(_ *FuncState, _ string, _ *ExpDesc) int {
-	c.fail("upvalue capture not implemented (CMP-006)")
-	return -1 // sentinel
+// newUpvalue creates a new upvalue in the current function capturing
+// variable v (official newupvalue, lparser.c:365-385). 'v' describes a
+// variable of an ENCLOSING function (singleVarAux recursed outward and
+// found it there), so the capture wiring reads the enclosing frame:
+//
+//   - VLOCAL: instack=1, idx = the variable's register in the owner,
+//     kind = the owner's Vardesc kind (a captured <const> local would
+//     carry RdkConst — though searchvar folds RdkCtc into VConst before
+//     this point, so RdkCtc never reaches here);
+//   - VUPVAL: instack=0, idx = the owner's upvalue slot, kind = that
+//     slot's kind — the upvalue-of-upvalue chain (f15).
+//
+// The slot is allocated in the CURRENT function (allocupvalue, MAXUPVAL
+// check); the returned index is the new slot's position in fs.f.Upvalues.
+func (c *Compiler) newUpvalue(fs *FuncState, name string, v *ExpDesc) int {
+	up := c.allocUpvalue(fs) // official allocupvalue(fs) — the capturing level
+	if up == nil {
+		return -1 // sentinel: error latched
+	}
+	prev := fs.prev
+	if v.Kind == VLocal {
+		up.InStack = true
+		up.Idx = v.VarRidx
+		up.Kind = prev.localVar(v.VarVidx).Kind
+	} else { // VUPVAL
+		up.InStack = false
+		up.Idx = v.Info
+		up.Kind = prev.f.Upvalues[v.Info].Kind
+	}
+	up.Name = name
+	return len(fs.f.Upvalues) - 1 // official: return fs->nups - 1
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +405,7 @@ func (c *Compiler) constructor(fs *FuncState, t *ast.TableExpr, out *ExpDesc) {
 		// AST carries the resolved field list.
 		c.closeListField(fs, &cc)
 		c.field(fs, &cc, field)
-		c.checkLimit(cc.tostore+cc.na+cc.nh, math.MaxInt32/2,
+		c.checkLimit(fs, cc.tostore+cc.na+cc.nh, math.MaxInt32/2,
 			"items in a constructor")
 	}
 	c.lastListField(fs, &cc)
@@ -419,7 +441,7 @@ func (c *Compiler) recField(fs *FuncState, cc *consControl, f ast.Field) {
 	var tab, key, val ExpDesc
 	c.compileExpr(fs, f.Key, &key)
 	c.exp2val(fs, &key)
-	c.checkLimit(cc.nh, math.MaxInt32, "items in a constructor")
+	c.checkLimit(fs, cc.nh, math.MaxInt32, "items in a constructor")
 	cc.nh++
 	tab = *cc.t
 	c.indexed(fs, &tab, &key)

@@ -758,22 +758,49 @@ func (c *Compiler) retStat(fs *FuncState, n *ast.ReturnStmt) {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 5 / CMP-006 boundaries (loud, never faked — CLAUDE.md §6/§10)
+// Function statements (CMP-006): official funcstat (lparser.c:1783-1792)
+// and localfunc (lparser.c:1690-1699).
 // ---------------------------------------------------------------------------
 
-// funcStat is the CMP-006 boundary: "function name body" needs the body
-// prototype, the closure machinery and the store into the target
-// (official funcstat: funcname + body + check_readonly + storevar +
-// fixline). The semantic analysis has already validated the target.
-func (c *Compiler) funcStat(_ *FuncState, _ *ast.FuncStmt) {
-	c.fail("function body code generation not implemented (CMP-006)")
+// funcStat compiles "function name body" in the official order: funcname
+// (the target descriptor — singlevar + fieldsel chain, base=true so no
+// capture marking), body (the child prototype + CLOSURE), check_readonly
+// (only a bare-name target can be read-only), storevar, and fixline —
+// "definition happens in the first line" (the store is re-stamped with
+// the FUNCTION keyword's line, not the closing statement's).
+func (c *Compiler) funcStat(fs *FuncState, n *ast.FuncStmt) {
+	if c.err != nil {
+		return
+	}
+	var target, closure ExpDesc
+	c.compileExpr(fs, n.Target, &target)      // funcname
+	c.compileBody(&closure, n.Func, n.Method) // body
+	c.checkReadonly(fs, &target)
+	c.storeVar(fs, &target, &closure)
+	c.fixLine(fs, n.Pos.Line)
 }
 
-// localFunc is the CMP-006 boundary: "local function name body" creates
-// the local first (so the body can reference it — recursion), then the
-// body prototype and closure (official localfunc, lparser.c:1690-1699).
-func (c *Compiler) localFunc(_ *FuncState, _ *ast.LocalFuncStmt) {
-	c.fail("function body code generation not implemented (CMP-006)")
+// localFunc compiles "local function name body" (official localfunc):
+// the local is created and scoped BEFORE the body — so recursive
+// references inside the body resolve to it (singleVarAux finds the
+// parent's local, markupval marks it, newupvalue captures it) — and the
+// body's CLOSURE lands directly in the local's register: the
+// statement-boundary invariant freereg == nvarstack makes codeclosure's
+// exp2nextreg pick exactly that register (no storevar needed). The
+// locvar startpc is fixed to the pc AFTER the body ("debug information
+// will only see the variable after this point!").
+func (c *Compiler) localFunc(fs *FuncState, n *ast.LocalFuncStmt) {
+	if c.err != nil {
+		return
+	}
+	fvar := fs.nactvar // function's variable index
+	c.newLocalVar(n.Name)
+	c.adjustLocalVars(1) // enter its scope
+	var closure ExpDesc
+	c.compileBody(&closure, n.Func, false)
+	// Official: localdebuginfo(fs, fvar)->startpc = fs->pc — the local
+	// function is VdkReg, so the debug entry always exists.
+	fs.localDebugInfo(fvar).StartPc = fs.pc()
 }
 
 // labelStat is the Phase 5 boundary: "::name::" needs the label machinery

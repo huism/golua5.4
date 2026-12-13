@@ -386,8 +386,18 @@ func (*Param) astNode() {}
 // records a trailing "..." in the parameter list. Methods created by
 // "function obj:name()" carry their implicit self parameter at the
 // semantic/compiler level, not here (official body(ismethod)).
+//
+// DefLine and End carry the two line numbers official body() derives from
+// the token stream (lparser.c:993-1012): DefLine is body()'s 'line'
+// argument (funcstat: the FUNCTION keyword's line; localfunc: the token
+// after the name; anonymous: the token after 'function') and becomes the
+// compiled Proto's linedefined; End is the position of the 'end' token —
+// official lastlinedefined = ls->linenumber at check_match(END), and the
+// CLOSURE and the final return are stamped with that line too.
 type FuncExpr struct {
 	Pos      Pos
+	DefLine  int
+	End      Pos
 	Params   []*Param
 	VarParam bool
 	Body     *Block
