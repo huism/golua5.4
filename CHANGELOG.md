@@ -453,7 +453,7 @@ Project versioning is independent from the Lua language version targeted
   the consuming corpora with -coverpkg it is 77.6%, the remainder being
   defensive error paths no corpus program triggers). Full suite, vet,
   gofmt, race (./tests/...), and the CGO_ENABLED=0 CLI build all green
-  (commit （本提交）). Corpus constraints documented in the harness package
+  (commit 9a1f514). Corpus constraints documented in the harness package
   doc: no string arithmetic (KI-020, a Phase 8 boundary), no goto/label or
   <close> (Phase 5), no pairs/ipairs/next/select (Phase 8 stdlib — generic
   for hand-builds its iterator), print refuses reference kinds. No new

@@ -52,8 +52,8 @@ Last Completed Task: VM-005（端到端：编译 + 执行真实 Lua 程序，tes
                （cdc9208）、VM-002（5e94d9d）、VM-001（c66736e）、
                CMP-006（c3b3f00）、CMP-005（a9e90f4）、CMP-004（2f88ea1）、
                CMP-003（570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: （本提交）feat(tests): end-to-end VM program corpus (VM-005)
-Working Tree Status: clean（VM-005 已提交（本提交））
+Last Commit: 9a1f514 test(vm): end-to-end Lua program corpus with shared harness (VM-005)
+Working Tree Status: clean（VM-005 已提交 9a1f514）
 Files Changed: tests/harness/harness.go（新）、tests/harness/corpus.go（新，
                生成）、tests/integration/e2e_test.go（新）、tests/differential/
                vm_prog_diff_test.go（新）、tests/differential/
@@ -118,7 +118,7 @@ Next Action: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆�
 
 ## 最近完成
 
-- Phase 4 端到端程序语料（VM-005，（本提交））：
+- Phase 4 端到端程序语料（VM-005，9a1f514）：
   **交付**：共享 tests/harness 包 + e2e 测试集 + 差分 VM 语料。
   tests/harness/harness.go——Run 编译+执行助手（parser→lexer→compiler.
   CompileMain→_ENV upvalue 断言（单 instack idx0）→runtime.WrapFunction
