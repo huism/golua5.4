@@ -47,11 +47,11 @@ Last Completed Task: CMP-006（internal/compiler 新文件 funcbody.go +
                （≥90% 达标）、全局 95.6%、lexer 98.6%、parser 96.7%；
                此前 CMP-005（a9e90f4）、CMP-004（2f88ea1）、CMP-003
                （570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: （本提交） feat(compiler): function/closure codegen — nested
+Last Commit: c3b3f00 feat(compiler): function/closure codegen — nested
                protos, upvalue capture chains, methods, vararg bodies with
                official body/parlist/codeclosure/funcstat/localfunc parity
                (CMP-006)
-Working Tree Status: clean（CMP-006 已提交（本提交））
+Working Tree Status: clean（CMP-006 已提交c3b3f00）
 Files Changed: internal/compiler/{funcbody,funcbody_test,funcstate,statement,
                statement_test,expr,expr_test,compiler,compiler_test}.go、
                internal/ast/ast.go、internal/parser/expr.go、
@@ -108,7 +108,7 @@ Next Action: VM-001 VM 骨架（internal/vm）：寄存器文件 = runtime.State
 
 ## 最近完成
 
-- Phase 4 函数/closure codegen + upvalue 解析（CMP-006，（本提交））：
+- Phase 4 函数/closure codegen + upvalue 解析（CMP-006，c3b3f00）：
   internal/compiler 新文件 funcbody.go——compileBody 镜像官方 body()
   （lparser.c:993-1012）逐句：addprototype→linedefined（DefLine）→
   open_func（补 SourceName=f->source）→ismethod 插 self
