@@ -29,8 +29,8 @@ Last Completed Task: VM-006（Phase 4 验收签核）：全部验收项实测通
                （Phase 4 → DONE）；纯文档提交，无生产代码改动。此前
                VM-005（端到端程序语料，tests/harness 共享包 + e2e +
                差分 VM 语料，9a1f514）
-Last Commit: （本提交） docs: Phase 4 acceptance sign-off (VM-006)
-Working Tree Status: clean（VM-006 已提交（本提交））
+Last Commit: c3bdea2 docs: Phase 4 acceptance sign-off (VM-006)
+Working Tree Status: clean（VM-006 已提交c3bdea2）
 Files Changed: docs/specifications/opcodes.md（状态头/图例/§8/§9 更新
                至 Phase 4 完成态 + Phase 5 边界 + VM-003/VM-004 执行
                模型条目）、docs/TASKS.md（VM-006 → DONE + 完成证据）、
@@ -73,7 +73,7 @@ Next Action: Phase 5 启动（完整核心语言剩余，ROADMAP 第 15 行）�
                error 对象细化（level 完整语义/traceback）、协程错误
                传播。先在 docs/TASKS.md «Phase 5+» 登记任务行（按 ID
                规范），再按依赖顺序开发。Phase 4 已签核（VM-006，
-               （本提交））。
+               c3bdea2）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -88,7 +88,7 @@ Next Action: Phase 5 启动（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
-- Phase 4 验收签核（VM-006，（本提交））：
+- Phase 4 验收签核（VM-006，c3bdea2）：
   **结论**：CMP-001..006 + VM-001..006 全部 DONE，Phase 4 验收
   「逐指令测试、基础程序端到端（含 closure/vararg/尾调用程序）」达成。
   **门禁实测**：覆盖率 internal/compiler 91.6%（1381/1507）、internal/vm

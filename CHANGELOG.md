@@ -476,7 +476,7 @@ Project versioning is independent from the Lua language version targeted
   execution-model bullets for VM-003 (call/for/closure/vararg/setlist
   opcodes) and VM-004 (error decoration over real frames). TASKS/
   PROGRESS/ROADMAP synced; Phase 4 → DONE. Docs-only commit, no
-  production code changes (commit (本提交)).
+  production code changes (commit c3bdea2).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base
