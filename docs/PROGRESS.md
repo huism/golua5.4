@@ -5,105 +5,75 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 4 进行中 — CMP-001..006（compiler 全套）、VM-001（VM
-               骨架）、VM-002（算术/比较/跳转/表基础 opcode 执行）、VM-003
-               （调用 opcode 执行 + runtime 接线）、VM-004（错误展开与装饰）、
-               VM-005（端到端程序语料）DONE；下一个 VM-006（Phase 4 验收签核）
-Current Task: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆盖率
-               internal/compiler、internal/vm ≥90%、bytecode ≥90% + 差分全
-               PASS + 文档（specifications/opcodes.md、TASKS/PROGRESS/
-               CHANGELOG/ROADMAP 更新）+ 全门禁记录）
-Last Completed Task: VM-005（端到端：编译 + 执行真实 Lua 程序，tests/harness
-               共享包 + tests/integration/e2e_test.go + tests/differential/
-               vm_prog_diff_test.go）：新共享 tests/harness 包——harness.go
-               （Run 编译+执行助手 parser→lexer→compiler.CompileMain→_ENV
-               upvalue 断言（单 instack idx0）→runtime.WrapFunction
-               closure→vm.PrecallLua+vm.Execute 经 L.Pcall 保护边界；NewEnv
-               注册 natives print/type/error/pcall/xpcall 到 _ENV；
-               IsLuaError/LuaError 判别助手）+ corpus.go（18 程序 + 官方
-               golden 单一事实源，由探针批 /tmp/vm005 生成）。natives 镜像
-               官方 builtin（print tostring 渲染 + 引用类型大声拒绝 / type→
-               value.TypeName / error luaB_error:114-124 level 语义 +
-               luaL_where 装饰 / pcall·xpcall luaB:462-501 + finishpcall
-               副本调用布局——handler 恒在调用区下方，VM-004 差分诊断成果
-               复用）。语料覆盖任务线八域 + type（算术 int 回绕/位运算/
-               float 混合/2^3^2 右结合/0.1+0.2→%.14g 0.3/inf/NaN 符号 -nan、
-               控制流 truthiness 全值/while/repeat+until 局部/数字 for 负步长
-               浮点步长/通用 for 手写闭包迭代器、表 构造器/#/嵌套/nil 删除/
-               SETLIST 120 字段多 flush、字符串 拼接/#/比较/转义 \t\n\"\'\\
-               \65\x41\u{48}/长字符串 [[..]][==[..]]==]、closure upvalue 共享
-               计数器、vararg {...} 打包/转发/多返回/括号单值、尾调用
-               sum(100000) 单帧 KI-015 复核/互递归前向声明 local、错误
-               pcall+error level·对象·level0/xpcall handler 替换·直通/未捕获
-               /部分输出、type 全类型名）——逐指令 VM-001..004 单测汇总为
-               执行级 golden 覆盖全部主要 opcode 家族。测试：e2e_test.go
-               TestE2EPrograms 18 子测试（自包含固定官方 golden，无需参考
-               实现）全过 + vm_prog_diff_test.go TestVMProgramDifferential
-               18 子测试（实时对照：exit 0→stdout 逐字节、未捕获→首行 stderr
-               剥前缀+exit 类）全过——golua54 与官方 5.4.9 逐字节一致。
-               vm_error_diff_test.go 重构复用共享 natives（单一事实源防双
-               副本漂移，TestVMErrorDifferential 19 程序仍全过）。流程
-               探针→测试→实现→差分。覆盖率 internal/vm 90.9%/compiler
-               91.6%/bytecode 100%/value 96.4%/table 99.6%/lexer 98.6%/
-               parser 96.7% 全达标、生产代码全局 94.4%（raw 92.7%——
-               tests/harness 测试支持包无自身单测 per-package profile 显 0%
-               为测量口径伪象，-coverpkg 消费方归因实测 77.6% 未覆盖为防御性
-               错误路径）。无新增 KI。此前 VM-004（2b4e0e8）、VM-003
-               （cdc9208）、VM-002（5e94d9d）、VM-001（c66736e）、
-               CMP-006（c3b3f00）、CMP-005（a9e90f4）、CMP-004（2f88ea1）、
-               CMP-003（570f86d）、CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: 9a1f514 test(vm): end-to-end Lua program corpus with shared harness (VM-005)
-Working Tree Status: clean（VM-005 已提交 9a1f514）
-Files Changed: tests/harness/harness.go（新）、tests/harness/corpus.go（新，
-               生成）、tests/integration/e2e_test.go（新）、tests/differential/
-               vm_prog_diff_test.go（新）、tests/differential/
-               vm_error_diff_test.go（重构复用共享 harness natives）、
-               docs/{TASKS,PROGRESS,ROADMAP}.md、CHANGELOG.md
-Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
-               go vet ./...；gofmt -l .（clean）；go test ./...（全绿，
-               2026-12-14）；go test -race ./tests/...（全绿）；
-               go test -coverprofile：internal/vm 90.9%（1203/1324 stmts）、
-               internal/compiler 91.6%（1381/1507）、internal/bytecode
-               100%、internal/value 96.4%、internal/table 99.6%、internal/
-               lexer 98.6%、internal/parser 96.7%、生产代码全局 94.4%
-               （raw 92.7%——tests/harness 测试支持包无自身单测，per-package
-               profile 显 0% 为测量口径伪象，-coverpkg 消费方归因实测
-               77.6%）；e2e TestE2EPrograms 18/18 PASS；差分
-               TestVMProgramDifferential 18/18 PASS；重构后
-               TestVMErrorDifferential 19/19 PASS
-Actual Test Results: 全部通过（2026-12-14 实测）：go test ./... 全绿；
-               e2e_test.go TestE2EPrograms 18 子测试全过（p01-p18：算术 int
-               回绕 2^63-1+1/−2 回绕/位运算/float 混合/2^3^2 右结合/
-               0.1+0.2→0.3/inf/NaN 符号 -nan、控制流 truthiness/while/
-               repeat+until 局部/数字 for 负步长浮点步长/通用 for 闭包
-               迭代器、表 构造器/#/嵌套/nil 删除/SETLIST 120 字段、字符串
-               拼接/#/比较/转义/长字符串、closure 计数器 upvalue 共享、
-               vararg 打包/转发/多返回、尾调用 sum(100000) 单帧/互递归、
-               pcall/xpcall/未捕获/部分输出、type 全类型名）；差分
-               TestVMProgramDifferential 18 子测试全过——golua54 输出与官方
-               5.4.9 逐字节一致（float %.14g→0.3/NaN 符号 -nan/错误装饰
-               local 't'/exit code）；TestVMErrorDifferential 重构复用共享
-               harness natives 后 19/19 仍全过（harness natives 对更富错误
-               形态行为等价）。golden 纪律：golden 为官方 5.4.9 实测（探针
-               批 /tmp/vm005 18 脚本，裸文件名 + cmd.Dir 调用 → chunk 名
-               "name.lua" 与 golua54 侧 "@name.lua" 一致，装饰行属比较
-               输出），与官方源码人工推导交叉核验；corpus.go 由探针输出脚本
-               生成（消除 golden/源码转写错误）；实现未迁就测试（无实现
-               改动——VM 对全部 18 程序首轮即与官方逐字节一致）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..002；本次无
-               新增——VM-005 为测试语料任务，未发现新偏差；既有 KI-020
-               （字符串算术 Phase 8）、KI-025（<close> Phase 5）、KI-015
-               （尾调用单帧）为语料约束依据）
+Current Phase: Phase 4 DONE — CMP-001..006（compiler 全套）、VM-001..005、
+               VM-006（验收签核）全部完成；下一阶段 Phase 5（完整核心语言
+               剩余）
+Current Task: Phase 5 启动——docs/TASKS.md «Phase 5+» 登记剩余核心语言任务
+               行（元方法执行 tmExec/__call/MMBIN、goto/label codegen、
+               <close> 关闭变量、error level 完整语义/traceback、协程错误
+               传播）并按依赖启动首任务
+Last Completed Task: VM-006（Phase 4 验收签核）：全部验收项实测通过——
+               覆盖率 internal/compiler 91.6%（1381/1507）、internal/vm
+               90.9%（1203/1324）、internal/bytecode 100.0%（272/272）、
+               runtime 97.6%、value 96.4%、table 99.6%、lexer 98.6%、
+               parser 96.7%——CLAUDE.md §7 全部目标达标（全局 raw
+               92.7%＝5211/5623、生产代码 94.4%＝5211/5518）；go build/
+               vet/gofmt 清洁、go test ./... 全绿（模块级 1762 顶层 RUN
+               节点）、race 清洁（vm/runtime/differential/integration/
+               harness）、CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac
+               通过；差分 tests/differential 191 RUN 节点 0 FAIL、
+               internal/vm 495 节点、tests/integration 19 节点；
+               opcodes.md 状态头/图例/§8/§9 更新至 Phase 4 完成态（过期
+               陈述清除、Phase 5 边界登记、§9 增补 VM-003/VM-004 执行
+               模型条目）；TASKS/PROGRESS/CHANGELOG/ROADMAP 同步
+               （Phase 4 → DONE）；纯文档提交，无生产代码改动。此前
+               VM-005（端到端程序语料，tests/harness 共享包 + e2e +
+               差分 VM 语料，9a1f514）
+Last Commit: （本提交） docs: Phase 4 acceptance sign-off (VM-006)
+Working Tree Status: clean（VM-006 已提交（本提交））
+Files Changed: docs/specifications/opcodes.md（状态头/图例/§8/§9 更新
+               至 Phase 4 完成态 + Phase 5 边界 + VM-003/VM-004 执行
+               模型条目）、docs/TASKS.md（VM-006 → DONE + 完成证据）、
+               docs/PROGRESS.md（快照/最近完成/验证记录）、
+               docs/ROADMAP.md（Phase 4 → DONE）、CHANGELOG.md（VM-006
+               签核条目）——纯文档，无生产代码改动
+Tests Executed: 签核门禁复测（2026-12-14）：go build ./...；go vet
+               ./...；gofmt -l .（清洁）；CGO_ENABLED=0 go build
+               ./cmd/lua ./cmd/luac；go test ./... 全绿（exit 0，
+               模块级 1762 顶层 Test RUN 节点）；go test -race
+               ./internal/vm/ ./internal/runtime/ ./tests/differential/
+               ./tests/integration/ ./tests/harness/ 全绿（exit 0）；
+               go test -coverprofile 实测：internal/compiler 91.6%
+               （1381/1507）、internal/vm 90.9%（1203/1324）、internal/
+               bytecode 100.0%（272/272）、runtime 97.6%（248/254）、
+               value 96.4%（398/413）、table 99.6%（237/238）、lexer
+               98.6%（481/488）、parser 96.7%（551/570）、全局 raw
+               92.7%（5211/5623）、生产代码 94.4%（5211/5518）；差分
+               191 RUN 节点 0 FAIL；internal/vm 495 节点；integration
+               19 节点
+Actual Test Results: 全部通过（2026-12-14 实测）：签核门禁全绿——go
+               test ./... exit 0；race（vm/runtime/differential/
+               integration/harness）exit 0；tests/differential 191 RUN
+               节点全 PASS（0 FAIL——value/table/number/lexer/parser/
+               compiler/disasm/vm-exec/vm-call/vm-error/vm-program 全
+               语料 vs 官方 5.4.9）；internal/vm 495 RUN 节点全过；
+               tests/integration 19 节点全过。覆盖率全部 CLAUDE.md §7
+               目标达标（Compiler/VM ≥90%、bytecode ≥90%、Lexer/Parser
+               ≥95%、Value/Table ≥90%、全局 ≥85%）；tests/harness
+               per-package 0% 为测量口径伪象（测试支持包无自身单测），
+               -coverpkg 消费方归因实测 77.6%（163/210，未覆盖为防御性
+               错误路径）。本提交无生产代码改动（纯文档）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..002；本次
+               无新增——VM-006 为验收签核，未发现新偏差；KI-019..026
+               为登记的 Phase 5+ 边界）
 Blocking Issues: 无
-Next Action: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆盖率
-               internal/compiler、internal/vm ≥90%、bytecode ≥90% + 差分全
-               PASS + 文档（specifications/opcodes.md、TASKS/PROGRESS/
-               CHANGELOG/ROADMAP 更新）+ 全门禁记录）。VM-005 已交付 e2e
-               测试集（tests/integration/e2e_test.go 18 程序固定官方
-               golden）与差分 VM 语料（tests/differential/
-               vm_prog_diff_test.go 18 程序实时对照官方 5.4.9），验收
-               「e2e 测试集 + tests/differential 新增 VM 语料」已满足；
-               VM-006 为 Phase 4 收尾签核。
+Next Action: Phase 5 启动（完整核心语言剩余，ROADMAP 第 15 行）：元方法
+               执行（tmExec/__call/MMBIN，KI-019/023 边界）、goto/label
+               codegen（CMP-005 登记）、<close> 关闭变量（KI-025 TBC）、
+               error 对象细化（level 完整语义/traceback）、协程错误
+               传播。先在 docs/TASKS.md «Phase 5+» 登记任务行（按 ID
+               规范），再按依赖顺序开发。Phase 4 已签核（VM-006，
+               （本提交））。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -117,6 +87,29 @@ Next Action: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆�
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- Phase 4 验收签核（VM-006，（本提交））：
+  **结论**：CMP-001..006 + VM-001..006 全部 DONE，Phase 4 验收
+  「逐指令测试、基础程序端到端（含 closure/vararg/尾调用程序）」达成。
+  **门禁实测**：覆盖率 internal/compiler 91.6%（1381/1507）、internal/vm
+  90.9%（1203/1324）、internal/bytecode 100.0%（272/272）、runtime
+  97.6%、value 96.4%、table 99.6%、lexer 98.6%、parser 96.7%——§7 全部
+  目标达标（全局 raw 92.7%、生产代码 94.4%；tests/harness per-package
+  0% 为口径伪象，-coverpkg 归因 77.6%）；go build/vet/gofmt 清洁；
+  go test ./... 全绿（1762 顶层 RUN 节点）；race 清洁（vm/runtime/
+  differential/integration/harness）；CGO_ENABLED=0 go build
+  ./cmd/lua ./cmd/luac 通过；差分 191 RUN 节点 0 FAIL；internal/vm
+  495 节点；integration 19 节点。**文档**：specifications/opcodes.md
+  状态头/图例/§8/§9 更新至 Phase 4 完成态——清除过期陈述（「全部 83 条
+  指令的执行语义未实现」「VM-003..006 未实现」「截至 2026-12-13」），
+  登记 Phase 5 显式边界（函数元方法调用 tmExec/tmCallBoundary KI-023、
+  <close>/TBC opcode #55 不发射 + RETURN k=1 tbc close KI-025、
+  goto/label codegen CMP-005 登记），§9 增补 VM-003/VM-004 执行模型
+  条目并更正 RETURN k=1 open-upvalue 关闭描述（已实现 VM-003，tbc
+  close 为 Phase 5）；TASKS（VM-006 → DONE + 完成证据）/ROADMAP
+  （Phase 4 → DONE）/CHANGELOG 同步。无新增 KI。本提交纯文档，无生产
+  代码改动。
+
 
 - Phase 4 端到端程序语料（VM-005，9a1f514）：
   **交付**：共享 tests/harness 包 + e2e 测试集 + 差分 VM 语料。
@@ -562,6 +555,41 @@ Next Action: VM-006（Phase 4 验收签核：go test 全绿 + race 清洁 + 覆�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 4（VM-006 验收签核，2026-12-14）：
+
+- 覆盖率（go test -count=1 -coverprofile ./... 实测）：全局 raw
+  **92.7%**（5211/5623 ≥85% 达标）、生产代码全局 **94.4%**（5211/5518
+  ——无生产代码改动，与 VM-004 一致）；per-package：internal/compiler
+  **91.6%**（1381/1507 ≥90% 达标）、internal/vm **90.9%**（1203/1324
+  ≥90% 达标）、internal/bytecode **100.0%**（272/272 ≥90% 达标）、
+  internal/runtime 97.6%（248/254）、internal/value 96.4%（398/413
+  ≥90% 达标）、internal/table 99.6%（237/238 ≥90% 达标）、internal/
+  lexer 98.6%（481/488 ≥95% 达标）、internal/parser 96.7%（551/570
+  ≥95% 达标）、internal/semantic 94.2%。tests/harness per-package
+  profile 显 0%——测试支持包无自身 _test.go 文件，默认覆盖率不跨包
+  归因，为测量口径伪象非缺口；-coverpkg=golua54/tests/harness 消费方
+  归因（integration+differential）实测 **77.6%**（163/210 stmts），
+  未覆盖为无语料程序触发的防御性错误路径（NewEnv set 失败分支、
+  finishProtectedError Go 层传播）。
+- 门禁：`go build ./...`、`go vet ./...` 通过；`gofmt -l .` 无输出；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac` 通过；`go test ./...`
+  全绿（FULL-TEST-EXIT=0，模块级 1762 顶层 Test RUN 节点）；
+  `go test -race ./internal/vm/ ./internal/runtime/ ./tests/differential/
+  ./tests/integration/ ./tests/harness/` 全绿（RACE-EXIT=0）。
+- 测试节点：tests/differential 191 RUN 节点全 PASS（0 FAIL——value/
+  table/number/lexer/parser/compiler/disasm/vm-exec/vm-call/vm-error/
+  vm-program 全语料 vs 官方 5.4.9）；internal/vm 495 RUN 节点全过；
+  tests/integration 19 节点（TestE2EPrograms 1 父 + 18 子测试）全过。
+- opcodes.md 核验：过期陈述清零（grep「全部 83 条指令的执行语义未实现
+  |VM-003..006 未实现|执行语义未实现|截至 2026-12-13」→ 无输出）；
+  opcode #55（TBC）确认为唯一完全 Phase 5 行；§9 执行模型增补 VM-003
+  （exec_{call,for,closure,vararg,setlist}.go）与 VM-004（callerr.go +
+  runtime error.go/pcall.go 装饰链路）条目，更正 RETURN k=1
+  open-upvalue 关闭描述。
+- 本提交纯文档（opcodes.md + TASKS/PROGRESS/ROADMAP/CHANGELOG），无
+  生产代码改动。
+
 
 Phase 4（VM-005，2026-12-14）：
 

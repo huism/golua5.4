@@ -458,6 +458,25 @@ Project versioning is independent from the Lua language version targeted
   <close> (Phase 5), no pairs/ipairs/next/select (Phase 8 stdlib — generic
   for hand-builds its iterator), print refuses reference kinds. No new
   KNOWN_ISSUES.
+- Phase 4: Acceptance sign-off (VM-006) — Phase 4 closed: CMP-001..006 +
+  VM-001..006 all DONE; the phase acceptance "per-instruction tests,
+  basic programs end-to-end (including closure/vararg/tail-call programs)"
+  is met. Measured gates: coverage internal/compiler 91.6% (1381/1507),
+  internal/vm 90.9% (1203/1324), internal/bytecode 100.0% (272/272),
+  runtime 97.6%, value 96.4%, table 99.6%, lexer 98.6%, parser 96.7% —
+  every CLAUDE.md §7 target met (global raw 92.7%, production-only
+  94.4%); full suite, vet, gofmt, race (vm/runtime/differential/
+  integration/harness), and the CGO_ENABLED=0 CLI build all green;
+  differential 191 RUN nodes with 0 FAIL against official 5.4.9.
+  docs/specifications/opcodes.md brought to the Phase 4-complete state:
+  the stale "execution semantics unimplemented" status header/legend/§8/
+  §9 rewritten to record VM-001..005 as implemented, the Phase 5
+  explicit boundaries (function metamethod dispatch tmExec/tmCallBoundary
+  KI-023, <close>/TBC KI-025, goto/label codegen), and new §9
+  execution-model bullets for VM-003 (call/for/closure/vararg/setlist
+  opcodes) and VM-004 (error decoration over real frames). TASKS/
+  PROGRESS/ROADMAP synced; Phase 4 → DONE. Docs-only commit, no
+  production code changes (commit (本提交)).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

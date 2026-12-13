@@ -1,7 +1,11 @@
 # Opcode 清单 — Lua 5.4.9 指令集（golua54）
 
 > **状态**：编码/解码（internal/bytecode）与反汇编（CMP-002）已实现并核验；
-> **全部 83 条指令的执行语义未实现**（VM-001..006，docs/TASKS.md，截至 2026-12-13）。
+> **Phase 4 核心执行已实现**（VM-001..005，internal/vm，docs/TASKS.md，截至
+> 2026-12-14；逐 opcode 见 §3「执行」列，执行模型见 §9）。**Phase 5 显式
+> 边界**（VM 明确报错，不伪装成功）：函数元方法调用（tmExec/tmCallBoundary，
+> KI-023）、`<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）、
+> goto/label codegen（CMP-005 登记）。
 > **基准**：Lua 5.4.9 固定官方源码（~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/）。
 > **来源**：`lopcodes.h`（枚举/格式/字段/语义注释/Notes）、`lopcodes.c`（luaP_opmodes 表）、
 > `lvm.c`（执行语义、k 位角色、EXTRAARG 读取）、`luac.c`（列表格式）、
@@ -110,17 +114,20 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 
 ## 3. Opcode 全集清单（83 条）
 
-执行状态图例（截至 2026-12-14）：
-- 下方「执行」列是**实现该 opcode 的任务标注**（排期标注，不是完成声明）。
-  已实现：分派循环 + 帧准备（PrecallLua）+ OP_RETURN/RETURN0/RETURN1 帧
-  恢复（VM-001）与算术/比较/跳转/表/CONCAT 全家族 + MMBIN* 查找与错误路径
-  （VM-002，internal/vm，执行模型详见 §9）；编码/解码（CMP-001）与反汇编
-  显示（CMP-002，golden 覆盖全部 83 条分支）已实现核验。
+执行状态图例（截至 2026-12-14，VM-006 签核）：
+- 下方「执行」列是**实现该 opcode 的任务标注**（排期标注，不是完成声明；
+  执行模型详见 §9）。已实现：分派循环 + 帧准备（PrecallLua）+
+  OP_RETURN/RETURN0/RETURN1 帧恢复（VM-001）；算术/比较/跳转/表/CONCAT
+  全家族 + MMBIN* 查找与错误路径（VM-002）；调用/循环/closure/vararg/
+  upvalue/SETLIST 家族 + GETUPVAL/SETUPVAL/CLOSE + RETURN/TAILCALL k=1
+  打开 upvalue 关闭（VM-003）；错误展开与装饰（VM-004）；端到端程序语料
+  （VM-005）。编码/解码（CMP-001）与反汇编显示（CMP-002，golden 覆盖
+  全部 83 条分支）已实现核验。
 - 未实现执行在 VM 中**明确报错**（ErrUnimplemented 点名，CLAUDE.md §6/§10），
-  不伪装成功：RETURN k=1（打开 upvalue/TBC 关闭）与函数元方法调用为
-  Phase 5 显式边界；`VM-003` = 调用/循环/closure/vararg/upvalue 执行
-  （TASKS 已登记，含 GETUPVAL/SETUPVAL/CLOSE 补登；RETURN0/RETURN1 已于
-  2026-12-14 移入 VM-002）；`P5` = Phase 5（函数元方法调用、`<close>`/TBC）。
+  不伪装成功：函数元方法调用（tmExec/tmCallBoundary，KI-023 __call）、
+  `<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）、
+  goto/label codegen（CMP-005 登记）为 Phase 5 显式边界；`P5` = Phase 5
+  边界标注。
 
 语义列为官方 lopcodes.h 注释的直译/转写（寄存器记号原样保留）。
 
@@ -304,19 +311,23 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
 - **基准**：Lua 5.4.9（官方 FTP 固定版本，核验记录 docs/compatibility/upstream.md）。
 - **全集一致**：83 条 opcode、枚举值 0..82、五种格式、字段宽度/偏移与官方
   lopcodes.h 逐项一致；**无增删、无改名、无其他版本（5.1/5.2/5.3/5.5/LuaJIT）混入**。
-- **执行状态**：截至 2026-12-14 VM-001（分派循环 + 帧准备 + RETURN 帧
-  恢复）与 VM-002（算术/比较/跳转/表/CONCAT 全家族 + RETURN0/RETURN1 +
-  MMBIN* 查找与错误路径）已实现（internal/vm，详见 §9 执行模型）；
-  VM-003..006 未实现（登记于 docs/TASKS.md）；本清单的「执行」列是
-  **实现排期标注，不是完成声明**。未实现执行在 VM 中必须明确报错
-  （CLAUDE.md §6/§10），函数元方法调用/TBC 的 Phase 5 边界见 §3/§4；
-  VM-002 分歧登记 KI-019..022（docs/KNOWN_ISSUES.md）。
+- **执行状态**：截至 2026-12-14（VM-006 签核）Phase 4 核心执行已实现——
+  VM-001（分派循环 + 帧准备 + RETURN 帧恢复）、VM-002（算术/比较/跳转/表/
+  CONCAT 全家族 + RETURN0/RETURN1 + MMBIN* 查找与错误路径）、VM-003（调用/
+  循环/closure/vararg/upvalue/SETLIST 家族 + RETURN/TAILCALL k=1 打开
+  upvalue 关闭）、VM-004（错误展开与装饰）、VM-005（端到端程序语料）
+  （internal/vm + tests，详见 §9 执行模型与 docs/TASKS.md）；本清单的
+  「执行」列是**实现排期标注**。未实现执行在 VM 中必须明确报错
+  （CLAUDE.md §6/§10）：函数元方法调用 / TBC / goto·label codegen 为
+  Phase 5 显式边界，见 §3/§4；分歧登记 KI-019..026（docs/KNOWN_ISSUES.md）。
 - **明确边界**（主提示词 §1）：不追求 Lua C ABI 二进制兼容；原生 C 扩展加载
   返回明确错误。本清单仅覆盖 VM 指令集，不涉 ABI。
-- **后续核验点**：VM-006 验收时以执行差分（VM-005 语料）复核本清单的语义列；
+- **核验记录**：VM-006 验收已以执行差分复核本清单语义列——VM-005 语料
+  18 程序 vs 官方 5.4.9 stdout/exit code 逐字节一致（2026-12-14，
+  tests/differential/vm_prog_diff_test.go + tests/integration/e2e_test.go）；
   BC 任务族（binary chunk）落地时补充校验器对 §5 EXTRAARG 不变量的核查记录。
 
-## 9. 执行模型（VM-001..002，internal/vm）
+## 9. 执行模型（VM-001..005，internal/vm）
 
 - **帧布局（ADR-0001）**：寄存器文件是 runtime.State 栈上的连续区块；一帧的
   寄存器 = 栈窗口 `[base, ci.Top)`，`base = ci.Func+1`（官方 luaV_execute
@@ -342,8 +353,9 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   且对 Go 更安全，政策记录于 vm.go 包注释）。官方 ccall 的 nCcalls/
   LUAI_MAXCCALLS 计数仅属 C 调用（VM-003 接线），VM 不触碰。
 - **OP_RETURN 帧恢复**（lvm.c:1724-1744）：`ra = base+A`；`n = B-1`
-  （B=0 → `n = top-ra`）；k=1 → 打开 upvalue/TBC 关闭为 Phase 5 显式边界
-  错误（luaF_close，lvm.c:1731-1737）；C≠0 → `ci.Func -= NextraArgs+C`
+  （B=0 → `n = top-ra`）；k=1 → 打开 upvalue 关闭已实现（VM-003，
+  CloseUpvalues，lfunc.c:193-207 等价）；TBC 关闭为 Phase 5 显式边界
+  （luaF_close tbc 部分，lvm.c:1731-1737，KI-025）；C≠0 → `ci.Func -= NextraArgs+C`
   （vararg 函数槽恢复，lvm.c:1739-1740，结果落回原函数位置）；raw top 置位
   `SetTopUnfilled(ra+n)`（lvm.c:1741 `L->top.p = ra+n`——结果位于 top 之上，
   nil-fill 的 SetTop 会灭结果）；`Poscall(n)`（luaD_poscall，ldo.c:511-519，
@@ -374,6 +386,24 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   1859）保证编译代码 C=0/k=0/非 vararg——手工 proto 违反该不变量时获得
   OP_RETURN 处理（vararg 恢复/close 边界），文档化超集（官方忽略这两条
   opcode 的 C/k）。
+- **VM-003 调用/循环/closure/vararg 家族**（exec_{call,for,closure,vararg,
+  setlist}.go）：OP_CALL/OP_TAILCALL（precall → Lua 递归 Execute / native
+  inline precallC；B=0 top 计数 / C=0 MultRet；TAILCALL Lua 帧复用不增帧 +
+  vararg delta 还原 + k=1 先关 upvalue）；FORPREP/FORLOOP 整数+浮点双分支
+  （forlimit/floatforloop，lvm.c:178-281）；TFORPREP/TFORCALL/TFORLOOP 通用
+  for（lvm.c:1818-1852 布局）；CLOSURE/GETUPVAL/SETUPVAL/CLOSE（pushclosure
+  instack/inherit 双分支，lvm.c:801-816）；VARARG/VARARGPREP（luaT_
+  adjustvarargs/getvarargs ltm.c:238-271）；SETLIST（B=0 top 计数 / k=1
+  EXTRAARG 拼接，lvm.c:1853-1876）；nCcalls 预算仅计 C 调用（官方
+  luaE_incCstack 语义），Lua 递归深度受栈预算约束（"stack overflow"）。
+- **VM-004 错误展开与装饰**（callerr.go + runtime error.go/pcall.go）：
+  SavedPc → Proto.LineAt 真实帧行号 + raiseRunError isLua 规则（ldebug.c:
+  848-860）装饰；callExtraNamer callError 后缀（C 帧裸 / OP_CALL·
+  OP_TAILCALL → getObjName ldebug.c:575-611 / OP_TFORCALL → for iterator /
+  无名 → varinfo fallback ldebug.c:776）；错误对象边界 seterrorobj（ldo.c:
+  91-109）+ Pcall 完全回卷（frames/top/nCcalls，ldo.c:976-995）+
+  CloseUpvalues + errfunc 真实帧（xpcall handler 收装饰后对象）。详见
+  TASKS VM-004 与 internal/vm/exec_error_test.go。
 - **边界政策**：pc 越出 `[0, len(Code))`、寄存器 A 出帧窗口 `[0, fsize)`、
   B=0 且 ra 高于 top（负结果数）→ `*vm.ErrIllegalInstruction{Pc, Reason}`
   （Go 级错误，不越界、不 panic——官方 release 构建无运行期检查，仅
