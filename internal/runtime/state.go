@@ -9,9 +9,13 @@
 // control flow (functions return *Error) instead of setjmp/longjmp — the
 // ADR-0008 rule that panic/recover is only a safety net.
 //
-// The VM (Phase 4) plugs Lua-function execution into these primitives:
-// Call returns the prepared frame for the caller to execute, exactly like
-// the official luaD_precall contract (ldo.c:614).
+// The VM (Phase 4) plugs Lua-function execution into these primitives
+// through the registration seams in call.go (SetLuaFramePrep / SetLuaExecute,
+// the golua54 form of the official ldo.c <-> lvm.c link edges): Precall
+// prepares a Lua frame through the registered seam and returns it for the
+// caller to execute, exactly like the official luaD_precall contract
+// (ldo.c:614); Call (ccall) executes prepared frames through the registered
+// luaV_execute seam (ldo.c:666-669).
 //
 // Official structure mapping (line numbers against the 5.4.9 reference):
 //
@@ -22,8 +26,10 @@
 //	stack[] + stackpos              L.stack + top        indices, growth-safe
 //	lua_CFunction (lua.h)           NativeFunc           (nres, err) explicit
 //	LClosure/CClosure (lobject.h)   Function             Closure/Native payloads
-//	luaD_call (ldo.c:655)           Call                 nCcalls budget + checkCStack
-//	luaD_precall (ldo.c:542)        Precall              dispatch contract
+//	luaD_call (ldo.c:672)           Call                 nCcalls budget + checkCStack
+//	luaD_precall (ldo.c:614)        Precall              dispatch contract
+//	luaF_findupval/close (lfunc.c)  FindUpvalue/CloseUpvalues  upvalue lifecycle
+//	luaV_execute (lvm.h, ldo.c:668) SetLuaExecute        VM execution seam
 //	poscall/moveresults (ldo.c:511/459) poscall/moveResults  four-way adjustment
 //	luaD_pcall (ldo.c:976)          Pcall                save/restore boundary
 //	lua_rawrunprotected             protectedRun         panic → Lua error safety net
@@ -99,6 +105,11 @@ type State struct {
 	ci     int         // index of the current frame (official L->ci)
 
 	nCCalls int // nested C-originated call depth (official getCcalls, lower 16 bits)
+
+	// openupvals lists the thread's open upvalues sorted by descending
+	// stack level (official L->openupval, lstate.h; machinery in upvalue.go).
+	// Empty while no closure captures a live local.
+	openupvals []*Upvalue
 
 	errfunc int // stack index of the error handler function (xpcall); slotNone when unset
 

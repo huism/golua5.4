@@ -417,29 +417,42 @@ func TestExecuteReturn(t *testing.T) {
 		}
 	})
 
-	t.Run("k=1 open-upvalue close is an explicit boundary", func(t *testing.T) {
-		// Official k=1: luaF_close over open upvalues / to-be-closed vars
-		// (lvm.c:1735-1741). Upvalue/TBC closing machinery is Phase 5
-		// (docs/TASKS.md VM-003 note): the skeleton reports the boundary
-		// explicitly instead of silently skipping the close (CLAUDE.md §6).
+	t.Run("k=1 closes open upvalues at or above base", func(t *testing.T) {
+		// Official k=1 (lvm.c:1731-1737, VM-003): save nres for yield
+		// (Phase 6 — not replicated), lift top to ci->top (no observable
+		// effect yet: no __close methods exist in Phase 4), then
+		// luaF_close(L, base, CLOSEKTOP, 1) — without to-be-closed
+		// variables that is exactly luaF_closeupval: open upvalues at or
+		// above base move their slot value into the UpVal and leave the
+		// open list (runtime.CloseUpvalues, lfunc.c:193-207).
 		L := runtime.NewState()
 		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpReturn, 0, 1, 0, 1))
 		idx := pushClosure(t, L, proto)
+		base := baseOf(idx)
+		L.Set(base, value.Int(42))
+		uv := L.FindUpvalue(base) // open upvalue capturing R[0]
 		ci, err := PrecallLua(L, idx, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = Execute(L, ci)
-		var unimpl *runtime.ErrUnimplemented
-		if !errors.As(err, &unimpl) {
-			t.Fatalf("err = %v (%T), want *runtime.ErrUnimplemented", err, err)
+		if err := Execute(L, ci); err != nil {
+			t.Fatalf("Execute: %v", err) // k=1 is implemented (VM-003)
 		}
-		var luaErr *runtime.Error
-		if errors.As(err, &luaErr) {
-			t.Error("boundary error must be Go-level, not a Lua error value")
+		if got := L.OpenUpvalues(); got != 0 {
+			t.Errorf("OpenUpvalues = %d, want 0 (k=1 closed the upvalue)", got)
 		}
-		if !strings.Contains(unimpl.Error(), "k=1") {
-			t.Errorf("message = %q, want mention of k=1", unimpl.Error())
+		if uv.Value.Int() != 42 {
+			t.Errorf("closed upvalue Value = %v, want 42 (moved out of the slot)", uv.Value)
+		}
+		if got := L.Get(base); got.Int() != 42 {
+			t.Errorf("slot = %v, want 42 (close does not erase the slot)", got)
+		}
+		// The frame returned normally: poscall with 0 results (B=1 -> n=0).
+		if got := L.Top(); got != idx {
+			t.Errorf("top = %d, want %d", got, idx)
+		}
+		if got := L.FrameCount(); got != 1 {
+			t.Errorf("FrameCount = %d, want 1", got)
 		}
 	})
 
@@ -605,11 +618,12 @@ func TestExecuteReturn(t *testing.T) {
 	t.Run("unimplemented opcode reports the boundary", func(t *testing.T) {
 		// VM-001 executed RETURN only; every other opcode failed loudly
 		// (CLAUDE.md §6), naming the opcode. VM-002 implemented the
-		// arithmetic/comparison/jump/table families, VM-003 the call and
-		// upvalue families — the boundary moves forward with each task, so
-		// the fixture uses an opcode still unimplemented (GETUPVAL, VM-003).
+		// arithmetic/comparison/jump/table families, VM-003 the call/for/
+		// closure/vararg/setlist families — the boundary moves forward with
+		// each task, so the fixture uses an opcode still unimplemented
+		// (OP_TBC: the to-be-closed machinery is Phase 5).
 		L := runtime.NewState()
-		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpGetupval, 1, 0, 0, 0))
+		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpTbc, 0, 0, 0, 0))
 		idx := pushClosure(t, L, proto)
 		ci, err := PrecallLua(L, idx, 0)
 		if err != nil {
@@ -620,8 +634,8 @@ func TestExecuteReturn(t *testing.T) {
 		if !errors.As(err, &unimpl) {
 			t.Fatalf("err = %v (%T), want *runtime.ErrUnimplemented", err, err)
 		}
-		if !strings.Contains(unimpl.Error(), bytecode.OpGetupval.String()) {
-			t.Errorf("message = %q, want mention of %s", unimpl.Error(), bytecode.OpGetupval.String())
+		if !strings.Contains(unimpl.Error(), bytecode.OpTbc.String()) {
+			t.Errorf("message = %q, want mention of %s", unimpl.Error(), bytecode.OpTbc.String())
 		}
 	})
 }

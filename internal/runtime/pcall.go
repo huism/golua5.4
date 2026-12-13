@@ -57,6 +57,13 @@ func (L *State) Pcall(f func() error) error {
 	L.frames = L.frames[:savedFrames]
 	L.ci = savedCi
 	L.nCCalls = savedNCCalls
+	// Official luaD_closeprotected (ldo.c:988 -> lfunc.c:227): close every
+	// open upvalue at or above the saved top so closures that survived the
+	// unwinding (e.g. stored in a global before the error) observe their
+	// captured values, not dead stack slots. The official retries the close
+	// when a to-be-closed method errors during it (ldo.c:957-970); Phase 4
+	// has no close methods, so a single pass suffices.
+	L.CloseUpvalues(savedTop)
 	return err
 }
 

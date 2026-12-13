@@ -371,6 +371,59 @@ func (t *Table) growFor(newLen int64) {
 	t.alimitReal = true
 }
 
+// SetList fills keys last-n+1..last (n = len(vals)) from vals in order —
+// the table side of OP_SETLIST (lvm.c:1866-1874 + luaH_resizearray,
+// ltable.c:590-593). Mirrors the official in three parts:
+//
+//   - growth: when last exceeds the real array size (luaH_realasize), the
+//     array part grows to EXACTLY last — luaH_resize's grow path (clear
+//     the new slots, move every live integer hash key <= last into its
+//     array slot, purge dead hash entries). growFor performs precisely
+//     that rehash equivalent, and the state it leaves (alimit = last with
+//     the real-size flag) is the official luaH_resize tail. Keys > last
+//     stay in the hash part (probes 2026-12-14: {[10]="x",1,2,3} keeps
+//     key 10 in hash; {[2]="x",[5]="y",1,2,3} moves key 2, keeps 5).
+//     Documented internal-layout divergence (KI-013 family): the official
+//     reinserts old-hash entries through luaH_set during resize, which can
+//     rehash mid-reinsert when a live hash integer key exceeds newasize;
+//     the probed observables (#, traversal, get) are identical to the
+//     direct move, so golua54 performs the direct move.
+//   - fill: vals[j] lands on key (last-n)+1+j, written unconditionally —
+//     nil values become array holes (the official setobj2t overwrites
+//     without deleting the key), so a fill overwrites whatever the growth
+//     moved into the slot (probe: {[2]="x",1,2} -> t[2]=2).
+//   - nums: each slot's liveness transition (nil<->live) adjusts the
+//     countint bucket exactly like the Set array path; moved hash keys
+//     keep their existing counts (liveness unchanged, as in growFor).
+//
+// Precondition (the VM's SETLIST handler derives both operands from the
+// same instruction): last >= int64(len(vals)) >= 0. last > maxArrayCap
+// fails the way the official allocation does (luaH_resizearray ->
+// luaM_reallocvector beyond MAXASIZE -> luaM_error, "not enough memory");
+// the caller raises it as a Lua error value (rawSet pattern). The
+// realAsize() <= len(array) invariant the growth check relies on is the
+// golua54 analog of the official "realasize == allocated size" invariant
+// (ltable.c:239-241 comment); the cache guards in Len keep it.
+func (t *Table) SetList(last int64, vals ...value.Value) error {
+	n := int64(len(vals))
+	if last > maxArrayCap {
+		return &Error{Msg: "not enough memory"}
+	}
+	if last > t.realAsize() {
+		t.growFor(last) // exact-size growth + rehash equivalent
+	}
+	for j, v := range vals {
+		slot := last - n + int64(j) // 0-based; key = slot+1
+		if t.array[slot].IsNil() && !v.IsNil() {
+			t.nums[ceilLog2(slot+1)]++ // slot goes live
+		} else if !t.array[slot].IsNil() && v.IsNil() {
+			t.nums[ceilLog2(slot+1)]-- // slot goes dead
+		}
+		t.array[slot] = v
+	}
+	return nil
+}
+
 // setHash inserts or replaces k in the hash part. An existing dead entry
 // is revived in place (its traversal position is preserved, matching the
 // official in-place node update); a new key appends to the insertion

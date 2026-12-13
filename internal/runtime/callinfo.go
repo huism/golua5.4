@@ -17,20 +17,31 @@ type CallInfo struct {
 	// error decoration resolves the line through it. Zero for C frames.
 	SavedPc int
 	// NextraArgs counts the extra vararg slots of a Lua frame (official
-	// ci->u.l.nextraargs; Phase 5).
+	// ci->u.l.nextraargs): set by OP_VARARGPREP (luaT_adjustvarargs,
+	// ltm.c:243, VM-003) and read by OP_RETURN's vararg func restore
+	// (lvm.c:1739-1740). Zero for fixed-parameter frames.
 	NextraArgs int
 	// C-continuation state (Phase 6, official ci->u.c):
 	// K/ctx/oldErrfunc for yieldable protected calls.
 }
 
-// Callstatus bits (official lstate.h:205-217). Only the bits Phase 3 uses
-// are defined; later phases add the rest as they become real (no dead
+// Callstatus bits (official lstate.h:205-217). Only the bits in use are
+// defined; later phases add the rest as they become real (no dead
 // constants).
 const (
 	// CistC marks a frame running a C (native) function: isLua(ci) is the
 	// official test behind the error-position rule (luaG_runerror,
 	// ldebug.c:856) and the call-error name lookup (ldebug.c:674).
 	CistC uint16 = 1 << 1
+	// CistTail marks a frame whose function was entered by a tail call
+	// (official lstate.h:215, set by luaD_pretailcall's VLCL branch,
+	// ldo.c:592; VM-003). Consumers: the debug hook's TAILCALL event and
+	// traceback's istailcall flag (ldo.c:398, ldebug.c:326/358 — Phase 5/8).
+	// CIST_FRESH (lstate.h:212, ccall's luaV_execute marker, ldo.c:662) has
+	// no golua54 bit: the official 'ret:' label test (lvm.c:1785) that
+	// reads it is mirrored by the Go call stack — every Execute returns at
+	// its own frame boundary and the caller resumes.
+	CistTail uint16 = 1 << 5
 )
 
 // IsLua reports whether the frame runs a Lua function (official isLua,

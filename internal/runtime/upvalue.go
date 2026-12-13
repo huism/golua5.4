@@ -1,0 +1,88 @@
+package runtime
+
+import (
+	"golua54/internal/value"
+)
+
+// Open-upvalue machinery (VM-003): the official lfunc.c UpVal lifecycle —
+// newupval (lfunc.c:64-80), luaF_findupval (lfunc.c:87-99), closeupval
+// (lfunc.c:193-207) and luaF_close (lfunc.c:227-237). A Lua local captured
+// by a nested closure is referenced through an *Upvalue whose value lives in
+// the stack slot while the capturing frame is alive ("open"); closing the
+// frame moves the value into the UpVal itself ("closed"). The upvalues of one
+// thread form the official L->openupval list, kept sorted by descending
+// stack level (lstate.h: "list of open upvalues of the thread, sorted by
+// decreasing stack level").
+//
+// golua54 representation: L.openupvals is a slice in the same descending
+// order (the official doubly-linked list with insertion points becomes index
+// arithmetic). Stack slots are indices, so stack growth never invalidates an
+// open upvalue — the official savestack/restorestack dance has no Go analog.
+// The twups thread registry (lfunc.c:74-78, GC bookkeeping for threads whose
+// upvalues outlive their frames) belongs to Phase 7 and is not replicated.
+
+// FindUpvalue returns the open upvalue referencing the stack slot at level,
+// creating and linking it when absent — the official luaF_findupval
+// (lfunc.c:87-99): walk the descending list past entries at or above level;
+// an exact level match is REUSED (upvalue identity: every closure capturing
+// the same local shares one UpVal, so a write through one is visible through
+// the others), otherwise the new UpVal is inserted at the walk position
+// (official newupval, lfunc.c:64-80: the value stays in the stack slot until
+// the frame closes).
+func (L *State) FindUpvalue(level int) *Upvalue {
+	i := 0
+	for ; i < len(L.openupvals); i++ {
+		uv := L.openupvals[i]
+		if uv.StackIdx == level {
+			return uv // existing open upvalue: reuse (identity)
+		}
+		if uv.StackIdx < level {
+			break // insertion point: the list is sorted descending
+		}
+		// uv.StackIdx > level: keep walking (official 'uplevel(p) >= level')
+	}
+	nuv := &Upvalue{Value: value.Nil(), StackIdx: level}
+	L.openupvals = append(L.openupvals, nil)
+	copy(L.openupvals[i+1:], L.openupvals[i:])
+	L.openupvals[i] = nuv
+	return nuv
+}
+
+// CloseUpvalues closes every open upvalue at or above level — the official
+// luaF_closeupval (lfunc.c:193-207): unlink from the open list, move the
+// value out of the stack slot into the UpVal (official 'setobj(&uv->u.value,
+// uv->v.p); uv->v.p = &uv->u.value'), so the upvalue becomes "closed" and
+// owns its value. Entries below level stay open (the official loop stops at
+// the first uplevel < level). The to-be-closed method calls of luaF_close
+// (lfunc.c:232-236) are Phase 5; without <close> variables the two are
+// identical, which is why every Phase 4 caller of luaF_close (OP_RETURN k=1,
+// OP_CLOSE, OP_TAILCALL k=1, the Pcall error path) maps onto this function.
+func (L *State) CloseUpvalues(level int) {
+	n := 0
+	for ; n < len(L.openupvals); n++ {
+		uv := L.openupvals[n]
+		if uv.StackIdx < level {
+			break
+		}
+		uv.Value = L.Get(uv.StackIdx) // move value to the UpVal
+		uv.StackIdx = slotNone        // now closed
+	}
+	L.openupvals = L.openupvals[n:]
+}
+
+// SetUpvalue writes v through the upvalue — the official 'setobj(L, uv->v.p,
+// v)' of OP_SETUPVAL (lvm.c:1250-1256): an open upvalue writes its stack
+// slot, a closed one its stored value. The write barrier (luaC_barrier,
+// lvm.c:1255) is Phase 7. slotNone is package-private, so external writers
+// (the VM's SETUPVAL) go through here.
+func (L *State) SetUpvalue(uv *Upvalue, v value.Value) {
+	if uv.StackIdx != slotNone {
+		L.Set(uv.StackIdx, v)
+	} else {
+		uv.Value = v
+	}
+}
+
+// OpenUpvalues returns the count of open upvalues of this thread (test and
+// diagnostic surface; the official list is L->openupval, lstate.h).
+func (L *State) OpenUpvalues() int { return len(L.openupvals) }

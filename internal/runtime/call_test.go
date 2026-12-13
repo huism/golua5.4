@@ -260,33 +260,171 @@ func TestCallErrorBareWhenLuaFrameHasNoLine(t *testing.T) {
 	}
 }
 
-// --- Phase boundaries -------------------------------------------------------------
+// --- VM wiring seams (VM-003) ------------------------------------------------------
+//
+// The Phase 3 boundary tests (TestCallLuaClosureUnimplemented / the closure
+// half of TestPrecallContract) asserted ErrUnimplemented on the Lua-closure
+// paths. VM-003 removed that boundary: the runtime reaches the VM through
+// the SetLuaFramePrep/SetLuaExecute registration seams (call.go), and the
+// regression tests were rewritten (task row docs/TASKS.md VM-003: "移除
+// ErrUnimplemented 边界，回归测试改写") to pin the wiring contract itself —
+// stub hooks stand in for the vm package (this package cannot import vm:
+// vm imports runtime, an import cycle even in tests).
 
-func TestCallLuaClosureUnimplemented(t *testing.T) {
-	// Phase 3 must not masquerade as executing Lua closures (CLAUDE.md §6):
-	// the error is a Go-level ErrUnimplemented, never a Lua error value.
-	L := NewState()
+// pushLuaClosure pushes a Closure-valued function (no proto needed by the
+// stubs below; the real preparation resolves it inside vm).
+func pushLuaClosure(L *State) int {
 	if err := L.Push(WrapFunction(&Function{Closure: &Closure{}})); err != nil {
+		panic(err)
+	}
+	return L.Top() - 1
+}
+
+// stubHooks registers stub preparation/execution hooks and returns a
+// restore function. The stubs mirror the official shapes: prep pushes a
+// Lua frame and returns it (the luaD_precall VLCL contract), exec "runs"
+// the frame by producing results and poscalling (the luaV_execute + poscall
+// contract).
+func stubHooks(t *testing.T, exec func(L *State, ci *CallInfo) error) {
+	t.Helper()
+	savedPrep, savedExec := luaFramePrep, luaExecute
+	t.Cleanup(func() { luaFramePrep, luaExecute = savedPrep, savedExec })
+	SetLuaFramePrep(func(L *State, funcIdx, nresults int) (*CallInfo, error) {
+		ci := &CallInfo{Func: funcIdx, Top: L.Top() + MinStack, Nresults: nresults}
+		L.PushFrame(ci)
+		return ci, nil
+	})
+	SetLuaExecute(exec)
+}
+
+func TestCallLuaClosureWired(t *testing.T) {
+	// The ccall composition: nCcalls budget, Precall prepares the Lua
+	// frame, the registered executor runs it, results land via poscall,
+	// and the count returns to zero (official ccall, ldo.c:654-671).
+	stubHooks(t, func(L *State, ci *CallInfo) error {
+		if err := L.Push(value.Int(10)); err != nil {
+			return err
+		}
+		if err := L.Push(value.Int(20)); err != nil {
+			return err
+		}
+		L.Poscall(2) // moveresults + frame pop (ldo.c:511-521)
+		return nil
+	})
+	L := NewState()
+	idx := pushLuaClosure(L)
+	if err := L.Push(value.Int(1)); err != nil { // one argument above the func slot
 		t.Fatal(err)
 	}
-	idx := L.Top() - 1
+	if err := L.Call(idx, MultRet); err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if got := L.Get(idx); got.Int() != 10 || L.Get(idx+1).Int() != 20 {
+		t.Errorf("results = %v, %v; want 10, 20", L.Get(idx), L.Get(idx+1))
+	}
+	if got := L.Top(); got != idx+2 {
+		t.Errorf("top = %d, want %d", got, idx+2)
+	}
+	if got := L.FrameCount(); got != 1 {
+		t.Errorf("frame count = %d, want 1 (base only)", got)
+	}
+	if got := L.NCCalls(); got != 0 {
+		t.Errorf("nCcalls = %d, want 0", got)
+	}
+}
+
+func TestCallLuaClosureUnwiredBoundary(t *testing.T) {
+	// Without the vm package linked in, the Lua-closure path must fail
+	// loudly (CLAUDE.md §6) — Go-level ErrUnimplemented, never a fake
+	// success, never a Lua error value; the C-call count is restored
+	// because nothing Lua-level ran.
+	savedPrep, savedExec := luaFramePrep, luaExecute
+	luaFramePrep, luaExecute = nil, nil
+	t.Cleanup(func() { luaFramePrep, luaExecute = savedPrep, savedExec })
+	L := NewState()
+	idx := pushLuaClosure(L)
 	err := L.Pcall(func() error { return L.Call(idx, 0) })
 	var unimpl *ErrUnimplemented
 	if !errors.As(err, &unimpl) {
 		t.Fatalf("err = %v (%T), want *ErrUnimplemented", err, err)
 	}
-	// Phase 3: Precall reports the Lua-closure boundary (the Call path's
-	// own prepared-frame branch arrives with the Phase 4 VM).
-	if got, want := unimpl.Error(), "runtime: Lua closure execution is not implemented yet"; got != want {
+	if got, want := unimpl.Error(), "runtime: Lua frame preparation (VM not wired) is not implemented yet"; got != want {
 		t.Errorf("message = %q, want %q", got, want)
 	}
 	var luaErr *Error
 	if errors.As(err, &luaErr) {
 		t.Fatal("ErrUnimplemented must not be a Lua error value")
 	}
-	// Go-level failure: no leaked C-call count.
 	if got := L.NCCalls(); got != 0 {
 		t.Errorf("nCcalls = %d, want 0", got)
+	}
+	if got := L.FrameCount(); got != 1 {
+		t.Errorf("frames = %d, want 1", got)
+	}
+}
+
+func TestCallLuaClosureExecUnwiredBoundary(t *testing.T) {
+	// Preparation succeeds but no executor is registered: the frame was
+	// pushed and never ran — Go-level boundary error, count restored,
+	// the protection boundary unwinds the stale frame (official: cannot
+	// happen with the vm linked; the boundary keeps the state consistent
+	// regardless).
+	savedPrep, savedExec := luaFramePrep, luaExecute
+	t.Cleanup(func() { luaFramePrep, luaExecute = savedPrep, savedExec })
+	SetLuaFramePrep(func(L *State, funcIdx, nresults int) (*CallInfo, error) {
+		ci := &CallInfo{Func: funcIdx, Top: L.Top() + MinStack, Nresults: nresults}
+		L.PushFrame(ci)
+		return ci, nil
+	})
+	luaExecute = nil
+	L := NewState()
+	idx := pushLuaClosure(L)
+	err := L.Pcall(func() error { return L.Call(idx, 0) })
+	var unimpl *ErrUnimplemented
+	if !errors.As(err, &unimpl) {
+		t.Fatalf("err = %v (%T), want *ErrUnimplemented", err, err)
+	}
+	if got := L.NCCalls(); got != 0 {
+		t.Errorf("nCcalls = %d, want 0 (Go-level failure restores)", got)
+	}
+	if got := L.FrameCount(); got != 1 {
+		t.Errorf("frames = %d, want 1 (boundary unwound)", got)
+	}
+}
+
+func TestCallLuaClosureErrorAccounting(t *testing.T) {
+	// The longjmp leak rule through the executor seam: a Lua error (*Error)
+	// from inside the frame leaks the count up to the boundary (the count
+	// restores there); a Go-level error restores it immediately (Call's
+	// documented rule — nothing Lua-level in flight).
+	for _, tt := range []struct {
+		name       string
+		execErr    error
+		wantLeaked bool // count still elevated inside the boundary
+	}{
+		{"lua error leaks", &Error{Value: value.Str("boom")}, true},
+		{"go-level error restores", &ErrUnimplemented{What: "stub"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stubHooks(t, func(L *State, ci *CallInfo) error { return tt.execErr })
+			L := NewState()
+			idx := pushLuaClosure(L)
+			var inside int
+			err := L.Pcall(func() error {
+				err := L.Call(idx, 0)
+				inside = L.NCCalls() // observed after the failed call
+				return err
+			})
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if want := map[bool]int{true: 1, false: 0}[tt.wantLeaked]; inside != want {
+				t.Errorf("nCcalls inside boundary = %d, want %d", inside, want)
+			}
+			if got := L.NCCalls(); got != 0 {
+				t.Errorf("nCcalls after boundary = %d, want 0", got)
+			}
+		})
 	}
 }
 
@@ -298,18 +436,17 @@ func TestPrecallContract(t *testing.T) {
 	if err != nil || ci != nil {
 		t.Errorf("precall(native) = (%v, %v), want (nil, nil)", ci, err)
 	}
-	// Lua closure: prepared-frame contract unimplemented in Phase 3.
-	if err := L.Push(WrapFunction(&Function{Closure: &Closure{}})); err != nil {
-		t.Fatal(err)
-	}
-	closureIdx := L.Top() - 1
+	// Lua closure: the prepared-frame contract goes through the registered
+	// prep seam (luaD_precall VLCL, ldo.c:623-636); the stub returns the
+	// frame it prepared, and Precall must hand it back unchanged.
+	stubHooks(t, func(L *State, ci *CallInfo) error { return nil })
+	closureIdx := pushLuaClosure(L)
 	ci, err = L.Precall(closureIdx, 0)
-	var unimpl *ErrUnimplemented
-	if !errors.As(err, &unimpl) {
-		t.Errorf("precall(closure) err = %v, want *ErrUnimplemented", err)
+	if err != nil {
+		t.Errorf("precall(closure) err = %v, want nil", err)
 	}
-	if ci != nil {
-		t.Errorf("precall(closure) returned frame %v, want nil", ci)
+	if ci == nil || ci.Func != closureIdx || !ci.IsLua() {
+		t.Errorf("precall(closure) = %v, want the prepared Lua frame at %d", ci, closureIdx)
 	}
 	// Non-function: call error.
 	bad := L.Top()

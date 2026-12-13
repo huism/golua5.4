@@ -7,13 +7,58 @@ import (
 // MultRet mirrors LUA_MULTRET (lua.h:87): a request for all results. The
 // official also encodes to-be-closed counts and MULTRET-with-close into
 // nresults (ldo.c:483-497); that encoding arrives with Phase 5's
-// <close> support — Phase 3 accepts MultRet and nresults >= 0 only.
+// <close> support — Phase 4 accepts MultRet and nresults >= 0 only.
 const MultRet = -1
 
-// Call mirrors the official ccall entry point (luaD_call, ldo.c:673): it
+// --- VM wiring (VM-003) ------------------------------------------------------
+//
+// The official call machinery lives in one binary: ldo.c (precall/poscall/
+// ccall) and lvm.c (luaV_execute, luaD_pretailcall's Lua branch) call each
+// other across file boundaries (luaV_execute is LUAI_FUNC, lvm.h; ldo.c's
+// ccall invokes it, ldo.c:666-669). golua54 splits the same logic across
+// two packages with the dependency direction vm -> runtime (ADR: the runtime
+// must not know the bytecode type), so the runtime reaches the VM through
+// two registration seams instead of link-time edges:
+//
+//   - luaFramePrep: prepares a Lua closure frame (the official luaD_precall
+//     LUA_VLCL branch, ldo.c:623-636 — inline there; golua54 keeps the frame
+//     machinery in internal/vm (VM-001) because it needs *bytecode.Proto);
+//   - luaExecute: runs a prepared frame (the official luaV_execute, lvm.c:
+//     1159 — ccall's cross-file call, ldo.c:668).
+//
+// The vm package registers both in its init (vm/wire.go), write-once at
+// program start — the database/sql driver-registry pattern. Package runtime
+// stays VM-agnostic: its own tests register stubs, and an embedder that links
+// runtime without vm gets the explicit ErrUnimplemented boundary below
+// (CLAUDE.md §6: unimplemented features fail loudly).
+
+var (
+	luaFramePrep func(L *State, funcIdx, nresults int) (*CallInfo, error)
+	luaExecute   func(L *State, ci *CallInfo) error
+)
+
+// SetLuaFramePrep registers the Lua frame preparation function (official
+// luaD_precall's VLCL branch). Called once by the vm package's init; tests
+// may override it temporarily (package-internal assignments).
+func SetLuaFramePrep(fn func(L *State, funcIdx, nresults int) (*CallInfo, error)) {
+	luaFramePrep = fn
+}
+
+// SetLuaExecute registers the Lua frame execution function (official
+// luaV_execute, lvm.c:1159). Called once by the vm package's init; tests
+// may override it temporarily (package-internal assignments).
+func SetLuaExecute(fn func(L *State, ci *CallInfo) error) {
+	luaExecute = fn
+}
+
+// Call mirrors the official ccall entry point (luaD_call, ldo.c:672-674): it
 // raises the C-call depth, enforces the LUAI_MAXCCALLS budget, then
 // dispatches through Precall. Native functions run inline (precallC +
-// poscall); a prepared Lua frame would be executed by the VM (Phase 4).
+// poscall); a prepared Lua frame is executed through the registered VM
+// executor (official ccall tail, ldo.c:666-669: CIST_FRESH + luaV_execute —
+// the CIST_FRESH bit marks the frame boundary for the official 'ret:' label,
+// lvm.c:1785; golua54's recursive Execute mirrors that boundary through the
+// Go call stack, so the bit has no Phase 4 consumer and is not set).
 //
 // The C-call count follows the official accounting exactly (ccall,
 // ldo.c:655-671): increment on entry; on a Lua error the decrement is
@@ -21,8 +66,15 @@ const MultRet = -1
 // it (luaD_rawrunprotected, ldo.c:136-145). That leak is load-bearing:
 // it is what drives the error-inside-error-handler recursion to
 // "error in error handling" (probe p43 C). Go-level failures that are not
-// Lua errors in flight (ErrUnimplemented) restore the count instead — no
-// Lua error exists to unwind.
+// Lua errors in flight (ErrUnimplemented, ErrIllegalInstruction) restore
+// the count instead — no Lua error exists to unwind.
+//
+// Note the official accounting nuance (VM-003): nCcalls counts calls made
+// THROUGH C entry points (luaD_call/lua_call), including Lua callees — but
+// VM-internal calls (OP_CALL/OP_TAILCALL, ldo.c's luaD_precall invoked
+// directly from lvm.c) never touch it. That is why the VM routes OP_CALL
+// through Precall (no count) and OP_TAILCALL's C branch through PrecallC
+// (no count), while TFORCALL and the host API route through Call (count).
 func (L *State) Call(funcIdx, nresults int) error {
 	L.nCCalls++
 	if L.nCCalls >= MaxCCalls {
@@ -41,15 +93,23 @@ func (L *State) Call(funcIdx, nresults int) error {
 		return err
 	}
 	if ci != nil {
-		// Phase 4: luaV_execute(L, ci) runs the prepared frame here
-		// (official ccall, ldo.c:666-669); its errors then follow the
-		// longjmp leak rule above. Phase 3 has no VM: the frame never ran,
-		// so no count leaks, and the boundary is reported explicitly
-		// (CLAUDE.md §6: unimplemented features fail loudly).
-		L.nCCalls--
-		return &ErrUnimplemented{What: "Lua function execution (Call)"}
+		// Official ccall tail (ldo.c:666-669): run the prepared frame;
+		// its errors follow the longjmp leak rule above (*Error leaks the
+		// count to the boundary, Go-level failures restore it here).
+		if luaExecute == nil {
+			L.nCCalls-- // nothing Lua-level ran: no leak
+			return &ErrUnimplemented{What: "Lua frame execution (VM not wired)"}
+		}
+		if err := luaExecute(L, ci); err != nil {
+			if _, isLuaErr := err.(*Error); !isLuaErr {
+				L.nCCalls-- // Go-level failure: nothing Lua-level in flight
+			}
+			return err
+		}
+		L.nCCalls-- // success: decrement (official ccall tail)
+		return nil
 	}
-	L.nCCalls-- // success: decrement (official ccall tail)
+	L.nCCalls-- // native ran inline: decrement (official ccall tail)
 	return nil
 }
 
@@ -64,9 +124,12 @@ func (L *State) Call(funcIdx, nresults int) error {
 //     luaG_callerror.
 //
 // Returns (nil, nil) when a native function already ran; (ci, nil) when a
-// Lua frame awaits execution (Phase 4); (nil, err) otherwise. The Phase 3
-// Lua-closure case reports the unimplemented boundary rather than
-// pretending to execute (CLAUDE.md §6).
+// Lua frame awaits execution — the frame preparation goes through the
+// registered VM seam (luaFramePrep -> vm.PrecallLua, which owns the
+// *bytecode.Proto knowledge); (nil, err) otherwise. Without a registered
+// preparation function the Lua-closure case reports the unimplemented
+// boundary rather than pretending to prepare (CLAUDE.md §6). tryfuncTM
+// stays Phase 5: a non-function value is the official call error.
 func (L *State) Precall(funcIdx, nresults int) (*CallInfo, error) {
 	v := L.Get(funcIdx)
 	f, ok := AsFunction(v)
@@ -77,9 +140,13 @@ func (L *State) Precall(funcIdx, nresults int) (*CallInfo, error) {
 	}
 	switch {
 	case f.Native != nil:
-		return nil, L.precallC(funcIdx, nresults, f.Native)
+		_, err := L.precallC(funcIdx, nresults, f.Native)
+		return nil, err
 	case f.Closure != nil:
-		return nil, &ErrUnimplemented{What: "Lua closure execution"}
+		if luaFramePrep == nil {
+			return nil, &ErrUnimplemented{What: "Lua frame preparation (VM not wired)"}
+		}
+		return luaFramePrep(L, funcIdx, nresults)
 	default:
 		// A *Function carrying neither payload is a programming error, not
 		// a Lua value (ADR-0008 case (a)): panic; protection boundaries
@@ -88,16 +155,29 @@ func (L *State) Precall(funcIdx, nresults int) (*CallInfo, error) {
 	}
 }
 
-// precallC mirrors the official precallC (ldo.c:529-553): ensure
+// PrecallC runs the native function at funcIdx inline and returns the
+// number of results it produced — the official precallC (ldo.c:542-553).
+// Exported for the VM's OP_TAILCALL (lvm.c:1717-1721): the official reaches
+// precallC from lvm.c through luaD_pretailcall (same file, ldo.c:577-578),
+// but golua54 splits those across packages, so the C-frame entry point must
+// be visible to vm. The C-call count is NOT touched here — the official
+// tail-call path never goes through ccall, and deep native tail-call
+// recursion is bounded by the stack budget, not LUAI_MAXCCALLS.
+func (L *State) PrecallC(funcIdx, nresults int, f NativeFunc) (int, error) {
+	return L.precallC(funcIdx, nresults, f)
+}
+
+// precallC mirrors the official precallC (ldo.c:542-562): ensure
 // LUA_MINSTACK free slots, push the C frame (the function slot keeps the
 // function value; the frame top reserves MinStack result slots), run the
-// native function inline, and poscall on success. On error the frame is
-// NOT popped and the C-call count is NOT decremented — faithful to the
-// official longjmp, which leaves both to the protection boundary
-// (luaD_pcall restores them, ldo.c:976-995).
-func (L *State) precallC(funcIdx, nresults int, f NativeFunc) error {
+// native function inline, and poscall on success, returning the result
+// count. On error the frame is NOT popped and the C-call count is NOT
+// decremented — faithful to the official longjmp, which leaves both to the
+// protection boundary (luaD_pcall restores them, ldo.c:976-995). The CALL
+// hook (ldo.c:550-553) is Phase 8.
+func (L *State) precallC(funcIdx, nresults int, f NativeFunc) (int, error) {
 	if err := L.CheckStack(MinStack); err != nil {
-		return err
+		return 0, err
 	}
 	L.PushFrame(&CallInfo{
 		Func:     funcIdx,
@@ -107,10 +187,10 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) error {
 	})
 	nres, err := f(L)
 	if err != nil {
-		return err // frame + count leak: the boundary restores them
+		return 0, err // frame + count leak: the boundary restores them
 	}
 	L.Poscall(nres)
-	return nil
+	return nres, nil
 }
 
 // Poscall mirrors luaD_poscall (ldo.c:511-519): move the current frame's

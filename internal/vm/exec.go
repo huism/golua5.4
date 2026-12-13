@@ -180,15 +180,14 @@ func (x *execCtx) rkValue(c, k int) (value.Value, error) {
 }
 
 // upvalueValue resolves upvalue b (official cl->upvals[b]->v.p, lvm.c:1257):
-// bounds-checked then dereferenced (open upvalues read their stack slot —
-// runtime.UpvalueValue).
+// bounds-checked (upvalueAt, exec_closure.go) then dereferenced (open
+// upvalues read their stack slot — runtime.UpvalueValue).
 func (x *execCtx) upvalueValue(b int) (value.Value, error) {
-	m := len(x.ups)
-	if b < 0 || b >= m {
-		return value.Nil(), x.illegal("upvalue index " + strconv.Itoa(b) +
-			" outside upvalue set [0," + strconv.Itoa(m) + ")")
+	uv, err := x.upvalueAt(b)
+	if err != nil {
+		return value.Nil(), err
 	}
-	return x.L.UpvalueValue(x.ups[b]), nil
+	return x.L.UpvalueValue(uv), nil
 }
 
 // illegal builds an *ErrIllegalInstruction at the current pc (golua54
@@ -254,9 +253,33 @@ func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
 	case bytecode.OpReturn, bytecode.OpReturn0, bytecode.OpReturn1:
 		return x.execReturn(i)
 
+	case bytecode.OpCall, bytecode.OpTailcall:
+		return x.execCall(op, i)
+
+	case bytecode.OpForprep, bytecode.OpForloop, bytecode.OpTforprep,
+		bytecode.OpTforcall, bytecode.OpTforloop:
+		return x.execFor(op, i)
+
+	case bytecode.OpClosure, bytecode.OpGetupval, bytecode.OpSetupval,
+		bytecode.OpClose:
+		return x.execClosure(op, i)
+
+	case bytecode.OpVararg, bytecode.OpVarargprep:
+		return x.execVararg(op, i)
+
+	case bytecode.OpSetlist:
+		return x.execSetlist(i)
+
+	case bytecode.OpExtraarg:
+		// The official lua_assert(0) (lvm.c:1900-1901): OP_EXTRAARG is
+		// consumed by its preceding instruction (OP_NEWTABLE, OP_LOADKX,
+		// OP_SETLIST); a standalone one is malformed code.
+		return x.illegal("OP_EXTRAARG is consumed by its preceding instruction")
+
 	default:
-		// VM-003 (call/upvalue/vararg/setlist machinery), Phase 5 (CLOSE/TBC
-		// upvalue close), VM-004 (error-decoration wiring) — fail loudly.
+		// Phase 5 (OP_TBC / __call machinery) and VM-004 (error-decoration
+		// wiring) — fail loudly (CLAUDE.md §6: unimplemented features never
+		// pretend to run).
 		return &runtime.ErrUnimplemented{
 			What: "opcode " + op.String() + " execution",
 		}
@@ -296,12 +319,24 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 		}
 	}
 	if i.K() != 0 {
-		// k=1: open upvalues / to-be-closed must be closed (luaF_close,
-		// lvm.c:1731-1737). The upvalue/TBC machinery is Phase 5 — an
-		// explicit boundary, never a silent skip.
-		return &runtime.ErrUnimplemented{
-			What: "RETURN k=1 open-upvalue/to-be-closed close",
+		// k=1: open upvalues may exist at the return point (VM-003, official
+		// lvm.c:1731-1737 verbatim):
+		//   ci->u2.nres = n      yield accounting — Phase 6, not replicated;
+		//   top lift             raise top to ci->top so __close methods can
+		//                        push above the frame (Phase 5: no to-be-closed
+		//                        variables exist yet, so no close method runs
+		//                        and the lift is unobservable — and it is
+		//                        overwritten by 'L->top = ra+n' below anyway);
+		//   luaF_close(base)     close the open upvalues at or above base.
+		// Phase 4 has no to-be-closed variables, so luaF_close is exactly
+		// luaF_closeupval (runtime.CloseUpvalues); the Protect wrapper that
+		// catches __close method errors is Phase 5.
+		if x.L.Top() < x.ci.Top {
+			if err := x.L.SetTopUnfilled(x.ci.Top); err != nil {
+				return err
+			}
 		}
+		x.L.CloseUpvalues(x.base)
 	}
 	if c := i.C(); c != 0 {
 		// Vararg function: restore 'func' over the vararg region so results

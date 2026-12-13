@@ -48,10 +48,14 @@ type Closure struct {
 }
 
 // Upvalue is a captured variable slot (official UpVal; open/closed
-// distinction per ADR-0005/ADR-0002 — filled by Phase 5).
+// distinction per ADR-0005/ADR-0002). The lifecycle machinery (creation,
+// identity reuse, closing) lives in upvalue.go (VM-003); the to-be-closed
+// flavor of UpVal (official u.value shared with the tbclist bookkeeping,
+// lfunc.c:150+) is Phase 5.
 type Upvalue struct {
 	// Value is the closed value; open upvalues reference stack slots
-	// (index) instead. Phase 5.
+	// (index) instead — the value field stays nil until CloseUpvalues
+	// moves it out of the slot (upvalue.go).
 	Value value.Value
 	// StackIdx is the referenced stack slot for open upvalues (slotNone
 	// when closed).

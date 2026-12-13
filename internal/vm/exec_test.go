@@ -87,8 +87,9 @@ func execProtoK(maxStack int, k []value.Value, code ...bytecode.Instruction) *by
 }
 
 // pushClosureWith pushes a closure carrying the given upvalues (official
-// LClosure: proto + upvalue array). Phase 4 closures carry closed upvalues
-// (runtime.NewClosedUpvalue); the capture machinery is Phase 5.
+// LClosure: proto + upvalue array). VM-003 closures carry open upvalues
+// (runtime.State.FindUpvalue, captured from live stack slots) as well as
+// closed ones; the to-be-closed (<close>) machinery stays Phase 5.
 func pushClosureWith(t *testing.T, L *runtime.State, proto *bytecode.Proto, ups []*runtime.Upvalue) int {
 	t.Helper()
 	fn := runtime.WrapFunction(&runtime.Function{Closure: &runtime.Closure{Proto: proto, Upvalues: ups}})

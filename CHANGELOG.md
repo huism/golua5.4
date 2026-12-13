@@ -293,6 +293,63 @@ Project versioning is independent from the Lua language version targeted
   tonumber + 15 '!' lines skipped with documented boundaries); full
   suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
   (commit 5e94d9d).
+- Phase 4: Call opcode execution + runtime wiring (`internal/vm`, VM-003) —
+  the call/loop/closure/upvalue/vararg/list-store execution layer:
+  OP_CALL/OP_TAILCALL (precall → recursive Execute for Lua callees or
+  inline precallC for natives; B=0 counts arguments from top, C=0 takes
+  all results via the moveresults four-way adjustment, ldo.c:459-504;
+  TAILCALL rewrites the caller frame in place — arguments moved down,
+  missing fixed params nil-padded, no frame growth (ldo.c:577-594) —
+  with the vararg delta nextraargs+C restoring the func slot and k=1
+  closing open upvalues first, lvm.c:1710-1715); FORPREP/FORLOOP with
+  the integer and float branches (forlimit/floatforloop, lvm.c:178-281,
+  "'for' step is zero" and the bad-'for'-operand error family) and the
+  generic for TFORPREP/TFORCALL/TFORLOOP (the lvm.c:1818-1852 layout:
+  three slots memcpy'd into the call area, top = ra+7, luaD_call(ra+4,
+  C = nvars); TFORLOOP checks the first result R[A+4] and saves it into
+  the control variable R[A+2]); CLOSURE/GETUPVAL/SETUPVAL/CLOSE
+  (pushclosure with the instack/inherit upvalue branches, lvm.c:801-816;
+  self-referencing closures anchored after upvalue resolution);
+  VARARG/VARARGPREP (luaT_getvarargs' copy + nil-completion loops and
+  luaT_adjustvarargs' frame shift with updatebase, ltm.c:238-271,
+  verbatim); SETLIST (B=0 counts from top, k=1 concatenates the
+  following OP_EXTRAARG word and consumes it, lvm.c:1853-1876).
+  The runtime.Precall Lua branch now routes through the registered VM
+  seam (wire.go: write-once init registration, the driver-registry
+  pattern) — the ErrUnimplemented boundary is gone for wired builds and
+  stays explicit for an embedder that links runtime without vm. nCcalls
+  counts only C entry points (VM-internal OP_CALL/OP_TAILCALL never
+  touch it; TFORCALL and the host API do), and Lua errors leak the
+  count to the protection boundary, which restores it (faithful to
+  longjmp). table.SetList lands the OP_SETLIST table side (exact-size
+  growth + rehash equivalent, KI-024). RETURN/TAILCALL k=1
+  open-upvalue closing is implemented (tbc closing stays Phase 5,
+  KI-025). KI-015 rechecked: two million tail calls run in ONE frame in
+  0.06s; non-tail recursion is bounded by the stack budget (~10K
+  levels, "stack overflow", the boundary restores frame chain/top/
+  nCcalls). Tests: five new internal/vm test files, 76 RUN nodes (call
+  14 / for 26 / closure 12 / vararg 9 / setlist 15), plus runtime
+  upvalue tests, the rewritten call-contract regression tests, and
+  table SetList tests — internal/vm 471 nodes pass. New differential
+  TestVMCallDifferential: eight complete programs (factorial/fib
+  recursion, a 100k-iteration tail-call accumulator, 100k mutual tail
+  recursion, a closure counter, vararg forwarding, numeric for, generic
+  for with a closure iterator) compiled and run END TO END as main
+  chunks — the first — against the official interpreter's print goldens
+  (3628800 / 6765 / 5000050000 / true / 4 / 123 / 5050 / 1275), all
+  PASS; the execution differential deferred by CMP-005/CMP-006 is done
+  here. Golden discipline: one implementation defect was caught by a
+  test and fixed per the official sources — exec_vararg.go clamped the
+  wanted count, making luaT_getvarargs' nil-completion loop dead code
+  (`local a, b = ...` with one extra argument left b holding the
+  register's old content instead of nil; ltm.c:265-268, pinned by the
+  [100, nil] case) — and two opcodes.md transcription errors were
+  corrected against the official sources (TFORCALL C = the
+  visible-control-variable count, lparser.c:1561, not "results + 1";
+  TFORLOOP per lvm.c:1847-1849 — the lopcodes.h:299 comment is stale).
+  Coverage internal/vm 90.7%, runtime 98.4%, table 99.6% (≥90% targets
+  met); full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
+  (commit （本提交）). Deviations KI-023..025.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

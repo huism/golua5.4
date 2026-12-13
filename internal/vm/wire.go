@@ -1,0 +1,27 @@
+package vm
+
+import (
+	"golua54/internal/runtime"
+)
+
+// VM wiring (VM-003): the official call machinery is one binary —
+// luaD_precall's LUA_VLCL branch (ldo.c:623-636) prepares a Lua frame and
+// ccall's tail (ldo.c:666-669) runs it through luaV_execute (lvm.c:1159).
+// golua54 splits the same logic across packages (vm -> runtime, so the
+// runtime never sees *bytecode.Proto), which turns those two link edges into
+// registration seams: runtime declares luaFramePrep/luaExecute (runtime/
+// call.go "VM wiring") and the vm package registers its implementations
+// here, once, at package init — the database/sql driver-registry pattern
+// (write-once; runtime tests register stubs in their own package).
+//
+// An embedder that links internal/runtime without internal/vm keeps the
+// explicit ErrUnimplemented boundary in runtime.Precall/Call: Lua-closure
+// calls fail loudly instead of silently doing nothing (CLAUDE.md §6).
+func init() {
+	runtime.SetLuaFramePrep(func(L *runtime.State, funcIdx, nresults int) (*runtime.CallInfo, error) {
+		return PrecallLua(L, funcIdx, nresults)
+	})
+	runtime.SetLuaExecute(func(L *runtime.State, ci *runtime.CallInfo) error {
+		return Execute(L, ci)
+	})
+}

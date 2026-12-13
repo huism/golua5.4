@@ -196,14 +196,14 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 67 | TESTSET | iABC | A B k | if (not R[B] == k) then pc++ else R[A] := R[B] | 短路且产值（a = b or c，Notes） | VM-002 |
 | 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；__call P5 | VM-003 |
 | 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003） | VM-003 |
-| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-001（k=1→P5） |
+| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-001（k=1 open-upvalue close→VM-003；tbc close→P5） |
 | 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab）；luaK_ret 发 B=nret+1=1 填充（lcode.c:215）；官方内联快路径（lvm.c:1746-1762）= pop + top=base−1 + nil 补齐 nresults ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN（lcode.c:1854-1859） | VM-002 |
 | 72 | RETURN1 | iABC | A | return R[A] | luaK_ret 发 B=2 填充；官方内联快路径（lvm.c:1763-1783）= R[A]→func 槽 + nil 补齐 ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN | VM-002 |
 | 73 | FORLOOP | iABx | A Bx | 更新计数器；若循环继续则 pc −= Bx | 状态寄存器 A..A+3（idx/limit/step/内部计数）；整数/浮点循环区分（lvm.c:210-276） | VM-003 |
 | 74 | FORPREP | iABx | A Bx | 检查值并准备计数器；若不运行则 pc += Bx+1 | 类型检查（initial/limit/step 数值化）→ 错误消息对齐官方 | VM-003 |
-| 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+4（函数/s/控制变量/迭代器 upvalue） | VM-003 |
-| 76 | TFORCALL | iABC | A C | R[A+4],...,R[A+3+C] := R[A](R[A+1], R[A+2]) | C = 结果数 + 1 | VM-003 |
-| 77 | TFORLOOP | iABx | A Bx | if R[A+2] ~= nil then { R[A] := R[A+2]; pc −= Bx } | — | VM-003 |
+| 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+3（迭代器/state/控制变量/tbc）；R[A+3] 非 false/nil → luaF_newtbcupval = Phase 5 显式报错边界（VM-003），false/nil 为 no-op；下一条必为 TFORCALL（lvm.c:1824 断言） | VM-003 |
+| 76 | TFORCALL | iABC | A C | R[A+4],...,R[A+3+C] := R[A](R[A+1], R[A+2]) | C = 可见控制变量数 nvars（lparser.c:1561 luaK_codeABC(..., nvars)），luaD_call 请求 C 个结果（lvm.c:1838）；调用区 R[A+4..] 先 memcpy 迭代器/state/控制变量 3 槽、top = R[A]+7（lvm.c:1836-1837）；下一条必为 TFORLOOP（lvm.c:1841 断言） | VM-003 |
+| 77 | TFORLOOP | iABx | A Bx | if R[A+4] ~= nil then { R[A+2] := R[A+4]; pc −= Bx } | 官方 lopcodes.h:299 注释陈旧（"R[A+2]/R[A]" 为旧布局残留）；以 lvm.c:1847-1849 为准：检查**首个结果** R[A+4]，非 nil 则写入**控制变量** R[A+2] 并回跳 | VM-003 |
 | 78 | SETLIST | iABC | A B C k | R[A][C+i] := R[A+i], 1 ≤ i ≤ B | 仅写**数组部分**（lvm.c:1869-1873）；B==0 → B = top−A−1（Notes）；k=1 → 末索引 += Ax(EXTRAARG)*256 且**必消费**下一条（lvm.c:1863-1865）；必要时 luaH_resizearray 预分配 | VM-003 |
 | 79 | CLOSURE | iABx | A Bx | R[A] := closure(KPROTO[Bx]) | Bx < sizep；捕获当前帧 upvalue（pushclosure） | VM-003 |
 | 80 | VARARG | iABC | A C | R[A],...,R[A+C−2] := vararg | C==0 → 实际个数并置 top（Notes）；vararg 栈区布局 ldo.c | VM-003 |

@@ -1,0 +1,150 @@
+package vm
+
+// VM-003 closure and upvalue opcodes: OP_CLOSURE (lvm.c:1877-1883 +
+// pushclosure lvm.c:801-816), OP_GETUPVAL (lvm.c:1244-1249), OP_SETUPVAL
+// (lvm.c:1250-1256), OP_CLOSE (lvm.c:1596-1600).
+//
+// Upvalue resolution follows the official Upvaldesc split (lobject.h
+// Upvaldesc: instack/idx): a descriptor with instack=1 captures a LOCAL of
+// the frame running the CLOSURE — luaF_findupval on base+idx creates (or
+// reuses, by identity) an OPEN upvalue on that stack slot; a descriptor
+// with instack=0 inherits the upvalue at index idx of the ENCLOSING closure
+// (cl->upvals), building the upvalue chain. The open-upvalue machinery
+// itself lives in runtime (upvalue.go); this file is its VM consumer.
+// OP_TBC (lvm.c:1601-1606) stays Phase 5: the to-be-closed machinery is
+// the same tbc layer OP_TFORPREP defers.
+
+import (
+	"strconv"
+
+	"golua54/internal/bytecode"
+	"golua54/internal/runtime"
+)
+
+// execClosure runs the closure/upvalue family.
+func (x *execCtx) execClosure(op bytecode.OpCode, i bytecode.Instruction) error {
+	switch op {
+	case bytecode.OpClosure:
+		return x.execClosureInstr(i)
+	case bytecode.OpGetupval:
+		return x.execGetupval(i)
+	case bytecode.OpSetupval:
+		return x.execSetupval(i)
+	case bytecode.OpClose:
+		return x.execClose(i)
+	default:
+		return x.illegal("opcode " + op.String() + " in closure family")
+	}
+}
+
+// upvalueAt resolves upvalue index b of the current closure (official
+// cl->upvals[b], lvm.c:1247/1253), bounds-checked.
+func (x *execCtx) upvalueAt(b int) (*runtime.Upvalue, error) {
+	m := len(x.ups)
+	if b < 0 || b >= m {
+		return nil, x.illegal("upvalue index " + strconv.Itoa(b) +
+			" outside upvalue set [0," + strconv.Itoa(m) + ")")
+	}
+	return x.ups[b], nil
+}
+
+// execClosureInstr runs OP_CLOSURE (lvm.c:1877-1883): create the closure
+// of nested prototype P[Bx] with its upvalues resolved (pushclosure).
+//
+// Anchor order: the official stores the half-built closure into R[A] FIRST
+// (setclLvalue2s, lvm.c:807) and then fills the upvalues, so the GC can
+// trace the closure while it is being built. golua54 resolves everything
+// first and anchors last: the bounds checks below make resolution
+// failure-free, and the Go GC roots the stack slice — the anchor moment is
+// not observable. Self-reference (`local f = function() return f end`)
+// works either way: the open upvalue references the SLOT, which receives
+// the closure when it is anchored.
+func (x *execCtx) execClosureInstr(i bytecode.Instruction) error {
+	ra, err := x.regIdx(i.A(), "A")
+	if err != nil {
+		return err
+	}
+	bx := i.Bx()
+	n := len(x.proto.P)
+	if bx < 0 || bx >= n {
+		return x.illegal("prototype index " + strconv.Itoa(bx) +
+			" outside nested prototypes [0," + strconv.Itoa(n) + ")")
+	}
+	p := x.proto.P[bx] // cl->p->p[GETARG_Bx(i)]
+	// Fill in the upvalues (pushclosure lvm.c:808-815).
+	ups := make([]*runtime.Upvalue, len(p.Upvalues))
+	for idx, ud := range p.Upvalues {
+		if ud.InStack {
+			// Upvalue refers to a local of the CURRENT frame: an open
+			// upvalue on the register at base+idx (luaF_findupval,
+			// lfunc.c:87-99; identity: repeated captures of one local
+			// share the single UpVal). The compiler only ever points
+			// instack descriptors at registers of this frame; hand-built
+			// violations are reported instead of creating an upvalue past
+			// the window that would corrupt on close.
+			if ud.Idx < 0 || ud.Idx >= x.fsize {
+				return x.illegal("captured local index " + strconv.Itoa(ud.Idx) +
+					" outside frame window [0," + strconv.Itoa(x.fsize) + ")")
+			}
+			ups[idx] = x.L.FindUpvalue(x.base + ud.Idx)
+		} else {
+			// Get the upvalue from the enclosing function (encup[idx]).
+			enc, err := x.upvalueAt(ud.Idx)
+			if err != nil {
+				return err
+			}
+			ups[idx] = enc
+		}
+	}
+	// Anchor the new closure in its register (setclLvalue2s).
+	ncl := &runtime.Closure{Proto: p, Upvalues: ups}
+	x.L.Set(ra, runtime.WrapFunction(&runtime.Function{Closure: ncl}))
+	return nil
+}
+
+// execGetupval runs OP_GETUPVAL (lvm.c:1244-1249): R[A] := UpValue[B]
+// (setobj2s through the upvalue's live location — an open upvalue reads its
+// stack slot, a closed one its stored value; runtime.UpvalueValue).
+func (x *execCtx) execGetupval(i bytecode.Instruction) error {
+	ra, err := x.regIdx(i.A(), "A")
+	if err != nil {
+		return err
+	}
+	uv, err := x.upvalueAt(i.B())
+	if err != nil {
+		return err
+	}
+	x.L.Set(ra, x.L.UpvalueValue(uv))
+	return nil
+}
+
+// execSetupval runs OP_SETUPVAL (lvm.c:1250-1256): UpValue[B] := R[A]
+// (setobj through uv->v.p — an open upvalue writes its stack slot, a closed
+// one its stored value; runtime.SetUpvalue). The write barrier
+// (luaC_barrier, lvm.c:1255) is Phase 7.
+func (x *execCtx) execSetupval(i bytecode.Instruction) error {
+	ra, err := x.regIdx(i.A(), "A")
+	if err != nil {
+		return err
+	}
+	uv, err := x.upvalueAt(i.B())
+	if err != nil {
+		return err
+	}
+	x.L.SetUpvalue(uv, x.L.Get(ra))
+	return nil
+}
+
+// execClose runs OP_CLOSE (lvm.c:1596-1600): Protect(luaF_close(L, ra,
+// LUA_OK, 1)) — close every open upvalue at or above R[A], moving each
+// captured value out of its stack slot (runtime.CloseUpvalues). Phase 4 has
+// no to-be-closed variables, so luaF_close is exactly luaF_closeupval and
+// the Protect wrapper (which catches __close method errors) is Phase 5.
+func (x *execCtx) execClose(i bytecode.Instruction) error {
+	ra, err := x.regIdx(i.A(), "A")
+	if err != nil {
+		return err
+	}
+	x.L.CloseUpvalues(ra)
+	return nil
+}
