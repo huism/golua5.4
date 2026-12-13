@@ -1070,3 +1070,35 @@ func TestResetExistingHashKeyNoGrowth(t *testing.T) {
 		t.Errorf("t[2] = %v, want 4 after growth (moved into the array part)", got)
 	}
 }
+
+// TestAsTable pins the Wrap/AsTable round-trip (VM-002): the VM extracts
+// the concrete table from table-kind values through AsTable (official
+// hvalue()); identity is preserved and non-table or malformed payloads
+// report ok=false.
+func TestAsTable(t *testing.T) {
+	tbl := New()
+	wrapped := tbl.Wrap()
+	got, ok := AsTable(wrapped)
+	if !ok || got != tbl {
+		t.Fatalf("AsTable(Wrap()) = (%v, %v), want (%v, true)", got, ok, tbl)
+	}
+	// Wrap reuses the single object: reference identity is stable.
+	if tbl.Wrap().Object() != wrapped.Object() {
+		t.Error("Wrap() did not reuse the object identity")
+	}
+	for _, v := range []value.Value{
+		value.Nil(), value.Bool(true), value.Int(1), value.Float(1.5), value.Str("x"),
+	} {
+		if _, ok := AsTable(v); ok {
+			t.Errorf("AsTable(%v) = ok, want false", v.Kind())
+		}
+	}
+	badPayload := value.Ref(value.NewRefObject(value.KindTable, "not a table"))
+	if _, ok := AsTable(badPayload); ok {
+		t.Error("AsTable(bad payload) = ok, want false")
+	}
+	nilObj := value.Value{}
+	if _, ok := AsTable(nilObj); ok {
+		t.Error("AsTable(zero value) = ok, want false")
+	}
+}

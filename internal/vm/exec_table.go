@@ -1,0 +1,416 @@
+package vm
+
+// VM-002 table-family opcodes (official lvm.c:1257-1401), the chain
+// machinery luaV_finishget / luaV_finishset (lvm.c:289-375) and
+// luaV_objlen (lvm.c:698-724).
+//
+// Access pattern (every GET/SET case): a raw fastget against the object
+// first — a table with the key present stores/overwrites RAW (luaV_finishfastset,
+// setobj2t: metamethods are NOT consulted on a hit); a miss (or a non-table
+// object) falls into luaV_finishget / luaV_finishset, which follow the
+// __index / __newindex chain. The official fastget/fastgeti/luaH_getshortstr/
+// luaH_getstr distinction (lvm.h:85-116) is performance-only: golua54's
+// table.Get mirrors luaH_get (raw, key normalization included), one path.
+//
+// finishget/finishset loop at most MAXTAGLOOP (2000) times. Each iteration
+// resolves the metamethod of the current t:
+//   - t a table without the metamethod: finishget stores nil into the result
+//     (official setnilvalue), finishset stores RAW (luaH_finishset — key
+//     errors "table index is nil"/"table index is NaN" surface here);
+//   - t not a table without the metamethod: luaG_typeerror(t, "index") — the
+//     message says "index" even on the __newindex path (probe-verified);
+//   - the metamethod is a function: Phase 5 call boundary (tmCallBoundary);
+//   - otherwise the metamethod VALUE becomes the new t (chain following —
+//     it is never called here); a chain-table key HIT on the finishset path
+//     stores raw into that entry (setobj2t).
+//
+// Window orders mirror the operand reads of each official case:
+//   GETTABUP A(result) -> B(upvalue index) -> C(K string)   lvm.c:1257-1268
+//   GETTABLE A -> B -> C                                    lvm.c:1270-1284
+//   GETI     A -> B (C = raw integer key, synthesized)      lvm.c:1285-1299
+//   GETFIELD A -> B (C = K string)                          lvm.c:1300-1312
+//   SETTABUP A(upvalue index) -> B(K string) -> C(RK)       lvm.c:1313-1325
+//   SETTABLE A -> B -> C(RK)                                lvm.c:1326-1340
+//   SETI     A (B = raw integer key, C = RK value)          lvm.c:1341-1355
+//   SETFIELD A -> B(K string) -> C(RK)                      lvm.c:1356-1368
+//   NEWTABLE A (+ the mandatory EXTRAARG word)              lvm.c:1369-1387
+//   SELF     A -> A+1 -> B -> key(RKC string)               lvm.c:1388-1401
+//
+// NEWTABLE divergence (documented): the official pre-sizes via B/C and the
+// EXTRAARG word (k=1 adds Ax*(MAXARG_C+1), lvm.c:1371-1378); golua54 ignores
+// the size hints — the table package grows on demand (capacity-hint
+// approximation) — but still consumes and validates the EXTRAARG word
+// (the official reads *pc unconditionally, pc++).
+//
+// SELF copies R[B] into R[A+1] BEFORE the lookup (setobj2s(ra+1, rb),
+// lvm.c:1394); golua54 validates the key first (the official tsvalue assert
+// covers the string requirement of both RK forms).
+
+import (
+	"strconv"
+
+	"golua54/internal/bytecode"
+	"golua54/internal/table"
+	"golua54/internal/value"
+)
+
+// rawSet is the official luaH_finishset / luaV_finishfastset raw store: no
+// metamethod, and the key errors (nil/NaN) are raised as Lua error values
+// (luaH_newkey -> luaG_runerror, ltable.c).
+func (x *execCtx) rawSet(t value.Value, key, val value.Value) error {
+	tbl, _ := table.AsTable(t)
+	if err := tbl.Set(key, val); err != nil {
+		return x.raiseRunError(err.Error())
+	}
+	return nil
+}
+
+// finishGet is luaV_finishget (lvm.c:289-322): resolve resIdx = obj[key]
+// following the __index chain. t starts as obj; a table without __index
+// yields nil; a non-table without __index raises typeerror(t, "index"); a
+// function __index is the Phase 5 call boundary; any other __index value
+// becomes the new t and is fastget-ed against (a chain-table hit stores).
+func (x *execCtx) finishGet(obj, key value.Value, resIdx int) error {
+	t := obj
+	isTable := t.Kind() == value.KindTable
+	for loop := 0; loop < maxTagLoop; loop++ {
+		tm, found := x.getTMByObj(t, tmIndex)
+		if !found {
+			if isTable {
+				// Official slot!=NULL branch: fasttm absent -> setnilvalue(val).
+				x.L.Set(resIdx, value.Nil())
+				return nil
+			}
+			// Official slot==NULL branch: gettmbyobj absent -> typeerror.
+			return x.luaTypeError(t, "index")
+		}
+		if isFunctionValue(tm) {
+			return x.tmCallBoundary(tmIndex) // Phase 5: callTMres(tm, t, key, val)
+		}
+		t = tm // try to access tm[key] (chain following)
+		if tbl, ok := table.AsTable(t); ok {
+			// Official luaV_fastget(t, key, slot, luaH_get): a hit stores.
+			if v := tbl.Get(key); !v.IsNil() {
+				x.L.Set(resIdx, v)
+				return nil
+			}
+			isTable = true
+		} else {
+			isTable = false // fastget sets slot=NULL for a non-table
+		}
+	}
+	return x.raiseRunError("'__index' chain too long; possible loop")
+}
+
+// finishSet is luaV_finishset (lvm.c:332-375): perform obj[key] = val
+// following the __newindex chain. A table without __newindex stores RAW
+// (luaH_finishset — the nil/NaN key errors surface from the table package);
+// a non-table without __newindex raises typeerror(t, "index") — the message
+// says "index", NOT "newindex" (probe-verified). A chain-table key HIT
+// stores raw into that entry (setobj2t); a miss keeps the chain going.
+func (x *execCtx) finishSet(obj, key, val value.Value) error {
+	t := obj
+	isTable := t.Kind() == value.KindTable
+	for loop := 0; loop < maxTagLoop; loop++ {
+		tm, found := x.getTMByObj(t, tmNewindex)
+		if !found {
+			if isTable {
+				return x.rawSet(t, key, val) // luaH_finishset: raw store
+			}
+			return x.luaTypeError(t, "index") // slot==NULL: "index", not "newindex"
+		}
+		if isFunctionValue(tm) {
+			return x.tmCallBoundary(tmNewindex) // Phase 5: luaT_callTM
+		}
+		t = tm
+		if tbl, ok := table.AsTable(t); ok {
+			// Official fastget hit -> setobj2t(slot, val): raw store.
+			if v := tbl.Get(key); !v.IsNil() {
+				return x.rawSet(t, key, val)
+			}
+			isTable = true
+		} else {
+			isTable = false
+		}
+	}
+	return x.raiseRunError("'__newindex' chain too long; possible loop")
+}
+
+// execLen is luaV_objlen (lvm.c:698-724): R[A] = #R[B]. A table consults
+// __len (Phase 5 boundary when present) else luaH_getn; a string yields its
+// byte length; everything else raises typeerror(o, "get length of") in
+// Phase 4 (the string/function default metatables are Phase 8).
+func (x *execCtx) execLen(o value.Value, resIdx int) error {
+	switch o.Kind() {
+	case value.KindTable:
+		if tm, found := x.getTMByObj(o, tmLen); found {
+			return x.tmExec(tm, tmLen, tmLen) // Phase 5: callTMres
+		}
+		tbl, _ := table.AsTable(o)
+		x.L.Set(resIdx, value.Int(tbl.Len())) // luaH_getn (border, KI-013)
+		return nil
+	case value.KindString:
+		// Official LUA_VSHRSTR/LUA_VLNGSTR: shrlen / lnglen — the byte
+		// length (golua54 strings are one kind; UTF-8 lead bytes count).
+		x.L.Set(resIdx, value.Int(int64(len(o.Str()))))
+		return nil
+	default:
+		if tm, found := x.getTMByObj(o, tmLen); found {
+			return x.tmExec(tm, tmLen, tmLen)
+		}
+		return x.luaTypeError(o, "get length of")
+	}
+}
+
+// selfKey resolves SELF's RKC key (lvm.c:1392-1393, tsvalue assert): k=1
+// reads K[C] (must be a string constant), k=0 reads R[C] (golua54 requires a
+// string there too — the compiler only emits SELF with string keys).
+func (x *execCtx) selfKey(i bytecode.Instruction) (value.Value, error) {
+	if i.K() != 0 {
+		return x.stringKey(i.C())
+	}
+	v, err := x.getReg(i.C(), "C")
+	if err != nil {
+		return value.Nil(), err
+	}
+	if !v.IsString() {
+		return value.Nil(), x.illegal("register C=" + strconv.Itoa(i.C()) +
+			" is not a string")
+	}
+	return v, nil
+}
+
+// execTable runs the table family.
+func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
+	switch op {
+	case bytecode.OpGettabup:
+		// lvm.c:1257-1268: R[A] := UpValue[B][K[C]]; K[C] is a short string.
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		obj, err := x.upvalueValue(i.B()) // B = upvalue index
+		if err != nil {
+			return err
+		}
+		key, err := x.stringKey(i.C())
+		if err != nil {
+			return err
+		}
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				x.L.Set(aIdx, v) // fastget hit (luaH_getshortstr)
+				return nil
+			}
+		}
+		return x.finishGet(obj, key, aIdx)
+
+	case bytecode.OpGettable:
+		// lvm.c:1270-1284: R[A] := R[B][R[C]]; an integer key takes the
+		// fastgeti track (performance-only — table.Get normalizes).
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		bIdx, err := x.regIdx(i.B(), "B")
+		if err != nil {
+			return err
+		}
+		cIdx, err := x.regIdx(i.C(), "C")
+		if err != nil {
+			return err
+		}
+		obj, key := x.L.Get(bIdx), x.L.Get(cIdx)
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				x.L.Set(aIdx, v) // fastgeti / fastget hit
+				return nil
+			}
+		}
+		return x.finishGet(obj, key, aIdx)
+
+	case bytecode.OpGeti:
+		// lvm.c:1285-1299: R[A] := R[B][C] with C the RAW 0..255 integer
+		// key; a miss synthesizes the integer key for finishget. Negative
+		// keys cannot be encoded (the compiler uses GETTABLE + LOADK).
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		bIdx, err := x.regIdx(i.B(), "B")
+		if err != nil {
+			return err
+		}
+		obj := x.L.Get(bIdx)
+		key := value.Int(int64(i.C())) // raw C (setivalue(&key, c), lvm.c:1295)
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				x.L.Set(aIdx, v) // fastgeti hit
+				return nil
+			}
+		}
+		return x.finishGet(obj, key, aIdx)
+
+	case bytecode.OpGetfield:
+		// lvm.c:1300-1312: R[A] := R[B][K[C]]; K[C] is a short string.
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		bIdx, err := x.regIdx(i.B(), "B")
+		if err != nil {
+			return err
+		}
+		key, err := x.stringKey(i.C())
+		if err != nil {
+			return err
+		}
+		obj := x.L.Get(bIdx)
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				x.L.Set(aIdx, v) // fastget hit (luaH_getshortstr)
+				return nil
+			}
+		}
+		return x.finishGet(obj, key, aIdx)
+
+	case bytecode.OpSettabup:
+		// lvm.c:1313-1325: UpValue[A][K[B]] := RK(C) — A is the upvalue
+		// index, K[B] a short string. A raw hit stores (finishfastset).
+		obj, err := x.upvalueValue(i.A())
+		if err != nil {
+			return err
+		}
+		key, err := x.stringKey(i.B())
+		if err != nil {
+			return err
+		}
+		val, err := x.rkValue(i.C(), i.K())
+		if err != nil {
+			return err
+		}
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				return x.rawSet(obj, key, val) // finishfastset: raw store
+			}
+		}
+		return x.finishSet(obj, key, val)
+
+	case bytecode.OpSettable:
+		// lvm.c:1326-1340: R[A][R[B]] := RK(C) — the table is R[A], the key
+		// R[B]; an integer key takes the fastgeti track.
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		bIdx, err := x.regIdx(i.B(), "B")
+		if err != nil {
+			return err
+		}
+		val, err := x.rkValue(i.C(), i.K())
+		if err != nil {
+			return err
+		}
+		obj, key := x.L.Get(aIdx), x.L.Get(bIdx)
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				return x.rawSet(obj, key, val) // finishfastset: raw store
+			}
+		}
+		return x.finishSet(obj, key, val)
+
+	case bytecode.OpSeti:
+		// lvm.c:1341-1355: R[A][B] := RK(C) with B the RAW integer key.
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		val, err := x.rkValue(i.C(), i.K())
+		if err != nil {
+			return err
+		}
+		obj := x.L.Get(aIdx)
+		key := value.Int(int64(i.B())) // raw B (setivalue(&key, c), lvm.c:1351)
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				return x.rawSet(obj, key, val) // finishfastset: raw store
+			}
+		}
+		return x.finishSet(obj, key, val)
+
+	case bytecode.OpSetfield:
+		// lvm.c:1356-1368: R[A][K[B]] := RK(C); K[B] a short string.
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		key, err := x.stringKey(i.B())
+		if err != nil {
+			return err
+		}
+		val, err := x.rkValue(i.C(), i.K())
+		if err != nil {
+			return err
+		}
+		obj := x.L.Get(aIdx)
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				return x.rawSet(obj, key, val) // finishfastset: raw store
+			}
+		}
+		return x.finishSet(obj, key, val)
+
+	case bytecode.OpNewtable:
+		// lvm.c:1369-1387: create a table into R[A], raise top to R[A]+1,
+		// consume the EXTRAARG word (pc++ unconditional). Size hints are
+		// ignored (file doc: capacity-hint approximation).
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		w := x.pc + 1
+		if w >= len(x.code) {
+			return x.illegalAt(x.pc, "OP_NEWTABLE requires the following OP_EXTRAARG")
+		}
+		ex := x.code[w]
+		if ex.Opcode() != bytecode.OpExtraarg {
+			return x.illegalAt(w, "expected OP_EXTRAARG after OP_NEWTABLE")
+		}
+		tbl := table.New()
+		x.L.Set(aIdx, tbl.Wrap())
+		if err := x.L.SetTopUnfilled(aIdx + 1); err != nil { // L->top = ra+1
+			return err
+		}
+		x.next = w + 1 // skip the EXTRAARG word (official pc++)
+		return nil
+
+	case bytecode.OpSelf:
+		// lvm.c:1388-1401: R[A+1] := R[B]; R[A] := R[B][RK(C)] — the self
+		// copy happens BEFORE the lookup (golua54 validates the key first).
+		aIdx, err := x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+		if _, err := x.regIdx(i.A()+1, "A+1"); err != nil {
+			return err
+		}
+		bIdx, err := x.regIdx(i.B(), "B")
+		if err != nil {
+			return err
+		}
+		key, err := x.selfKey(i) // RKC must be a string
+		if err != nil {
+			return err
+		}
+		obj := x.L.Get(bIdx)
+		x.L.Set(aIdx+1, obj) // setobj2s(ra+1, rb), lvm.c:1394
+		if tbl, ok := table.AsTable(obj); ok {
+			if v := tbl.Get(key); !v.IsNil() {
+				x.L.Set(aIdx, v) // fastget hit (luaH_getstr)
+				return nil
+			}
+		}
+		return x.finishGet(obj, key, aIdx)
+	}
+	return nil // unreachable: dispatch routes only table opcodes here
+}

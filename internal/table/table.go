@@ -148,6 +148,19 @@ func (t *Table) Wrap() value.Value {
 	return value.Ref(t.obj)
 }
 
+// AsTable extracts the *Table behind a table-kind value — the inverse of
+// Wrap (official hvalue()). The VM's table instructions (VM-002), the
+// metamethod machinery and the GC layer read the concrete table this way;
+// ok is false for non-table values or values whose payload is not a
+// *Table (malformed host input).
+func AsTable(v value.Value) (*Table, bool) {
+	if v.Kind() != value.KindTable || v.Object() == nil {
+		return nil, false
+	}
+	t, ok := v.Object().Payload.(*Table)
+	return t, ok
+}
+
 // Metatable returns the table's metatable, or nil.
 func (t *Table) Metatable() *Table { return t.mt }
 

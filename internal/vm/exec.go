@@ -1,0 +1,318 @@
+package vm
+
+// VM-002 execution context, shared operand helpers, and dispatch routing.
+//
+// The official luaV_execute (lvm.c:1159) runs as one C function with a giant
+// switch; golua54 keeps the same dispatch shape (a Go switch, ADR-0001) but
+// factors the per-frame state into execCtx and each opcode family into its
+// own file. The register window is the stack slice [base, ci.Top): base =
+// ci.Func+1 (lvm.c:1174), fsize = ci.Top - base. Operand access mirrors the
+// official RA/RB/RC/KB/KC/RKC macros (lvm.c:1072-1079); golua54 adds the
+// window bounds the official release build leaves to lua_assert.
+//
+// Error anchoring: every structural violation returns *ErrIllegalInstruction
+// at x.pc (the current instruction). The official currentpc points one past
+// the current instruction and decoration subtracts one (ldebug.h:14);
+// golua54's SavedPc is the current instruction itself (package doc), so
+// errors anchor at x.pc directly.
+
+import (
+	"strconv"
+
+	"golua54/internal/bytecode"
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
+
+// execCtx is the per-frame execution state (official luaV_execute locals:
+// cl, k, pc, base, ci). L/ci/proto/ups/base/fsize/code are fixed for the
+// frame; pc/next/done track the dispatch.
+type execCtx struct {
+	L     *runtime.State
+	ci    *runtime.CallInfo
+	proto *bytecode.Proto
+	ups   []*runtime.Upvalue // closure upvalues (official cl->upvals, lvm.c:1163)
+	base  int                // register-window base = ci.Func+1 (lvm.c:1174)
+	fsize int                // window size = ci.Top - base
+	code  []bytecode.Instruction
+
+	pc   int  // current instruction index (x.pc; errors anchor here)
+	next int  // next instruction index (default pc+1; handlers override)
+	done bool // frame returned (official 'goto ret')
+}
+
+// maxTagLoop caps metamethod chains (official MAXTAGLOOP, lvm.h). Exceeding
+// it means a cycle ('__index'/'__newindex'/'__call' pointing at themselves).
+const maxTagLoop = 2000
+
+// Metamethod event numbers — the official TMS enum (lobject.h), matching the
+// bytecode.EventNames order. The tests pin the same numbering independently
+// with their own tms* literals (exec_test.go).
+const (
+	tmIndex = iota
+	tmNewindex
+	tmGC
+	tmMode
+	tmLen
+	tmEq
+	tmAdd
+	tmSub
+	tmMul
+	tmMod
+	tmPow
+	tmDiv
+	tmIDiv
+	tmBand
+	tmBor
+	tmBxor
+	tmShl
+	tmShr
+	tmUnm
+	tmBnot
+	tmLt
+	tmLe
+	tmConcat
+	tmCall
+	tmClose
+	numTMEvents
+)
+
+// --- operand access (official RA/RB/RC/KB/KC/RKC macros, lvm.c:1072-1079) ---
+
+// regIdx resolves register reg to an absolute stack index, bounds-checking
+// the frame window [0, fsize). field names the operand in the diagnostic
+// ("A", "B", "C", "A+1", "A+B").
+func (x *execCtx) regIdx(reg int, field string) (int, error) {
+	if reg < 0 || reg >= x.fsize {
+		return 0, x.illegal("register " + field + "=" + strconv.Itoa(reg) +
+			" outside frame window [0," + strconv.Itoa(x.fsize) + ")")
+	}
+	return x.base + reg, nil
+}
+
+// getReg reads register reg (window-checked).
+func (x *execCtx) getReg(reg int, field string) (value.Value, error) {
+	idx, err := x.regIdx(reg, field)
+	if err != nil {
+		return value.Nil(), err
+	}
+	return x.L.Get(idx), nil
+}
+
+// setReg writes register reg (window-checked).
+func (x *execCtx) setReg(reg int, field string, v value.Value) error {
+	idx, err := x.regIdx(reg, field)
+	if err != nil {
+		return err
+	}
+	x.L.Set(idx, v)
+	return nil
+}
+
+// getK reads constant-pool entry index, bounds-checked at the current pc.
+func (x *execCtx) getK(index int) (value.Value, error) {
+	return x.getKAt(index, x.pc)
+}
+
+// getKAt is getK anchored at an explicit pc. OP_LOADKX carries its constant
+// index in the following OP_EXTRAARG word, so an invalid index blames that
+// word (the official reads GETARG_Ax(*++pc), lvm.c:1216-1222).
+func (x *execCtx) getKAt(index, pc int) (value.Value, error) {
+	n := len(x.proto.K)
+	if index < 0 || index >= n {
+		return value.Nil(), &ErrIllegalInstruction{
+			Pc: pc,
+			Reason: "constant index " + strconv.Itoa(index) +
+				" outside constant pool [0," + strconv.Itoa(n) + ")",
+		}
+	}
+	return x.proto.K[index], nil
+}
+
+// stringKey reads constant c and requires a string — the string-key forms
+// (GETFIELD/SETFIELD/GETTABUP/SETTABUP). The official tsvalue(KC(i)) assumes
+// the compiler placed a string there; golua54 reports instead.
+func (x *execCtx) stringKey(c int) (value.Value, error) {
+	v, err := x.getK(c)
+	if err != nil {
+		return value.Nil(), err
+	}
+	if !v.IsString() {
+		return value.Nil(), x.illegal("constant index " + strconv.Itoa(c) + " is not a string")
+	}
+	return v, nil
+}
+
+// getKNumber reads constant c and requires a number — the K-operand
+// arithmetic forms (official lua_assert(ttisnumber(v2)), lvm.c:955/985).
+func (x *execCtx) getKNumber(c int) (value.Value, error) {
+	v, err := x.getK(c)
+	if err != nil {
+		return value.Nil(), err
+	}
+	if !v.IsNumber() {
+		return value.Nil(), x.illegal("constant index " + strconv.Itoa(c) + " is not a number")
+	}
+	return v, nil
+}
+
+// getKInteger reads constant c and requires an integer — the bitwise
+// K-forms. op_bitwiseK does i2 = ivalue(v2) without conversion (lvm.c:997):
+// the compiler only places integer constants there.
+func (x *execCtx) getKInteger(c int) (value.Value, error) {
+	v, err := x.getK(c)
+	if err != nil {
+		return value.Nil(), err
+	}
+	if v.Kind() != value.KindInt {
+		return value.Nil(), x.illegal("constant index " + strconv.Itoa(c) + " is not an integer")
+	}
+	return v, nil
+}
+
+// rkValue resolves an RK operand (official RKC(i), lvm.c:1079): k=1 reads
+// the constant pool at index c, k=0 reads register c.
+func (x *execCtx) rkValue(c, k int) (value.Value, error) {
+	if k != 0 {
+		return x.getK(c)
+	}
+	return x.getReg(c, "C")
+}
+
+// upvalueValue resolves upvalue b (official cl->upvals[b]->v.p, lvm.c:1257):
+// bounds-checked then dereferenced (open upvalues read their stack slot —
+// runtime.UpvalueValue).
+func (x *execCtx) upvalueValue(b int) (value.Value, error) {
+	m := len(x.ups)
+	if b < 0 || b >= m {
+		return value.Nil(), x.illegal("upvalue index " + strconv.Itoa(b) +
+			" outside upvalue set [0," + strconv.Itoa(m) + ")")
+	}
+	return x.L.UpvalueValue(x.ups[b]), nil
+}
+
+// illegal builds an *ErrIllegalInstruction at the current pc (golua54
+// boundary policy: structural violations are Go-level diagnostics, never
+// panics, never Lua error values — package doc).
+func (x *execCtx) illegal(reason string) error {
+	return &ErrIllegalInstruction{Pc: x.pc, Reason: reason}
+}
+
+// illegalAt builds an *ErrIllegalInstruction at an explicit pc.
+func (x *execCtx) illegalAt(pc int, reason string) error {
+	return &ErrIllegalInstruction{Pc: pc, Reason: reason}
+}
+
+// raiseRunError raises a Lua error value with the official message and
+// decoration rule (runtime.RaiseRunError <- luaG_runerror, ldebug.c:848).
+func (x *execCtx) raiseRunError(msg string) error {
+	return x.L.RaiseRunError(msg)
+}
+
+// isArithOpcode reports whether op is one of the register-form binary
+// arithmetic opcodes OP_ADD..OP_SHR (the official MMBIN pairing asserts
+// OP_ADD <= GET_OPCODE(pi) <= OP_SHR, lvm.c:1524).
+func isArithOpcode(op bytecode.OpCode) bool {
+	return op >= bytecode.OpAdd && op <= bytecode.OpShr
+}
+
+// dispatch routes the current instruction to its opcode family (vmdispatch,
+// ADR-0001: Go switch). Opcodes whose execution belongs to a later phase
+// report runtime.ErrUnimplemented by name (CLAUDE.md §6: unimplemented
+// features fail loudly, never silently).
+func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
+	switch op {
+	case bytecode.OpMove, bytecode.OpLoadi, bytecode.OpLoadf, bytecode.OpLoadk,
+		bytecode.OpLoadkx, bytecode.OpLoadfalse, bytecode.OpLfalseSkip,
+		bytecode.OpLoadtrue, bytecode.OpLoadnil:
+		return x.execLoad(op, i)
+
+	case bytecode.OpGettabup, bytecode.OpGettable, bytecode.OpGeti,
+		bytecode.OpGetfield, bytecode.OpSettabup, bytecode.OpSettable,
+		bytecode.OpSeti, bytecode.OpSetfield, bytecode.OpNewtable, bytecode.OpSelf:
+		return x.execTable(op, i)
+
+	case bytecode.OpAddi, bytecode.OpShri, bytecode.OpShli,
+		bytecode.OpAddk, bytecode.OpSubk, bytecode.OpMulk, bytecode.OpModk,
+		bytecode.OpIdivk, bytecode.OpPowk, bytecode.OpDivk,
+		bytecode.OpBandk, bytecode.OpBork, bytecode.OpBxork,
+		bytecode.OpAdd, bytecode.OpSub, bytecode.OpMul, bytecode.OpMod,
+		bytecode.OpPow, bytecode.OpDiv, bytecode.OpIdiv,
+		bytecode.OpBand, bytecode.OpBor, bytecode.OpBxor, bytecode.OpShl, bytecode.OpShr,
+		bytecode.OpMmBin, bytecode.OpMmBinI, bytecode.OpMmBinK,
+		bytecode.OpUnm, bytecode.OpBnot, bytecode.OpNot, bytecode.OpLen:
+		return x.execArith(op, i)
+
+	case bytecode.OpJmp, bytecode.OpEq, bytecode.OpEqk, bytecode.OpEqi,
+		bytecode.OpLt, bytecode.OpLe, bytecode.OpLti, bytecode.OpLei,
+		bytecode.OpGti, bytecode.OpGei, bytecode.OpTest, bytecode.OpTestset:
+		return x.execCompare(op, i)
+
+	case bytecode.OpConcat:
+		return x.execConcat(i)
+
+	case bytecode.OpReturn, bytecode.OpReturn0, bytecode.OpReturn1:
+		return x.execReturn(i)
+
+	default:
+		// VM-003 (call/upvalue/vararg/setlist machinery), Phase 5 (CLOSE/TBC
+		// upvalue close), VM-004 (error-decoration wiring) — fail loudly.
+		return &runtime.ErrUnimplemented{
+			What: "opcode " + op.String() + " execution",
+		}
+	}
+}
+
+// execReturn runs the return family: OP_RETURN (lvm.c:1724-1744) plus the
+// single-result specializations OP_RETURN0 (bare 'return') and OP_RETURN1
+// ('return R[A]', lvm.c:1746-1783). The official gives RETURN0/1 inlined
+// poscall fast paths (hookmask aside — no return hook exists yet): RETURN0
+// pops the frame, sets top = base-1 = ci->func and nil-fills ci->nresults
+// slots (lvm.c:1754-1760); RETURN1 moves R[A] to the func slot, top = base,
+// then nil-pads to nresults (lvm.c:1771-1783). Both shapes are exactly
+// runtime.State.moveResults/Poscall (moveresults, ldo.c:459-504), so this
+// shared implementation covers all three: luaK_ret emits B = nret+1 for
+// every form (lcode.c:215), hence n = B-1 is 0 / 1 / nret; and luaK_finish
+// promotes RETURN0/1 to OP_RETURN whenever the function is vararg or needs
+// close (lcode.c:1854-1859), so compiled code always arrives here with
+// C = 0 and k = 0 for the two specializations. A hand-built proto that
+// violates that gets the OP_RETURN treatment (vararg func restore / close
+// boundary) — a documented superset; the official ignores C/k for these
+// two opcodes. The window check, vararg func restore, raw top set, and
+// poscall mirror the official OP_RETURN case; k=1 (open upvalues /
+// to-be-closed) is the Phase 5 boundary.
+func (x *execCtx) execReturn(i bytecode.Instruction) error {
+	aIdx, err := x.regIdx(i.A(), "A")
+	if err != nil {
+		return err
+	}
+	n := i.B() - 1 // number of results (lvm.c:1726)
+	if n < 0 {     // B=0: not fixed — take what is available (lvm.c:1728-1729)
+		n = x.L.Top() - aIdx
+		if n < 0 {
+			// Malformed frame geometry (ra above top): the official release
+			// would corrupt the caller area; golua54 reports instead.
+			return x.illegal("negative result count (ra above top)")
+		}
+	}
+	if i.K() != 0 {
+		// k=1: open upvalues / to-be-closed must be closed (luaF_close,
+		// lvm.c:1731-1737). The upvalue/TBC machinery is Phase 5 — an
+		// explicit boundary, never a silent skip.
+		return &runtime.ErrUnimplemented{
+			What: "RETURN k=1 open-upvalue/to-be-closed close",
+		}
+	}
+	if c := i.C(); c != 0 {
+		// Vararg function: restore 'func' over the vararg region so results
+		// land on the original function slot (ci->func -= nextraargs +
+		// nparams1, lvm.c:1739-1740; C = numparams+1, layout in frame.go).
+		x.ci.Func -= x.ci.NextraArgs + c
+	}
+	if err := x.L.SetTopUnfilled(aIdx + n); err != nil {
+		return err // L->top = ra+n, raw set (lvm.c:1741)
+	}
+	x.L.Poscall(n) // luaD_poscall: results + frame pop (lvm.c:1742)
+	x.done = true  // frame returned: official 'goto ret' (lvm.c:1744)
+	return nil
+}

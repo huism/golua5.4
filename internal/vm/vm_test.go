@@ -289,10 +289,13 @@ func TestPrecallLuaFrameLayout(t *testing.T) {
 	})
 }
 
-// --- RETURN frame restoration (official OP_RETURN, lvm.c:1724-1749:
-// ra = RA(i); n = B-1 (B=0 -> top-ra); savepc; k=1 closes open upvalues
-// (Phase 5); C!=0 -> func -= nextraargs+C (vararg restore); top = ra+n
-// (RAW set — results live above top; no nil-fill); luaD_poscall.)
+// --- RETURN family frame restoration (official OP_RETURN/RETURN0/RETURN1,
+// lvm.c:1724-1791: ra = RA(i); n = B-1 (B=0 -> top-ra); savepc; k=1 closes
+// open upvalues (Phase 5); C!=0 -> func -= nextraargs+C (vararg restore);
+// top = ra+n (RAW set — results live above top; no nil-fill); luaD_poscall.
+// RETURN0/RETURN1 route through the same poscall shape: their official
+// inlined fast paths (lvm.c:1746-1783) are exactly moveresults
+// (ldo.c:459-504) — see the execReturn doc for the equivalence argument.)
 
 func TestExecuteReturn(t *testing.T) {
 	t.Run("no results (B=1): poscall nils the slot for a 1-result caller", func(t *testing.T) {
@@ -498,12 +501,115 @@ func TestExecuteReturn(t *testing.T) {
 		wantInt(t, L, idx+3, 300)
 	})
 
+	t.Run("RETURN0: bare return nil-fills the requested results", func(t *testing.T) {
+		// Official OP_RETURN0 fast path (lvm.c:1746-1762; no return hook
+		// exists yet, so the hookmask branch is unreachable): pop the
+		// frame, top = base-1 = ci->func, then nil-fill ci->nresults
+		// slots. Encoding follows luaK_ret (lcode.c:208-216): B = nret+1
+		// = 1, A is padding (the official reads A only on the hookmask
+		// path). moveResults reproduces every wanted branch: 0 -> top =
+		// func; 1 -> one nil; 2 -> two nils; MultRet -> the official
+		// 'nres > 0' loop never runs (LUA_MULTRET is negative), top =
+		// func. Nothing is written when nresults = 0: the function value
+		// itself survives at the func slot.
+		for _, tc := range []struct {
+			name     string
+			nresults int
+			wantTop  int
+		}{
+			{"nresults=0 discards (top=func)", 0, 0},
+			{"nresults=1 nils the slot", 1, 1},
+			{"nresults=2 nil-fills both", 2, 2},
+			{"MultRet takes nothing", runtime.MultRet, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				L := runtime.NewState()
+				proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpReturn0, 0, 1, 0, 0))
+				idx := pushClosure(t, L, proto)
+				ci, err := PrecallLua(L, idx, tc.nresults)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := Execute(L, ci); err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				if got := L.Top(); got != idx+tc.wantTop {
+					t.Errorf("top = %d, want %d", got, idx+tc.wantTop)
+				}
+				if L.FrameCount() != 1 {
+					t.Errorf("FrameCount = %d, want 1", L.FrameCount())
+				}
+				for i := 0; i < tc.wantTop; i++ {
+					wantNilValue(t, L, idx+i)
+				}
+				if tc.wantTop == 0 {
+					if _, ok := runtime.AsFunction(L.Get(idx)); !ok {
+						t.Errorf("stack[%d] = %v, want the untouched closure", idx, L.Get(idx))
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("RETURN1: single result moves to the func slot", func(t *testing.T) {
+		// Official OP_RETURN1 fast path (lvm.c:1763-1783): nres =
+		// ci->nresults; pop the frame; nres == 0 -> top = base-1 (discard,
+		// nothing written); else setobjs2s(base-1, ra) + top = base +
+		// nil-pad up to nres. Encoding follows luaK_ret: B = nret+1 = 2,
+		// A = the value register. MultRet: the official 'nres > 1' pad
+		// loop never runs -> the single result at top = func+1.
+		for _, tc := range []struct {
+			name     string
+			nresults int
+			wantTop  int
+			wantNils int // nil-padded slots after the result
+			discard  bool
+		}{
+			{"nresults=0 discards R[A]", 0, 0, 0, true},
+			{"nresults=1 lands on the func slot", 1, 1, 0, false},
+			{"nresults=3 nil-pads after the result", 3, 3, 2, false},
+			{"MultRet keeps the single result", runtime.MultRet, 1, 0, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				L := runtime.NewState()
+				proto := makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn1, 0, 2, 0, 0))
+				idx := pushClosure(t, L, proto) // idx=1, top=2, base=2
+				L.Set(baseOf(idx), value.Int(42))
+				ci, err := PrecallLua(L, idx, tc.nresults)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := Execute(L, ci); err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				if got := L.Top(); got != idx+tc.wantTop {
+					t.Errorf("top = %d, want %d", got, idx+tc.wantTop)
+				}
+				if L.FrameCount() != 1 {
+					t.Errorf("FrameCount = %d, want 1", L.FrameCount())
+				}
+				if tc.discard {
+					if _, ok := runtime.AsFunction(L.Get(idx)); !ok {
+						t.Errorf("stack[%d] = %v, want the untouched closure", idx, L.Get(idx))
+					}
+					return
+				}
+				wantInt(t, L, idx, 42)
+				for i := 1; i <= tc.wantNils; i++ {
+					wantNilValue(t, L, idx+i)
+				}
+			})
+		}
+	})
+
 	t.Run("unimplemented opcode reports the boundary", func(t *testing.T) {
-		// VM-001 executes RETURN only; every other opcode must fail loudly
-		// (CLAUDE.md §6), naming the opcode. VM-002/VM-003 replace these
-		// boundaries with execution.
+		// VM-001 executed RETURN only; every other opcode failed loudly
+		// (CLAUDE.md §6), naming the opcode. VM-002 implemented the
+		// arithmetic/comparison/jump/table families, VM-003 the call and
+		// upvalue families — the boundary moves forward with each task, so
+		// the fixture uses an opcode still unimplemented (GETUPVAL, VM-003).
 		L := runtime.NewState()
-		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpMove, 1, 0, 0, 0))
+		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpGetupval, 1, 0, 0, 0))
 		idx := pushClosure(t, L, proto)
 		ci, err := PrecallLua(L, idx, 0)
 		if err != nil {
@@ -514,8 +620,8 @@ func TestExecuteReturn(t *testing.T) {
 		if !errors.As(err, &unimpl) {
 			t.Fatalf("err = %v (%T), want *runtime.ErrUnimplemented", err, err)
 		}
-		if !strings.Contains(unimpl.Error(), bytecode.OpMove.String()) {
-			t.Errorf("message = %q, want mention of %s", unimpl.Error(), bytecode.OpMove.String())
+		if !strings.Contains(unimpl.Error(), bytecode.OpGetupval.String()) {
+			t.Errorf("message = %q, want mention of %s", unimpl.Error(), bytecode.OpGetupval.String())
 		}
 	})
 }
@@ -596,9 +702,9 @@ func TestExecuteBoundaries(t *testing.T) {
 		// (pcall.go protectedRun), which this asserts against.
 		malformed := []*bytecode.Proto{
 			makeProto(0, 1, 0), // empty code
-			makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn, 5, 1, 0, 0)), // A out of range
-			makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn, 1, 0, 0, 0)), // n < 0
-			makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpMove, 1, 0, 0, 0)),   // unimplemented opcode
+			makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn, 5, 1, 0, 0)),   // A out of range
+			makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn, 1, 0, 0, 0)),   // n < 0
+			makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpGetupval, 1, 0, 0, 0)), // unimplemented opcode (VM-003)
 		}
 		for i, proto := range malformed {
 			L := runtime.NewState()

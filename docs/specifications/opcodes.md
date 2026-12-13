@@ -110,14 +110,17 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 
 ## 3. Opcode 全集清单（83 条）
 
-执行状态图例（截至 2026-12-13，**除 OP_RETURN 帧恢复（VM-001）外全部未实现**）：
-- `VM-001` = 分派循环 + 帧准备（PrecallLua）+ OP_RETURN 帧恢复
-  （internal/vm，TASKS 已登记）；RETURN k=1（打开 upvalue/TBC 关闭）为
-  Phase 5 显式边界错误，其余 opcode 经 ErrUnimplemented 点名报错；
-- `VM-002` = 算术/比较/跳转/表基础执行（TASKS 已登记）；
-- `VM-003` = 调用/循环/closure/vararg/upvalue 执行（TASKS 已登记，含 GETUPVAL/SETUPVAL/CLOSE 补登）；
-- `P5` = Phase 5（元方法/MMBIN*、`<close>`/TBC）；Phase 4 VM 对未实现执行**明确报错**，不伪装。
-- 编码/解码（CMP-001）与反汇编显示（CMP-002，golden 覆盖全部 83 条分支）已实现核验。
+执行状态图例（截至 2026-12-14）：
+- 下方「执行」列是**实现该 opcode 的任务标注**（排期标注，不是完成声明）。
+  已实现：分派循环 + 帧准备（PrecallLua）+ OP_RETURN/RETURN0/RETURN1 帧
+  恢复（VM-001）与算术/比较/跳转/表/CONCAT 全家族 + MMBIN* 查找与错误路径
+  （VM-002，internal/vm，执行模型详见 §9）；编码/解码（CMP-001）与反汇编
+  显示（CMP-002，golden 覆盖全部 83 条分支）已实现核验。
+- 未实现执行在 VM 中**明确报错**（ErrUnimplemented 点名，CLAUDE.md §6/§10），
+  不伪装成功：RETURN k=1（打开 upvalue/TBC 关闭）与函数元方法调用为
+  Phase 5 显式边界；`VM-003` = 调用/循环/closure/vararg/upvalue 执行
+  （TASKS 已登记，含 GETUPVAL/SETUPVAL/CLOSE 补登；RETURN0/RETURN1 已于
+  2026-12-14 移入 VM-002）；`P5` = Phase 5（函数元方法调用、`<close>`/TBC）。
 
 语义列为官方 lopcodes.h 注释的直译/转写（寄存器记号原样保留）。
 
@@ -142,7 +145,7 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 16 | SETTABLE | iABC | A B C k | R[A][R[B]] := RK(C) | 整数键快路径；__newindex P5 | VM-002 |
 | 17 | SETI | iABC | A B C k | R[A][B] := RK(C) | 整数键 | VM-002 |
 | 18 | SETFIELD | iABC | A B C k | R[A][K[B]] := RK(C) | __newindex P5 | VM-002 |
-| 19 | NEWTABLE | iABC | A B C k | R[A] := {}（B: log2(哈希)+1；C: 数组大小） | k=1 → 数组 += Ax(EXTRAARG)*256；下一条必为 EXTRAARG（Notes）；k=1 ⟺ Ax≠0（lvm.c:1376）；容量上限 → 内存错误 | VM-002 |
+| 19 | NEWTABLE | iABC | A B C k | R[A] := {}（B: log2(哈希)+1；C: 数组大小） | k=1 → 数组 += Ax(EXTRAARG)*256；下一条必为 EXTRAARG（Notes）；k=1 ⟺ Ax≠0（lvm.c:1376）；容量上限 → 内存错误；golua54 忽略尺寸提示（table 包按需增长，capacity-hint 近似，不可观测）但 EXTRAARG 字仍消费并校验（官方无条件读 *pc，pc++） | VM-002 |
 | 20 | SELF | iABC | A B C k | R[A+1] := R[B]; R[A] := R[B][RK(C)] | 方法调用基址；__index P5 | VM-002 |
 | 21 | ADDI | iABC | A B sC | R[A] := R[B] + sC | 数值语义见 specifications/numerics.md | VM-002 |
 | 22 | ADDK | iABC | A B C | R[A] := R[B] + K[C] | 同上 | VM-002 |
@@ -169,9 +172,9 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 43 | BXOR | iABC | A B C | R[A] := R[B] ~ R[C] | 同上 | VM-002 |
 | 44 | SHL | iABC | A B C | R[A] := R[B] << R[C] | 同上 | VM-002 |
 | 45 | SHR | iABC | A B C | R[A] := R[B] >> R[C] | 同上 | VM-002 |
-| 46 | MMBIN | iABC | A B C | 对 R[A]、R[B] 调用第 C 号元方法 | 事件名见 §4；Phase 4 明确报错 | P5 |
-| 47 | MMBINI | iABC | A sB C k | 对 R[A]、sB 调用第 C 号元方法 | k=1 → flip（交换操作数）；Phase 4 明确报错 | P5 |
-| 48 | MMBINK | iABC | A B C k | 对 R[A]、K[B] 调用第 C 号元方法 | k=1 → flip；Phase 4 明确报错 | P5 |
+| 46 | MMBIN | iABC | A B C | 对 R[A]、R[B] 调用第 C 号元方法 | 事件名见 §4；VM-002 实现查找/链跟随/错误路径（callerror 事件名当前指令，探针核实），函数元方法调用 = P5 边界（tmCallBoundary 显式报错） | VM-002（调用→P5） |
+| 47 | MMBINI | iABC | A sB C k | 对 R[A]、sB 调用第 C 号元方法 | k=1 → flip（交换操作数）；同上 | VM-002（调用→P5） |
+| 48 | MMBINK | iABC | A B C k | 对 R[A]、K[B] 调用第 C 号元方法 | k=1 → flip；同上 | VM-002（调用→P5） |
 | 49 | UNM | iABC | A B | R[A] := −R[B] | 类型错误消息对齐官方；__unm 回退 P5 | VM-002 |
 | 50 | BNOT | iABC | A B | R[A] := ~R[B] | __bnot P5 | VM-002 |
 | 51 | NOT | iABC | A B | R[A] := not R[B] | 无元方法 | VM-002 |
@@ -194,8 +197,8 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；__call P5 | VM-003 |
 | 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003） | VM-003 |
 | 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-001（k=1→P5） |
-| 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab） | VM-003 |
-| 72 | RETURN1 | iABC | A | return R[A] | — | VM-003 |
+| 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab）；luaK_ret 发 B=nret+1=1 填充（lcode.c:215）；官方内联快路径（lvm.c:1746-1762）= pop + top=base−1 + nil 补齐 nresults ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN（lcode.c:1854-1859） | VM-002 |
+| 72 | RETURN1 | iABC | A | return R[A] | luaK_ret 发 B=2 填充；官方内联快路径（lvm.c:1763-1783）= R[A]→func 槽 + nil 补齐 ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN | VM-002 |
 | 73 | FORLOOP | iABx | A Bx | 更新计数器；若循环继续则 pc −= Bx | 状态寄存器 A..A+3（idx/limit/step/内部计数）；整数/浮点循环区分（lvm.c:210-276） | VM-003 |
 | 74 | FORPREP | iABx | A Bx | 检查值并准备计数器；若不运行则 pc += Bx+1 | 类型检查（initial/limit/step 数值化）→ 错误消息对齐官方 | VM-003 |
 | 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+4（函数/s/控制变量/迭代器 upvalue） | VM-003 |
@@ -229,8 +232,11 @@ MMBIN 家族规则（lopcodes.h Notes）：**每条算术/位运算 opcode 后�
 `a op b`（寄存器-寄存器）发射 `[OP, MMBIN]` 对，对寄存器-常量发射
 `[OPK/ADDI…, MMBINI/MMBINK]`（常量适配 sB 用 MMBINI，否则 MMBINK；k=1 flip）。
 一元 UNM/BNOT/NOT/LEN/CONCAT 与比较 EQ/LT/LE 家族**不经 MMBIN**——
-其元方法回退在各自 VM case 内直接分派（lvm.c），Phase 5 实现。
-Phase 4 边界：MMBIN* 执行明确报错登记（VM-002），纯数值/字符串快路径不受影响。
+其元方法回退在各自 VM case 内直接分派（lvm.c），Phase 5 实现函数调用。
+VM-002 已实现 MMBIN* 查找/链跟随/错误路径（callerror 事件名当前指令，
+探针核实：LE 回落 __lt 报 'le'；非函数元方法 → "attempt to call a X value
+(metamethod 'Y')"；函数元方法调用 = Phase 5 tmCallBoundary 显式报错）；
+纯数值/字符串快路径不受影响。__call 链封顶分歧登记 KI-019。
 
 ## 5. EXTRAARG 家族与特殊编码规则
 
@@ -298,17 +304,19 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
 - **基准**：Lua 5.4.9（官方 FTP 固定版本，核验记录 docs/compatibility/upstream.md）。
 - **全集一致**：83 条 opcode、枚举值 0..82、五种格式、字段宽度/偏移与官方
   lopcodes.h 逐项一致；**无增删、无改名、无其他版本（5.1/5.2/5.3/5.5/LuaJIT）混入**。
-- **执行状态**：截至 2026-12-13 仅 OP_RETURN 帧恢复已实现（VM-001，
-  internal/vm，见 §9 执行模型）；其余未实现（VM-002..006 登记于
-  docs/TASKS.md）；本清单的「执行」列是**实现排期标注，不是完成声明**。
-  未实现执行在 VM 中必须明确报错（CLAUDE.md §6/§10），MMBIN*/TBC 的
-  Phase 5 边界见 §3/§4。
+- **执行状态**：截至 2026-12-14 VM-001（分派循环 + 帧准备 + RETURN 帧
+  恢复）与 VM-002（算术/比较/跳转/表/CONCAT 全家族 + RETURN0/RETURN1 +
+  MMBIN* 查找与错误路径）已实现（internal/vm，详见 §9 执行模型）；
+  VM-003..006 未实现（登记于 docs/TASKS.md）；本清单的「执行」列是
+  **实现排期标注，不是完成声明**。未实现执行在 VM 中必须明确报错
+  （CLAUDE.md §6/§10），函数元方法调用/TBC 的 Phase 5 边界见 §3/§4；
+  VM-002 分歧登记 KI-019..022（docs/KNOWN_ISSUES.md）。
 - **明确边界**（主提示词 §1）：不追求 Lua C ABI 二进制兼容；原生 C 扩展加载
   返回明确错误。本清单仅覆盖 VM 指令集，不涉 ABI。
 - **后续核验点**：VM-006 验收时以执行差分（VM-005 语料）复核本清单的语义列；
   BC 任务族（binary chunk）落地时补充校验器对 §5 EXTRAARG 不变量的核查记录。
 
-## 9. 执行模型（VM-001，internal/vm）
+## 9. 执行模型（VM-001..002，internal/vm）
 
 - **帧布局（ADR-0001）**：寄存器文件是 runtime.State 栈上的连续区块；一帧的
   寄存器 = 栈窗口 `[base, ci.Top)`，`base = ci.Func+1`（官方 luaV_execute
@@ -340,6 +348,32 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   `SetTopUnfilled(ra+n)`（lvm.c:1741 `L->top.p = ra+n`——结果位于 top 之上，
   nil-fill 的 SetTop 会灭结果）；`Poscall(n)`（luaD_poscall，ldo.c:511-519，
   LUAI_FUNC ldo.h:78）移结果并弹帧链。
+- **VM-002 opcode 家族**（2026-12-14，exec_{load,arith,compare,table,concat}.go
+  + tmmeta.go + objname.go）：load 家族（MOVE/LOADI/LOADF/LOADK/LOADKX/
+  LOADFALSE/LFALSESKIP/LOADTRUE/LOADNIL）；算术/位运算全家族经
+  internal/value 原语（VAL 层已差分核实），MMBIN* 配对语义 = 快路径成功
+  跳过配对字（x.next=pc+2）、失败落入（x.next=pc+1，lvm.c:1518-1546）；
+  MOD/IDIV 零除数直接报错（savestate，lvm.c:1481/1490），位运算无整数
+  表示落入 MMBIN* 重新推导 tointerror（ltm.c:152-158）；比较/跳转家族
+  （k 位极性 lvm.c:1096-1107；op_order/op_orderI 双路径 lvm.c:1021-1056，
+  浮点立即数比较无 flip——inv 仅 TM 路径用）；表家族（raw 命中 fastget
+  直写 = finishfastset，未命中落 luaV_finishget/finishset 链，lvm.c:289-375
+  逐句；链封顶 = 官方 MAXTAGLOOP 2000，lvm.c:49）；CONCAT（luaV_concat
+  lvm.c:651-692 逐句：tostring 数字原地转换、isemptystr 分支、右到左收集
+  再 join、top 语义保持）；元方法查找 getTMByObj 镜像 luaT_gettmbyobj
+  （仅表元表；字符串/函数默认元表 = Phase 8，KI-020）；错误消息族
+  typeError/luaTypeError/callError/opIntError/toIntError/orderError/
+  concatError/objTypeName 对照官方探针逐项核实；varinfo 机制 objname.go
+  （ldebug.c 三级定位；Go 侧值定位分歧 KI-022）。
+- **RETURN0/RETURN1**（lvm.c:1746-1783，经差分语料发现并随 VM-002 实现）：
+  官方内联快路径与 moveResults/Poscall（ldo.c:459-504）逐分支等价——
+  RETURN0：pop + top=base−1 + nil 补齐 nresults；RETURN1：R[A]→func 槽 +
+  top=base + nil 补齐；nresults=0 → top=base−1 丢弃（不写 func 槽）。
+  luaK_ret 发 B=nret+1 填充（lcode.c:215）→ execReturn 的 n=B−1 直接给出
+  0/1/nret；luaK_finish 对 vararg/needclose 提升为 RETURN（lcode.c:1854-
+  1859）保证编译代码 C=0/k=0/非 vararg——手工 proto 违反该不变量时获得
+  OP_RETURN 处理（vararg 恢复/close 边界），文档化超集（官方忽略这两条
+  opcode 的 C/k）。
 - **边界政策**：pc 越出 `[0, len(Code))`、寄存器 A 出帧窗口 `[0, fsize)`、
   B=0 且 ra 高于 top（负结果数）→ `*vm.ErrIllegalInstruction{Pc, Reason}`
   （Go 级错误，不越界、不 panic——官方 release 构建无运行期检查，仅
@@ -348,6 +382,15 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   → panic（ADR-0008 case (a)，Pcall 边界转 "internal error: ..."）。
   非 RETURN opcode 经 `runtime.ErrUnimplemented` 点名报告（VM-002/003
   以执行替换），不伪装成功。
-- **核验记录**：internal/vm/vm_test.go 30 测试节点（帧布局 5 / RETURN 8 /
-  边界 5 / 消息格式 1 / 入口不变量 3 / native 观测 1）全过；覆盖率
-  internal/vm 96.4%、internal/runtime 98.6%、全局 95.6%（2026-12-13 实测）。
+- **核验记录**：VM-001 internal/vm/vm_test.go 30 测试节点（帧布局 5 /
+  RETURN 8 / 边界 5 / 消息格式 1 / 入口不变量 3 / native 观测 1）全过；
+  覆盖率 internal/vm 96.4%、internal/runtime 98.6%、全局 95.6%
+  （2026-12-13 实测）。VM-002（2026-12-14）：internal/vm 包 395 RUN
+  节点全过（exec_{arith,compare,table,table_set,concat,varinfo}_test.go
+  189 子测试 + exec_test.go harness 10 + vm_test.go RETURN 家族含新增
+  RETURN0/1 8 例及其余既有用例）；差分 TestVMExecDifferential（tests/
+  differential/vm_exec_diff_test.go）value_diff 语料 150 值表达式经
+  PrecallLua+Execute 执行与官方 print 输出逐行比对全 PASS（tonumber 48
+  行/'!' 错误行 15 跳过并文档化）；覆盖率 internal/vm 91.0%、全局 94.7%
+  （实测，≥90%/≥85% 目标达标——VM-002 新增实现使分母增大，仍高于目标线，
+  同 CMP-003→004 先例）；go test -race ./internal/vm/ 绿。

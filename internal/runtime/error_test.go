@@ -146,6 +146,22 @@ func TestRaiseRunErrorBaseFrameBare(t *testing.T) {
 	}
 }
 
+// TestRaiseRunErrorWrapper pins the exported channel the VM uses for its
+// Lua-level errors (VM-002): RaiseRunError must behave exactly like the
+// internal raiseRunError — same decoration rule, same *Error result.
+func TestRaiseRunErrorWrapper(t *testing.T) {
+	L := NewState()
+	pushLuaFrame(L, "=chunk.lua", 3, 0)
+	err := L.Pcall(func() error { return L.RaiseRunError("boom") })
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %v, want *Error", err)
+	}
+	if got := e.Error(); got != "chunk.lua:3: boom" {
+		t.Errorf("message = %q, want %q", got, "chunk.lua:3: boom")
+	}
+}
+
 // --- checkCStack thresholds (lstate.c:170-175) ------------------------------------------
 
 func TestCheckCStackThresholds(t *testing.T) {

@@ -106,6 +106,67 @@ func TestCondJumpOps(t *testing.T) {
 	}
 }
 
+// TestAModeMMFlags pins the official luaP_opmodes 'A' (testAMode) and 'MM'
+// (testMMMode) flags for all 83 entries. Golden discipline: the expected
+// sets were transcribed by hand from the official table (lopcodes.c:18-103,
+// field order "MM OT IT T A mode") — the A=0 entries are exactly the
+// opcodes that do not write a Lua value into R[A] (SET* write through the
+// indexed object; comparisons/RETURN/JMP read or ignore A; the MMBIN
+// family, CLOSE/TBC, SETUPVAL, TFORPREP/TFORCALL, SETLIST and EXTRAARG
+// belong to it). MM=1 only for the metamethod fallback family.
+func TestAModeMMFlags(t *testing.T) {
+	noA := []OpCode{
+		OpSetupval,
+		OpSettabup, OpSettable, OpSeti, OpSetfield,
+		OpMmBin, OpMmBinI, OpMmBinK,
+		OpClose, OpTbc, OpJmp,
+		OpEq, OpLt, OpLe, OpEqk, OpEqi,
+		OpLti, OpLei, OpGti, OpGei, OpTest,
+		OpReturn, OpReturn0, OpReturn1,
+		OpTforprep, OpTforcall, OpSetlist, OpExtraarg,
+	}
+	mm := []OpCode{OpMmBin, OpMmBinI, OpMmBinK}
+	inSet := func(set []OpCode, op OpCode) bool {
+		for _, s := range set {
+			if op == s {
+				return true
+			}
+		}
+		return false
+	}
+	if len(noA) != 28 || len(mm) != 3 {
+		t.Fatalf("hand-transcribed sets look wrong: len(noA)=%d len(mm)=%d", len(noA), len(mm))
+	}
+	for op := OpCode(0); int(op) < NumOpcodes; op++ {
+		if got := op.ModifiesA(); got != !inSet(noA, op) {
+			t.Errorf("%s: ModifiesA = %v, want %v", op.Name(), got, !inSet(noA, op))
+		}
+		if got := op.IsMMFallback(); got != inSet(mm, op) {
+			t.Errorf("%s: IsMMFallback = %v, want %v", op.Name(), got, inSet(mm, op))
+		}
+	}
+	// Out-of-range opcodes: lenient false (findsetreg scans malformed
+	// protos' unreachable words; the official UB there is not mirrored).
+	if OpCode(NumOpcodes).ModifiesA() || OpCode(255).ModifiesA() ||
+		OpCode(NumOpcodes).IsMMFallback() || OpCode(255).IsMMFallback() {
+		t.Error("out-of-range opcode must not report A/MM flags")
+	}
+	// Semantic spot checks (why the flags read as they do):
+	//   SETLIST A=0 — writes table[R[A]][C+i], never R[A] itself (lvm.c:1846)
+	//   VARARGPREP A=1 — official table marks it (lopcodes.c:101), even
+	//     though the register shift happens through the CallInfo geometry
+	//   RETURN1 A=0 — reads R[A] as the result, writes nothing (lvm.c:1758)
+	//   TESTSET A=1 — writes R[A] on the taken path (lvm.c:1676)
+	for _, tc := range []struct {
+		op        OpCode
+		modifiesA bool
+	}{{OpSetlist, false}, {OpVarargprep, true}, {OpReturn1, false}, {OpTestset, true}} {
+		if tc.op.ModifiesA() != tc.modifiesA {
+			t.Errorf("%s: ModifiesA = %v, want %v", tc.op.Name(), tc.op.ModifiesA(), tc.modifiesA)
+		}
+	}
+}
+
 func TestInvalidOpCodePanics(t *testing.T) {
 	for _, bad := range []OpCode{OpCode(NumOpcodes), 100, 255} {
 		func() {

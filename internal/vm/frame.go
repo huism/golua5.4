@@ -90,13 +90,13 @@ func PrecallLua(L *runtime.State, funcIdx, nresults int) (*runtime.CallInfo, err
 	return ci, nil
 }
 
-// frameProto resolves the executable prototype of the function value at
-// stack index funcIdx (official ci_func(ci)->p, lstate.h). Panics on
-// contract violations (ADR-0008 case (a)): the slot must hold a Lua closure
-// whose Proto is a *bytecode.Proto — the runtime keeps the ProtoInfo
-// interface (function.go) for dependency direction and error decoration;
-// execution needs the full prototype.
-func frameProto(L *runtime.State, funcIdx int) *bytecode.Proto {
+// frameClosure resolves the function value and its executable prototype at
+// stack index funcIdx (official ci_func(ci), lstate.h). Panics on contract
+// violations (ADR-0008 case (a)): the slot must hold a Lua closure whose
+// Proto is a *bytecode.Proto — the runtime keeps the ProtoInfo interface
+// (function.go) for dependency direction and error decoration; execution
+// needs the full prototype plus the closure's upvalue set (execCtx.ups).
+func frameClosure(L *runtime.State, funcIdx int) (*runtime.Function, *bytecode.Proto) {
 	v := L.Get(funcIdx)
 	f, ok := runtime.AsFunction(v)
 	if !ok || f.Closure == nil {
@@ -106,5 +106,13 @@ func frameProto(L *runtime.State, funcIdx int) *bytecode.Proto {
 	if !ok {
 		panic("vm: closure proto is not *bytecode.Proto: " + fmt.Sprintf("%T", f.Closure.Proto))
 	}
+	return f, proto
+}
+
+// frameProto resolves the executable prototype of the function value at
+// stack index funcIdx (frameClosure's proto half; PrecallLua needs only the
+// prototype).
+func frameProto(L *runtime.State, funcIdx int) *bytecode.Proto {
+	_, proto := frameClosure(L, funcIdx)
 	return proto
 }

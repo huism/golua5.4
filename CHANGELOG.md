@@ -227,6 +227,72 @@ Project versioning is independent from the Lua language version targeted
   96.4%, internal/runtime 98.6%, global 95.6% (targets ≥90% / ≥85% met);
   full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
   (commit c66736e).
+- Phase 4: Arithmetic/comparison/jump/table opcode execution
+  (`internal/vm`, VM-002) — the opcode-execution layer of the official
+  VM, re-derived from the fixed official sources (lvm.c per-case bodies,
+  ltm.c metamethod dispatch, ldebug.c varinfo, ldo.c poscall/precall) —
+  nothing ported. `exec.go` carries the dispatch (load/table/arith/
+  compare/concat/return families; every unimplemented opcode still
+  reports `runtime.ErrUnimplemented` by name), the boundary helpers, the
+  25 metamethod event constants and `maxTagLoop = 2000` (the official
+  MAXTAGLOOP, lvm.c:49). Arithmetic (`exec_arith.go`) mirrors the lvm.c
+  arithmetic cases on the value primitives already differential-verified
+  in Phase 3: a fast-path success skips the paired MMBIN word
+  (x.next = pc+2, lvm.c:1518-1546) while a failure falls through to the
+  MMBIN lookup; MOD/IDIV raise the zero-divisor error directly (the
+  official savestate, lvm.c:1481/1490); bitwise ops without an integer
+  representation fall into MMBIN and re-derive the luaG_tointerror text
+  (ltm.c:152-158). Comparison (`exec_compare.go`) implements the k-bit
+  polarity via the official doCondJump/doNextJump (lvm.c:1096-1107) and
+  both order paths (lvm.c:1021-1056: int∧int→opint, number∧number→opnum,
+  else→TM). Tables (`exec_table.go`) mirror luaV_finishget/finishset
+  (lvm.c:289-375) with the chain walk and the official error texts,
+  NEWTABLE consumes (but ignores — the Go table grows on demand) the size
+  hints while still validating EXTRAARG, and `#` goes through the
+  luaV_objlen path (lvm.c:698-724). Concatenation (`exec_concat.go`)
+  mirrors luaV_concat (lvm.c:651-692: single-part shortcut, in-place
+  numeric tostring conversion, right-to-left part collection); the
+  official "string length overflow" guard is unreachable in Go (KI-021).
+  Metamethods (`tmmeta.go`): getTMByObj is tables-only — the string
+  default metatable is a Phase 8 stdlib boundary (KI-020; the official
+  lstrlib.c:257-299 coercions like `"1"+1 == 2` and the
+  "attempt to <op> a '<t1>' with a '<t2>'" family are probe-documented)
+  — non-function metamethods raise the call error with the event name of
+  the instruction that reached them, and a cyclic `__call` chain is
+  capped at MAXTAGLOOP where the official `goto retry` (ldo.c:615-641)
+  runs unbounded until it hangs (probe: timeout SIGTERM, exit 143,
+  KI-019). Error naming (`objname.go`) re-derives the official varinfo
+  machinery (ldebug.c:735-745: getupvalname → instack → getobjname, with
+  findsetreg/filterpc, basicgetobjname, kname, rname, isEnv); the Go side
+  locates registers by value instead of the official slot address — a
+  documented divergence (KI-022: shadowing on shared values, NaN never
+  matches). The differential caught a real gap: OP_RETURN0/OP_RETURN1
+  (re-added in 5.4, lopcodes.h:289-291 — the initial "removed in 5.3"
+  assumption was wrong): the compiler emits B = nret+1 for single-value
+  returns (luaK_ret, lcode.c:208-216) and luaK_finish promotes
+  RETURN0/1 only for vararg/needclose frames (lcode.c:1847-1866), so the
+  compiled invariants are C=0/k=0/non-vararg; the official inlined fast
+  paths (lvm.c:1746-1791) are branch-for-branch equivalent to
+  moveResults/Poscall, and both opcodes now route through execReturn.
+  Golden discipline: every expectation derived by hand from the official
+  sources FIRST (per-case lvm.c/ltm.c/ldo.c/lcode.c/ldebug.c citations)
+  and probe-verified; two implementation defects were caught by tests and
+  adjudicated against the official sources (NOT used the wrong negation —
+  lvm.c:1574-1582 uses `if (l_isfalse(rb))` — and tmExec reported the
+  metamethod lookup event instead of the reached one), four
+  test-fixture defects were fixed per the suite convention, and one
+  first probe was wrong (`t.__add = t` sets a plain field, not a
+  metamethod — corrected to setmetatable semantics) — the implementation
+  was never bent to fit a test. Verification: internal/vm 395 test nodes
+  pass (189 new subtests across six files + the RETURN0/RETURN1 blocks +
+  the VM-001 suite); coverage internal/vm 91.0%, global 94.7% (≥90% /
+  ≥85% targets met — the new implementation enlarged the denominator,
+  still above the target line); differential TestVMExecDifferential runs
+  the 150 value_diff expressions through compile + PrecallLua + Execute
+  and compares against official `print(expr)` output line by line (48
+  tonumber + 15 '!' lines skipped with documented boundaries); full
+  suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
+  (commit （本提交）).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

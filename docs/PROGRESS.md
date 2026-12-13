@@ -5,95 +5,114 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 4 进行中 — CMP-001（bytecode 核心）、CMP-002（反汇编器 +
-               opcode 清单文档）、CMP-003（Compiler 核心）、CMP-004（表达式
-               codegen）、CMP-005（语句 codegen）、CMP-006（函数/closure
-               codegen + upvalue 解析）、VM-001（寄存器 VM 骨架）DONE；
-               下一个 VM-002（算术/比较/跳转/表基础 opcode 执行）
-Current Task: VM-002..006（internal/vm opcode 执行 + runtime 接线：算术/比较/
-               跳转/表家族、调用机制 CALL/TAILCALL/RETURN0/1/CLOSURE/VARARG/
-               GETUPVAL/SETUPVAL/CLOSE + runtime.Precall Lua 分支、错误展开
-               与装饰、端到端编译+执行真实程序）；语句/函数执行差分
-               （嵌套函数/vararg 程序 stdout/exit code vs 官方）在 VM-005
-               端到端接线后补做（CMP-005/CMP-006 验收注记）
-Last Completed Task: VM-001（internal/vm 新包 vm.go/frame.go/errors.go/
-               vm_test.go，另改 internal/runtime/{state,call,state_test}.go）：
-               寄存器 VM 骨架——PrecallLua 镜像官方 luaD_precall LUA_VLCL
-               分支（ldo.c:623-636）逐句：narg 计数→CheckStack(fsize)
-               （checkstackp ldo.h:41，top 基保守超集，文档化近似）→
-               prepCallInfo 帧（Func/Top=func+1+fsize/Nresults/Status 0=
-               isLua）→PushFrame→SavedPc=0（savedpc=p->code）→nil 补齐缺失
-               固定参数；vararg 栈布局核实记录（frame.go 注释）：precall
-               不动额外参数（滞留固定参数之上，NextraArgs=0），VARARGPREP→
-               luaT_adjustvarargs（ltm.c:238-255，lvm.c:1890）拷贝
-               func+参数至新 func 槽+新 R[0..nfix-1]、ci.Func/ci.Top 平移
-               actual+1（"virtual func"）、OP_VARARG 经 luaT_getvarargs
-               （ltm.c:258）从 [func-nextra, func) 读取——执行属 VM-003；
-               Execute 镜像 luaV_execute 骨架（lvm.c:1159-1183）：
-               base=ci.Func+1 寄存器窗 [base, ci.Top)（ADR-0001 栈连续区块
-               +帧隔离）、Go switch 分派、SavedPc 逐指令推进（与官方
-               savepc/Protect selective 保存观测等价——装饰经
-               getcurrentline=pcRel(savedpc)，ldebug.c:101+ldebug.h:14）；
-               OP_RETURN 帧恢复（lvm.c:1724-1744）：ra/n（B=0→top-ra）/
-               k=1 Phase 5 显式边界/C≠0→ci.Func-=nextraargs+C vararg 恢复/
-               SetTopUnfilled raw top 置位（lvm.c:1741——结果位于 top 之上，
-               SetTop nil-fill 会灭结果）/Poscall；边界政策：pc 范围+寄存器
-               窗+负结果数→*ErrIllegalInstruction（Go 级，不越界不 panic——
-               官方 release 无检查，lua_assert only），非 RETURN opcode
-               ErrUnimplemented 点名报告；runtime 支撑 API 三项（官方跨文件
-               可见性出处）：CheckStack/Poscall 导出 + SetTopUnfilled 新增
-               + TestSetTopUnfilledRaw；overview.md §2 依赖调整 internal/vm
-               →bytecode（执行需完整 Proto；bytecode 仅依赖 token 无环）；
-               覆盖率 internal/vm 96.4%、internal/runtime 98.6%、全局 95.6%
-               （实测达标）；红灯先行：首轮全败于未实现符号（测试先行基线），
-               2 处测试夹具缺陷（NewABC C/k 实参序、边界回卷断言基线）经
-               测试捕获并按官方语义修正——实现未迁就测试；
-               此前 CMP-006（c3b3f00）、CMP-005（a9e90f4）、CMP-004
-               （2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
-               CMP-001（1a96c2f）
-Last Commit: c66736efeat(vm): register VM skeleton — frame preparation,
-               dispatch loop, OP_RETURN restoration, boundary checks (VM-001)
-Working Tree Status: clean（VM-001 已提交c66736e）
-Files Changed: internal/vm/{vm,frame,errors,vm_test}.go（新包）、
-               internal/runtime/{state,call,state_test}.go、
-               docs/{TASKS,PROGRESS,ROADMAP}.md、
-               docs/architecture/overview.md、
+Current Phase: Phase 4 进行中 — CMP-001..006（compiler 全套）、VM-001（VM
+               骨架）、VM-002（算术/比较/跳转/表基础 opcode 执行）DONE；
+               下一个 VM-003（调用 opcode 执行 + runtime 接线）
+Current Task: VM-003..006（internal/vm 调用 opcode CALL/TAILCALL/FORPREP/
+               FORLOOP/TFORPREP/TFORCALL/TFORLOOP/SETLIST/CLOSURE/VARARG/
+               VARARGPREP/GETUPVAL/SETUPVAL/CLOSE + runtime.Precall Lua 分支
+               接线、错误展开与装饰、端到端编译+执行真实程序）；语句/函数
+               执行差分（嵌套函数/vararg 程序 stdout/exit code vs 官方）在
+               VM-005 端到端接线后补做（CMP-005/CMP-006 验收注记）
+Last Completed Task: VM-002（算术/比较/跳转/表基础 opcode 执行，internal/vm
+               8 个新实现文件 exec.go/exec_load.go/exec_arith.go/
+               exec_compare.go/exec_table.go/exec_concat.go/tmmeta.go/
+               objname.go + 7 个新测试文件 + tests/differential/
+               vm_exec_diff_test.go，另改 internal/bytecode/{opcodes,
+               opcodes_test}.go、internal/runtime/{error,error_test,
+               function,function_test}.go、internal/table/{table,
+               table_test}.go、internal/vm/{frame,vm,vm_test}.go）：dispatch
+               路由 load/table/算术/比较/concat/return 家族（未实现 opcode
+               仍 ErrUnimplemented 点名）；算术快路径成功跳过配对 MMBIN 字
+               （x.next=pc+2，lvm.c:1518-1546），失败落入 MMBIN*，MOD/IDIV
+               零除数直接报错（savestate lvm.c:1481/1490），位运算无整数
+               表示落入 MMBIN* 重新推导 tointerror（ltm.c:152-158）；比较
+               k 位极性 doCondJump/doNextJump（lvm.c:1096-1107）+ op_order
+               双路径（lvm.c:1021-1056）；表 finishget/finishset 链
+               （lvm.c:289-375 逐句）+ objlen（lvm.c:698-724）+ NEWTABLE
+               尺寸提示忽略但 EXTRAARG 仍消费校验；CONCAT 镜像 luaV_concat
+               （lvm.c:651-692，溢出守卫 Go 不可达 KI-021）；tmmeta
+               getTMByObj tables-only（字符串元表 Phase 8 边界 KI-020：
+               官方 "1"+1==2 强制转换与 "attempt to <op> a..." 消息族探针
+               核实）+ 非函数元方法 callerror 报到达事件名 + __call 链
+               maxTagLoop=2000 封顶（官方 goto retry 无封顶挂起——探针
+               exit 143，KI-019）；objname varinfo 三级定位（ldebug.c:735-
+               745，Go 侧 instack 值定位 KI-022）。RETURN0/RETURN1 经差分
+               发现并随本任务完成：编译器单值返回发射 B=nret+1（luaK_ret
+               lcode.c:208-216），官方内联快路径（lvm.c:1746-1791）与
+               moveResults/Poscall 逐分支等价，路由至 execReturn；
+               luaK_finish 提升保证（lcode.c:1854-1859：vararg/needclose
+               提升为 RETURN——C=0/k=0/非 vararg 不变量）。测试：6 新测试
+               文件 189 t.Run 子测试 + exec_test.go harness 10 + vm_test.go
+               RETURN0/RETURN1 8 例——internal/vm 包 395 RUN 节点全过；
+               差分 TestVMExecDifferential value_diff 语料 150 值表达式各
+               编译为 `local f = function() return (expr) end`，嵌套 proto
+               P[0]（0 参数/0 upvalue/非 vararg 断言）经 PrecallLua+Execute
+               直接执行（主 chunk 不执行——VARARGPREP 属 VM-003；无 CALL
+               参与），value.ToString 与官方 print(expr) 输出逐行比对全
+               PASS（tonumber 48 行/'!' 错误行 15 跳过，共 63 跳过文档化
+               于测试文件头）。golden 纪律：全部期望值先由官方源码人工推导
+               （lvm.c 逐 case/ltm.c/ldo.c/lcode.c/ldebug.c/lopcodes.h 逐行
+               引注）再探针复核；2 处实现缺陷经测试捕获按官方裁定修复
+               （NOT 取 l_isfalse 取反而非 IsTrue——lvm.c:1574-1582；tmExec
+               边界事件名报查找事件非到达事件——双事件分离修复），4 处测试
+               夹具缺陷修正，1 处首轮探针错误（t.__add=t 为普通字段非元
+               方法）纠正为 setmetatable 语义后复核——实现未迁就测试；
+               覆盖率 internal/vm 91.0%、全局 94.7%（实测达标——分母随
+               VM-002 新增实现增大，仍高于目标线，同 CMP-003→004 先例）；
+               KI-019..022 登记；此前 VM-001（c66736e）、CMP-006（c3b3f00）、
+               CMP-005（a9e90f4）、CMP-004（2f88ea1）、CMP-003（570f86d）、
+               CMP-002（8b79faa）、CMP-001（1a96c2f）
+Last Commit: （本提交）feat(vm): arithmetic, comparison, jump and table
+               opcode execution (VM-002)
+Working Tree Status: clean（VM-002 已提交（本提交））
+Files Changed: internal/vm/{exec,exec_load,exec_arith,exec_compare,
+               exec_table,exec_concat,tmmeta,objname}.go（新）、
+               internal/vm/{exec_test,exec_arith_test,exec_compare_test,
+               exec_table_test,exec_table_set_test,exec_concat_test,
+               exec_varinfo_test}.go（新）、
+               tests/differential/vm_exec_diff_test.go（新）、
+               internal/vm/{frame,vm,vm_test}.go、
+               internal/runtime/{error,error_test,function,function_test}.go、
+               internal/bytecode/{opcodes,opcodes_test}.go、
+               internal/table/{table,table_test}.go（修改）、
+               docs/{TASKS,PROGRESS,ROADMAP,KNOWN_ISSUES}.md、
                docs/specifications/opcodes.md、CHANGELOG.md
 Tests Executed: go build ./...；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
                go vet ./...；gofmt -l .（clean）；go test -count=1 ./...（全绿，
-               13 包，2026-12-13）；go test -race ./...（全绿）；
-               go test -coverprofile：internal/vm 96.4%、internal/runtime
-               98.6%、全局 95.6%（实测，达标）；vm_test.go 30 测试节点
-               （6 顶层 + 24 子测试）全过；runtime TestSetTopUnfilledRaw
-               新节点过
-Actual Test Results: 全部通过（2026-12-13 实测）：go test -count=1 ./... 全绿
-               （13 包）；internal/vm 30 节点全过——帧布局 5（nil 补齐/
-               帧链隔离/vararg 契约/栈溢出/契约 panic 三连）、RETURN 8
-               （无结果/单结果/全量/nresults=0 丢弃/短结果 nil 补齐/k=1
-               边界/vararg C=2 全几何/未实现 opcode 点名）、边界 5（空码
-               pc=0/SavedPc 越界/A 窗违例/负结果数/无 panic 逃逸 + Pcall
-               完整回卷断言）、消息格式 1、入口不变量 3、native 观测 1
-               （ccall 组合 PrecallLua+Execute+poscall 在 native 帧内驱动，
-               结果 42 落位、帧链/ nCcalls 恢复）；golden 纪律：全部期望值
-               先由官方源码人工推导（luaD_precall 全文/prepCallInfo/
-               luaV_execute 骨架/OP_RETURN/adjustvarargs+getvarargs/
-               getcurrentline+pcRel）再实测复核；实现未迁就测试（首轮全败
-               于未实现符号为测试先行基线；两处测试夹具缺陷 NewABC 实参序/
-               回卷断言基线经测试捕获并按官方语义修正）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..018、TD-001..002；本次无新增
-               ——CheckStack top 基保守近似（预算附近或比官方早扩至多
-               narg+1 槽）与 SavedPc 逐指令推进（装饰观测等价）均为代码
-               注释中文档化近似，无可观测差异）
+               13 包，2026-12-14）；go test -race ./internal/vm/（全绿）；
+               go test -coverprofile：internal/vm 91.0%、全局 94.7%
+               （实测，达标——分母随 VM-002 新增实现增大仍高于目标线）；
+               internal/vm 395 RUN 节点全过；差分 TestVMExecDifferential
+               150/150 PASS（63 跳过文档化）
+Actual Test Results: 全部通过（2026-12-14 实测）：go test -count=1 ./... 全绿
+               （13 包）；internal/vm 395 RUN 节点全过——算术 38/比较 27/
+               表 get 44/表 set 40/concat 16/varinfo 24（6 新文件 189 子测试）
+               + exec_test.go harness 10 + RETURN0 4 + RETURN1 4（wanted
+               0/1/2/3/MultRet 分支各）+ VM-001 既有全部；差分 150 表达式经
+               真实 VM（PrecallLua+Execute）执行与官方 print 输出逐行比对
+               全一致；golden 纪律：全部期望值先由官方源码人工推导（lvm.c
+               逐 case/ltm.c/ldo.c/lcode.c/ldebug.c/lopcodes.h 逐行引注）再
+               探针复核；实现未迁就测试（2 处实现缺陷经测试捕获按官方裁定
+               修复——NOT l_isfalse 取反、tmExec 到达事件名；4 处夹具缺陷
+               修正；1 处首轮探针错误纠正为 setmetatable 语义）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..022、TD-001..002；本次新增
+               KI-019..022——__call 链 maxTagLoop=2000 封顶（官方 goto retry
+               无封顶挂起，探针 exit 143）、字符串元表 Phase 8 边界（KI-020，
+               "1"+1==2 强制与 "attempt to <op> a..." 消息族）、concat
+               "string length overflow" 守卫不可达（KI-021）、varinfo instack
+               值定位 vs 官方栈槽地址比较（KI-022））
 Blocking Issues: 无
-Next Action: VM-002 算术/比较/跳转/表基础 opcode 执行（internal/vm）：
-               MOVE/LOAD*/算术位运算全家族/UNM/BNOT/NOT/LEN/CONCAT/
-               EQ*/LT*/LE*/GTI/GEI/TEST/TESTSET/JMP/GETTABUP/GETTABLE/
-               GETI/GETFIELD/SETTABUP/SETTABLE/SETI/SETFIELD/NEWTABLE/
-               SELF——值运算经 internal/value 原语（VAL 层已差分核验）；
-               类型错误消息对齐官方（luaG_opinterror/ordererror/concat
-               家族）；MMBIN* 执行显式报错并登记（元方法 Phase 5）。
-               验收：逐 opcode 执行测试 + 错误消息 golden；差分：算术语料
-               复用 value_diff 表达式经 VM 执行。随后 VM-003..006。
+Next Action: VM-003 调用 opcode 执行 + runtime 接线（internal/vm）：
+               CALL/TAILCALL/FORPREP/FORLOOP/TFORPREP/TFORCALL/TFORLOOP/
+               SETLIST/CLOSURE/VARARG/VARARGPREP/GETUPVAL/SETUPVAL/CLOSE +
+               funcnamefromcode + runtime.Precall Lua 分支接线（移除
+               ErrUnimplemented 边界，回归测试改写）；nCcalls 预算仅计 C
+               调用（luaE_incCstack 语义）；Lua 递归深度受栈预算约束
+               （"stack overflow"）；KI-015 复核（OP_TCALL 尾调用不增帧
+               深度、2M 层不溢出）。验收：调用机制测试（多返回/尾调用/
+               vararg/upvalue/closure）；差分：递归/尾调用/closure 程序 vs
+               官方。随后 VM-004..006。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -108,6 +127,48 @@ Next Action: VM-002 算术/比较/跳转/表基础 opcode 执行（internal/vm�
 
 ## 最近完成
 
+- Phase 4 算术/比较/跳转/表基础 opcode 执行（VM-002，（本提交））：
+  internal/vm 8 个新实现文件——exec.go（execCtx + dispatch + 边界助手
+  regIdx/getReg/getK/stringKey/getKNumber/getKInteger/rkValue/
+  upvalueValue + illegal/illegalAt + 25 tm 事件常量 + maxTagLoop=2000
+  （lvm.c:49 官方 MAXTAGLOOP 核实一致）+ execReturn 家族）、
+  exec_load.go（MOVE/LOADI/LOADF/LOADK/LOADKX/LOADFALSE/LFALSESKIP/
+  LOADTRUE/LOADNIL）、exec_arith.go（算术位运算全家族 + MMBIN/MMBINI/
+  MMBINK + UNM/BNOT/NOT/LEN——值运算经 internal/value 原语；快路径成功
+  跳过配对 MMBIN 字（x.next=pc+2，lvm.c:1518-1546），失败按官方语义落入
+  MMBIN*；MOD/IDIV 零除数直接报错（savestate lvm.c:1481/1490），位运算无
+  整数表示落入 MMBIN* 重新推导 tointerror（ltm.c:152-158））、
+  exec_compare.go（JMP/EQ/EQK/EQI/LT/LE/LTI/LEI/GTI/GEI/TEST/TESTSET +
+  doCondJump/doNextJump k 位极性（lvm.c:1096-1107）+ op_order/op_orderI
+  双路径（lvm.c:1021-1056））、exec_table.go（GETTABUP/GETTABLE/GETI/
+  GETFIELD/SETTABUP/SETTABLE/SETI/SETFIELD/NEWTABLE/SELF +
+  luaV_finishget/finishset 链机制（lvm.c:289-375 逐句）+ luaV_objlen
+  （lvm.c:698-724）+ NEWTABLE 尺寸提示忽略但 EXTRAARG 仍消费校验）、
+  exec_concat.go（CONCAT + luaV_concat（lvm.c:651-692 逐句：total==1
+  短路、tostring 数字原地转换、parts 右到左收集再 join））、tmmeta.go
+  （getTMByObj tables-only——字符串元表 Phase 8 边界 KI-020 + 链跟随 +
+  非函数错误路径 callerror 报到达事件名 + __call 链 maxTagLoop 封顶
+  （官方 goto retry 无封顶——探针核实挂起 exit 143，KI-019））、
+  objname.go（varinfo 三级定位 ldebug.c:735-745：getupvalname→instack→
+  getobjname + findsetreg/basicgetobjname/rname/isEnv/kname +
+  formatvarinfo；Go 侧 instack 值定位分歧登记 KI-022）、frame.go
+  frameClosure（PrecallLua/Execute 共用帧解析）。测试：6 新测试文件
+  189 t.Run 子测试（arith 38/compare 27/table-get 44/table-set 40/
+  concat 16/varinfo 24）+ exec_test.go harness 10 + vm_test.go
+  RETURN0/RETURN1 8 例——internal/vm 包 395 RUN 节点全过；差分
+  TestVMExecDifferential（tests/differential/vm_exec_diff_test.go）
+  value_diff 语料 150 值表达式各编译为嵌套函数取 P[0] 经
+  PrecallLua+Execute 直接执行，与官方 print(expr) 输出逐行比对全 PASS
+  （tonumber 48 行/'!' 错误行 15 跳过，共 63 跳过文档化于测试文件头）
+  ——RETURN0/RETURN1 经差分发现并随本任务完成（luaK_ret lcode.c:208-216
+  B=nret+1；官方内联快路径 lvm.c:1746-1791 ≡ moveResults/Poscall 逐分支
+  等价；luaK_finish 提升保证 lcode.c:1854-1859；opcodes.md §3 行执行列
+  VM-003→VM-002、VM-003 清单调整）。golden 纪律：期望值先由官方源码
+  人工推导再探针复核；2 处实现缺陷经测试捕获按官方裁定修复（NOT 取
+  l_isfalse 取反 lvm.c:1574-1582、tmExec 边界事件名双事件分离），4 处
+  夹具缺陷修正，1 处首轮探针错误（t.__add=t 为普通字段非元方法）纠正为
+  setmetatable 语义。覆盖率 internal/vm 91.0%、全局 94.7%（实测达标——
+  分母随新增实现增大仍高于目标线）；KI-019..022 登记。
 - Phase 4 寄存器 VM 骨架（VM-001，c66736e）：
   internal/vm 新包——PrecallLua 镜像官方 luaD_precall LUA_VLCL 分支
   （ldo.c:623-636）逐句：narg 计数→CheckStack(fsize)（checkstackp
@@ -318,6 +379,54 @@ Next Action: VM-002 算术/比较/跳转/表基础 opcode 执行（internal/vm�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 4（VM-002，2026-12-14）：
+
+- `go build ./...`、`go vet ./...`：通过；`gofmt -l .`：无输出；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac`：通过。
+- `go test -count=1 ./...`：全部 ok（13 包，含新增
+  tests/differential/vm_exec_diff_test.go）。`go test -race
+  ./internal/vm/`：全绿。
+- 覆盖率：internal/vm **91.0%**、全局 **94.7%**（go test -coverprofile
+  实测；Compiler/VM ≥90%、全局 ≥85% 目标达标——VM-002 新增实现使
+  分母增大（VM-001 时 internal/vm 96.4%），仍高于目标线，同
+  CMP-003→004 先例）。
+- internal/vm **395 RUN 节点**全过（2026-12-14 实测）：
+  exec_arith_test.go 38 / exec_compare_test.go 27 / exec_table_test.go 44
+  / exec_table_set_test.go 40 / exec_concat_test.go 16 /
+  exec_varinfo_test.go 24（6 新文件 189 子测试）+ exec_test.go harness
+  10 + vm_test.go RETURN0 4 + RETURN1 4（wanted 0/1/2/3/MultRet 分支各）
+  + VM-001 既有全部。
+- TestVMExecDifferential（tests/differential/vm_exec_diff_test.go）：
+  value_diff 语料 150 值表达式（tonumber 48 行/'!' 错误行 15 跳过——
+  共 63 跳过文档化于测试文件头）各编译为 `local f = function() return
+  (expr) end`，嵌套 proto P[0]（0 参数/0 upvalue/非 vararg 断言，违反
+  即大声失败）经 PrecallLua+Execute 直接执行，value.ToString 与官方
+  `print(expr)` 输出逐行比对全一致。主 chunk 不执行（VARARGPREP 属
+  VM-003；无 CALL 参与）。
+- golden 裁定记录：全部期望值先由官方源码人工推导（lvm.c 逐 case/
+  ltm.c/ldo.c/lcode.c/ldebug.c/lopcodes.h 逐行引注）再探针复核；
+  2 处实现缺陷经测试捕获按官方裁定修复——(1) NOT 取 IsTrue 而非
+  l_isfalse 取反（lvm.c:1574-1582 `if(l_isfalse(rb))setbt else setbf`）；
+  (2) tmExec 边界报查找事件名而非到达事件名——修复为双事件分离
+  （直接函数→自身事件、经 __call 到达→'__call'）；4 处测试夹具缺陷按
+  套件约定修正（GTI 浮点立即数期望值/SETTABUP k 位/GETFIELD pc 锚 ×2）；
+  1 处首轮探针错误（t.__add=t 为普通字段非元方法——元方法属 metatable）
+  纠正为 setmetatable 语义后复核。实现未迁就测试。
+- 官方源码/探针核实（2026-12-14）：OP_RETURN0/RETURN1 存在于 5.4.9
+  （lopcodes.h:289-291——5.3 移除、5.4 恢复；初始"5.4 无此 opcode"假设
+  经官方头文件纠正）；luaK_ret B=nret+1（lcode.c:208-216）；luaK_finish
+  提升（lcode.c:1847-1866：needclose||is_vararg → RETURN，k/C 填充）；
+  OP_RETURN0/1 内联快路径（lvm.c:1746-1791）；tryfuncTM/luaD_precall
+  `goto retry`（ldo.c:438-450/614-643——无封顶循环，循环 __call 探针
+  timeout SIGTERM exit 143）；callbinTM/trybinTM 位运算错误路径
+  （ltm.c:137-161：无元方法 → 双数值 tointerror 否则 opinterror
+  "perform bitwise/arithmetic operation on"）；MAXTAGLOOP=2000
+  （lvm.c:49）；字符串元表（lstrlib.c:255-299：探针 "1"+1==2、
+  ("s")+("t")→"attempt to add a 'string' with a 'string'"、操作数类型
+  顺序保留）；varinfo/instack 栈槽地址比较（ldebug.c:690-698）+
+  getupvalname 指针匹配（706-717）+ formatvarinfo（720-726）；
+  luaV_concat 溢出守卫（lvm.c:671-675，64 位 MAX_SIZE=2^63-1 不可达）。
 
 Phase 4（表达式 codegen，CMP-004，2026-12-13）：
 

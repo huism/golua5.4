@@ -322,6 +322,44 @@ var condJumpOps = [NumOpcodes]bool{
 	int(OpGei): true, int(OpTest): true, int(OpTestset): true,
 }
 
+// noAModeOps marks the opcodes whose official luaP_opmodes 'A' flag
+// (testAMode, lopcodes.h:383-399) is CLEAR: the opcode does not write a
+// Lua value into its A register — it writes through the operand (SETTABUP/
+// SETTABLE/SETI/SETFIELD write into the indexed object), reads A without
+// writing it (RETURN/RETURN1, comparisons), or ignores A entirely (JMP,
+// CLOSE/TBC, MMBIN family, SETUPVAL, TFORPREP/TFORCALL, SETLIST,
+// EXTRAARG). findsetreg (ldebug.c:436-479) consults testAMode in the
+// default case of its register-provenance scan (VM-002 error messages).
+// Transcribed entry by entry from the official table (lopcodes.c:18-103,
+// field order MM OT IT T A mode); the golden test pins all 83 entries.
+var noAModeOps = [NumOpcodes]bool{
+	int(OpSetupval): true,
+	int(OpSettabup): true, int(OpSettable): true,
+	int(OpSeti): true, int(OpSetfield): true,
+	int(OpMmBin): true, int(OpMmBinI): true, int(OpMmBinK): true,
+	int(OpClose): true, int(OpTbc): true,
+	int(OpJmp): true,
+	int(OpEq):  true, int(OpLt): true, int(OpLe): true,
+	int(OpEqk): true, int(OpEqi): true,
+	int(OpLti): true, int(OpLei): true, int(OpGti): true, int(OpGei): true,
+	int(OpTest):   true,
+	int(OpReturn): true, int(OpReturn0): true, int(OpReturn1): true,
+	int(OpTforprep): true, int(OpTforcall): true,
+	int(OpSetlist):  true,
+	int(OpExtraarg): true,
+}
+
+// mmModeOps marks the opcodes whose official luaP_opmodes 'MM' flag
+// (testMMMode, lopcodes.h:383-399) is SET: the metamethod fallback family
+// (MMBIN/MMBINI/MMBINK — the only three entries with MM=1 in the official
+// table, lopcodes.c:66-68). findsetreg skips the MM-flagged instruction at
+// 'lastpc' before scanning ("previous instruction was not actually
+// executed", ldebug.c:440-441: the paired arithmetic instruction's fast
+// path failed without writing its destination).
+var mmModeOps = [NumOpcodes]bool{
+	int(OpMmBin): true, int(OpMmBinI): true, int(OpMmBinK): true,
+}
+
 // Mode returns the opcode's instruction format. op must be a valid
 // opcode (< NumOpcodes); the VM range-checks decoded opcodes before
 // dispatch, so an out-of-range value here is an internal programming
@@ -349,4 +387,22 @@ func (op OpCode) String() string { return op.Name() }
 // are never cond-jump opcodes.
 func (op OpCode) IsCondJump() bool {
 	return int(op) < NumOpcodes && condJumpOps[op]
+}
+
+// ModifiesA reports the official luaP_opmodes 'A' flag (testAMode): the
+// opcode writes a Lua value into its A register (its destination). Out-of-
+// range opcodes never modify A — lenient, because findsetreg may scan
+// unreachable garbage words of a malformed proto (the official indexes
+// opmodes unchecked there, which is UB; golua54 reports instead — see the
+// ErrIllegalInstruction policy in internal/vm).
+func (op OpCode) ModifiesA() bool {
+	return int(op) < NumOpcodes && !noAModeOps[op]
+}
+
+// IsMMFallback reports the official luaP_opmodes 'MM' flag (testMMMode):
+// the opcode is a metamethod fallback of the preceding arithmetic
+// instruction (MMBIN/MMBINI/MMBINK, lvm.c:1518-1546). Out-of-range
+// opcodes are never MM fallbacks (same leniency as ModifiesA).
+func (op OpCode) IsMMFallback() bool {
+	return int(op) < NumOpcodes && mmModeOps[op]
 }

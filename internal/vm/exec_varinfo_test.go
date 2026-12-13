@@ -1,0 +1,400 @@
+package vm
+
+// VM-002 error-message end-to-end tests: the varinfo name-resolution
+// machinery (ldebug.c) and the non-function metamethod dispatch battery
+// (task row docs/TASKS.md VM-002).
+//
+// Goldens (official Lua 5.4.9, reference source read verbatim):
+//   - varinfo (ldebug.c:735-745): getupvalname first (upvalue cell
+//     match — pinned in exec_table_test.go's GETTABUP/SETTABUP cases),
+//     then instack (ldebug.c:691-698: upward scan of [base, ci->top),
+//     pointer identity), then getobjname (ldebug.c:600-618:
+//     basicgetobjname + the table-access switch). formatvarinfo
+//     (ldebug.c:720-726): " (kind 'name')", empty when kind == NULL.
+//   - getobjname's switch (ldebug.c:604-617): GETTABUP -> kname(C) +
+//     isEnv(isup=1) ("_ENV" upvalue -> "global"); GETTABLE -> rname(C) +
+//     isEnv(0); GETI -> ("field", "integer index") hardcoded; GETFIELD
+//     -> kname(C) + isEnv(0); SELF -> rkname + "method".
+//   - rname (ldebug.c:551-556): the key register's name survives ONLY
+//     when it is a constant — anything else (a local, an unnamed write)
+//     becomes "?" (probe: local k; t[k] -> "(field '?')").
+//   - isEnv (ldebug.c:578-593): the indexed table's name is checked
+//     against "_ENV" -> "global", else "field".
+//   - findsetreg (ldebug.c:436-478): scans [0, lastpc) with the MMMode
+//     lastpc-- exclusion (the paired arithmetic instruction never wrote
+//     its result) and the jmptarget filter (filterpc, ldebug.c:420-430:
+//     a write inside a conditional region — skipped over by a JMP —
+//     cannot be named). basicgetobjname (ldebug.c:494-527): local
+//     declaration first (luaF_getlocalname counts ACTIVE locvars), else
+//     the writer instruction: MOVE (b < a only), GETUPVAL, LOADK, LOADKX.
+//   - kname (ldebug.c:482-492): a string constant is named
+//     ("constant", content); anything else -> kind NULL (no suffix).
+//   - currentpc = the erroring instruction index (golua54's SavedPc);
+//     go-side instack uses object-pointer identity for reference kinds
+//     and value equality for immediates (documented divergences: an
+//     earlier equal slot may shadow the blamed one; NaN immediates never
+//     match — the official pointer scan does).
+//   - tointerror (ldebug.c): "number" + varinfo(p2) + " has no integer
+//     representation" — probe-verified: "number (local 't') has no
+//     integer representation" (the number value itself is NOT printed).
+//   - callerror event naming (funcnamefromcode, ldebug.c:620-680): the
+//     metamethod name comes from the CURRENT INSTRUCTION, not from the
+//     lookup that found the metamethod — probe-verified: LE falling back
+//     to __lt reports "(metamethod 'le')". The tmUnimpl boundary label
+//     instead names the metamethod that Phase 5 would execute (the
+//     compare tests pin "__lt" for the LE fallback).
+//
+// Probe-verified callerror goldens: __add=5 -> "(metamethod 'add')",
+// __len="s" -> "attempt to call a string value (metamethod 'len')",
+// __unm=5 -> 'unm', __eq=5 -> 'eq', __lt=5 -> 'lt', LE fallback -> 'le',
+// __name="widget" -> "attempt to call a widget value (metamethod 'add')".
+
+import (
+	"testing"
+
+	"golua54/internal/bytecode"
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
+
+func TestExecVarinfoE2E(t *testing.T) {
+	t.Run("local variable name", func(t *testing.T) {
+		tv, _ := newTable()
+		k := []value.Value{}
+		i0 := loadK(&k, 0, tv)           // pc0: R0 = table
+		i1 := loadK(&k, 1, value.Int(1)) // pc1: R1 = 1
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpBand, 0, 0, 1, 0),        // pc2: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsBand, 0), // pc3
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		p.LocVars = []bytecode.LocVar{{Name: "y", StartPc: 0, EndPc: 99}}
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform bitwise operation on a table value (local 'y')")
+	})
+
+	t.Run("constant name (and the MMMode exclusion)", func(t *testing.T) {
+		// PHASE-4 BOUNDARY: golua54 has no string metatable yet (the
+		// string library installs it — Phase 8); the official binary
+		// reports "attempt to add a 'string' with a 'string'" (probe-
+		// verified) via the string metatable's C arithmetic metamethods
+		// (lstrlib.c:277-294, trymt/arith — which also coerce numeric
+		// strings, "1"+1 == 2). golua54 falls through to opinterror
+		// instead. The varinfo machinery is identical. findsetreg
+		// excludes the paired ADD (MMMode lastpc--) and finds the LOADK
+		// writer at pc0 instead.
+		k := []value.Value{}
+		i0 := loadK(&k, 0, value.Str("s")) // pc0
+		i1 := loadK(&k, 1, value.Str("t")) // pc1
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpAdd, 0, 0, 1, 0),        // pc2: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), // pc3
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a string value (constant 's')")
+	})
+
+	t.Run("field name via GETFIELD", func(t *testing.T) {
+		tv, _ := newTable() // empty: "x" misses -> R0 = nil
+		k := []value.Value{value.Str("x")}
+		i1 := loadK(&k, 1, tv)           // pc0
+		i2 := loadK(&k, 2, value.Int(1)) // pc2
+		p := execProtoK(4, k, i1,
+			bytecode.NewABC(bytecode.OpGetfield, 0, 1, 0, 0), // pc1: R0 = nil
+			i2, // pc2: R2 = 1
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 2, 0),        // pc3: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 2, tmsAdd, 0), // pc4
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a nil value (field 'x')")
+	})
+
+	t.Run("integer index field name via GETI", func(t *testing.T) {
+		tv, _ := newTable()
+		k := []value.Value{}
+		i1 := loadK(&k, 1, tv)           // pc0
+		i2 := loadK(&k, 2, value.Int(1)) // pc2
+		p := execProtoK(4, k, i1,
+			bytecode.NewABC(bytecode.OpGeti, 0, 1, 3, 0), // pc1: R0 = nil
+			i2, // pc2
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 2, 0),        // pc3
+			bytecode.NewABC(bytecode.OpMmBin, 0, 2, tmsAdd, 0), // pc4
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a nil value (field 'integer index')")
+	})
+
+	t.Run("question-mark field name for a local key register", func(t *testing.T) {
+		// rname forces "?" when the key register's name is not a
+		// constant — here the key is the local 'k' (probe-verified).
+		tv, _ := newTable()
+		k := []value.Value{}
+		i0 := loadK(&k, 0, value.Str("x")) // pc0: R0 = key (local 'k')
+		i1 := loadK(&k, 1, tv)             // pc1: R1 = table
+		i3 := loadK(&k, 3, value.Int(1))   // pc3
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpGettable, 2, 1, 0, 0), // pc2: R2 = nil
+			i3, // pc3: R3 = 1
+			bytecode.NewABC(bytecode.OpAdd, 3, 2, 3, 0),        // pc4: fails
+			bytecode.NewABC(bytecode.OpMmBin, 2, 3, tmsAdd, 0), // pc5
+			bytecode.NewABC(bytecode.OpReturn, 3, 2, 0, 0))
+		p.LocVars = []bytecode.LocVar{{Name: "k", StartPc: 0, EndPc: 99}}
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a nil value (field '?')")
+	})
+
+	t.Run("constant field name via GETTABLE", func(t *testing.T) {
+		// The compiler emits GETFIELD for literal string keys; a
+		// hand-built GETTABLE over a LOADK'd string key still names the
+		// field (rname keeps the constant name).
+		tv, _ := newTable()
+		k := []value.Value{}
+		i2 := loadK(&k, 2, value.Str("x")) // pc0: R2 = "x"
+		i1 := loadK(&k, 1, tv)             // pc1: R1 = table
+		i3 := loadK(&k, 3, value.Int(1))   // pc3
+		p := execProtoK(4, k, i2, i1,
+			bytecode.NewABC(bytecode.OpGettable, 0, 1, 2, 0), // pc2: R0 = nil
+			i3, // pc3: R3 = 1
+			bytecode.NewABC(bytecode.OpAdd, 3, 0, 3, 0),        // pc4: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 3, tmsAdd, 0), // pc5
+			bytecode.NewABC(bytecode.OpReturn, 3, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a nil value (field 'x')")
+	})
+
+	t.Run("global name via the _ENV upvalue", func(t *testing.T) {
+		// GETTABUP: kname(C) + isEnv(isup=1); the _ENV upvalue name maps
+		// to "global" (probe: "(global 'undefined_x')").
+		env, _ := newTable() // empty environment
+		k := []value.Value{value.Str("undefined_x")}
+		i1 := loadK(&k, 1, value.Int(1)) // pc1
+		p := execProtoK(4, k,
+			bytecode.NewABC(bytecode.OpGettabup, 0, 0, 0, 0), // pc0: R0 = nil
+			i1, // pc1: R1 = 1
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 1, 0),        // pc2: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), // pc3
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
+		p.Upvalues = []bytecode.Upvaldesc{{Name: "_ENV"}}
+		ups := []*runtime.Upvalue{runtime.NewClosedUpvalue(env)}
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, ups, 1),
+			"attempt to perform arithmetic on a nil value (global 'undefined_x')")
+	})
+
+	t.Run("method name via SELF", func(t *testing.T) {
+		// SELF's result feeds the arithmetic blame: rkname(C=0, k=1)
+		// names the method constant -> "(method 'm')".
+		inner, _ := newTable() // the "method" value (a table -> arithmetic blame)
+		owner, otbl := newTable()
+		if err := otbl.Set(value.Str("m"), inner); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		k := []value.Value{value.Str("m")}
+		i2 := loadK(&k, 2, owner)        // pc0: R2 = owner
+		i3 := loadK(&k, 3, value.Int(1)) // pc1: R3 = 1
+		p := execProtoK(4, k, i2, i3,
+			bytecode.NewABC(bytecode.OpSelf, 0, 2, 0, 1),       // pc2: R1=owner; R0=inner
+			bytecode.NewABC(bytecode.OpAdd, 3, 0, 3, 0),        // pc3: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 3, tmsAdd, 0), // pc4
+			bytecode.NewABC(bytecode.OpReturn, 3, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a table value (method 'm')")
+	})
+
+	t.Run("NEWTABLE writes carry no name", func(t *testing.T) {
+		k := []value.Value{}
+		i1 := loadK(&k, 1, value.Int(1)) // pc2
+		p := execProtoK(4, k,
+			bytecode.NewABC(bytecode.OpNewtable, 0, 0, 0, 0), // pc0: R0 = {}
+			bytecode.NewAx(bytecode.OpExtraarg, 0),           // pc1
+			i1,                                               // pc2: R1 = 1
+			bytecode.NewABC(bytecode.OpBand, 0, 0, 1, 0),        // pc3: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsBand, 0), // pc4
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform bitwise operation on a table value")
+	})
+
+	t.Run("LOADNIL writes carry no name", func(t *testing.T) {
+		k := []value.Value{}
+		i1 := loadK(&k, 1, value.Int(1)) // pc1
+		p := execProtoK(4, k,
+			bytecode.NewABC(bytecode.OpLoadnil, 0, 0, 0, 0), // pc0: R0 = nil
+			i1, // pc1: R1 = 1
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 1, 0),        // pc2: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), // pc3
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a nil value")
+	})
+
+	t.Run("tointerror names the local", func(t *testing.T) {
+		// "number" + varinfo(p2) + " has no integer representation"
+		// (probe-verified; the number value itself is not printed).
+		k := []value.Value{}
+		i0 := loadK(&k, 0, value.Float(5.5)) // pc0
+		i1 := loadK(&k, 1, value.Int(1))     // pc1
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpBand, 0, 0, 1, 0),        // pc2: fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsBand, 0), // pc3
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		p.LocVars = []bytecode.LocVar{{Name: "t", StartPc: 0, EndPc: 99}}
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"number (local 't') has no integer representation")
+	})
+
+	t.Run("tointerror without a name", func(t *testing.T) {
+		k := []value.Value{}
+		i0 := loadK(&k, 0, value.Float(5.5))
+		i1 := loadK(&k, 1, value.Int(1))
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpBand, 0, 0, 1, 0),
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsBand, 0),
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"number has no integer representation")
+	})
+
+	t.Run("writes skipped by a jump get no name", func(t *testing.T) {
+		// Same shape as "field name via GETFIELD" but a leading JMP
+		// (sJ=2, landing at pc3) skips the GETFIELD: findsetreg's
+		// jmptarget filter (filterpc) rejects the write, so the suffix
+		// disappears and the bare message remains.
+		tv, _ := newTable()
+		k := []value.Value{value.Str("x")}
+		i1 := loadK(&k, 1, tv)           // pc1 (skipped)
+		i2 := loadK(&k, 2, value.Int(1)) // pc3
+		p := execProtoK(4, k,
+			bytecode.NewSJ(bytecode.OpJmp, 2), // pc0: lands at 3
+			i1,                                // pc1: skipped
+			bytecode.NewABC(bytecode.OpGetfield, 0, 1, 0, 0), // pc2: skipped
+			i2, // pc3: R2 = 1
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 2, 0),        // pc4: R0 is nil
+			bytecode.NewABC(bytecode.OpMmBin, 0, 2, tmsAdd, 0), // pc5
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to perform arithmetic on a nil value")
+	})
+}
+
+func TestExecTmNonFunction(t *testing.T) {
+	// The callbinTM family's non-function metamethod policy: the official
+	// callTMres feeds the metamethod value into the call machinery, which
+	// follows tryfuncTM (ldo.c): a function is called (Phase 5 boundary
+	// here); a non-function without __call raises
+	// "attempt to call a X value (metamethod 'Y')" (luaG_callerror via
+	// funcnamefromcode); a non-function WITH __call chains onto it.
+	// The callerror event names the CURRENT INSTRUCTION (probe: the LE
+	// fallback reports 'le', not 'lt').
+	addCase := func(t *testing.T, addVal value.Value) error {
+		t.Helper()
+		tv, tbl := newTable()
+		setMT(t, tbl, "__add", addVal)
+		k := []value.Value{}
+		i0 := loadK(&k, 0, tv)
+		i1 := loadK(&k, 1, value.Int(1))
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 1, 0), // fails
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0),
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		return runExecErr(t, runtime.NewState(), p, nil, 1)
+	}
+
+	t.Run("MMBIN non-function __add (probe-verified)", func(t *testing.T) {
+		wantLuaErr(t, addCase(t, value.Int(5)),
+			"attempt to call a number value (metamethod 'add')")
+	})
+
+	t.Run("__name renames the callerror type (probe-verified)", func(t *testing.T) {
+		addVal, addTbl := newTable()
+		setMT(t, addTbl, "__name", value.Str("widget"))
+		wantLuaErr(t, addCase(t, addVal),
+			"attempt to call a widget value (metamethod 'add')")
+	})
+
+	t.Run("__call function is the Phase 5 boundary", func(t *testing.T) {
+		addVal, addTbl := newTable()
+		setMTFn(t, addTbl, "__call", func(L *runtime.State) (int, error) {
+			return 1, nil
+		})
+		wantUnimpl(t, addCase(t, addVal), "__call")
+	})
+
+	t.Run("__call non-function chains onto callerror", func(t *testing.T) {
+		addVal, addTbl := newTable()
+		setMT(t, addTbl, "__call", value.Int(7))
+		wantLuaErr(t, addCase(t, addVal),
+			"attempt to call a number value (metamethod 'add')")
+	})
+
+	t.Run("cyclic __call hits MAXTAGLOOP", func(t *testing.T) {
+		// tmExec simulates the official tryfuncTM chain; a cyclic __call
+		// (pointing at itself) would hang the official call machinery, so
+		// golua54 caps the walk at maxTagLoop and reports (documented
+		// divergence, tmmeta.go). newTable returns the same table as value
+		// + concrete pointer, so __call = addVal closes the cycle.
+		addVal, addTbl := newTable()
+		setMT(t, addTbl, "__call", addVal)
+		wantLuaErr(t, addCase(t, addVal),
+			"'__call' chain too long; possible loop")
+	})
+
+	t.Run("UNM non-function __unm (probe-verified)", func(t *testing.T) {
+		tv, tbl := newTable()
+		setMT(t, tbl, "__unm", value.Int(5))
+		k := []value.Value{}
+		i0 := loadK(&k, 0, tv)
+		p := execProtoK(4, k, i0,
+			bytecode.NewABC(bytecode.OpUnm, 0, 0, 0, 0),
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to call a number value (metamethod 'unm')")
+	})
+
+	t.Run("LEN non-function __len (probe-verified)", func(t *testing.T) {
+		tv, tbl := newTable()
+		setMT(t, tbl, "__len", value.Str("s"))
+		k := []value.Value{}
+		i0 := loadK(&k, 0, tv)
+		p := execProtoK(4, k, i0,
+			bytecode.NewABC(bytecode.OpLen, 0, 0, 0, 0),
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"attempt to call a string value (metamethod 'len')")
+	})
+
+	t.Run("EQ non-function __eq (probe-verified)", func(t *testing.T) {
+		a1, at1 := newTable()
+		setMT(t, at1, "__eq", value.Int(5))
+		a2, _ := newTable() // distinct table: pointers differ
+		wantLuaErr(t, runPreloadCondErr(t, eqCond(0, 1, 0), a1, a2),
+			"attempt to call a number value (metamethod 'eq')")
+	})
+
+	t.Run("EQ function __eq is the Phase 5 boundary", func(t *testing.T) {
+		a1, at1 := newTable()
+		setMTFn(t, at1, "__eq", func(L *runtime.State) (int, error) {
+			return 1, nil
+		})
+		a2, _ := newTable()
+		wantUnimpl(t, runPreloadCondErr(t, eqCond(0, 1, 0), a1, a2), "__eq")
+	})
+
+	t.Run("LT non-function __lt (probe-verified)", func(t *testing.T) {
+		a1, at1 := newTable()
+		setMT(t, at1, "__lt", value.Int(5))
+		a2, _ := newTable()
+		wantLuaErr(t, runPreloadCondErr(t, orderCond(bytecode.OpLt, 0, 1, 0), a1, a2),
+			"attempt to call a number value (metamethod 'lt')")
+	})
+
+	t.Run("LE fallback to __lt names the instruction event (probe-verified)", func(t *testing.T) {
+		// funcnamefromcode reads the CURRENT instruction (LE -> TM_LE),
+		// so the fallback reports 'le' even though the metamethod found
+		// is __lt. (The tmUnimpl boundary label names the metamethod
+		// instead — the compare tests pin "__lt" there.)
+		a1, at1 := newTable()
+		setMT(t, at1, "__lt", value.Int(5))
+		a2, _ := newTable()
+		wantLuaErr(t, runPreloadCondErr(t, orderCond(bytecode.OpLe, 0, 1, 0), a1, a2),
+			"attempt to call a number value (metamethod 'le')")
+	})
+}

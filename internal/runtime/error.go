@@ -53,6 +53,17 @@ func (L *State) Raise(v value.Value) error {
 	return L.applyErrfunc(&Error{Value: v})
 }
 
+// RaiseRunError raises a runtime error message with the official message
+// and decoration rule (luaG_runerror, ldebug.c:848-860) — the exported
+// channel for the VM's Lua-level errors (VM-002): the lvm.c error family
+// (luaG_typeerror/opinterror/tointerror/ordererror/concaterror/forerror)
+// all funnel through luaG_runerror, so the VM builds the official message
+// body and hands it here for the "src:line: " decoration and the errfunc
+// mechanism. The result is always an *Error.
+func (L *State) RaiseRunError(msg string) error {
+	return L.raiseRunError(msg)
+}
+
 // raiseRunError raises a runtime error with the official message and
 // decoration rule (luaG_runerror, ldebug.c:848-860): "src:line: " is
 // prepended only when the erroring frame is a Lua function (isLua) and

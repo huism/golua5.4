@@ -88,3 +88,25 @@ func AsFunction(v value.Value) (f *Function, ok bool) {
 	f, ok = v.Object().Payload.(*Function)
 	return f, ok
 }
+
+// UpvalueValue returns the value an upvalue currently refers to — the
+// official 'cl->upvals[b]->v.p' read (lvm.c:1257-1324 GETTABUP/SETTABUP):
+// open upvalues dereference their stack slot (official upval->v lives in
+// the stack, ADR-0005), closed upvalues return the stored value. Exported
+// for the VM (VM-002); the open/closed distinction itself is filled by the
+// Phase 5 upvalue machinery — Phase 4 closures carry closed upvalues only.
+func (L *State) UpvalueValue(uv *Upvalue) value.Value {
+	if uv.StackIdx != slotNone {
+		return L.Get(uv.StackIdx)
+	}
+	return uv.Value
+}
+
+// NewClosedUpvalue builds a closed upvalue (official UpVal holding its
+// value directly — lstate.h UpVal union). Exported for the VM and its
+// tests (VM-002): slotNone is package-private, so callers outside the
+// runtime cannot construct the closed shape otherwise. The capture
+// machinery (open upvalues, CLOSURE wiring) lands with Phase 5.
+func NewClosedUpvalue(v value.Value) *Upvalue {
+	return &Upvalue{Value: v, StackIdx: slotNone}
+}
