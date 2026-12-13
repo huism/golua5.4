@@ -63,9 +63,9 @@ Last Completed Task: VM-002（算术/比较/跳转/表基础 opcode 执行，int
                KI-019..022 登记；此前 VM-001（c66736e）、CMP-006（c3b3f00）、
                CMP-005（a9e90f4）、CMP-004（2f88ea1）、CMP-003（570f86d）、
                CMP-002（8b79faa）、CMP-001（1a96c2f）
-Last Commit: （本提交）feat(vm): arithmetic, comparison, jump and table
+Last Commit: 5e94d9d feat(vm): arithmetic, comparison, jump and table
                opcode execution (VM-002)
-Working Tree Status: clean（VM-002 已提交（本提交））
+Working Tree Status: clean（VM-002 已提交 5e94d9d）
 Files Changed: internal/vm/{exec,exec_load,exec_arith,exec_compare,
                exec_table,exec_concat,tmmeta,objname}.go（新）、
                internal/vm/{exec_test,exec_arith_test,exec_compare_test,
@@ -127,7 +127,7 @@ Next Action: VM-003 调用 opcode 执行 + runtime 接线（internal/vm）：
 
 ## 最近完成
 
-- Phase 4 算术/比较/跳转/表基础 opcode 执行（VM-002，（本提交））：
+- Phase 4 算术/比较/跳转/表基础 opcode 执行（VM-002，5e94d9d）：
   internal/vm 8 个新实现文件——exec.go（execCtx + dispatch + 边界助手
   regIdx/getReg/getK/stringKey/getKNumber/getKInteger/rkValue/
   upvalueValue + illegal/illegalAt + 25 tm 事件常量 + maxTagLoop=2000
