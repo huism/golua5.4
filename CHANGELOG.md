@@ -226,7 +226,7 @@ Project versioning is independent from the Lua language version targeted
   format 1, entry invariants 3, native observation 1); coverage internal/vm
   96.4%, internal/runtime 98.6%, global 95.6% (targets ≥90% / ≥85% met);
   full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
-  (commit （本提交）).
+  (commit c66736e).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

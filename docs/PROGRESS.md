@@ -51,9 +51,9 @@ Last Completed Task: VM-001（internal/vm 新包 vm.go/frame.go/errors.go/
                此前 CMP-006（c3b3f00）、CMP-005（a9e90f4）、CMP-004
                （2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
                CMP-001（1a96c2f）
-Last Commit: （本提交）feat(vm): register VM skeleton — frame preparation,
+Last Commit: c66736efeat(vm): register VM skeleton — frame preparation,
                dispatch loop, OP_RETURN restoration, boundary checks (VM-001)
-Working Tree Status: clean（VM-001 已提交（本提交））
+Working Tree Status: clean（VM-001 已提交c66736e）
 Files Changed: internal/vm/{vm,frame,errors,vm_test}.go（新包）、
                internal/runtime/{state,call,state_test}.go、
                docs/{TASKS,PROGRESS,ROADMAP}.md、
@@ -108,7 +108,7 @@ Next Action: VM-002 算术/比较/跳转/表基础 opcode 执行（internal/vm�
 
 ## 最近完成
 
-- Phase 4 寄存器 VM 骨架（VM-001，（本提交））：
+- Phase 4 寄存器 VM 骨架（VM-001，c66736e）：
   internal/vm 新包——PrecallLua 镜像官方 luaD_precall LUA_VLCL 分支
   （ldo.c:623-636）逐句：narg 计数→CheckStack(fsize)（checkstackp
   ldo.h:41，top 基保守超集，文档化近似）→prepCallInfo 帧
