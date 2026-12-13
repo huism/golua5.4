@@ -64,6 +64,39 @@ Project versioning is independent from the Lua language version targeted
   TestCompilerMainChunkMatchesOfficial compares empty/comment/blank chunks
   against official `luac -l -l` byte-for-byte after address normalization.
   Coverage 92.4%.
+- Phase 4: Expression codegen (`internal/compiler`, CMP-004) — the
+  expression half of the official compiler, re-derived from the fixed
+  official sources (lparser.c expression rules + lcode.c) — nothing
+  ported. Dispatch mirrors the official decision structure node-for-node:
+  literals/varargs/names, parenthesized expressions, unary operators
+  (-/not/~/# → UNM/BNOT/NOT/LEN with constant folding), binary operators
+  (the official immediate/K/no-K operand selection: ADDI/ADDK/ADD with
+  commutative flip, the SHLI/SHRI immediate-side asymmetry, MMBINI/MMBINK/
+  MMBIN metamethod events), order/equality comparisons (isSCnumber
+  immediate path, EQK bool/nil singletons, k-bit polarity), short-circuit
+  and/or (goiftrue/goiffalse + TESTSET/TEST patch lists + LFALSESKIP/
+  LOADTRUE materialization), concatenation (CONCAT with list merging),
+  name resolution (singlevar/singlevaraux/searchvar → locals; globals via
+  _ENV GETTABUP), suffix chains (field selection → GETFIELD, indexing →
+  GETI/GETTABLE/GETTABUP, calls → CALL with 0/1/multret result counts,
+  method calls → SELF), table constructors (NEWTABLE + settablesize
+  backpatch, SETLIST with the LFIELDS_PER_FLUSH=50 flush boundary and
+  EXTRAARG count splitting), and the constant surface (tonumeral/validop/
+  rawarith with the official NaN and -0.0 rejection rules; exp2const/
+  const2val/const2exp unit-tested for the CMP-005 consumers). Boundaries
+  fail loudly (CLAUDE.md §6/§10): function bodies and upvalue capture →
+  CMP-006. Golden discipline: every expected instruction sequence derived
+  by hand from the official sources and the official `luac -l -l` probes
+  (120-instruction expression corpus + 350-field constructor) FIRST, then
+  verified against actual output; all five mismatches encountered were
+  adjudicated against the official sources as golden-derivation errors
+  (PrintConstant's integral-float ".0" rule luac.c:311-313, MMBINI sB
+  encoding, OP_VARARG's two-field format, the JMP p_t target under the
+  LOADK pc shift, the SETLIST nelems semantics — the count already
+  stored (cc.na), not na+tostore) — the implementation was never bent to
+  fit a test. Verification: 127 test nodes pass; coverage 92.0% (≥90%
+  target); full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all
+  green.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base
