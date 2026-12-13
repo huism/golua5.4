@@ -349,7 +349,7 @@ Project versioning is independent from the Lua language version targeted
   TFORLOOP per lvm.c:1847-1849 — the lopcodes.h:299 comment is stale).
   Coverage internal/vm 90.7%, runtime 98.4%, table 99.6% (≥90% targets
   met); full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
-  (commit （本提交）). Deviations KI-023..025.
+  (commit cdc9208). Deviations KI-023..025.
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

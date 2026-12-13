@@ -54,8 +54,8 @@ Last Completed Task: VM-003（调用 opcode 执行 + runtime 接线，internal/v
                VM-001（c66736e）、CMP-006（c3b3f00）、CMP-005（a9e90f4）、
                CMP-004（2f88ea1）、CMP-003（570f86d）、CMP-002（8b79faa）、
                CMP-001（1a96c2f）
-Last Commit: （本提交）feat(vm): call opcode execution and runtime wiring (VM-003)
-Working Tree Status: clean（VM-003 已提交（本提交）；哈希由后续 docs 提交回填）
+Last Commit: cdc9208 feat(vm): call opcode execution and runtime wiring (VM-003)
+Working Tree Status: clean（VM-003 已提交 cdc9208）
 Files Changed: internal/vm/{exec_call,exec_for,exec_closure,exec_vararg,
                exec_setlist,wire}.go（新）、internal/vm/{exec_call_test,
                exec_for_test,exec_closure_test,exec_vararg_test,
@@ -126,7 +126,7 @@ Next Action: VM-004 错误展开与装饰（internal/vm + internal/runtime）：
 
 ## 最近完成
 
-- Phase 4 调用 opcode 执行 + runtime 接线（VM-003，（本提交））：
+- Phase 4 调用 opcode 执行 + runtime 接线（VM-003，cdc9208）：
   internal/vm 新 6 实现文件——exec_call.go（OP_CALL/OP_TAILCALL：
   precall → Lua 递归 Execute / native inline precallC；B=0 从 top 计数、
   C=0 MultRet（moveresults ldo.c:459-504 逐分支等价）；TAILCALL C 分支
