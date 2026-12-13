@@ -28,7 +28,7 @@ Reader/Writer/Validator/Disassembler（ADR-0007）。
 cmd/* ──► lua（公开 API）
 lua   ──► internal/{vm,runtime,stdlib,compiler,bytecode,...}
 internal/stdlib ──► internal/{vm,runtime,value,table,...}
-internal/vm     ──► internal/{value,table,runtime(底层原语),coroutine}
+internal/vm     ──► internal/{value,table,bytecode,runtime(底层原语),coroutine}
 internal/runtime──► internal/{value,table,gc,memory}
 internal/value  ──► （仅标准库；不得依赖上层）
 internal/token  ──► （无依赖）
@@ -48,6 +48,11 @@ internal/gc     ──► internal/memory（对象头/池）
   方向固定：`gc → memory`，`table → value`，`runtime → value/table/gc`。
 - `vm` 是运行时核心，允许依赖 runtime 原语；stdlib 通过 `lua` 包
   或 runtime 注册函数接入，不得反向依赖 stdlib。
+- 依赖调整记录（2026-12-13，VM-001）：`internal/vm` 增加对
+  `internal/bytecode` 的依赖——执行需要完整 `*bytecode.Proto`
+  （Code/K/P/MaxStacksize/NumParams），而 `runtime` 保持只依赖
+  `{value,table,gc,memory}`（经 `ProtoInfo` 接口面向 VM，避免
+  runtime→bytecode 反向依赖）；`bytecode` 仅依赖 `token`，无环。
 - CI 中 `go vet` + 定向测试守护依赖方向（新增 lint 任务登记于 TASKS）。
 
 ## 3. 核心对象模型

@@ -110,7 +110,10 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 
 ## 3. Opcode 全集清单（83 条）
 
-执行状态图例（截至 2026-12-13，**全部未实现**）：
+执行状态图例（截至 2026-12-13，**除 OP_RETURN 帧恢复（VM-001）外全部未实现**）：
+- `VM-001` = 分派循环 + 帧准备（PrecallLua）+ OP_RETURN 帧恢复
+  （internal/vm，TASKS 已登记）；RETURN k=1（打开 upvalue/TBC 关闭）为
+  Phase 5 显式边界错误，其余 opcode 经 ErrUnimplemented 点名报错；
 - `VM-002` = 算术/比较/跳转/表基础执行（TASKS 已登记）；
 - `VM-003` = 调用/循环/closure/vararg/upvalue 执行（TASKS 已登记，含 GETUPVAL/SETUPVAL/CLOSE 补登）；
 - `P5` = Phase 5（元方法/MMBIN*、`<close>`/TBC）；Phase 4 VM 对未实现执行**明确报错**，不伪装。
@@ -190,7 +193,7 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 67 | TESTSET | iABC | A B k | if (not R[B] == k) then pc++ else R[A] := R[B] | 短路且产值（a = b or c，Notes） | VM-002 |
 | 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；__call P5 | VM-003 |
 | 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003） | VM-003 |
-| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-003 |
+| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-001（k=1→P5） |
 | 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab） | VM-003 |
 | 72 | RETURN1 | iABC | A | return R[A] | — | VM-003 |
 | 73 | FORLOOP | iABx | A Bx | 更新计数器；若循环继续则 pc −= Bx | 状态寄存器 A..A+3（idx/limit/step/内部计数）；整数/浮点循环区分（lvm.c:210-276） | VM-003 |
@@ -295,10 +298,56 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
 - **基准**：Lua 5.4.9（官方 FTP 固定版本，核验记录 docs/compatibility/upstream.md）。
 - **全集一致**：83 条 opcode、枚举值 0..82、五种格式、字段宽度/偏移与官方
   lopcodes.h 逐项一致；**无增删、无改名、无其他版本（5.1/5.2/5.3/5.5/LuaJIT）混入**。
-- **执行状态**：截至 2026-12-13 全部未实现（VM-001..006 登记于 docs/TASKS.md）；
-  本清单的「执行」列是**实现排期标注，不是完成声明**。未实现执行在 VM 中必须
-  明确报错（CLAUDE.md §6/§10），MMBIN*/TBC 的 Phase 5 边界见 §3/§4。
+- **执行状态**：截至 2026-12-13 仅 OP_RETURN 帧恢复已实现（VM-001，
+  internal/vm，见 §9 执行模型）；其余未实现（VM-002..006 登记于
+  docs/TASKS.md）；本清单的「执行」列是**实现排期标注，不是完成声明**。
+  未实现执行在 VM 中必须明确报错（CLAUDE.md §6/§10），MMBIN*/TBC 的
+  Phase 5 边界见 §3/§4。
 - **明确边界**（主提示词 §1）：不追求 Lua C ABI 二进制兼容；原生 C 扩展加载
   返回明确错误。本清单仅覆盖 VM 指令集，不涉 ABI。
 - **后续核验点**：VM-006 验收时以执行差分（VM-005 语料）复核本清单的语义列；
   BC 任务族（binary chunk）落地时补充校验器对 §5 EXTRAARG 不变量的核查记录。
+
+## 9. 执行模型（VM-001，internal/vm）
+
+- **帧布局（ADR-0001）**：寄存器文件是 runtime.State 栈上的连续区块；一帧的
+  寄存器 = 栈窗口 `[base, ci.Top)`，`base = ci.Func+1`（官方 luaV_execute
+  lvm.c:1174 `base = ci->func.p + 1`），帧间以 base 偏移隔离，无独立寄存器
+  数组。帧准备 `vm.PrecallLua` 镜像官方 luaD_precall LUA_VLCL 分支
+  （ldo.c:623-636）逐句：narg 计数（top−func−1）→ CheckStack(fsize)
+  （checkstackp ldo.h:41；golua54 自 top 检查，与 precallC（ldo.c:545）同型，
+  为保守超集——预算附近或比官方早扩至多 narg+1 槽，文档化近似，绝少分配）→
+  prepCallInfo 帧（Func / Top=func+1+fsize / Nresults / Status 0=isLua，
+  ldo.c:528-536）→ PushFrame → SavedPc=0（savedpc=p->code，ldo.c:631）→
+  nil 补齐缺失固定参数（ldo.c:632-633）。vararg 栈布局核实记录于 frame.go
+  注释：precall 不动额外参数（滞留固定参数之上，NextraArgs=0，可合法位于
+  ci.Top 之上），VARARGPREP → luaT_adjustvarargs（ltm.c:238-255，lvm.c:1890）
+  把 func+固定参数拷至新 func 槽+新 R[0..nfix-1]、ci.Func/ci.Top 平移
+  actual+1（"virtual func"），OP_VARARG 经 luaT_getvarargs（ltm.c:258-271）
+  从 `[func-nextra, func)` 读取——执行属 VM-003；官方对原位的 nil 化仅为
+  C-GC 记账，Go GC 追踪整个栈切片，无需 nil 化。
+- **分派循环**：`vm.Execute` 镜像官方 luaV_execute 骨架（lvm.c:1159-1183）：
+  取指 → Go switch 分派。`SavedPc` 逐指令推进（官方 savepc 宏 lvm.c:1113
+  保存 one-past 位置 + Protect/savestate（lvm.c:1120-1140）仅在易错点选择性
+  保存，装饰经 getcurrentline=pcRel(savedpc)（ldebug.c:101-103、
+  ldebug.h:14，savedpc−1 = 当前指令）；golua54 逐指令推进在装饰上观测等价
+  且对 Go 更安全，政策记录于 vm.go 包注释）。官方 ccall 的 nCcalls/
+  LUAI_MAXCCALLS 计数仅属 C 调用（VM-003 接线），VM 不触碰。
+- **OP_RETURN 帧恢复**（lvm.c:1724-1744）：`ra = base+A`；`n = B-1`
+  （B=0 → `n = top-ra`）；k=1 → 打开 upvalue/TBC 关闭为 Phase 5 显式边界
+  错误（luaF_close，lvm.c:1731-1737）；C≠0 → `ci.Func -= NextraArgs+C`
+  （vararg 函数槽恢复，lvm.c:1739-1740，结果落回原函数位置）；raw top 置位
+  `SetTopUnfilled(ra+n)`（lvm.c:1741 `L->top.p = ra+n`——结果位于 top 之上，
+  nil-fill 的 SetTop 会灭结果）；`Poscall(n)`（luaD_poscall，ldo.c:511-519，
+  LUAI_FUNC ldo.h:78）移结果并弹帧链。
+- **边界政策**：pc 越出 `[0, len(Code))`、寄存器 A 出帧窗口 `[0, fsize)`、
+  B=0 且 ra 高于 top（负结果数）→ `*vm.ErrIllegalInstruction{Pc, Reason}`
+  （Go 级错误，不越界、不 panic——官方 release 构建无运行期检查，仅
+  lua_assert；Phase 9 加载器将进一步 formalize 对官方字节码的校验）。
+  契约违反（帧非当前帧 / 函数槽无 Lua closure / proto 非 *bytecode.Proto）
+  → panic（ADR-0008 case (a)，Pcall 边界转 "internal error: ..."）。
+  非 RETURN opcode 经 `runtime.ErrUnimplemented` 点名报告（VM-002/003
+  以执行替换），不伪装成功。
+- **核验记录**：internal/vm/vm_test.go 30 测试节点（帧布局 5 / RETURN 8 /
+  边界 5 / 消息格式 1 / 入口不变量 3 / native 观测 1）全过；覆盖率
+  internal/vm 96.4%、internal/runtime 98.6%、全局 95.6%（2026-12-13 实测）。

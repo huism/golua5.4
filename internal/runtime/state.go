@@ -144,7 +144,7 @@ func (L *State) SetTop(n int) error {
 		n = 0
 	}
 	if n > L.top {
-		if err := L.checkStack(n - L.top); err != nil {
+		if err := L.CheckStack(n - L.top); err != nil {
 			return err
 		}
 	}
@@ -167,7 +167,7 @@ func (L *State) Set(i int, v value.Value) { L.stack[i] = v }
 // reserved margin and longjmp on exhaustion), Push is explicit: failures
 // are returned to the caller.
 func (L *State) Push(v value.Value) error {
-	if err := L.checkStack(1); err != nil {
+	if err := L.CheckStack(1); err != nil {
 		return err
 	}
 	L.stack[L.top] = v
@@ -177,7 +177,7 @@ func (L *State) Push(v value.Value) error {
 
 // PushMany appends vs in order (one growth check for the batch).
 func (L *State) PushMany(vs []value.Value) error {
-	if err := L.checkStack(len(vs)); err != nil {
+	if err := L.CheckStack(len(vs)); err != nil {
 		return err
 	}
 	copy(L.stack[L.top:], vs)
@@ -205,12 +205,35 @@ func (L *State) FrameCount() int { return len(L.frames) }
 
 // --- stack growth ---------------------------------------------------------
 
-// checkStack ensures n free slots above top, growing when needed (the
-// official checkstackp macro, ldo.h:28).
-func (L *State) checkStack(n int) error {
+// CheckStack ensures n free slots above top, growing when needed (the
+// official checkstackp macro, ldo.h:41 — used across files by the call
+// machinery: luaD_precall reserves the Lua frame window with it, ldo.c:629,
+// and precallC the C result margin, ldo.c:545). Exported for the VM (Phase
+// 4), which prepares frames through the same primitive (vm.PrecallLua).
+func (L *State) CheckStack(n int) error {
 	if L.top+n > len(L.stack) {
 		return L.growStack(n)
 	}
+	return nil
+}
+
+// SetTopUnfilled moves the stack top to n WITHOUT filling the extended
+// region — the official raw 'L->top.p = n' assignments (e.g. OP_RETURN's
+// 'L->top.p = ra + n', lvm.c:1741: the results live above top and must keep
+// their contents; SetTop's nil-fill would erase them). Extension is
+// bound-checked like SetTop (grows the stack; "stack overflow" beyond the
+// budget); skipped slots keep whatever the frame region left there — the
+// official never initializes them either (the stack is reused across calls).
+func (L *State) SetTopUnfilled(n int) error {
+	if n < 0 {
+		n = 0
+	}
+	if n > L.top {
+		if err := L.CheckStack(n - L.top); err != nil {
+			return err
+		}
+	}
+	L.top = n
 	return nil
 }
 

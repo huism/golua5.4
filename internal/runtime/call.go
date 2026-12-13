@@ -96,7 +96,7 @@ func (L *State) Precall(funcIdx, nresults int) (*CallInfo, error) {
 // official longjmp, which leaves both to the protection boundary
 // (luaD_pcall restores them, ldo.c:976-995).
 func (L *State) precallC(funcIdx, nresults int, f NativeFunc) error {
-	if err := L.checkStack(MinStack); err != nil {
+	if err := L.CheckStack(MinStack); err != nil {
 		return err
 	}
 	L.PushFrame(&CallInfo{
@@ -109,14 +109,17 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) error {
 	if err != nil {
 		return err // frame + count leak: the boundary restores them
 	}
-	L.poscall(nres)
+	L.Poscall(nres)
 	return nil
 }
 
-// poscall mirrors luaD_poscall (ldo.c:511-519): move the current frame's
+// Poscall mirrors luaD_poscall (ldo.c:511-519): move the current frame's
 // results down onto its function slot (moveresults) and pop the frame.
-// The return hook and the to-be-closed adjustment are Phase 5/6.
-func (L *State) poscall(nres int) {
+// The return hook and the to-be-closed adjustment are Phase 5/6. Exported
+// because the VM's frame teardown calls it across files, exactly like the
+// official (LUAI_FUNC, ldo.h:78; OP_RETURN/OP_TAILCALL call luaD_poscall
+// from lvm.c).
+func (L *State) Poscall(nres int) {
 	ci := L.Ci()
 	L.moveResults(ci.Func, nres, ci.Nresults)
 	L.PopFrameTo(ci.Prev)

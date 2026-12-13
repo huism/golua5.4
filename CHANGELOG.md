@@ -182,6 +182,51 @@ Project versioning is independent from the Lua language version targeted
   234 test nodes pass; coverage 91.6% (≥90% target); full suite, vet,
   gofmt, race, CGO_ENABLED=0 CLI build all green. Execution differentials
   (nested-function/vararg programs) follow the VM wiring (VM-001..006).
+- Phase 4: Register VM skeleton (`internal/vm`, VM-001) — frame preparation,
+  dispatch loop, OP_RETURN frame restoration, boundary checks, re-derived
+  from the fixed official sources (ldo.c luaD_precall/ccall/prepCallInfo,
+  lvm.c luaV_execute skeleton, ltm.c adjustvarargs/getvarargs) — nothing
+  ported. `vm.PrecallLua` mirrors the official luaD_precall LUA_VLCL branch
+  (ldo.c:623-636) line by line: narg count → CheckStack(fsize) (checkstackp
+  ldo.h:41 — golua54 checks from top like precallC, a conservative superset
+  documented as a budget approximation) → prepCallInfo frame (Func /
+  Top=func+1+fsize / Nresults / Status 0 = isLua) → PushFrame → SavedPc=0 →
+  nil-pad the missing fixed params; the vararg stack layout is verified and
+  documented in frame.go (precall leaves extra args above the fixed params,
+  NextraArgs=0; VARARGPREP → luaT_adjustvarargs ltm.c:238-255 shifts ci.Func/
+  ci.Top into a "virtual func"; OP_VARARG reads [func-nextra, func) via
+  luaT_getvarargs ltm.c:258-271 — execution arrives with VM-003).
+  `vm.Execute` mirrors the luaV_execute skeleton (lvm.c:1159-1183): the
+  register file is the contiguous stack window [base, ci.Top) per ADR-0001
+  (base = ci.Func+1, frames isolated), Go switch dispatch, SavedPc advanced
+  on every fetch (observationally equivalent for decoration — the official
+  saves selectively at error-prone points and decorates via
+  getcurrentline = pcRel(savedpc), ldebug.c:101 + ldebug.h:14). OP_RETURN
+  restores the frame (lvm.c:1724-1744): ra/n from the B field (B=0 →
+  top-ra), k=1 open-upvalue close as an explicit Phase 5 boundary, C≠0
+  vararg func-slot restore, raw top-set without nil-fill via the new
+  `runtime.SetTopUnfilled` (the results live above top — the nil-filling
+  SetTop would erase them; lvm.c:1741), then Poscall. Boundary policy: pc
+  range + register-window + negative-result-count violations return
+  `*vm.ErrIllegalInstruction` (a Go-level error, never OOB, never a panic —
+  the official release build only has lua_assert); every non-RETURN opcode
+  reports `runtime.ErrUnimplemented` by name. Three runtime support APIs
+  justified by official cross-file visibility (exporting CheckStack /
+  Poscall, ldo.h:41 + ldo.h:78; new SetTopUnfilled, lvm.c:1741) +
+  TestSetTopUnfilledRaw. Dependency-graph adjustment recorded in
+  overview.md §2: internal/vm → internal/bytecode (execution needs the full
+  *bytecode.Proto; bytecode depends on token only — no cycle). Golden
+  discipline: every expectation derived by hand from the official sources
+  FIRST (luaD_precall full text / prepCallInfo / luaV_execute skeleton /
+  OP_RETURN / adjustvarargs / getcurrentline+pcRel) and verified against
+  actual output; two test-fixture defects (NewABC C/k argument order,
+  unwind-assertion baseline) were caught by the tests and fixed per official
+  semantics — the implementation was never bent to fit a test. Verification:
+  30 internal/vm test nodes (frame layout 5, RETURN 8, boundaries 5, message
+  format 1, entry invariants 3, native observation 1); coverage internal/vm
+  96.4%, internal/runtime 98.6%, global 95.6% (targets ≥90% / ≥85% met);
+  full suite, vet, gofmt, race, CGO_ENABLED=0 CLI build all green
+  (commit （本提交）).
 - Phase 3: Runtime basics (`internal/runtime`, ADR-0008) — the official
   call machinery Go-ized with explicit error propagation (no panic on the
   normal error path): State with an explicit register stack and base

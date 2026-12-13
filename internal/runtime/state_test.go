@@ -144,6 +144,54 @@ func TestSetTopBeyondBudgetOverflows(t *testing.T) {
 	}
 }
 
+// TestSetTopUnfilledRaw pins the raw top-set semantics (official
+// 'L->top.p = n' assignments, e.g. OP_RETURN's 'L->top.p = ra + n',
+// lvm.c:1741): extension does NOT nil-fill — slots the frame region left
+// behind keep their contents (the official never initializes them; the VM's
+// RETURN results live above top and must survive). Truncation, the negative
+// clamp, and the bound-checked overflow match SetTop (state.go SetTop).
+func TestSetTopUnfilledRaw(t *testing.T) {
+	L := NewState()
+	if err := L.PushMany([]value.Value{value.Int(1), value.Int(2)}); err != nil {
+		t.Fatal(err)
+	} // top=3, slots 1-2 hold 1,2
+	// A stale value above top (reused-stack-region content).
+	L.Set(4, value.Int(9))
+	if err := L.SetTopUnfilled(5); err != nil {
+		t.Fatalf("SetTopUnfilled extend: %v", err)
+	}
+	if got := L.Top(); got != 5 {
+		t.Errorf("top = %d, want 5", got)
+	}
+	if !value.Equal(L.Get(4), value.Int(9)) {
+		t.Errorf("slot 4 = %v, want the stale int 9 (SetTop would have nil-filled it)", L.Get(4))
+	}
+	if !value.Equal(L.Get(1), value.Int(1)) || !value.Equal(L.Get(2), value.Int(2)) {
+		t.Error("extension corrupted kept slots")
+	}
+	// Truncation keeps contents below top.
+	if err := L.SetTopUnfilled(2); err != nil {
+		t.Fatalf("SetTopUnfilled truncate: %v", err)
+	}
+	if got := L.Top(); got != 2 {
+		t.Errorf("top after truncate = %d, want 2", got)
+	}
+	if !value.Equal(L.Get(1), value.Int(1)) {
+		t.Error("truncation corrupted kept slot")
+	}
+	// Negative clamps to 0, like SetTop.
+	if err := L.SetTopUnfilled(-3); err != nil {
+		t.Fatalf("SetTopUnfilled negative: %v", err)
+	}
+	if got := L.Top(); got != 0 {
+		t.Errorf("top after SetTopUnfilled(-3) = %d, want 0", got)
+	}
+	// Beyond the budget: bound-checked like SetTop ("stack overflow").
+	if err := L.SetTopUnfilled(MaxStack + 1); err == nil {
+		t.Error("SetTopUnfilled(MaxStack+1) = nil, want overflow error")
+	}
+}
+
 // TestStackOverflowBudget walks the stack to LUAI_MAXSTACK and verifies the
 // official overflow sequence (ldo.c:268-300): "stack overflow" once the
 // usable cap is exceeded, the stack resized to ERRORSTACKSIZE so the error
