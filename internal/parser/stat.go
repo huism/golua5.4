@@ -492,8 +492,11 @@ func (p *Parser) labelStat() ast.Stmt {
 	// 'last' = block_follow(0) (whether the label ends its block, which
 	// sets the label's nactvar for the goto-scope check). The official
 	// greedy skip of following ';'/::' no-op statements is omitted (KI-008).
-	p.analyzer.DefineLabel(name, pos.Line, p.spos(), p.blockFollow(false))
-	return &ast.LabelStmt{Pos: pos, Name: name}
+	// The AST node carries the same 'last' value so the compiler's
+	// createlabel records the identical nactvar (CMP-007).
+	last := p.blockFollow(false)
+	p.analyzer.DefineLabel(name, pos.Line, p.spos(), last)
+	return &ast.LabelStmt{Pos: pos, Name: name, Last: last}
 }
 
 // breakStat -> BREAK (official breakstat; label resolution is PAR-006).

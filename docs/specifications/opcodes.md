@@ -4,8 +4,8 @@
 > **Phase 4 核心执行已实现**（VM-001..005，internal/vm，docs/TASKS.md，截至
 > 2026-12-14；逐 opcode 见 §3「执行」列，执行模型见 §9）。**Phase 5 显式
 > 边界**（VM 明确报错，不伪装成功）：函数元方法调用（tmExec/tmCallBoundary，
-> KI-023）、`<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）、
-> goto/label codegen（CMP-005 登记）。
+> KI-023）、`<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）。
+> goto/label codegen 已实现（CMP-007，2026-12-14）。
 > **基准**：Lua 5.4.9 固定官方源码（~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/）。
 > **来源**：`lopcodes.h`（枚举/格式/字段/语义注释/Notes）、`lopcodes.c`（luaP_opmodes 表）、
 > `lvm.c`（执行语义、k 位角色、EXTRAARG 读取）、`luac.c`（列表格式）、
@@ -125,9 +125,10 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
   全部 83 条分支）已实现核验。
 - 未实现执行在 VM 中**明确报错**（ErrUnimplemented 点名，CLAUDE.md §6/§10），
   不伪装成功：函数元方法调用（tmExec/tmCallBoundary，KI-023 __call）、
-  `<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）、
-  goto/label codegen（CMP-005 登记）为 Phase 5 显式边界；`P5` = Phase 5
-  边界标注。
+  `<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）
+  为 Phase 5 显式边界；`P5` = Phase 5 边界标注。goto/label codegen
+  已实现（CMP-007，2026-12-14）：前向跳转记为 pending goto、由
+  createlabel 解析；后向跳转立即 patch，离开变量作用域时先发 CLOSE。
 
 语义列为官方 lopcodes.h 注释的直译/转写（寄存器记号原样保留）。
 
@@ -318,8 +319,9 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   upvalue 关闭）、VM-004（错误展开与装饰）、VM-005（端到端程序语料）
   （internal/vm + tests，详见 §9 执行模型与 docs/TASKS.md）；本清单的
   「执行」列是**实现排期标注**。未实现执行在 VM 中必须明确报错
-  （CLAUDE.md §6/§10）：函数元方法调用 / TBC / goto·label codegen 为
-  Phase 5 显式边界，见 §3/§4；分歧登记 KI-019..026（docs/KNOWN_ISSUES.md）。
+  （CLAUDE.md §6/§10）：函数元方法调用 / TBC 为 Phase 5 显式边界，
+  见 §3/§4；goto·label codegen 已实现（CMP-007，2026-12-14）；
+  分歧登记 KI-019..026（docs/KNOWN_ISSUES.md）。
 - **明确边界**（主提示词 §1）：不追求 Lua C ABI 二进制兼容；原生 C 扩展加载
   返回明确错误。本清单仅覆盖 VM 指令集，不涉 ABI。
 - **核验记录**：VM-006 验收已以执行差分复核本清单语义列——VM-005 语料

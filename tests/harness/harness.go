@@ -20,7 +20,8 @@
 //     Generic-for programs hand-build their iterator closures.
 //   - No string arithmetic (the official string-metatable arithmetic path
 //     is a Phase 8 boundary — KI-020).
-//   - No goto/label or <close> (Phase 5).
+//   - No <close> (Phase 5 — CMP-008/VM-008). goto/label IS supported
+//     (CMP-007) and covered by the p19-p30 corpus batch.
 //   - print only receives scalar values (nil/bool/number/string); reference
 //     kinds (table/function) have address-based official rendering that is
 //     not comparable, so printNative refuses them loudly instead of faking

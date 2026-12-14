@@ -10,6 +10,47 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 5: goto/label code generation (`internal/compiler`, CMP-007) —
+  `labelStat`/`gotoStat` implement the official gotostat/labelstat
+  (lparser.c:1417-1437/1459-1467) on the existing label machinery
+  (labels.go): forward jumps record pending goto entries over a fresh JMP,
+  resolved by createlabel; backward jumps patch immediately and emit CLOSE
+  at the label's register level first when leaving a variable's scope.
+  `ast.LabelStmt` gains a `Last` field carrying the parser's parse-time
+  blockFollow (official block_follow(ls, 0) at createlabel) so the
+  semantic analysis and the compiler record the identical label nactvar
+  (the "locals are already out of scope" assumption for block-final
+  labels — what lets a forward goto jump over a local declaration). The
+  compiler's duplicate-label checkrepeated backstop mirrors
+  lparser.c:1450-1457 (the semantic analysis normally reports first,
+  ADR-0011). The goto/label boundary in compiler_test.go moves from
+  boundaries[] to implemented[] (<close> remains a Phase 5 boundary).
+  Tests: 5 unit goldens (forward adjacent, backward loop, backward CLOSE,
+  last label over a local, multi-goto — each derived by hand from the
+  official sources, then verified against official `luac -l -l` listings)
+  + 4 mechanism backstops (duplicate-label, forward resolution, backward
+  patch, backward CLOSE; inert LOADNIL fillers keep the label and the
+  jump at distinct pcs so the patch is observable — a JMP emitted at the
+  label's own pc would write sJ = -1, the noJump sentinel itself, the
+  same collision the official fixjump arithmetic produces). Differential:
+  8 single-line byte-exact forms (goto1-8: forward/backward, last label,
+  labels at while/for/repeat body ends, label before `until`) + 12
+  multi-line shape entries (the g01-g17 probe programs, 5 carrying
+  function protos — identity headers <name:l1,l2> normalized). E2E corpus
+  extended to 30 programs (p19-p30: backward/forward/multi loops,
+  last-label scope, CLOSE on scope exit, function-body labels, loop
+  interactions; official stdout goldens). parser_diff gains
+  sem_goto_nested.lua (official ":5: no visible label 'inner' for <goto>
+  at line 4" — the semantic layer already agrees; Msg/Near/Line pinned).
+  KI-008's third boundary verified and registered: consecutive labels /
+  `;` between the last label and the block terminator make the official
+  greedy skip give the label last=1 (official accepts a goto jumping over
+  a local there; golua54's parse-time blockFollow sees `::`/`;` and
+  reports the jump-into-scope error); corpus programs avoid that shape.
+  Coverage: internal/compiler 92.0% (1396/1517), parser 96.7% (552/571),
+  ast 100.0%; global raw 92.8% (5227/5634), production-only 94.5%
+  (5227/5529). Full suite (1886 RUN nodes, 0 FAIL), vet, gofmt, race, and
+  the CGO_ENABLED=0 CLI build all green (commit (本提交)).
 - Phase 4: Bytecode core (`internal/bytecode`, CMP-001) — the Lua 5.4.9
   opcode set (83 opcodes, official enum order, verified against
   lopnames.h and a programmatic extraction of the luaP_opmodes table —

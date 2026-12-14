@@ -177,6 +177,21 @@ var statementCorpus = []struct{ name, src string }{
 	{"method1.lua", "obj:m()"},
 	{"break1.lua", "while true do x = 1 break x = 2 end"},
 	{"nested.lua", "while x do for i = 1, 2 do if y then break end end end"},
+	// CMP-007 goto/label single-line forms. All KI-008-safe: no ';'/label
+	// between the last label and its block terminator (the official greedy
+	// skip of those no-ops is omitted — KI-008). goto1/2 forward jumps,
+	// goto3/4 backward loops (goto4 leaves a local's scope -> CLOSE before
+	// the back jump), goto5 last label over a local (block_follow sees
+	// 'end'), goto6 label at a while-body end, goto7 label at a for-body
+	// end, goto8 label before 'until' (block_follow(Until,0) = 0).
+	{"goto1.lua", "goto L; ::L::"},
+	{"goto2.lua", "goto L; print(1); ::L::"},
+	{"goto3.lua", "local i = 0; ::t::; i = i + 1; if i < 4 then goto t end"},
+	{"goto4.lua", "local n = 0; ::L::; local x = 1; n = n + 1; if n < 3 then goto L end"},
+	{"goto5.lua", "do goto L; local x = 1; ::L:: end"},
+	{"goto6.lua", "while true do if x then goto out end ::out:: end"},
+	{"goto7.lua", "for i = 1, 3 do if i == 2 then goto skip end print(i) ::skip:: end"},
+	{"goto8.lua", "repeat x = 1; ::L:: until y"},
 }
 
 // TestCompilerStatementsMatchOfficial is the CMP-005 byte-exact gate:
@@ -214,6 +229,25 @@ var multiLineCorpus = []struct{ name, src string }{
 	{"mlrepeat.lua", "repeat\n\ty = 1\nuntil x\n"},
 	{"mlassign.lua", "a, b,\n\tc = 1, 2,\n\t3\n"},
 	{"mllocal.lua", "local a =\n\t1\n"},
+	// CMP-007 goto/label multi-line shapes: the probe programs g01-g17
+	// (official 5.4.9, verified by execution + `luac -l -l` listings).
+	// Error programs g04/g05/g06 (semantic: into-scope / nested
+	// visibility / undefined label) live in testdata/scripts/parser_diff;
+	// the KI-008 family (g07 duplicate-label line numbers, g15 consecutive
+	// labels) is excluded. mlgoto7/8/9/11/12 carry function protos — the
+	// multi-proto normalization keeps the identity headers comparable.
+	{"mlgoto1.lua", "local i = 0\n::top::\ni = i + 1\nif i < 4 then goto top end\nprint(i)\n"},
+	{"mlgoto2.lua", "goto skip\nprint(\"a\")\n::skip::\nprint(\"b\")\n"},
+	{"mlgoto3.lua", "goto L\nprint(1)\ngoto L\nprint(2)\n::L::\nprint(\"done\")\n"},
+	{"mlgoto4.lua", "do\nlocal x = 1\ngoto L\n::L::\nend\nprint(\"ok\")\n"},
+	{"mlgoto5.lua", "for i=1,3 do\nif i == 2 then goto skip end\nprint(i)\n::skip::\nend\nprint(\"fin\")\n"},
+	{"mlgoto6.lua", "for i=1,5 do\nif i == 3 then break end\nprint(i)\n::cont::\nend\nprint(\"fin\")\n"},
+	{"mlgoto7.lua", "local function f()\ndo\nlocal x = 1\ngoto L\n::L::\nend\nreturn 0\nend\nprint(f())\n"},
+	{"mlgoto8.lua", "local function m()\nlocal cap = 0\ndo\nlocal y = 1\nlocal function gety() return y end\ngoto L\nend\n::L::\nreturn cap\nend\nprint(m())\n"},
+	{"mlgoto9.lua", "local function f(n)\nlocal s = 0\n::loop::\ns = s + n\nif s < 10 then goto loop end\nreturn s\nend\nprint(f(3))\n"},
+	{"mlgoto10.lua", "local i = 0\n::top::\ni = i + 1\nif i < 3 then goto top end\nwhile true do\nif i == 3 then goto out end\ni = i + 1\nend\n::out::\nprint(i)\n"},
+	{"mlgoto11.lua", "local function f()\nlocal n = 0\n::L::\nlocal x = 1\nn = n + 1\nif n < 3 then goto L end\nreturn n + x\nend\nprint(f())\n"},
+	{"mlgoto12.lua", "local function g()\nlocal n = 0\n::L::\nlocal y = 1\nlocal function gy() return y end\nn = n + gy()\nif n < 6 then goto L end\nreturn n\nend\nprint(g())\n"},
 }
 
 // lineTagRe strips the "[line]" attribution tag from listing lines.

@@ -5,75 +5,80 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 4 DONE — CMP-001..006（compiler 全套）、VM-001..005、
-               VM-006（验收签核）全部完成；下一阶段 Phase 5（完整核心语言
-               剩余）
-Current Task: Phase 5 启动——docs/TASKS.md «Phase 5+» 登记剩余核心语言任务
-               行（元方法执行 tmExec/__call/MMBIN、goto/label codegen、
-               <close> 关闭变量、error level 完整语义/traceback、协程错误
-               传播）并按依赖启动首任务
-Last Completed Task: VM-006（Phase 4 验收签核）：全部验收项实测通过——
-               覆盖率 internal/compiler 91.6%（1381/1507）、internal/vm
-               90.9%（1203/1324）、internal/bytecode 100.0%（272/272）、
-               runtime 97.6%、value 96.4%、table 99.6%、lexer 98.6%、
-               parser 96.7%——CLAUDE.md §7 全部目标达标（全局 raw
-               92.7%＝5211/5623、生产代码 94.4%＝5211/5518）；go build/
-               vet/gofmt 清洁、go test ./... 全绿（模块级 1762 顶层 RUN
-               节点）、race 清洁（vm/runtime/differential/integration/
-               harness）、CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac
-               通过；差分 tests/differential 191 RUN 节点 0 FAIL、
-               internal/vm 495 节点、tests/integration 19 节点；
-               opcodes.md 状态头/图例/§8/§9 更新至 Phase 4 完成态（过期
-               陈述清除、Phase 5 边界登记、§9 增补 VM-003/VM-004 执行
-               模型条目）；TASKS/PROGRESS/CHANGELOG/ROADMAP 同步
-               （Phase 4 → DONE）；纯文档提交，无生产代码改动。此前
-               VM-005（端到端程序语料，tests/harness 共享包 + e2e +
-               差分 VM 语料，9a1f514）
-Last Commit: c3bdea2 docs: Phase 4 acceptance sign-off (VM-006)
-Working Tree Status: clean（VM-006 已提交c3bdea2）
-Files Changed: docs/specifications/opcodes.md（状态头/图例/§8/§9 更新
-               至 Phase 4 完成态 + Phase 5 边界 + VM-003/VM-004 执行
-               模型条目）、docs/TASKS.md（VM-006 → DONE + 完成证据）、
-               docs/PROGRESS.md（快照/最近完成/验证记录）、
-               docs/ROADMAP.md（Phase 4 → DONE）、CHANGELOG.md（VM-006
-               签核条目）——纯文档，无生产代码改动
-Tests Executed: 签核门禁复测（2026-12-14）：go build ./...；go vet
-               ./...；gofmt -l .（清洁）；CGO_ENABLED=0 go build
-               ./cmd/lua ./cmd/luac；go test ./... 全绿（exit 0，
-               模块级 1762 顶层 Test RUN 节点）；go test -race
-               ./internal/vm/ ./internal/runtime/ ./tests/differential/
-               ./tests/integration/ ./tests/harness/ 全绿（exit 0）；
-               go test -coverprofile 实测：internal/compiler 91.6%
-               （1381/1507）、internal/vm 90.9%（1203/1324）、internal/
-               bytecode 100.0%（272/272）、runtime 97.6%（248/254）、
-               value 96.4%（398/413）、table 99.6%（237/238）、lexer
-               98.6%（481/488）、parser 96.7%（551/570）、全局 raw
-               92.7%（5211/5623）、生产代码 94.4%（5211/5518）；差分
-               191 RUN 节点 0 FAIL；internal/vm 495 节点；integration
-               19 节点
-Actual Test Results: 全部通过（2026-12-14 实测）：签核门禁全绿——go
-               test ./... exit 0；race（vm/runtime/differential/
-               integration/harness）exit 0；tests/differential 191 RUN
-               节点全 PASS（0 FAIL——value/table/number/lexer/parser/
-               compiler/disasm/vm-exec/vm-call/vm-error/vm-program 全
-               语料 vs 官方 5.4.9）；internal/vm 495 RUN 节点全过；
-               tests/integration 19 节点全过。覆盖率全部 CLAUDE.md §7
-               目标达标（Compiler/VM ≥90%、bytecode ≥90%、Lexer/Parser
-               ≥95%、Value/Table ≥90%、全局 ≥85%）；tests/harness
-               per-package 0% 为测量口径伪象（测试支持包无自身单测），
-               -coverpkg 消费方归因实测 77.6%（163/210，未覆盖为防御性
-               错误路径）。本提交无生产代码改动（纯文档）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..002；本次
-               无新增——VM-006 为验收签核，未发现新偏差；KI-019..026
-               为登记的 Phase 5+ 边界）
+Current Phase: Phase 5 进行中——CMP-007（goto/label codegen）完成；
+               剩余任务：VM-007（元方法执行 tmExec）、CMP-008（<close>
+               codegen）、VM-008（<close> 执行）、VM-009（error 对象细化）
+Current Task: Phase 5 下一任务——VM-007（元方法执行 tmExec 完整：
+               __call/tryfuncTM ldo.c:438-450、__eq 结果语义、__index/
+               __newindex finishget/finishset 函数分支、__len/__concat/
+               __unm/__lt/__le、tryBinTM 算术族；字符串强制转换维持
+               Phase 8 KI-020；KI-019 链封顶政策复核）
+Last Completed Task: CMP-007（goto/label codegen）：labelStat（checkrepeated
+               backstop「label '%s' already defined on line %d」+ createLabel
+               携 parse-time blockFollow）/ gotoStat（前向 pending goto →
+               createlabel 解析；后向立即 patch + 离开变量作用域先发 CLOSE
+               ——gotostat lparser.c:1417-1437 逐字镜像）；ast.LabelStmt 增
+               Last 字段（parser blockFollow 单一事实源，semantic/compiler
+               共用同一值）；单元 golden 5 例（u1/u3/u4/u5+g01——先由官方
+               源码人工推导再经 luac -l -l 实测复核）+ 机制 backstop 4 例；
+               差分 20 例全数一次通过（8 单行逐字节 goto1-8 + 12 多行指令
+               形状级 mlgoto1-12，含 5 个函数 proto）；e2e 语料 p19-p30
+               （12 执行程序，corpus.go 再生，harness 约束文本更新）；
+               parser_diff sem_goto_nested.lua（官方 ':5: no visible label
+               'inner' for <goto> at line 4'——golua54 语义层已一致）；
+               KI-008 第三边界实测登记（块尾连续 label/`;` → last 标志 →
+               nactvar → 守卫分歧）；覆盖率 compiler 92.0%（1396/1517
+               ≥90%）、parser 96.7%（552/571 ≥95%）、ast 100%（312/312）、
+               全局 raw 92.8%（5227/5634）、生产代码 94.5%（5227/5529）。
+               此前 VM-006（Phase 4 验收签核，c3bdea2）
+Last Commit: （本提交） feat(compiler): implement goto/label code generation (CMP-007)
+Working Tree Status: （本提交）已提交；hash 回填待后续 docs 提交
+Files Changed: internal/ast/ast.go（LabelStmt.Last 字段）、internal/parser/
+               stat.go（labelStat 传递 Last）、internal/compiler/statement.go
+               （labelStat/gotoStat 实现）、internal/compiler/gotolabel_test.go
+               （新：golden 5 + 机制 4）、internal/compiler/compiler_test.go
+               （边界迁移 boundaries[] → implemented[]）、tests/differential/
+               compiler_diff_test.go（goto1-8 + mlgoto1-12）、testdata/scripts/
+               parser_diff/sem_goto_nested.lua（新）、tests/harness/corpus.go
+               （再生 p19-p30）、tests/harness/harness.go（约束文本）、
+               docs/TASKS.md（CMP-007 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/KNOWN_ISSUES.md（KI-008 第三边界 + TD-003 矩阵同步债
+               登记）、docs/ROADMAP.md（Phase 5 → 进行中）、docs/
+               compatibility/language.md（goto/label 行 → ✅）、docs/
+               specifications/opcodes.md（3 处边界文本）、CHANGELOG.md
+               （Phase 5 首条）
+Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l .
+               （清洁）；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
+               go test ./... 全绿（exit 0，模块级 1886 RUN 节点 0 FAIL）；
+               go test -race ./... 全绿（RACE-EXIT=0）；go test -coverprofile
+               实测：internal/compiler 92.0%（1396/1517）、internal/parser
+               96.7%（552/571）、internal/ast 100.0%（312/312）、全局 raw
+               92.8%（5227/5634）、生产代码 94.5%（5227/5529）；差分
+               tests/differential 224 RUN 节点（VM-006 签核的 191 + 33：
+               compiler 语料 20 + parser_diff 1 + e2e 语料 12）0 FAIL
+Actual Test Results: 全部通过（2026-12-14 实测）：差分 20 新例全数一次
+               通过（8 单行逐字节 + 12 多行形状级——golden 纪律：先由官方
+               源码人工推导再实测；5 个函数 proto identity header
+               <name:l1,l2> 归一化对照通过）；e2e 语料 p19-p30 全过
+               （golua54 vs 官方 stdout golden 逐字节）；KI-008 第三边界
+               实测：g15/g15semi 官方 "ok" vs golua54 jumpscope 错误（预期
+               内——已登记）；g07 错误位置一致（第 3 行）、'defined on
+               line' 行号不同（官方 2 vs golua54 1——已登记）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
+               KI 编号——KI-008 扩展第三边界（块尾连续 label/`;` → last
+               标志分歧，2026-12-14 实测验证）；新增 TD-003（compatibility/
+               language.md 矩阵未与 Phase 3/4 完成态同步——goto/label 行
+               已随本任务更新，其余行登记待批量同步）；KI-019..026 仍为
+               登记的 Phase 5+ 边界）
 Blocking Issues: 无
-Next Action: Phase 5 启动（完整核心语言剩余，ROADMAP 第 15 行）：元方法
-               执行（tmExec/__call/MMBIN，KI-019/023 边界）、goto/label
-               codegen（CMP-005 登记）、<close> 关闭变量（KI-025 TBC）、
-               error 对象细化（level 完整语义/traceback）、协程错误
-               传播。先在 docs/TASKS.md «Phase 5+» 登记任务行（按 ID
-               规范），再按依赖顺序开发。Phase 4 已签核（VM-006，
-               c3bdea2）。
+Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：VM-007
+               （P0，元方法执行 tmExec 完整——__call/tryfuncTM、__eq/
+               __index/__newindex 函数分支、__len/__concat/__unm/__lt/__le、
+               tryBinTM 算术族；字符串强制转换维持 Phase 8 KI-020；KI-019
+               链封顶政策复核），随后按依赖顺序 CMP-008（<close> codegen）
+               → VM-008（<close> 执行）→ VM-009（error 对象细化）。协程
+               错误传播属 Phase 6（COR-*）。Phase 4 已签核（VM-006，
+               c3bdea2）；CMP-007 完成（（本提交））。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -88,6 +93,25 @@ Next Action: Phase 5 启动（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
+- Phase 5 CMP-007 goto/label codegen（（本提交））：
+  **实现**：labelStat（checkrepeated backstop「label '%s' already defined
+  on line %d」+ createLabel 携 parse-time blockFollow）/ gotoStat（前向
+  pending goto → createlabel 解析；后向立即 patch + 离开变量作用域先发
+  CLOSE——gotostat lparser.c:1417-1437 逐字镜像）；ast.LabelStmt 增 Last
+  字段（parser blockFollow 单一事实源，semantic/compiler 共用同一值）；
+  compiler 的 goto/label 边界移除（compiler_test.go boundaries[] →
+  implemented[]；<close> 保持 Phase 5 边界）。**测试**：单元 golden 5 例
+  （前向相邻/后向循环 JMP -5 patch 无 CLOSE/后向 CLOSE 1 先于 JMP/last
+  label over local last=1→nactvar=bl.Nactvar/多 goto 同 label——先由官方
+  源码人工推导再经 luac -l -l 实测复核）+ 机制 backstop 4 例（LOADNIL
+  filler 规避 sJ=-1 与 noJump 哨兵碰撞——官方 fixjump 算术同样碰撞）；
+  差分 20 例全数一次通过（8 单行逐字节 + 12 多行形状级，含 5 个函数
+  proto）；e2e 语料 p19-p30（12 执行程序，corpus.go 再生）；parser_diff
+  sem_goto_nested.lua（Msg/Near/Line 已一致）。**KI**：KI-008 第三边界
+  实测登记（块尾连续 label/`;` → last 标志 → nactvar → 守卫分歧）。
+  **门禁**：vet/gofmt 清洁；go test ./... exit 0（1886 RUN 节点 0 FAIL）；
+  race exit 0；CGO_ENABLED=0 CLI 构建；覆盖率 compiler 92.0%（≥90%）、
+  parser 96.7%、ast 100%、全局 raw 92.8%/生产 94.5%。
 - Phase 4 验收签核（VM-006，c3bdea2）：
   **结论**：CMP-001..006 + VM-001..006 全部 DONE，Phase 4 验收
   「逐指令测试、基础程序端到端（含 closure/vararg/尾调用程序）」达成。
@@ -555,6 +579,34 @@ Next Action: Phase 5 启动（完整核心语言剩余，ROADMAP 第 15 行）�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 5（CMP-007 goto/label codegen，2026-12-14）：
+
+- 覆盖率（go test -count=1 -coverprofile ./... 实测）：全局 raw
+  **92.8%**（5227/5634 ≥85% 达标）、生产代码全局 **94.5%**（5227/5529
+  ——tests/ 测试支持代码除外）；per-package：internal/compiler
+  **92.0%**（1396/1517 ≥90% 达标——VM-006 签核的 91.6%（1381/1507）
+  → +15 覆盖/+10 总语句）、internal/parser **96.7%**（552/571 ≥95%
+  达标）、internal/ast **100.0%**（312/312）。
+- 门禁：`go build ./...`、`go vet ./...` 通过；`gofmt -l .` 无输出；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac` 通过；`go test ./...`
+  全绿（exit 0，模块级 1886 RUN 节点 0 FAIL）；`go test -race ./...`
+  全绿（RACE-EXIT=0）。
+- 差分：tests/differential 224 RUN 节点 0 FAIL（VM-006 签核的 191 +
+  33：compiler 语料 goto1-8 单行逐字节 8 例 + mlgoto1-12 多行形状级
+  12 例（含 5 个函数 proto，identity header <name:l1,l2> 归一化通过）
+  + parser_diff sem_goto_nested 1 例 + e2e 语料 p19-p30 12 例）。
+  compiler 差分 20 新例全数一次通过。
+- golden 纪律：单元 golden 5 例先由官方源码（gotostat/labelstat/
+  createlabel/solvegoto/block_follow）人工推导，再经官方 luac -l -l
+  实测复核（17 探针程序 g01-g17 + 4 golden 源 u1/u3/u4/u5，/tmp/vm007）；
+  机制 backstop 4 例直接调用 labelStat/gotoStat（newTestFunc），
+  sJ=-1 哨兵碰撞实测确认并以 LOADNIL filler 规避。
+- KI-008 第三边界实测（golua54 vs 官方 5.4.9）：g15（块尾连续 label）
+  官方 "ok" / golua54 jumpscope 错误（第 5 行）；g15semi（`;` 变体）
+  官方 "ok" / golua54 jumpscope 错误（第 4 行）；g07（连续重复 label）
+  错误位置一致（第 3 行）、'defined on line' 行号官方 2 vs golua54 1。
+  三处均已登记 KNOWN_ISSUES.md KI-008（非新增编号）。
 
 Phase 4（VM-006 验收签核，2026-12-14）：
 

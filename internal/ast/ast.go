@@ -571,6 +571,14 @@ type FuncStmt struct {
 type LabelStmt struct {
 	Pos  Pos
 	Name string
+	// Last reports whether the label is its block's last statement (the
+	// parser's blockFollow — official block_follow(ls, 0) at createlabel,
+	// lparser.c:788-796/1459-1467): the label's nactvar then records the
+	// block-entry count ("assume that locals are already out of scope",
+	// lparser.c:617-619), which is what lets a forward goto jump over a
+	// local declaration to a block-final label. The official greedy skip
+	// of following ';'/::' no-op statements is omitted (KI-008).
+	Last bool
 }
 
 // GotoStmt is "goto Name". Forward and backward jumps within the same

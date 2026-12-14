@@ -803,18 +803,44 @@ func (c *Compiler) localFunc(fs *FuncState, n *ast.LocalFuncStmt) {
 	fs.localDebugInfo(fvar).StartPc = fs.pc()
 }
 
-// labelStat is the Phase 5 boundary: "::name::" needs the label machinery
-// driven by source order (checkrepeated + createlabel with block_follow —
-// official labelstat, lparser.c:1459-1467). The machinery exists
-// (labels.go); the statement does not.
-func (c *Compiler) labelStat(_ *FuncState, _ *ast.LabelStmt) {
-	c.fail("goto/label code generation not implemented (Phase 5)")
+// labelStat compiles "::name::" (official labelstat, lparser.c:1459-1467):
+// checkrepeated + createlabel(name, line, block_follow(ls, 0)). The
+// duplicate-label report already comes from the semantic analysis
+// (ADR-0011; semantic.DefineLabel) — findLabel here is the faithful
+// backstop mirroring checkrepeated (lparser.c:1450-1457). 'last' is the
+// parser's parse-time blockFollow — the same value the semantic analyzer
+// received — so both layers record the identical label nactvar; the
+// official greedy skip of following ';'/::' no-op statements is omitted
+// (KI-008).
+func (c *Compiler) labelStat(_ *FuncState, n *ast.LabelStmt) {
+	if lb := c.findLabel(n.Name); lb != nil {
+		c.fail(fmt.Sprintf("label '%s' already defined on line %d", n.Name, lb.Line))
+		return
+	}
+	c.createLabel(n.Name, n.Pos.Line, n.Last)
 }
 
-// gotoStat is the Phase 5 boundary: "goto name" resolves against the
-// label list (official gotostat, lparser.c:1417-1437 — backward jumps
-// patch immediately with a possible CLOSE, forward jumps become pending
-// gotos). The machinery exists (labels.go); the statement does not.
-func (c *Compiler) gotoStat(_ *FuncState, _ *ast.GotoStmt) {
-	c.fail("goto/label code generation not implemented (Phase 5)")
+// gotoStat compiles "goto name" (official gotostat, lparser.c:1417-1437):
+// a forward jump (no visible label yet) records a pending goto entry over
+// a fresh JMP, resolved when createlabel declares the label; a backward
+// jump patches immediately — and when it leaves the scope of a variable
+// (nvarstack above the label's register level) it emits CLOSE at that
+// level first. The pending entry's line: the official captures the NAME
+// token's line; the AST carries the GOTO token's line, which differs only
+// for a goto split across lines — and both compiler consumers of the line
+// (jumpScopeError, undefGoto) are backstops the semantic analysis reports
+// first, with the NAME-token line (ADR-0011).
+func (c *Compiler) gotoStat(fs *FuncState, n *ast.GotoStmt) {
+	lb := c.findLabel(n.Name)
+	if lb == nil {
+		// forward jump: resolved when the label is declared
+		c.newGotoEntry(n.Name, n.Pos.Line, c.jump(fs))
+		return
+	}
+	// backward jump: resolved here
+	lblevel := fs.regLevel(lb.Nactvar) // label level
+	if fs.nvarStack() > lblevel {      // leaving the scope of a variable?
+		c.codeABC(fs, bytecode.OpClose, lblevel, 0, 0)
+	}
+	c.patchList(fs, c.jump(fs), lb.Pc)
 }

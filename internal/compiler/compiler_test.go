@@ -135,18 +135,21 @@ func TestCompileMainSkeleton(t *testing.T) {
 }
 
 func TestCompileMainRemainingBoundaries(t *testing.T) {
-	// CMP-005 wired statement code generation and CMP-006 wired function
-	// bodies (funcstat/localfunc/function expressions, upvalue capture) —
-	// those boundaries are gone; the byte-exact listing gates live in
-	// tests/differential and TestFuncCodegenGolden. The constructs still
-	// out of scope must keep failing loudly with the official wording,
-	// never a fake success (CLAUDE.md §6/§10).
+	// CMP-005 wired statement code generation, CMP-006 wired function
+	// bodies (funcstat/localfunc/function expressions, upvalue capture),
+	// and CMP-007 wired goto/label — those boundaries are gone; the
+	// byte-exact listing gates live in tests/differential and
+	// TestFuncCodegenGolden/TestGotoLabelCodegenGolden. The constructs
+	// still out of scope must keep failing loudly with the official
+	// wording, never a fake success (CLAUDE.md §6/§10).
 	implemented := []string{
 		"x = 1",                    // CMP-005
 		"function f() end",         // CMP-006 funcstat
 		"local function f() end",   // CMP-006 localfunc
 		"local f = function() end", // CMP-006 function expression
 		"local x = 1\nlocal function f() return x end", // CMP-006 upvalue capture
+		"goto skip\n::skip::\n",                        // CMP-007 goto/label
+		"::skip::\nlocal x = 1\n",                      // CMP-007 label
 	}
 	for _, src := range implemented {
 		if _, err := compileMainSource(t, src); err != nil {
@@ -156,11 +159,10 @@ func TestCompileMainRemainingBoundaries(t *testing.T) {
 	boundaries := []struct {
 		name, src, want string
 	}{
-		// The gotos/labels below are semantically valid (the parser's
-		// semantic analysis resolves unresolved gotos first — ADR-0011),
-		// so they reach the compiler's Phase 5 boundary.
-		{"goto", "goto skip\n::skip::\n", "goto/label code generation not implemented (Phase 5)"},
-		{"label", "::skip::\nlocal x = 1\n", "goto/label code generation not implemented (Phase 5)"},
+		// <close> is syntactically accepted (the parser records the
+		// to-be-closed attribute) but its code generation (CMP-008) and
+		// execution (VM-008) are still Phase 5 boundaries — it must keep
+		// failing loudly with the official wording, never fake success.
 		{"close local", "local x <close>",
 			"to-be-closed variables (<close>) not implemented (Phase 5)"},
 	}

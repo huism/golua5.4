@@ -13,7 +13,7 @@
 | 表达式全集与优先级/结合性 | ⬜ | — | PAR-002 |
 | 多重赋值/多返回值/vararg | ⬜ | — | PAR-003 |
 | `<const>` / `<close>` / `__close` | ⬜ | — | PAR-004 + Phase 5 |
-| goto/label 限制 | ⬜ | — | PAR-004 |
+| goto/label 限制 | ✅ | PAR-004/006 语义检查（goto 可见性/重复 label/jump-into-local-scope，Msg/Near/Line 与官方一致，parser_diff 语料）；CMP-007 codegen（gotostat/labelstat lparser.c:1417-1437/1459-1467 镜像，2026-12-14）：单元 golden 5 + 机制 backstop 4、差分 goto1-8 单行逐字节 + mlgoto1-12 多行形状级（20 例全数一次通过）、e2e 语料 p19-p30 12 程序；块尾连续 label/`;` 边界分歧登记 KI-008(3) | PAR-004/006 + CMP-007 |
 | 数值 for / 泛型 for（含隐式关闭值） | ⬜ | — | PAR-005 + Phase 5 |
 | 整数/浮点运算语义（回绕/整除/模/位运算/移位） | ⬜ | — | VAL + Phase 3/5 |
 | Table 语义（键归一/next/长度/弱表/Ephemeron） | ⬜ | — | TBL + ADR-0003 |
