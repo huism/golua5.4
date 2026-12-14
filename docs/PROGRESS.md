@@ -31,8 +31,8 @@ Last Completed Task: CMP-007（goto/label codegen）：labelStat（checkrepeated
                ≥90%）、parser 96.7%（552/571 ≥95%）、ast 100%（312/312）、
                全局 raw 92.8%（5227/5634）、生产代码 94.5%（5227/5529）。
                此前 VM-006（Phase 4 验收签核，c3bdea2）
-Last Commit: （本提交） feat(compiler): implement goto/label code generation (CMP-007)
-Working Tree Status: （本提交）已提交；hash 回填待后续 docs 提交
+Last Commit: 89c0f72 feat(compiler): implement goto/label code generation (CMP-007)
+Working Tree Status: clean（CMP-007 已提交 89c0f72；hash 回填随本文档提交完成）
 Files Changed: internal/ast/ast.go（LabelStmt.Last 字段）、internal/parser/
                stat.go（labelStat 传递 Last）、internal/compiler/statement.go
                （labelStat/gotoStat 实现）、internal/compiler/gotolabel_test.go
@@ -78,7 +78,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
                链封顶政策复核），随后按依赖顺序 CMP-008（<close> codegen）
                → VM-008（<close> 执行）→ VM-009（error 对象细化）。协程
                错误传播属 Phase 6（COR-*）。Phase 4 已签核（VM-006，
-               c3bdea2）；CMP-007 完成（（本提交））。
+               c3bdea2）；CMP-007 完成（89c0f72）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -93,7 +93,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
-- Phase 5 CMP-007 goto/label codegen（（本提交））：
+- Phase 5 CMP-007 goto/label codegen（89c0f72）：
   **实现**：labelStat（checkrepeated backstop「label '%s' already defined
   on line %d」+ createLabel 携 parse-time blockFollow）/ gotoStat（前向
   pending goto → createlabel 解析；后向立即 patch + 离开变量作用域先发

@@ -50,7 +50,7 @@ Project versioning is independent from the Lua language version targeted
   Coverage: internal/compiler 92.0% (1396/1517), parser 96.7% (552/571),
   ast 100.0%; global raw 92.8% (5227/5634), production-only 94.5%
   (5227/5529). Full suite (1886 RUN nodes, 0 FAIL), vet, gofmt, race, and
-  the CGO_ENABLED=0 CLI build all green (commit (本提交)).
+  the CGO_ENABLED=0 CLI build all green (commit 89c0f72).
 - Phase 4: Bytecode core (`internal/bytecode`, CMP-001) — the Lua 5.4.9
   opcode set (83 opcodes, official enum order, verified against
   lopnames.h and a programmatic extraction of the luaP_opmodes table —
