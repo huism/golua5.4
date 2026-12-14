@@ -1,7 +1,12 @@
 # ADR-0004: GC 策略——Lua 层可达性追踪 + mark/sweep，Go GC 负责物理回收
 
-- **Status**: Accepted（分阶段实现：Phase 5 基础 mark/sweep，Phase 7 增量/分代/弱表/finalizer）
-- **Date**: 2026-12-12
+- **Status**: Accepted（分阶段实现：基础 mark/sweep = Phase 7 GC-001，
+  增量 = GC-002、collectgarbage 面 = GC-003、分代+写屏障 = GC-004、
+  弱表/Ephemeron = GC-005、finalizer = GC-006、State close = GC-007。
+  **2026-12-15 更正**：原「Phase 5 基础 mark/sweep」未随 Phase 5 实现
+  ——internal/gc 与 internal/memory 仍为 .gitkeep 占位，对象物理回收
+  一直由 Go GC 承担；基础引擎顺延至 Phase 7 首位）
+- **Date**: 2026-12-12（2026-12-15 修订）
 
 ## Context
 
@@ -45,10 +50,25 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   （单线程确定性顺序可断言；跨代表顺序不断言未定义部分）。
 - **弱表/Ephemeron**：标记阶段特殊处理弱键/弱值；Ephemeron
   （弱键 + userdata/thread 值）Phase 7。
-- **collectgarbage 选项**：`collect`、`restart`、`step`、`setpause`?
-  （5.4 无 setpause；有 `incremental`、`generational`、`count`、
-  `isrunning`、`stop`、`step`、`restart`）——以官方手册 5.4.9 为准，
-  逐选项实现与测试。
+- **collectgarbage 选项**：**2026-12-15 更正（官方源码 + 二进制探针
+  双重核实）**：5.4.9 完整选项面 = `stop`、`restart`、`collect`、
+  `count`、`step`、`setpause`、`setstepmul`、`isrunning`、`generational`、
+  `incremental`（lbaselib.c:200-201 opts[] 逐字；**setpause/setstepmul
+  存在**——原「5.4 无 setpause」记载有误）；`countb` 不在 opts 中 →
+  "invalid option 'countb'"（探针实测）。语义要点（lapi.c lua_gc 逐字
+  + 探针钉死）：setpause/setstepmul 返回**旧值**且无参调用 = optinteger
+  默认 0 → **实际把参数设为 0**（探针：`setpause()` → 200 后 pause=0）；
+  generational/incremental 返回**切换前**模式名（pushmode，lbaselib.c:
+  184-191；LUA_GCGEN=10/LUA_GCINC=11，lua.h:339-340）；step 临时清
+  gcstp（停止期间仍可 step）且仅当 cycle 结束（gcstate==GCSpause）返回
+  true；GCSTPGC 内部停止时 lua_gc 全选项返回 -1（→ pushfail）。
+  **默认模式双事实（探针对 C 探针双重核实）**：库嵌入默认 = KGC_INC
+  （lstate.c:395，C 探针 lua_gc(GCGEN) 首调返回 11=GCINC 钉死）；
+  官方 CLI 在 pmain 中显式 `lua_gc(L, LUA_GCRESTART); lua_gc(L,
+  LUA_GCGEN, 0, 0)`（lua.c:645-646）→ **CLI 脚本一律以分代模式运行**
+  ——golua54 CLI（Phase 10）必须复刻该切换，否则 CLI 层 collectgarbage
+  差分必分歧；Phase 7 差分探针以 `collectgarbage("incremental")` 前缀
+  对齐嵌入默认上下文。
 - **内存统计**：`collectgarbage("count")` 报告 Lua 管理内存（KB），
   与官方算法（对象字节估算）对齐并记录差异；不是 Go 进程 RSS。
 

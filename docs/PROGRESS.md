@@ -5,11 +5,15 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 6 收尾——COR-007 完成（2026-12-15）：嵌套/切换/
-               组合矩阵 + TD-002 验证 + 官方套件差分分类 + corpus
-               p77-p92 批次；n09 dead-marking 装饰分歧发现并修复
-Current Task: Phase 6 签核评估——COR-001..007 全 DONE；COR-008（P3，
-               覆盖率缺口，自然归宿 SEC-001）；随后 Phase 7（GC）
+Current Phase: Phase 7 启动——GC（2026-12-15 登记：任务展开为
+               TASKS «Phase 7» GC-001..007；ADR-0004 修订——setpause
+               记载更正 + 默认模式双事实核实：库嵌入 KGC_INC
+               （lstate.c:395 + C 探针）/ 官方 CLI 显式 GCRESTART+GCGEN
+               切分代（lua.c:645-646）→ Phase 10 CLI 必须复刻；
+               Phase 6 已签核：COR-001..007 全 DONE）
+Current Task: GC-001（GC 基础引擎：对象头 + 分配簿记 + allgc 链 +
+               Root 集 + 停止世界原子 mark/sweep；官方 atomic() root
+               臂/traverse 臂/sweep 逐字核实先行）
 Last Completed Task: COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官方
                套件差分分类）：16 探针电池（n01-n15/n10b，官方 goldens
                先于实现捕获）14/16 首跑一致。**n09 dead-marking 装饰
@@ -98,15 +102,16 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；**TD-002
                COR-006/005 登记偏差沿前值；KI-026 traceback 归 Phase
                8/10；TD-003 language.md 同步债仍登记
 Blocking Issues: 无
-Next Action: Phase 6 签核（COR-001..007 全 DONE；COR-008 P3 登记随
-               SEC-001 资源限制模式解决——或 §7 强制时以耗尽夹具补）→
-               转入 Phase 7（GC：Root、弱表、Ephemeron、Finalizer、
-               增量/分代、复活——ADR-0004；internal/gc + internal/memory
-               当前为空 .gitkeep 占位；ADR-0005 验证项 5「挂起协程持有
-               对象 GC 存活」随 GC root 遍历联合测试回归）。Phase 5 已
-               签核（2026-12-14）：CMP-007（89c0f72）/CMP-008（2d3b2c9）
-               /VM-007（6a4d511）/VM-008（a96d8c9）/VM-009（7bd0786）
-               全 DONE。
+Next Action: GC-001（任务循环第一步 = 官方行为核实：lgc.c atomic()
+               root 臂 + traverse_* 全臂 + sweep 各阶段逐字；lstate.h
+               global_State 布局；lmem.c 簿记站点；官方 count/循环引用
+               探针 goldens 先于实现捕获。随后对象头 + 分配入口 + Root
+               集 + 原子 mark/sweep + Go 内部测试矩阵）。COR-008（P3）
+               随 SEC-001 资源限制模式解决——或 §7 强制时以耗尽夹具补。
+               Phase 6 已签核（2026-12-15）：COR-001..007 全 DONE
+               （COR-008 P3 登记）；Phase 5 已签核（2026-12-14）：
+               CMP-007（89c0f72）/CMP-008（2d3b2c9）/VM-007（6a4d511）/
+               VM-008（a96d8c9）/VM-009（7bd0786）全 DONE。
 ```
 
 ## 环境事实（2026-12-12 实测）
