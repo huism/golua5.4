@@ -10,6 +10,56 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 6: yield/resume core mechanism (`internal/runtime` +
+  `internal/vm`, COR-002) — the suspension machinery every coroutine
+  task builds on, ported verbatim from the official 5.4.9 source.
+  New `resume.go`: `YieldError` (the official `luaD_throw(L,
+  LUA_YIELD)` (ldo.c:926) as an explicit value — ADR-0008's third
+  taxonomy category: neither a Lua error value nor a Go-level
+  failure), `Yield` (lua_yieldk, ldo.c:901-929 — the yieldable guard
+  fires first with both forbidden-position messages verbatim, then
+  status, then `ci->u2.nyield`, then the hook-only isLua branch in
+  the official order), `Resume` (lua_resume, ldo.c:861-893 — the
+  three pre-check messages, masked depth inheritance (only getCcalls
+  propagates — a coroutine resumed inside a noyield region stays
+  yieldable), the budget check outside the worker, and the
+  rawrunprotected net that restores ONLY the count, never the
+  frames/ci/top the suspended geometry needs), `resumeWorker`
+  (ldo.c:811-839 — the first resume calls the body with inc=0; the
+  re-entry poscalls the resume ARGUMENTS as the yield's return
+  values, the y01/y04 pin), `unroll` (ldo.c:762-773), `resumeError`
+  (ldo.c:795-801 — which leaves *nresults unset, exactly why the
+  coroutine library hardcodes a one-value xmove), and
+  `rawRunProtected` (ldo.c:135-147). `CallInfo.Nyield` (the u2
+  union slot, lstate.h:197-199); `Pcall` passes `*YieldError`
+  through without restoring; a fifth VM seam `luaFinishOp` with
+  `vm/resumeop.go`'s `finishOp` — the luaV_finishOp call-family arm
+  (lvm.c:877-883: the official takes NO action for OP_CALL/
+  OP_TFORCALL because its savedpc already points past the call;
+  golua54's current-instruction SavedPc policy needs the explicit
+  +1; every other arm is a loud ErrUnimplemented boundary until
+  COR-003). A COR-001 gap found and fixed here, honestly recorded:
+  the main thread is born non-yieldable (incnny, lstate.c:382) —
+  COR-001 did not port it (probe y03 disagreed); `NewState` now
+  seeds the marker and `NewThread` clears it (preinit_thread
+  fidelity), with a `TestMainThreadNonYieldable` regression. 38 new
+  test nodes (30 runtime + 1 coroutine + 7 vm — the vm tests run
+  REAL compiled programs end-to-end: value passing, multi-values,
+  three-step suspension chains, nested-frame unroll, the __index
+  yield boundary, and a yield inside a generic-for iterator through
+  the official yieldable iterator path, lvm.c:1838); all three
+  implementation-period defects the tests caught were test-geometry
+  bugs (the yielding frame at re-entry is ALWAYS a C frame), the
+  implementation was never bent. Results: 2177 RUN nodes 0 FAIL,
+  race clean, coverage global raw 92.2% / cross-union 95.3%
+  (5560/5837) / runtime self 94.3% / vm 90.3% / resume.go 45/45 /
+  resumeop.go 5/5 — all §7 targets met under the TD-004 discipline
+  (-count=1, position cross-checks clean both rounds, union
+  dedup). Interim divergences registered explicitly for COR-003/004
+  (pcall path-2 yield crossing, dead marking, precover/findpcall,
+  finishCcall/finishpcallk, k-continuation, errcode classification,
+  finishOp's non-call arms). COR-002 complete (commit （本提交）).
+
 - Phase 6: coroutine state model and thread object (`internal/runtime`,
   COR-001) — the foundation every coroutine task stands on. New
   `coro.go` mirrors the official thread-state machinery verbatim:

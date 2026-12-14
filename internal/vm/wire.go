@@ -33,4 +33,8 @@ func init() {
 	// seam; runtime.checkCloseMth consults it for the
 	// "variable '<name>' got a non-closable value" message (objname.go).
 	runtime.SetTbcVarNamer(tbcVarName)
+	// COR-002: the yield re-entry instruction completion (official
+	// luaV_finishOp, lvm.c:822-885) — the fifth seam; runtime.unroll
+	// consults it when resuming into a Lua frame (resumeop.go).
+	runtime.SetLuaFinishOp(finishOp)
 }

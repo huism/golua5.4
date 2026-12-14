@@ -21,8 +21,16 @@ type CallInfo struct {
 	// ltm.c:243, VM-003) and read by OP_RETURN's vararg func restore
 	// (lvm.c:1739-1740). Zero for fixed-parameter frames.
 	NextraArgs int
+	// Nyield is the official ci->u2.nyield (lstate.h:197-199): the number
+	// of results lua_yieldk saved when this frame's function suspended
+	// (ldo.c:916), read back by lua_resume's *nresults assignment for a
+	// yielded thread (ldo.c:889-890). The official u2 is a UNION — nres
+	// (CIST_CLSRET, finishCcall) and funcidx (CIST_YPCALL, finishpcallk)
+	// overlay the same field; those siblings arrive with COR-003. Zero
+	// except on a frame that yielded.
+	Nyield int
 	// C-continuation state (Phase 6, official ci->u.c):
-	// K/ctx/oldErrfunc for yieldable protected calls.
+	// K/ctx/oldErrfunc for yieldable protected calls (COR-003).
 }
 
 // Callstatus bits (official lstate.h:205-217). Only the bits in use are

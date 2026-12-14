@@ -29,10 +29,18 @@ import (
 //
 // Error taxonomy of the return value:
 //
-//	*Error        a Lua error value in flight — the official status
-//	             != LUA_OK path; Value is the error object any Lua value
-//	other error  a Go-level failure (e.g. ErrUnimplemented) that is NOT a
-//	             Lua value; it must never surface to Lua code as one
+//		*Error        a Lua error value in flight — the official status
+//		             != LUA_OK path; Value is the error object any Lua value
+//		*YieldError   a coroutine suspension in flight — the official
+//		             luaD_throw(L, LUA_YIELD) (ldo.c:926): neither a Lua error
+//		             value (nothing is thrown at a handler) nor a Go-level
+//		             failure. Pcall passes it through WITHOUT restoring: the
+//		             suspended geometry (frames, ci, top, status, depth) must
+//	            survive for resume#2, and the official has no intermediate
+//		             protection boundary to restore at either — the throw
+//		             unwinds straight to lua_resume's rawrunprotected (COR-002)
+//		other error  a Go-level failure (e.g. ErrUnimplemented) that is NOT a
+//		             Lua value; it must never surface to Lua code as one
 //
 // The errfunc (xpcall handler) is NOT touched here: the official
 // luaD_pcall takes it as a parameter, but golua54 keeps it in L.errfunc
@@ -55,6 +63,12 @@ func (L *State) Pcall(f func() error) error {
 	err := protectedRun(f)
 	if err == nil {
 		return nil
+	}
+	// A yield in flight is not an error (ADR-0008's third category, see the
+	// taxonomy above): pass it through untouched — no restore, no close.
+	var yieldErr *YieldError
+	if errors.As(err, &yieldErr) {
+		return err
 	}
 	// Restore, in the official order (luaD_pcall error branch, ldo.c:984-
 	// 990: ci first, then closeprotected(old_top, status), then the stack

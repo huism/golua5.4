@@ -52,6 +52,10 @@
 //	auxstatus (lcorolib.c:127-146)  CoroutineStatus      four-state machine (COR-001)
 //	luaE_resetthread (lstate.c:330) ResetThread          thread unwind base (COR-001)
 //	nyci/yieldable (lstate.h:104-117) nyciInc/Yieldable  noyield marker (COR-001)
+//	incnny (lstate.c:382)             incnnyInc          main non-yieldable mark (COR-002)
+//	lua_yieldk (ldo.c:901-929)        Yield              suspension (COR-002, resume.go)
+//	lua_resume (ldo.c:861-893)        Resume             resume entry (COR-002, resume.go)
+//	luaD_rawrunprotected (ldo.c:135)  rawRunProtected    net + count restore (COR-002)
 package runtime
 
 import (
@@ -156,20 +160,35 @@ type State struct {
 // slotNone marks "no stack slot" for optional positions (official 0/NULL).
 const slotNone = -1
 
-// NewState creates a thread with the official initial layout (stack_init,
-// lstate.c:185-205): a usable stack of BASIC_STACK_SIZE slots, the base
-// sentinel frame holding a nil "function" slot, and top past it. The
-// preinit_thread fields shared by lua_newstate and lua_newthread
-// (lstate.c:254-268) are set here too: status LUA_OK and nCcalls 0 (the Go
-// zero value). The main-thread link follows lua_newstate's assignment
+// incnnyInc is the official incnny (lstate.h:111): the addend that marks
+// a thread NON-yieldable — 1<<16 raises the HIGH half of nCCalls (the
+// noyield count) and leaves the low half (getCcalls, the C-call depth)
+// untouched. lua_newstate applies it to the main thread at creation
+// (lstate.c:382: "main thread is always non yieldable"); lua_newthread does
+// NOT (coroutines are born yieldable — NewThread clears the mark back to
+// preinit_thread's 0, lstate.c:254-268). Yieldable (call.go) reads the
+// high half.
+const incnnyInc = 1 << 16
+
+// NewState creates the MAIN thread with the official initial layout
+// (stack_init, lstate.c:185-205): a usable stack of BASIC_STACK_SIZE slots,
+// the base sentinel frame holding a nil "function" slot, and top past it.
+// The preinit_thread fields shared by lua_newstate and lua_newthread
+// (lstate.c:254-268) are set here too: status LUA_OK. The main thread is
+// then marked non-yieldable — lua_newstate's incnny(L) between preinit and
+// the mainthread assignment (lstate.c:379-387: "main thread is always non
+// yieldable") — so nCCalls starts at incnnyInc: the masked C-call depth is
+// 0, Yieldable is false. Coroutines clear the mark through NewThread
+// (coro.go). The main-thread link follows lua_newstate's assignment
 // g->mainthread = L (lstate.c:387): the main thread is its own mainthread;
-// coroutines inherit the link through NewThread (coro.go).
+// coroutines inherit the link through NewThread.
 func NewState() *State {
 	L := &State{
 		stack:      make([]value.Value, BasicStackSize),
 		errfunc:    slotNone,
-		status:     StatusOK, // preinit_thread: L->status = LUA_OK (lstate.c:268)
-		mainthread: nil,      // set below, once L exists
+		status:     StatusOK,  // preinit_thread: L->status = LUA_OK (lstate.c:268)
+		mainthread: nil,       // set below, once L exists
+		nCCalls:    incnnyInc, // incnny(L): main is always non-yieldable (lstate.c:382)
 	}
 	// Base sentinel frame: func slot 0 holds nil, frame top = 1 + MinStack
 	// (official base_ci: callstatus CIST_C, func = top, top = top+MINSTACK).

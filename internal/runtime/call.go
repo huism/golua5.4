@@ -69,6 +69,22 @@ func SetCallExtraNamer(fn func(L *State, ci *CallInfo, v value.Value) string) {
 	callExtraNamer = fn
 }
 
+// luaFinishOp completes the interrupted instruction of a Lua frame that is
+// being resumed after a yield — the official luaV_finishOp (lvm.c:822-885),
+// the unroll loop's per-frame step (ldo.c:768-770: finishOp + execute per
+// remaining frame). It needs the opcode table, which only the VM package
+// owns, so the runtime reaches it through this seam like luaExecute;
+// without it, resuming into a Lua frame reports the unimplemented boundary
+// (COR-002).
+var luaFinishOp func(L *State, ci *CallInfo) error
+
+// SetLuaFinishOp registers the yield re-entry instruction completion
+// (official luaV_finishOp). Called once by the vm package's init; tests may
+// override it temporarily (package-internal assignments).
+func SetLuaFinishOp(fn func(L *State, ci *CallInfo) error) {
+	luaFinishOp = fn
+}
+
 // nyciInc is the official nyci (lstate.h:117): the ccall increment that
 // marks a call as NON-yieldable — (1<<16)|1 adds 1 to the C-call depth
 // (the low half, getCcalls) and 1 to the noyield count (the high half),
@@ -123,6 +139,13 @@ func (L *State) CallNoYield(funcIdx, nresults int) error {
 // the count instead — no Lua error exists to unwind. The nyci increment
 // travels symmetrically (+= nyciInc / -= nyciInc), so both halves of
 // nCCalls restore exactly.
+//
+// A *YieldError in flight (COR-002) follows the Go-level rule — the count
+// restores, it does not leak. The official longjmp skips the decrement, but
+// the difference is unobservable: luaD_rawrunprotected restores nCcalls
+// unconditionally (ldo.c:145) and lua_resume overwrites it on every resume
+// (ldo.c:873), so the suspended thread's depth reads the same on both sides
+// (the inherited depth + the resume ++, ldo.c:876-877).
 //
 // Note the official accounting nuance (VM-003): nCcalls counts calls made
 // THROUGH C entry points (luaD_call/lua_call), including Lua callees — but

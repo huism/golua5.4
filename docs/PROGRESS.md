@@ -5,95 +5,121 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 6 进行中——COR-001 完成（2026-12-14）：协程状态模型
-               与线程对象（internal/runtime），Phase 6 首任务
-Current Task: COR-002（yield/resume 核心机制：*YieldError 哨兵通道 +
-               Pcall 穿透 + lua_yieldk ldo.c:901-929 / lua_resume
-               ldo.c:861-893 / resume worker ldo.c:811-839 镜像 + yield
-               值传递 + 嵌套 resume 基础；resume#2-through-pcall =
-               ErrUnimplemented 边界至 COR-003）；COR-001..007 机制核实
-               基线与 /tmp/cor001 探针基线已固化于 TASKS «Phase 6» 节
-Last Completed Task: COR-001（协程状态模型与线程对象）：lua_gettop 相对
-               top 发现（lapi.c:176-178：top - (ci->func+1)，非 top -
-               stack）解锁 fresh/completed 协程几何源追踪矛盾——fresh
-               gettop=1 → "suspended"（auxstatus 初始态分支）、completed
-               gettop=0 → "dead"（任意结果数）、lua_resume dead 检查 ≡
-               gettop == nargs（ldo.c:868 "no function?"）；任务行
-               "base_ci.func = stack-1 dummy" 猜测经 stack_init 逐字 +
-               探针证伪（base_ci.func = stack+0，nil 'function' 槽
-               stack[0]，top=1，ci->top = 1+MINSTACK）。实现：coro.go
-               新（ThreadStatus 0-6 + errorstatus；CoroutineStatus =
-               auxstatus 逐分支；statname 逐字；NewThread = lua_newthread
-               镜像 + mainthread 继承（嵌套 → 真主线程）；NewThreadValue/
-               AsThread typed-nil 拒绝（ADR-0008）；ResetThread =
-               luaE_resetthread（status=OK 无条件 "so it can run
-               __close metamethods" + CloseProtected(1) 复用 VM-008；
-               close-error = ErrUnimplemented 边界 COR-004））；state.go
-               （status/mainthread 字段 + GetTop 相对 + HasFrames =
-               lua_getstack level 0 + NCCalls 掩码 getCcalls）；call.go
-               （nyciInc = 0x10001 / Yieldable / ccall 重构 Call·
-               CallNoYield——TD-002 基础）；error.go（checkCStack 掩码
-               比较——潜伏缺陷修复：noyield 半设后 raw ≥ 220 恒真吞掉
-               == 200 "C stack overflow"）。登记偏差：线程锚定 → Go GC
-               可达性 root（ADR-0005 Phase 6；Lua 层遍历 = Phase 7）；
-               hook/extraspace 继承未接线（Phase 7/8）。此前 VM-009
-               （error 对象细化，7bd0786）
-Last Commit: cb63e08 feat(runtime): add coroutine state model and thread object (COR-001)
-Working Tree Status: clean（COR-001 实现+测试+文档已提交；hash 回填随
+Current Phase: Phase 6 进行中——COR-002 完成（2026-12-14）：yield/resume
+               核心机制（internal/runtime + internal/vm）
+Current Task: COR-003（unroll + C continuation 机制——yield 穿透保护
+               调用：ci->u.c 等价字段（K/ctx/oldErrfunc/funcidx）+
+               CIST_YPCALL/CIST_CLSRET 位（lstate.h:214/219）+ lua_pcallk
+               路径 2（lapi.c:1062-1080）+ harness PcallNative/XcallNative
+               路径 2 重写（finishpcall continuation，lbaselib.c:477/494）
+               + unroll C 帧臂（finishCcall ldo.c:734-754）+
+               finishpcallk（ldo.c:701-718）+ precover/findpcall
+               （ldo.c:780-787/850-858）+ luaV_finishOp 全臂（lvm.c:822
+               ——MMBIN/GET 族/CONCAT/CLOSE/RETURN/TAILCALL）+
+               CIST_CLSRET moveresults（ldo.c:478/736-740）+ TM isLuacode
+               分支（ltm.c:110-133）+ y01/y02/y04 全形态 + y03 TM yield；
+               COR-001..007 机制核实基线与 /tmp/cor001 探针基线已固化于
+               TASKS «Phase 6» 节）
+Last Completed Task: COR-002（yield/resume 核心机制）：官方逐字核实
+               （lua_yieldk ldo.c:901-929——yieldable 守卫先行/status/
+               Nyield/isLua hook 分支顺序忠实；lua_resume ldo.c:861-893
+               ——三前置消息/nCcalls 掩码继承/预算在 worker 外/
+               rawrunprotected 仅恢复 nCcalls；resume_error ldo.c:795-801
+               ——*nresults 未设 → auxresume 硬编码单值 xmove；resume
+               worker ldo.c:811-839——首发 ccall inc=0/k==NULL poscall
+               resume 参数 = yield 返回值；unroll ldo.c:762-773；luaB_yield
+               lcorolib.c:110-112——nresults = 相对 gettop；luaV_finishOp
+               lvm.c:877-883 CALL/TFORCALL 无动作臂——官方 savedpc 已越过
+               调用，golua54 SavedPc 当前指令策略需显式 +1；incnny
+               lstate.c:382 主线程生来非 yieldable）。实现：resume.go 新
+               （YieldError = luaD_throw(L, LUA_YIELD) 显式化 ADR-0008
+               第三类；Yield/Resume/resumeWorker/unroll/resumeError/
+               rawRunProtected 全镜像 + 完整返回契约）；callinfo.go Nyield
+               （u2.nyield lstate.h:197-199）；pcall.go *YieldError 穿透
+               （无恢复无关闭——挂起几何存活）；call.go 第五 seam
+               luaFinishOp；state.go incnnyInc + NewState 主线程标记；
+               coro.go NewThread nCCalls=0（preinit_thread 忠实）；
+               vm/resumeop.go finishOp（call 族 +1 臂 + 越界
+               *ErrIllegalInstruction + 其余臂 ErrUnimplemented 响亮
+               边界）；wire.go 第五 seam 接线。**COR-001 缺口修复**：
+               lstate.c:382 incnny 未经 COR-001 port（主线程 yieldable
+               与探针 y03 矛盾）——本任务发现并修复 + TestMainThread-
+               NonYieldable 回归。测试 +38（resume_test 30 + coro_test 1
+               + resume_vm_test 7——真实编译程序端到端：值传递/多值/多
+               resume/嵌套 unroll/TM 边界/for 迭代器 YIELDABLE 路径）；
+               3 处实现期缺陷全部为测试几何缺陷（yielding 帧必为 C 帧；
+               嵌套上下文真实 native 形状），实现未迁就。登记 interim
+               偏差 → COR-003/004（pcall path-2 穿透/dead 标记/precover/
+               finishCcall/finishpcallk/k continuation/errcode 分类/
+               finishOp 非 call 族臂）。此前 COR-001（协程状态模型，
+               cb63e08）
+Last Commit: （本提交）
+Working Tree Status: clean（COR-002 实现+测试+文档已提交；hash 回填随
                文档提交完成）
-Files Changed: internal/runtime/coro.go（新，241 行）、internal/runtime/
-               coro_test.go（新，468 行——16 函数 + 7 子测 = 23 RUN）、
-               internal/runtime/state.go（status/mainthread 字段 +
-               GetTop/HasFrames + NCCalls 掩码 + NewState preinit）、
-               internal/runtime/call.go（nyciInc/Yieldable/ccall 重构 +
-               Call/CallNoYield）、internal/runtime/error.go（checkCStack
-               掩码）、scripts/cover-union.py（新，59 行——union 去重
-               覆盖率解析器 + TD-004 测量纪律）、docs/TASKS.md（COR-001
-               → DONE + 完成证据）、docs/PROGRESS.md、docs/ROADMAP.md
-               （Phase 6 → 进行中）、docs/KNOWN_ISSUES.md（TD-004）、
-               CHANGELOG.md（COR-001 条目）
+Files Changed: internal/runtime/resume.go（新，~325 行——COR-002 核心）、
+               internal/runtime/resume_test.go（新，~700 行——19 函数 +
+               11 子测 = 30 RUN）、internal/vm/resumeop.go（新，~65 行——
+               finishOp）、internal/vm/resume_vm_test.go（新，~280 行——
+               7 RUN）、internal/runtime/state.go（incnnyInc + NewState
+               主线程标记）、internal/runtime/coro.go（NewThread nCCalls=0）、
+               internal/runtime/callinfo.go（Nyield 字段）、internal/runtime/
+               pcall.go（*YieldError 穿透）、internal/runtime/call.go
+               （第五 seam luaFinishOp + ccall doc）、internal/runtime/
+               coro_test.go（TestMainThreadNonYieldable + 基座修正）、
+               internal/vm/wire.go（第五 seam 接线）、docs/TASKS.md
+               （COR-002 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 6 行）、CHANGELOG.md（COR-002 条目）
 Tests Executed: 2026-12-14 实测（全部 -count=1）：go build ./...；
                go vet ./...；gofmt -l（清洁，无输出）；CGO_ENABLED=0
                go build ./cmd/lua ./cmd/luac；go test ./... 全绿（exit 0，
-               2139 RUN 节点 0 FAIL，15 包——+23 = COR-001 16 函数 +
-               7 子测）；go test -race ./... exit 0（0 警告）；覆盖率
-               实测（scripts/cover-union.py union 去重）：全局 raw 92.2%、
-               cross-package internal/ 95.2%（5481/5758——VM-009 基线
-               5442/5718 = 95.2% 同度量对比，分母 +40 = COR-001 新增
-               语句）；per-package 自测 lexer 98.4%/parser 96.7%/
-               compiler 91.9%/semantic 94.2%/value 96.4%/table 99.6%/
-               runtime 94.0%/vm 90.3%（§7 目标全达标）；runtime 文件级
-               coro.go 97.1%/state.go 100%/call.go 98.3%/error.go 98.4%
+               **2177 RUN 节点 0 FAIL**，15 包——+38 = 30 runtime resume
+               + 1 coro + 7 vm）；go test -race ./... exit 0（0 DATA
+               RACE）；覆盖率实测（TD-004 纪律：-count=1 强制 + per-file
+               唯一位置数与 self 模式核对 = 两轮 CLEAN + scripts/cover-
+               union.py union 去重）：全局 raw 92.2%、cross-package
+               internal/ union **95.3%（5560/5837）**——COR-001 基线
+               5481/5758 = 95.2% 同度量对比，分母 +79 = COR-002 新增
+               语句（首测 5557 → 3 缺口测试补测 → 5560）；per-package
+               自测 runtime 94.3%/vm 90.3%（§7 目标全达标；未触包沿
+               COR-001 基线 lexer 98.4/parser 96.7/compiler 91.9/
+               semantic 94.2/value 96.4/table 99.6/ast·bytecode·token
+               100）；文件级 resume.go 45/45、resumeop.go 5/5、state.go
+               48/48、pcall.go 15/15、wire.go 5/5；既有未覆盖不变：
+               call.go 87/89（两 panic 分支）、coro.go 22/23（close-error
+               → COR-004）。聚合教训复现：ad-hoc 聚合脚本重复计分母显
+               ast 15.2% 伪值 → 位置去重修正 100%（TD-004 纪律再次适用）
 Actual Test Results: 全部通过（2026-12-14 实测）：golden 纪律——探针
-               先行：cprobe3 电池（官方 5.4.9 二进制 + liblua.a，
-               auxresume 协议镜像 xmove→resume→xmove）钉 fresh/
-               completed/yield/dead-resume 几何先于实现；lua_gettop
-               相对 top 发现解决 "completed 协程 gettop vs resume
-               dead-check 算术" 矛盾（源追踪矛盾经源码+探针双路核实
-               消解）；test-first RED→GREEN（23 节点先红【未定义符号】
-               后绿）；checkCStack raw 比较潜伏缺陷经
-               TestCheckCStackWithNoYieldBits 暴露后修复（掩码）；
-               TD-004 覆盖率测量方法：首测 cross 88.3% 伪值——根因 =
-               Go 测试缓存重放 VM-009 时代 coverpkg profile（state.go
-               94 位置 = 48 当前 ×6 段 + 46 HEAD 时代 ×9 段混合，段数
-               合计 = 15 测试二进制），-count=1 重测 95.2% 清洁且位置
-               数与 self 模式一致（48）；union 解析器验证锚 = 在
-               vm009_x2.out 上精确复现 VM-009 的 95.2%（5442/5718）；
-               探针 /tmp/cor001（cprobe3 + s01.lua + build/ 官方源码
-               副本）
+               先行：y01-y04/s01 电池（官方 5.4.9 二进制，/tmp/cor001）
+               钉多 yield/参数回传/wrap/isyieldable 主线程 false/TM
+               __index yield/pcall 穿透（y04 = COR-003 边界）/dead 全
+               nargs 形状先于实现；源码逐字核实（lua_yieldk/lua_resume/
+               resume_error/resume worker/unroll/rawrunprotected/luaB_yield/
+               luaV_finishOp/OP_TFORCALL/incnny——引注全链见 TASKS COR-002
+               证据）；test-first RED→GREEN（38 节点先红【未定义符号】
+               后绿）；**COR-001 缺口诚实记录**：incnny lstate.c:382 未经
+               COR-001 port，COR-002 官方行为核实期间发现（探针 y03
+               主线程 isyieldable=false 矛盾），随本任务修复 + 回归；
+               3 处实现期缺陷经测试捕获修复——全部测试几何缺陷（resume
+               再入 yielding 帧必为 C 帧：yield 来自 native；嵌套上下文
+               须真实 native 形状 stub 帧+native 帧双泄漏 = longjmp 形状），
+               实现未迁就；finishOp 端到端验证经真实编译程序（值传递/
+               多值/多 resume/嵌套 unroll/for 迭代器）非 stub
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；TD-004
-               新增 = 覆盖率测量必须 -count=1 + union 去重 + self 模式
-               位置数核对；KI-026 traceback 归 Phase 8/10；TD-003
-               language.md 同步债仍登记；溢出深度偏差（~333K vs ~500K
-               层）仍登记；lint 债未动：statement.go:324 minmax、
-               close_test.go:51 stringsseq）
+               覆盖率测量纪律再验证；COR-002 interim 偏差登记于 TASKS
+               COR-002 证据——pcall path-2 穿透/dead 标记/precover/
+               finishCcall/finishpcallk/k continuation/errcode 分类/
+               finishOp 非 call 族臂 → COR-003/004；KI-026 traceback 归
+               Phase 8/10；TD-003 language.md 同步债仍登记；溢出深度偏差
+               （~333K vs ~500K 层）仍登记；lint 债未动：statement.go:324
+               minmax、close_test.go:51 stringsseq）
 Blocking Issues: 无
-Next Action: Phase 6 COR-002（yield/resume 核心机制——*YieldError 哨兵
-               + lua_yieldk ldo.c:901-929 + lua_resume ldo.c:861-893 +
-               resume worker ldo.c:811-839 + yield 值传递 + 嵌套 resume
-               基础；机制核实基线固化于 docs/TASKS.md «Phase 6» 节；
-               resume#2-through-pcall = ErrUnimplemented 边界至
-               COR-003）。Phase 5 已签核（2026-12-14）：CMP-007
+Next Action: Phase 6 COR-003（unroll + C continuation——yield 穿透保护
+               调用：ci->u.c 字段 + CIST_YPCALL/CIST_CLSRET + lua_pcallk
+               路径 2 + harness pcall/xpcall 路径 2 重写 + finishCcall/
+               finishpcallk/precover/findpcall + luaV_finishOp 全臂 +
+               TM isLuacode 分支 + y01/y02/y04 全形态差分；机制核实基线
+               固化于 docs/TASKS.md «Phase 6» 节与 COR-002 证据的 interim
+               偏差清单）。Phase 5 已签核（2026-12-14）：CMP-007
                （89c0f72）/CMP-008（2d3b2c9）/VM-007（6a4d511）/
                VM-008（a96d8c9）/VM-009（7bd0786）全 DONE。
 ```

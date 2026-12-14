@@ -152,6 +152,12 @@ func CoroutineStatus(self, co *State) int {
 func NewThread(parent *State) *State {
 	L1 := NewState()
 	L1.mainthread = parent.mainthread
+	// lua_newthread runs preinit_thread (nCcalls = 0, lstate.c:254-268)
+	// WITHOUT lua_newstate's incnny (lstate.c:382): coroutines are born
+	// yieldable. NewState's main-thread noyield mark is cleared here — the
+	// official preinit_thread zeroes nCcalls for every thread and only
+	// lua_newstate adds the mark afterwards.
+	L1.nCCalls = 0
 	return L1
 }
 

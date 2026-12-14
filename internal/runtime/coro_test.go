@@ -390,10 +390,43 @@ func TestResetThreadFromOK(t *testing.T) {
 
 // --- nCcalls noyield marker port (lstate.h:104-117, ldo.c:654-668) ----------
 
-func TestNCCallsMasksNoYieldBits(t *testing.T) {
+func TestMainThreadNonYieldable(t *testing.T) {
+	// lstate.c:382: lua_newstate runs incnny(L) — "main thread is always
+	// non yieldable" — between preinit_thread (lstate.c:379) and the
+	// mainthread assignment (lstate.c:387). The HIGH half of nCCalls is set
+	// at birth; the masked C-call depth (getCcalls, lstate.h:107) stays 0.
+	// Probe y03 pinned the observable: coroutine.isyieldable() == false on
+	// the main thread, true inside a coroutine. COR-001 initially missed
+	// this mark (NewState zeroed nCcalls for every thread); COR-002's
+	// yieldable guard needs it to pick the right message on main.
 	L := NewState()
+	if L.nCCalls != incnnyInc {
+		t.Errorf("main nCCalls = %#x, want %#x (the incnny half only)", L.nCCalls, incnnyInc)
+	}
+	if got := L.NCCalls(); got != 0 {
+		t.Errorf("NCCalls = %d, want 0 (masked low half)", got)
+	}
+	if L.Yieldable() {
+		t.Error("main thread must be non-yieldable (lstate.c:382)")
+	}
+	// Coroutines are the exception: lua_newthread adds no incnny
+	// (preinit_thread zeroes nCcalls, lstate.c:254-268).
+	co := NewThread(L)
+	if co.nCCalls != 0 {
+		t.Errorf("coroutine nCCalls = %#x, want 0", co.nCCalls)
+	}
+	if !co.Yieldable() {
+		t.Error("a fresh coroutine must be yieldable")
+	}
+}
+
+func TestNCCallsMasksNoYieldBits(t *testing.T) {
+	// The base thread is a COROUTINE: lua_newthread runs preinit_thread
+	// (nCcalls = 0, lstate.c:254-268) WITHOUT lua_newstate's incnny mark
+	// (lstate.c:382 — main-only; pinned by TestMainThreadNonYieldable).
+	L := NewThread(NewState())
 	if L.NCCalls() != 0 || !L.Yieldable() {
-		t.Fatal("fresh thread: NCCalls=0, Yieldable=true")
+		t.Fatal("fresh coroutine: NCCalls=0, Yieldable=true")
 	}
 	L.nCCalls = 5
 	if L.NCCalls() != 5 || !L.Yieldable() {
@@ -433,7 +466,10 @@ func TestCheckCStackWithNoYieldBits(t *testing.T) {
 }
 
 func TestCallAndCallNoYieldCounters(t *testing.T) {
-	L := NewState()
+	// Coroutine base: the main thread is permanently non-yieldable
+	// (incnny, lstate.c:382), so "stays yieldable inside luaD_call" is only
+	// observable on a thread whose noyield half starts clear.
+	L := NewThread(NewState())
 	var duringCall, duringNoYield bool
 	// A native that records the yieldable state while it runs.
 	record := func(target *bool) NativeFunc {
