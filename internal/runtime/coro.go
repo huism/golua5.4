@@ -93,6 +93,21 @@ var coStateNames = [4]string{"running", "dead", "suspended", "normal"}
 // (coroutine.status's result vocabulary).
 func CoStateName(code int) string { return coStateNames[code] }
 
+// RawStatus returns L.status verbatim — the official lua_status (lapi.c:
+// 1126-1128, `return L->status`), the thread's coroutine state WITHOUT
+// auxstatus's four-state projection. Consumer: auxwrap's error branch
+// (lcorolib.c:77) must distinguish "died from an error" (ERRRUN/ERRERR —
+// run the close pass) from "completed" (OK) and "suspended" (YIELD):
+// CoroutineStatus folds the completed shape into COS_DEAD, and routing the
+// completed-recall case into the closethread branch would run ResetThread's
+// success branch (top = stack+1, coro.go:282), DISCARDING the resume-error
+// message auxresume already placed on L. Probe case3 (official 5.4.9): a
+// wrap whose body errored, recalled a second time, reports the bare
+// "cannot resume dead coroutine" — resetthread left status OK, so auxwrap
+// skips the close pass and decorates nothing (the level-1 frame is a C
+// frame).
+func (L *State) RawStatus() ThreadStatus { return L.status }
+
 // CoroutineStatus mirrors auxstatus (lcorolib.c:127-146) branch for branch:
 //
 //	self == co      -> running    (the L==co branch: a thread is always
@@ -179,8 +194,20 @@ func (L *State) IsMain() bool { return L.mainthread == L }
 // lapi.c:128-141). The payload is the *State itself; per ADR-0005's Phase 6
 // rooting, Go GC reachability of the value roots the suspended stack
 // (Lua-layer root traversal = Phase 7, ADR-0004).
+//
+// The object is cached per State (State.threadObj): the official thread GC
+// object IS the lua_State's own LX header — one per lua_State, so every
+// push of the same thread yields the same object pointer (lua_pushthread,
+// lapi.c:624-630: setthvalue stores L itself). Caching preserves value
+// identity across calls (value.Equal compares reference kinds by object
+// pointer), which coroutine.running() == coroutine.running() requires
+// (official suite coroutine.lua:788). The VM is single-goroutine per State,
+// so the lazy init needs no lock.
 func NewThreadValue(L *State) value.Value {
-	return value.Ref(value.NewRefObject(value.KindThread, L))
+	if L.threadObj == nil {
+		L.threadObj = value.NewRefObject(value.KindThread, L)
+	}
+	return value.Ref(L.threadObj)
 }
 
 // AsThread extracts the thread State from a thread value — the official

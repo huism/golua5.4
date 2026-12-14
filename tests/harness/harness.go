@@ -1,8 +1,9 @@
 // Package harness is the shared support package for the end-to-end Lua
 // program tests (VM-005): a test _ENV whose natives mirror the official
 // builtins the corpus needs (print/type/tostring/error/pcall/xpcall/
-// setmetatable), and a compile+execute helper that runs a program through
-// the REAL compiler and VM end-to-end inside a protection boundary.
+// setmetatable) plus the real coroutine library (COR-006), and a
+// compile+execute helper that runs a program through the REAL compiler and
+// VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -15,8 +16,10 @@
 // iterate over it.
 //
 // Corpus constraints (documented here so every consumer sees them):
-//   - No stdlib beyond the harness natives (no pairs/ipairs/next/select,
-//     no string.*/math.*/table.* — those are Phase 8 stdlib territory).
+//   - No stdlib beyond the harness natives and the coroutine library
+//     (no pairs/ipairs/next/select, no string.*/math.*/table.* — those are
+//     Phase 8 stdlib territory). The coroutine table is the real
+//     internal/stdlib/coroutine mirror (COR-006), registered by NewEnv.
 //     Generic-for programs hand-build their iterator closures.
 //   - setmetatable is a harness FIXTURE (VM-007): metamethod corpus programs
 //     cannot exist without it, and the real base-library setmetatable is
@@ -45,6 +48,7 @@ import (
 	"golua54/internal/lexer"
 	"golua54/internal/parser"
 	"golua54/internal/runtime"
+	"golua54/internal/stdlib/coroutine"
 	"golua54/internal/table"
 	"golua54/internal/token"
 	"golua54/internal/value"
@@ -142,13 +146,28 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	if err := set("setmetatable", SetmetatableNative); err != nil {
 		return nil, fmt.Errorf("harness: set setmetatable: %w", err)
 	}
+	// COR-006: the coroutine library — the REAL internal/stdlib/coroutine
+	// mirror of lcorolib.c (NewLib = the luaopen_coroutine surface), not a
+	// fixture. Phase 8 wires it into the standard-library loader
+	// (require'coroutine'); the harness registers the table directly so
+	// corpus/probe programs can use coroutine.* end-to-end.
+	lib, err := coroutine.NewLib()
+	if err != nil {
+		return nil, fmt.Errorf("harness: coroutine library: %w", err)
+	}
+	if err := env.Set(value.Str("coroutine"), lib); err != nil {
+		return nil, fmt.Errorf("harness: set coroutine: %w", err)
+	}
 	return env, nil
 }
 
-// YieldNative is the luaB_yield mirror (lcorolib.c:110-112): nresults is the
+// YieldNative is the luaB_yield mirror (lcorolib.c:112-114): nresults is the
 // native's argument count (the relative lua_gettop), k = NULL. A TEST FIXTURE
-// standing in for the coroutine library's yield (the library mirror is COR-006);
-// it suspends the running coroutine through runtime.Yield.
+// for the direct-Resume geometry: NewCoroutine exposes it as the bare "yield"
+// global (no coroutine library in that env). The library mirror landed with
+// COR-006 (stdlib/coroutine.YieldNative, registered as coroutine.yield); this
+// fixture stays for the pre-library tests and suspends the running coroutine
+// through runtime.Yield.
 func YieldNative(L *runtime.State) (int, error) {
 	return 0, L.Yield(L.GetTop())
 }

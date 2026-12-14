@@ -10,6 +10,63 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 6: the full coroutine library (`internal/stdlib/coroutine`,
+  COR-006) — the rest of the `lcorolib.c` surface, ported function by
+  function against probe goldens captured from the official 5.4.9
+  reference FIRST, then implemented. `auxresume` (lcorolib.c:32-53:
+  both `lua_checkstack` budget branches with the official literal
+  messages, result xmove on success, one-value error xmove on failure),
+  `coroutine.resume` (56-70 — NEVER raises: `(false, message)` is
+  returned via push + `insert(-2)`), `auxwrap` (73-92 — the raw
+  `lua_status` decides the close pass; string errors are decorated
+  with the wrap call site via `luaL_where(1)` before `lua_error`),
+  `coroutine.create` (95-102), `coroutine.wrap` (105-109 —
+  `pushcclosure` consumes the thread as upvalue 1; golua54's
+  `NativeFunc` has no upvalue channel, so the Go closure captures the
+  thread — registered divergence), `coroutine.yield` (112-114 — yields
+  everything on the stack), `coroutine.status` (149-153, the four-state
+  `statname` vocabulary), `coroutine.isyieldable` (156-160 — no
+  argument queries the RUNNING thread), `coroutine.running` (163-167),
+  and the `luaopen_coroutine` surface (`NewLib`, 206-209 — plain table
+  via `luaL_newlib`; the test harness `NewEnv` now registers it, so the
+  corpus constraint text and the integration battery run the REAL
+  library). `lua_pushthread` (lapi.c:624-630) pushes the thread's own
+  GC object — officially the `lua_State`'s LX header, one per state —
+  so `NewThreadValue` caches one object per `State` and keeps the
+  identity (`coroutine.running() == coroutine.running()`, suite
+  coroutine.lua:788; probe ident). The raw-status choreography is
+  pinned by probes: `luaE_resetthread` (lstate.c:330-349) sets
+  `status = LUA_OK` before the close pass and never restores it, so a
+  second call on a completed or errored wrap takes `auxwrap`'s skip
+  branch and raises the bare precheck message (probe w07) — hence the
+  `RawStatus()` accessor instead of `CoroutineStatus`. `error()`'s
+  decoration inside a wrap is fully explained: `luaB_error`
+  (lbaselib.c:114-124) decorates with its own CALL site, `auxwrap`
+  prepends `luaL_where(1)` — and C frames carry `currentline == -1`,
+  so a direct `pcall(w)` decorates with "" (invisible) while a Lua
+  caller decorates with its call line (probe w04:
+  `w04.lua:6: w04.lua:3: boom` — the double decoration, with the
+  `return w()` tail call's saved line resolved through the caller's
+  Lua frame). Registered divergences (TASKS COR-006): CheckStack
+  grows-on-demand vs the official checkstack failure budget; Go-level
+  Resume/close failures ride the error channel (no Lua-stack value);
+  the error-value bridge (the official resetthread re-derives from the
+  raise-site duplicate — golua54's dead marking pushed ONE copy, which
+  auxwrap puts back on co before CloseThread); the decoration's
+  `insert`+`concat` collapses to a string replace; cocreate/getco names
+  are parameterized (probe w6: the official dynamic `ar.name` resolves
+  wrap's internal cocreate to 'coroutine.wrap'). Tests: 16 unit tests +
+  a 13-probe integration battery + the thread-identity test
+  (2251→2283 RUN nodes, 0 FAIL, race clean). Coverage (TD-004
+  discipline): cross-union 94.8%, global raw 91.0%, runtime self 94.5%;
+  stdlib/coroutine union 80.3% — below the §7 stdlib target of 85%;
+  the remaining 28 statements are budget-exhaustion defensive branches
+  (reachable only in >1M-slot exhausted states, some structurally
+  dead), registered as COR-008 with the analysis. The official
+  coroutine.lua full-suite differential is dependency-blocked (debug
+  library, stdlib loader, T module — Phase 8/10) and lands with
+  COR-007.
+
 - Phase 6: coroutine.close and the `<close>` machinery
   (`internal/runtime` + `internal/stdlib/coroutine`, COR-005) — the
   close side of the coroutine library, ported verbatim. The official
@@ -1058,6 +1115,27 @@ Project versioning is independent from the Lua language version targeted
   corpus; SKIPs honestly when the reference build is absent.
 
 ### Fixed
+
+- Runtime: open upvalues now dereference the OWNING thread's stack.
+  The official `UpVal`'s `v` pointer targets the stack of the thread
+  that captured the local (lstate.h UpVal union), so a closure running
+  on another thread reads and writes the owner's slot. golua54's open
+  `Upvalue` stored only the slot index and dereferenced it against the
+  READING thread — a coroutine body capturing a main-thread local saw
+  garbage at the same index of its own stack (surfaced by COR-006
+  probe p06: `bad argument #1 to 'coroutine.resume' (thread expected,
+  got function)` where the official returns the non-suspended precheck
+  message as a RETURN, never a raise). `Upvalue` gains `Owner *State`
+  (set by `FindUpvalue` on the capturing thread; `L.openupvals` is
+  owner-local by construction, so the official identity check
+  `up->v == s2v(level)` reduces to slot equality); `UpvalueValue`,
+  `SetUpvalue` and `CloseUpvalues` follow the owner, mirroring the
+  pointer chase; closed upvalues keep `Owner` nil. Regression:
+  `TestUpvalueCrossThreadOwnerDeref` (cross-thread read/write/close
+  with a decoy slot) + integration probes x10/x11 (official goldens:
+  the body mutating a main-thread local across resumes, and a capture
+  outliving its frame — closed into the UpVal — still read on the
+  coroutine). Commit b05aa97.
 
 - Compiler: `removeVars` now truncates the shared actvar array like the
   official removevars (lparser.c:329 `dyd->actvar.n -= (nactvar -

@@ -136,6 +136,16 @@ type State struct {
 	// (ldo.c:908-913).
 	mainthread *State
 
+	// threadObj is the cached LUA_TTHREAD object for this thread — the
+	// official thread GC object IS the lua_State's own LX header (lstate.h:
+	// 320-327): one per lua_State, so every push of the same thread yields
+	// the same object (lua_pushthread, lapi.c:624-630: setthvalue stores L
+	// itself). NewThreadValue creates it lazily; the cache preserves value
+	// identity across calls (value.Equal compares reference kinds by object
+	// pointer), which coroutine.running() == coroutine.running() requires
+	// (official suite coroutine.lua:788).
+	threadObj *value.Object
+
 	// openupvals lists the thread's open upvalues sorted by descending
 	// stack level (official L->openupval, lstate.h; machinery in upvalue.go).
 	// Empty while no closure captures a live local.
