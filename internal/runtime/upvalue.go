@@ -20,6 +20,14 @@ import (
 // open upvalue — the official savestack/restorestack dance has no Go analog.
 // The twups thread registry (lfunc.c:74-78, GC bookkeeping for threads whose
 // upvalues outlive their frames) belongs to Phase 7 and is not replicated.
+//
+// Ownership (COR-006 fix): the official UpVal's v pointer targets the stack
+// of the thread that captured the local (lstate.h), so any thread running a
+// closure that holds the upvalue reads and writes the OWNER's slot. Every
+// open upvalue therefore records its Owner; L.openupvals is owner-local by
+// construction (only FindUpvalue appends, and only on the owner), which is
+// why the official's identity check up->v == s2v(level) reduces to slot
+// equality within one owner's stack.
 
 // FindUpvalue returns the open upvalue referencing the stack slot at level,
 // creating and linking it when absent — the official luaF_findupval
@@ -41,7 +49,7 @@ func (L *State) FindUpvalue(level int) *Upvalue {
 		}
 		// uv.StackIdx > level: keep walking (official 'uplevel(p) >= level')
 	}
-	nuv := &Upvalue{Value: value.Nil(), StackIdx: level}
+	nuv := &Upvalue{Value: value.Nil(), StackIdx: level, Owner: L}
 	L.openupvals = append(L.openupvals, nil)
 	copy(L.openupvals[i+1:], L.openupvals[i:])
 	L.openupvals[i] = nuv
@@ -64,20 +72,23 @@ func (L *State) CloseUpvalues(level int) {
 		if uv.StackIdx < level {
 			break
 		}
-		uv.Value = L.Get(uv.StackIdx) // move value to the UpVal
-		uv.StackIdx = slotNone        // now closed
+		uv.Value = uv.Owner.Get(uv.StackIdx) // move value to the UpVal
+		uv.StackIdx = slotNone               // now closed
+		uv.Owner = nil                       // closed: no live stack slot
 	}
 	L.openupvals = L.openupvals[n:]
 }
 
-// SetUpvalue writes v through the upvalue — the official 'setobj(L, uv->v.p,
+// SetUpvalue writes v through the upvalue — the official 'setobj(uv->v.p,
 // v)' of OP_SETUPVAL (lvm.c:1250-1256): an open upvalue writes its stack
-// slot, a closed one its stored value. The write barrier (luaC_barrier,
-// lvm.c:1255) is Phase 7. slotNone is package-private, so external writers
-// (the VM's SETUPVAL) go through here.
+// slot on the OWNING thread (uv.Owner — the write follows the pointer like
+// the read; a coroutine body assigning a main-thread capture lands in the
+// owner's slot, probe x10), a closed one its stored value. The write
+// barrier (luaC_barrier, lvm.c:1255) is Phase 7. slotNone is
+// package-private, so external writers (the VM's SETUPVAL) go through here.
 func (L *State) SetUpvalue(uv *Upvalue, v value.Value) {
 	if uv.StackIdx != slotNone {
-		L.Set(uv.StackIdx, v)
+		uv.Owner.Set(uv.StackIdx, v)
 	} else {
 		uv.Value = v
 	}

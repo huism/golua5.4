@@ -10,8 +10,10 @@ import (
 
 // TestUpvalueValue pins the official upvalue read semantics (lvm.c:1257-1324
 // 'cl->upvals[b]->v.p'): closed upvalues return the stored value; open
-// upvalues dereference their stack slot, so a slot mutation is visible
-// through the upvalue (official upval->v lives in the stack, ADR-0005).
+// upvalues dereference their stack slot ON THE OWNING THREAD (uv.Owner —
+// the official up->v points into the owner's stack, COR-006), so a slot
+// mutation is visible through the upvalue (ADR-0005). The cross-thread form
+// is pinned by TestUpvalueCrossThreadOwnerDeref (upvalue_test.go).
 func TestUpvalueValue(t *testing.T) {
 	L := NewState()
 	closed := &Upvalue{Value: value.Int(7), StackIdx: slotNone}
@@ -22,7 +24,7 @@ func TestUpvalueValue(t *testing.T) {
 		t.Fatalf("push: %v", err)
 	}
 	slot := L.Top() - 1
-	open := &Upvalue{StackIdx: slot}
+	open := &Upvalue{StackIdx: slot, Owner: L}
 	if got := L.UpvalueValue(open); !got.IsString() || got.Str() != "live" {
 		t.Errorf("open upvalue = %v (%v), want string \"live\"", got, got.Kind())
 	}

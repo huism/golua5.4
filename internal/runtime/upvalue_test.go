@@ -138,6 +138,48 @@ func TestPcallErrorClosesUpvaluesAboveSavedTop(t *testing.T) {
 	}
 }
 
+func TestUpvalueCrossThreadOwnerDeref(t *testing.T) {
+	// COR-006 regression (probes p06/x10, official capture 2026-12-15): the
+	// official UpVal's v pointer targets the stack of the thread that
+	// captured the local (lstate.h UpVal union), so a closure running on
+	// ANOTHER thread reads and writes the OWNER's slot. Before the fix, an
+	// open upvalue stored only the slot index and dereferenced the READING
+	// thread's stack — a coroutine body saw garbage at the same index of its
+	// own stack (the p06 "thread expected, got function" failure).
+	main := NewState()
+	main.Set(3, value.Int(10))
+	uv := main.FindUpvalue(3) // owner = main (only FindUpvalue appends)
+	co := NewThread(main)
+	// Decoy at the same index on the coroutine's stack: a dereference
+	// through the wrong state would observe this instead.
+	co.Set(3, value.Str("decoy"))
+	// Read through the coroutine thread: follows Owner -> main's slot.
+	if got := co.UpvalueValue(uv); got.Int() != 10 {
+		t.Errorf("co.UpvalueValue = %v, want 10 (the owner's slot)", got)
+	}
+	// Write through the coroutine thread: lands on main's slot (official
+	// setobj(uv->v.p, v) — the write follows the pointer like the read).
+	co.SetUpvalue(uv, value.Int(77))
+	if got := main.Get(3); got.Int() != 77 {
+		t.Errorf("main slot 3 = %v, want 77 (write through the owner)", got)
+	}
+	if got := co.Get(3); !got.IsString() || got.Str() != "decoy" {
+		t.Errorf("co slot 3 = %v, want the untouched decoy", got)
+	}
+	// The owner's close still moves the value out and detaches Owner
+	// (CloseUpvalues reads through Owner too — the faithful mirror of
+	// 'setobj(&uv->u.value, uv->v.p); uv->v.p = &uv->u.value').
+	main.CloseUpvalues(3)
+	if uv.StackIdx != slotNone || uv.Value.Int() != 77 || uv.Owner != nil {
+		t.Errorf("closed uv = {idx %d, val %v, owner %v}, want closed 77, owner nil",
+			uv.StackIdx, uv.Value, uv.Owner)
+	}
+	// A closed upvalue reads its stored value from any thread.
+	if got := co.UpvalueValue(uv); got.Int() != 77 {
+		t.Errorf("closed cross-thread read = %v, want 77", got)
+	}
+}
+
 func TestPcallErrorKeepsUpvaluesBelowSavedTop(t *testing.T) {
 	// Upvalues below the boundary level belong to frames that outlive the
 	// failed call — they must stay open (official: closeupval stops at the

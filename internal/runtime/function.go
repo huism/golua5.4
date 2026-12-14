@@ -60,6 +60,16 @@ type Upvalue struct {
 	// StackIdx is the referenced stack slot for open upvalues (slotNone
 	// when closed).
 	StackIdx int
+	// Owner is the thread whose stack holds an open upvalue's slot — the
+	// official UpVal's v pointer targets the OWNING thread's stack
+	// (lstate.h UpVal union: an open upval's v lives in the stack of the
+	// thread that captured the local), so reads and writes follow the
+	// owner no matter which thread runs the closure. A coroutine body
+	// therefore sees the capturing frame's live locals through the same
+	// UpVal (probe x10; the pre-COR-006 slot-index-only form dereferenced
+	// the READING thread's stack and saw garbage across threads). Nil when
+	// closed: the value lives in Value.
+	Owner *State
 }
 
 // ProtoInfo is the debug-info view of a Prototype that the runtime needs
@@ -95,13 +105,16 @@ func AsFunction(v value.Value) (f *Function, ok bool) {
 
 // UpvalueValue returns the value an upvalue currently refers to — the
 // official 'cl->upvals[b]->v.p' read (lvm.c:1257-1324 GETTABUP/SETTABUP):
-// open upvalues dereference their stack slot (official upval->v lives in
-// the stack, ADR-0005), closed upvalues return the stored value. Exported
-// for the VM (VM-002); the open/closed distinction itself is filled by the
-// Phase 5 upvalue machinery — Phase 4 closures carry closed upvalues only.
+// open upvalues dereference their stack slot on the OWNING thread
+// (uv.Owner — the official up->v points into the owner's stack, so the
+// reading thread may differ: a coroutine body reading a main-thread
+// capture, probe x10/p06), closed upvalues return the stored value.
+// Exported for the VM (VM-002). L is unused on the open path (the read is
+// thread-independent, mirroring the pointer chase) and reserved for the
+// Phase 7 write barrier's state context.
 func (L *State) UpvalueValue(uv *Upvalue) value.Value {
 	if uv.StackIdx != slotNone {
-		return L.Get(uv.StackIdx)
+		return uv.Owner.Get(uv.StackIdx)
 	}
 	return uv.Value
 }
