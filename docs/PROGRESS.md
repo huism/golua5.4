@@ -53,7 +53,7 @@ Last Completed Task: COR-002（yield/resume 核心机制）：官方逐字核实
                finishCcall/finishpcallk/k continuation/errcode 分类/
                finishOp 非 call 族臂）。此前 COR-001（协程状态模型，
                cb63e08）
-Last Commit: （本提交）
+Last Commit: 127f13d
 Working Tree Status: clean（COR-002 实现+测试+文档已提交；hash 回填随
                文档提交完成）
 Files Changed: internal/runtime/resume.go（新，~325 行——COR-002 核心）、

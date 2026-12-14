@@ -58,7 +58,7 @@ Project versioning is independent from the Lua language version targeted
   dedup). Interim divergences registered explicitly for COR-003/004
   (pcall path-2 yield crossing, dead marking, precover/findpcall,
   finishCcall/finishpcallk, k-continuation, errcode classification,
-  finishOp's non-call arms). COR-002 complete (commit （本提交）).
+  finishOp's non-call arms). COR-002 complete (commit 127f13d).
 
 - Phase 6: coroutine state model and thread object (`internal/runtime`,
   COR-001) — the foundation every coroutine task stands on. New
