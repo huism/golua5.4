@@ -91,12 +91,16 @@ func (L *State) raiseErrErr() *Error {
 // MaxCCalls nested C calls the official raises "C stack overflow"; at
 // MaxCCalls/10*11 (220) or beyond — reachable only while errors are being
 // handled and the count leaks upward (the official longjmp skips the
-// ccall decrement) — it raises "error in error handling" instead.
+// ccall decrement) — it raises "error in error handling" instead. Both
+// tests read the MASKED count (getCcalls, lstate.h:107 — the official
+// macro): a raw comparison would misfire once the noyield half is set
+// (bit 16 makes the raw value >= 220 always true, masking the == 200
+// "C stack overflow" case) — COR-001's nyci port.
 func (L *State) checkCStack() error {
-	if L.nCCalls == MaxCCalls {
+	if L.NCCalls() == MaxCCalls {
 		return L.raiseRunError("C stack overflow")
 	}
-	if L.nCCalls >= MaxCCalls/10*11 {
+	if L.NCCalls() >= MaxCCalls/10*11 {
 		return L.raiseErrErr()
 	}
 	return nil

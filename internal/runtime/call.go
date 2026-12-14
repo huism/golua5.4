@@ -69,8 +69,43 @@ func SetCallExtraNamer(fn func(L *State, ci *CallInfo, v value.Value) string) {
 	callExtraNamer = fn
 }
 
-// Call mirrors the official ccall entry point (luaD_call, ldo.c:672-674): it
-// raises the C-call depth, enforces the LUAI_MAXCCALLS budget, then
+// nyciInc is the official nyci (lstate.h:117): the ccall increment that
+// marks a call as NON-yieldable — (1<<16)|1 adds 1 to the C-call depth
+// (the low half, getCcalls) and 1 to the noyield count (the high half),
+// which is what makes Yieldable false inside the call. luaD_callnoyield
+// (ldo.c:677-679) uses it; luaD_call (ldo.c:672-674) uses the plain 1.
+const nyciInc = (1 << 16) | 1
+
+// Yieldable reports the official yieldable predicate (lstate.h:104): no
+// non-yieldable C call is in flight — the high 16 bits of nCCalls are zero.
+// yield consults it before suspending (lua_yieldk, ldo.c:905-913): false
+// inside a coroutine raises "attempt to yield across a C-call boundary";
+// false on the main thread raises "attempt to yield from outside a
+// coroutine". The resume worker's body call passes inc=0 (ldo.c:826 — it
+// touches neither half, keeping the coroutine yieldable); that path arrives
+// with COR-002.
+func (L *State) Yieldable() bool { return (L.nCCalls & 0xffff0000) == 0 }
+
+// Call mirrors the official ccall entry point (luaD_call, ldo.c:672-674):
+// a yieldable call (increment 1). See ccall for the shared machinery.
+func (L *State) Call(funcIdx, nresults int) error {
+	return L.ccall(funcIdx, nresults, 1)
+}
+
+// CallNoYield mirrors luaD_callnoyield (ldo.c:677-679): a ccall whose
+// increment is nyci — inside the call Yieldable is false, so a yield raises
+// the official boundary error. TD-002 (ADR-0005): native->Lua callbacks
+// default to this path — the official lua_call (lapi.c:1020) is
+// callnoyield — and yieldable calls are explicit opt-ins (the resume
+// worker's body call, ldo.c:826, and the yieldable protected-call path,
+// lapi.c:1066-1079 — COR-002/COR-003 wire those consumers).
+func (L *State) CallNoYield(funcIdx, nresults int) error {
+	return L.ccall(funcIdx, nresults, nyciInc)
+}
+
+// ccall is the official ccall (ldo.c:654-671) parameterized by its
+// increment: 1 for luaD_call (yieldable), nyciInc for luaD_callnoyield.
+// It raises the C-call depth, enforces the LUAI_MAXCCALLS budget, then
 // dispatches through Precall. Native functions run inline (precallC +
 // poscall); a prepared Lua frame is executed through the registered VM
 // executor (official ccall tail, ldo.c:666-669: CIST_FRESH + luaV_execute —
@@ -85,7 +120,9 @@ func SetCallExtraNamer(fn func(L *State, ci *CallInfo, v value.Value) string) {
 // it is what drives the error-inside-error-handler recursion to
 // "error in error handling" (probe p43 C). Go-level failures that are not
 // Lua errors in flight (ErrUnimplemented, ErrIllegalInstruction) restore
-// the count instead — no Lua error exists to unwind.
+// the count instead — no Lua error exists to unwind. The nyci increment
+// travels symmetrically (+= nyciInc / -= nyciInc), so both halves of
+// nCCalls restore exactly.
 //
 // Note the official accounting nuance (VM-003): nCcalls counts calls made
 // THROUGH C entry points (luaD_call/lua_call), including Lua callees — but
@@ -93,9 +130,9 @@ func SetCallExtraNamer(fn func(L *State, ci *CallInfo, v value.Value) string) {
 // directly from lvm.c) never touch it. That is why the VM routes OP_CALL
 // through Precall (no count) and OP_TAILCALL's C branch through PrecallC
 // (no count), while TFORCALL and the host API route through Call (count).
-func (L *State) Call(funcIdx, nresults int) error {
-	L.nCCalls++
-	if L.nCCalls >= MaxCCalls {
+func (L *State) ccall(funcIdx, nresults, inc int) error {
+	L.nCCalls += inc
+	if L.NCCalls() >= MaxCCalls {
 		// The official also runs checkstackp(L, 0, func) here to release
 		// its EXTRA_STACK margin; golua54 bound-checks every push instead
 		// (state.go Push), so there is no margin to release.
@@ -106,7 +143,7 @@ func (L *State) Call(funcIdx, nresults int) error {
 	ci, err := L.Precall(funcIdx, nresults)
 	if err != nil {
 		if _, isLuaErr := err.(*Error); !isLuaErr {
-			L.nCCalls-- // Go-level failure: nothing Lua-level in flight
+			L.nCCalls -= inc // Go-level failure: nothing Lua-level in flight
 		}
 		return err
 	}
@@ -115,19 +152,19 @@ func (L *State) Call(funcIdx, nresults int) error {
 		// its errors follow the longjmp leak rule above (*Error leaks the
 		// count to the boundary, Go-level failures restore it here).
 		if luaExecute == nil {
-			L.nCCalls-- // nothing Lua-level ran: no leak
+			L.nCCalls -= inc // nothing Lua-level ran: no leak
 			return &ErrUnimplemented{What: "Lua frame execution (VM not wired)"}
 		}
 		if err := luaExecute(L, ci); err != nil {
 			if _, isLuaErr := err.(*Error); !isLuaErr {
-				L.nCCalls-- // Go-level failure: nothing Lua-level in flight
+				L.nCCalls -= inc // Go-level failure: nothing Lua-level in flight
 			}
 			return err
 		}
-		L.nCCalls-- // success: decrement (official ccall tail)
+		L.nCCalls -= inc // success: decrement (official ccall tail)
 		return nil
 	}
-	L.nCCalls-- // native ran inline: decrement (official ccall tail)
+	L.nCCalls -= inc // native ran inline: decrement (official ccall tail)
 	return nil
 }
 

@@ -10,6 +10,45 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 6: coroutine state model and thread object (`internal/runtime`,
+  COR-001) — the foundation every coroutine task stands on. New
+  `coro.go` mirrors the official thread-state machinery verbatim:
+  `ThreadStatus` (the `L->status` byte, lua.h:48-54, plus LUA_ERRFILE)
+  with the official `errorstatus` predicate; the `auxstatus` four-state
+  machine (`CoroutineStatus`, lcorolib.c:127-146) with the COS enum and
+  statname strings ("running", "dead", "suspended", "normal" — dead is
+  index 1, not alphabetical); `NewThread` (lua_newthread, lstate.c:
+  293-317 — independent state, mainthread link inherited from the
+  creator so nested creation still points at the true main); thread
+  values (`KindThread` payload = the state, typed-nil trap rejected per
+  ADR-0008); and `ResetThread` (luaE_resetthread, lstate.c:330-347 —
+  unwind to the base sentinel, unconditional status=OK "so it can run
+  __close metamethods", CloseProtected level 1 reuse; the close-error
+  path is a registered ErrUnimplemented boundary until COR-004).
+  `state.go` gains the `status`/`mainthread` fields, the RELATIVE
+  `GetTop` (lua_gettop, lapi.c:176-178 — top minus the frame's function
+  slot; the discovery that resolves the fresh/completed coroutine
+  geometry and the task line's disproven "base_ci.func = stack-1 dummy"
+  guess), `HasFrames` (lua_getstack level 0), and the masked `NCCalls`
+  (getCcalls, lstate.h:107). `call.go` gains the noyield marker port
+  (`nyciInc` = 0x10001, lstate.h:117; `Yieldable`; `Call`/`CallNoYield`
+  over a shared `ccall` with the official increment semantics — the
+  TD-002 basis) and `error.go` fixes a latent bug the port exposed:
+  `checkCStack` now reads the masked count (a raw comparison would
+  misfire once the noyield half is set — bit 16 makes raw >= 220 always
+  true, masking the == 200 "C stack overflow" case). Probe-first
+  discipline: a C-probe battery against the official 5.4.9 build (fresh
+  gettop=1 / completed gettop=0 for any result count / yield keeps
+  frames / dead-resume messages) pinned the geometry before
+  implementation; 23 new test nodes (16 functions + 7 subtests), 2139
+  RUN nodes total, 0 FAIL, race clean. Coverage (measured with
+  `-count=1`): global raw 92.2%, cross-package internal/ 95.2% (same
+  metric as the VM-009 baseline), runtime 94.0%, state.go 100% — all
+  §7 targets met. New `scripts/cover-union.py` (union-dedup parser for
+  multi-section coverpkg profiles) and TD-004: coverage measurements
+  must run with `-count=1` — Go's test cache replayed a stale coverpkg
+  profile mid-task (mixing pre-edit and current block positions,
+  reporting a false 88.3% against a true 95.2%).
 - Phase 5: error level semantics — complete `error()` object refinement
   (`tests/harness` + `internal/lexer`, VM-009), and the Phase 5 sign-off.
   The harness `error` fixture now mirrors the official luaB_error

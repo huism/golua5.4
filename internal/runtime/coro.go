@@ -1,0 +1,241 @@
+package runtime
+
+import (
+	"golua54/internal/value"
+)
+
+// COR-001 — coroutine state model and thread object (Phase 6, ADR-0005).
+//
+// This file ports the official thread-state machinery that the coroutine
+// library and the yield/resume path stand on:
+//
+//	official                              golua54            notes
+//	L->status (lua.h:48-54)               status/ThreadStatus  thread state codes
+//	lua_newthread (lstate.c:293-317)      NewThread            coroutine thread
+//	L == G(L)->mainthread (lstate.c:387)  IsMain               main-thread test
+//	LUA_TTHREAD object (lstate.h:320-327) NewThreadValue       thread value
+//	lua_tothread (lapi.c:462-465)         AsThread             thread extraction
+//	lua_gettop (lapi.c:176-178)           GetTop (state.go)    RELATIVE top
+//	lua_getstack level 0 (ldebug.c:163)   HasFrames (state.go) frame probe
+//	auxstatus (lcorolib.c:127-146)        CoroutineStatus      four-state machine
+//	COS_* + statname (lcorolib.c:117-124) Cos*/CoStateName     status codes
+//	luaE_resetthread (lstate.c:330-347)   ResetThread          unwind base
+//	lua_closethread (lstate.c:350-357)    — (COR-005)          close entry
+//
+// Ground truth (verified 2026-12-14 against the official 5.4.9 reference
+// build): the status values and the errorstatus predicate (lua.h:48-54 +
+// LUA_ERRFILE lauxlib.h:27); the stack_init layout shared by lua_newstate
+// and lua_newthread (lstate.c:185-205 — base sentinel func = stack+0, nil
+// 'function' slot, top=1); preinit_thread's status=LUA_OK / nCcalls=0
+// (lstate.c:254-268); the mainthread assignment (lstate.c:387); auxstatus's
+// exact branch order (lcorolib.c:127-146).
+//
+// Probe-pinned geometry (/tmp/cor001, official binaries + liblua.a,
+// 2026-12-14) — the unlock that resolves the source-trace contradiction
+// recorded in docs/TASKS.md «Phase 6»: lua_gettop is RELATIVE,
+// top - (ci->func + 1) (lapi.c:176-178), NOT top - stack. Therefore:
+//
+//   - a fresh coroutine ([nil@0, f@1], top=2, base func=stack+0) reports
+//     gettop=1 -> auxstatus's initial-state branch -> "suspended";
+//   - a completed coroutine (results moved onto the function slot by
+//     moveresults, then xmove'd away by auxresume; top=1 at base) reports
+//     gettop=0 -> auxstatus's dead branch -> "dead" for ANY result count;
+//   - lua_resume's dead check "top - (func+1) == nargs" (ldo.c:868, the
+//     "no function?" comment) is literally gettop == nargs, so a completed
+//     coroutine (gettop=0, then nargs args xmove'd in) fires "cannot resume
+//     dead coroutine" for every nargs — matching probe s01;
+//   - a yielded coroutine keeps status=LUA_YIELD with frames alive
+//     (hasframe=1) -> "suspended" regardless of top.
+//
+// The task line's earlier guess "base_ci.func = stack-1 dummy" is
+// DISPROVEN by both the verbatim source (ci->func.p = L1->top.p while top
+// = stack+0, lstate.c:196) and the probes: base_ci.func = stack+0.
+
+// ThreadStatus mirrors the official L->status byte (lua.h:48-54;
+// LUA_ERRFILE lauxlib.h:27, returned by the loader family). The codes drive
+// the coroutine status state machine (auxstatus) and lua_resume's dead
+// checks; COR-004's dead marking assigns them on the error paths.
+type ThreadStatus uint8
+
+const (
+	StatusOK        ThreadStatus = 0 // LUA_OK (lua.h:49)
+	StatusYield     ThreadStatus = 1 // LUA_YIELD (lua.h:50)
+	StatusErrRun    ThreadStatus = 2 // LUA_ERRRUN (lua.h:51)
+	StatusErrSyntax ThreadStatus = 3 // LUA_ERRSYNTAX (lua.h:52)
+	StatusErrMem    ThreadStatus = 4 // LUA_ERRMEM (lua.h:53)
+	StatusErrErr    ThreadStatus = 5 // LUA_ERRERR (lua.h:54)
+	StatusErrFile   ThreadStatus = 6 // LUA_ERRFILE = LUA_ERRERR+1 (lauxlib.h:27)
+)
+
+// IsError reports the official errorstatus predicate — (s) > LUA_YIELD
+// (the test behind lua_resume's "ended with errors?" dead branch, ldo.c:871,
+// and precover's recovery loop, ldo.c:851).
+func (s ThreadStatus) IsError() bool { return s > StatusYield }
+
+// Coroutine status codes — the official COS_* enum (lcorolib.c:117-120).
+// The statname table (lcorolib.c:123-124) maps them to the strings
+// coroutine.status reports; the order is NOT alphabetical: "dead" is index 1.
+const (
+	CosRun       = 0 // "running"   — co is the thread calling status()
+	CosDead      = 1 // "dead"      — finished or errored
+	CosSuspended = 2 // "suspended" — yielded, or fresh (initial state)
+	CosNormal    = 3 // "normal"    — running, observed from another thread
+)
+
+// coStateNames is the official statname table verbatim (lcorolib.c:123-124).
+var coStateNames = [4]string{"running", "dead", "suspended", "normal"}
+
+// CoStateName returns the official status string for a CoState code
+// (coroutine.status's result vocabulary).
+func CoStateName(code int) string { return coStateNames[code] }
+
+// CoroutineStatus mirrors auxstatus (lcorolib.c:127-146) branch for branch:
+//
+//	self == co      -> running    (the L==co branch: a thread is always
+//	                           "running" as far as itself is concerned)
+//	co.status YIELD -> suspended
+//	co.status OK:
+//	  has frames    -> normal     (lua_getstack(co, 0) — it is running,
+//	                           observed from another thread)
+//	  gettop == 0   -> dead       (no frames and the stack emptied: the
+//	                           function slot is gone — completed)
+//	  else          -> suspended  (initial state: the function slot is present)
+//	other status    -> dead       (some error occurred)
+//
+// The frame and top tests use the official primitives' golua54 mirrors:
+// HasFrames (lua_getstack level 0, ldebug.c:163-177) and GetTop (the
+// RELATIVE lua_gettop, lapi.c:176-178). Probe-pinned outcomes
+// (/tmp/cor001/s01.lua + cprobe3, official 5.4.9): fresh -> suspended;
+// completed with 0/1/3 results -> dead in all cases; yielded -> suspended;
+// self-observed (including the main thread observing itself) -> running.
+func CoroutineStatus(self, co *State) int {
+	if self == co {
+		return CosRun
+	}
+	switch co.status {
+	case StatusYield:
+		return CosSuspended
+	case StatusOK:
+		if co.HasFrames() {
+			return CosNormal // it is running
+		}
+		if co.GetTop() == 0 {
+			return CosDead
+		}
+		return CosSuspended // initial state
+	default:
+		return CosDead // some error occurred
+	}
+}
+
+// NewThread creates a coroutine thread — the official lua_newthread
+// (lstate.c:293-317): an independent State with the same stack_init layout
+// as the main thread (stack_init is shared by lua_newstate and
+// lua_newthread: base sentinel, nil 'function' slot at stack+0, top=1 —
+// lstate.c:185-205), status LUA_OK and nCcalls 0 from preinit_thread
+// (lstate.c:254-268), and the main-thread link inherited from the creator
+// (the official shares one global_State per group, so G(L1)->mainthread ==
+// G(L)->mainthread even when the creator is itself a coroutine).
+//
+// Registered deviations:
+//
+//   - The official anchors the new thread on the creator's stack
+//     (setthvalue2s + api_incr_top, lstate.c:303-304) so the Lua GC keeps
+//     it reachable. Phase 6 roots threads through Go GC reachability
+//     (ADR-0005): the returned *State — or a thread value wrapping it
+//     (NewThreadValue) — is a Go root while referenced. The coroutine
+//     library's cocreate pushes the thread value as part of creation
+//     (COR-006); Lua-layer root traversal arrives with the Phase 7 GC.
+//   - Hook inheritance (hookmask/basehookcount/hook, lstate.c:306-309) and
+//     the extraspace copy (lstate.c:311-312) have no golua54 counterparts
+//     yet: hooks are Phase 7/8 and extraspace is Go-managed.
+func NewThread(parent *State) *State {
+	L1 := NewState()
+	L1.mainthread = parent.mainthread
+	return L1
+}
+
+// IsMain reports whether L is the main thread of its group — the official
+// L == G(L)->mainthread (lstate.c:387). Consumers: corunning's ismain flag
+// (luaB_corunning, lcorolib.c:163-167) and yield's message distinction
+// (ldo.c:908-913: "attempt to yield across a C-call boundary" when L is a
+// coroutine vs "attempt to yield from outside a coroutine" on the main
+// thread).
+func (L *State) IsMain() bool { return L.mainthread == L }
+
+// NewThreadValue wraps a thread State as a Lua thread value (the official
+// LUA_TTHREAD object: the LX GC record, lstate.h:320-327; thread values are
+// produced by lua_newthread and moved between states by lua_xmove,
+// lapi.c:128-141). The payload is the *State itself; per ADR-0005's Phase 6
+// rooting, Go GC reachability of the value roots the suspended stack
+// (Lua-layer root traversal = Phase 7, ADR-0004).
+func NewThreadValue(L *State) value.Value {
+	return value.Ref(value.NewRefObject(value.KindThread, L))
+}
+
+// AsThread extracts the thread State from a thread value — the official
+// lua_tothread's ttisthread check (lapi.c:462-465; consumed by getco's
+// argument check, lcorolib.c:21-25, and coroutine.running's thread result).
+// ok=false for non-thread values and for a typed-nil payload (the ADR-0008
+// trap: a nil *State boxed in an any interface is non-nil).
+func AsThread(v value.Value) (*State, bool) {
+	if v.Kind() != value.KindThread {
+		return nil, false
+	}
+	s, ok := v.Object().Payload.(*State)
+	return s, ok && s != nil
+}
+
+// ResetThread mirrors luaE_resetthread (lstate.c:330-347) — the unwind base
+// shared by lua_closethread (lstate.c:350-357, COR-005's close entry) and
+// the official thread destruction path:
+//
+//   - unwind the frame chain to the base sentinel (L->ci = &L->base_ci);
+//     the stale frames above stay in the chain — the official reuses its ci
+//     list the same way (freestack runs only on destruction)
+//   - restore the nil 'function' entry at stack+0 and the base frame's
+//     func/CIST_C fields
+//   - normalize YIELD to OK, then set status=OK UNCONDITIONALLY — "so it
+//     can run __close metamethods" (lstate.c:339-340): the close chain may
+//     itself yield or error
+//   - clear errfunc ("stack unwind can throw away the error function")
+//   - close the to-be-closed variables from level 1 (CloseProtected — the
+//     VM-008 mirror of luaD_closeprotected, ldo.c:954-972; level 1 =
+//     stack+1, slot 0 being the function entry)
+//   - success: top = stack+1, ci->top = top + LUA_MINSTACK
+//
+// Registered deviations:
+//
+//   - The official's error branch (closeprotected returned an error status)
+//     places the error object at stack+1 via luaD_seterrorobj (lstate.c:
+//     342-343). seterrorobj and the status-code mapping arrive with COR-004
+//     (dead marking); until then a failing close reports the loud
+//     ErrUnimplemented boundary (CLAUDE.md §6) instead of pretending the
+//     object was placed. COR-005's luaB_close false+message path consumes
+//     the completed version.
+//   - The trailing luaD_reallocstack shrink (lstate.c:345) has no golua54
+//     counterpart: Go GC reclaims the grown slice, and reallocStack only
+//     grows.
+//
+// The returned status is the normalized one (YIELD -> OK); on the
+// close-error boundary it is returned alongside the ErrUnimplemented so
+// callers can distinguish "reset happened" from "close failed".
+func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
+	L.ci = 0                   // unwind CallInfo list (ci = &L->base_ci)
+	L.stack[0] = value.Nil()   // 'function' entry for basic 'ci'
+	L.frames[0].Func = 0       // ci->func.p = L->stack.p
+	L.frames[0].Status = CistC // ci->callstatus = CIST_C
+	if status == StatusYield {
+		status = StatusOK
+	}
+	L.status = StatusOK  // "so it can run __close metamethods"
+	L.errfunc = slotNone // L->errfunc = 0
+	if err := L.CloseProtected(1, nil); err != nil {
+		return status, &ErrUnimplemented{
+			What: "ResetThread close-error path (luaD_seterrorobj, COR-004)",
+		}
+	}
+	L.top = 1                          // L->top.p = L->stack.p + 1
+	L.frames[0].Top = L.top + MinStack // ci->top.p = L->top.p + LUA_MINSTACK
+	return status, nil
+}

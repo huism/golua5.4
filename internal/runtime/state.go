@@ -44,6 +44,14 @@
 //	lua_getstack (ldebug.c:163)
 //	luaO_chunkid (lobject.c:567)    chunkID              60-byte cap, '='/'@'/plain
 //	luaD_shrinkstack (ldo.c:990)    — (KI-017)           boundaries never shrink
+//	L->status (lua.h:48-54)         status/ThreadStatus  thread codes (COR-001)
+//	lua_newthread (lstate.c:293)    NewThread            coroutine thread (COR-001)
+//	L == G(L)->mainthread (lstate.c:387) IsMain          main-thread test (COR-001)
+//	lua_gettop (lapi.c:176-178)     GetTop               RELATIVE top (COR-001)
+//	lua_getstack level 0 (ldebug.c:170) HasFrames        frame probe (COR-001)
+//	auxstatus (lcorolib.c:127-146)  CoroutineStatus      four-state machine (COR-001)
+//	luaE_resetthread (lstate.c:330) ResetThread          thread unwind base (COR-001)
+//	nyci/yieldable (lstate.h:104-117) nyciInc/Yieldable  noyield marker (COR-001)
 package runtime
 
 import (
@@ -104,7 +112,25 @@ type State struct {
 	frames []*CallInfo // frames[0] = base sentinel (official L->base_ci, lstate.c:194-205)
 	ci     int         // index of the current frame (official L->ci)
 
-	nCCalls int // nested C-originated call depth (official getCcalls, lower 16 bits)
+	// nCCalls is the official L->nCcalls (lstate.h:100-117): the LOW 16 bits
+	// count nested C-originated calls (getCcalls), the HIGH 16 bits count
+	// non-yieldable calls in flight (the nyci addend of luaD_callnoyield).
+	// Yieldable reports the high half; see Call/CallNoYield (call.go).
+	nCCalls int
+
+	// status is the official L->status (lua.h:48-54): the thread's coroutine
+	// state (LUA_OK / LUA_YIELD / error codes). Set by preinit_thread
+	// (LUA_OK, lstate.c:268), the yield/resume path (COR-002), and COR-004's
+	// dead marking; read by the auxstatus state machine (coro.go).
+	status ThreadStatus
+
+	// mainthread is the official G(L)->mainthread (lstate.c:387): the main
+	// thread of the group. Every thread of a group shares it — coroutines
+	// inherit the creator's link (NewThread), so nested creation still
+	// points at the true main. IsMain reports L == mainthread; consumers
+	// are corunning's ismain flag and yield's message distinction
+	// (ldo.c:908-913).
+	mainthread *State
 
 	// openupvals lists the thread's open upvalues sorted by descending
 	// stack level (official L->openupval, lstate.h; machinery in upvalue.go).
@@ -132,11 +158,18 @@ const slotNone = -1
 
 // NewState creates a thread with the official initial layout (stack_init,
 // lstate.c:185-205): a usable stack of BASIC_STACK_SIZE slots, the base
-// sentinel frame holding a nil "function" slot, and top past it.
+// sentinel frame holding a nil "function" slot, and top past it. The
+// preinit_thread fields shared by lua_newstate and lua_newthread
+// (lstate.c:254-268) are set here too: status LUA_OK and nCcalls 0 (the Go
+// zero value). The main-thread link follows lua_newstate's assignment
+// g->mainthread = L (lstate.c:387): the main thread is its own mainthread;
+// coroutines inherit the link through NewThread (coro.go).
 func NewState() *State {
 	L := &State{
-		stack:   make([]value.Value, BasicStackSize),
-		errfunc: slotNone,
+		stack:      make([]value.Value, BasicStackSize),
+		errfunc:    slotNone,
+		status:     StatusOK, // preinit_thread: L->status = LUA_OK (lstate.c:268)
+		mainthread: nil,      // set below, once L exists
 	}
 	// Base sentinel frame: func slot 0 holds nil, frame top = 1 + MinStack
 	// (official base_ci: callstatus CIST_C, func = top, top = top+MINSTACK).
@@ -148,6 +181,7 @@ func NewState() *State {
 	L.stack[0] = value.Nil() // 'function' entry for the base frame
 	L.top = 1
 	L.ci = 0
+	L.mainthread = L // g->mainthread = L (lstate.c:387)
 	return L
 }
 
@@ -213,6 +247,22 @@ func (L *State) Args() []value.Value {
 	ci := L.Ci()
 	return L.stack[ci.Func+1 : L.top]
 }
+
+// GetTop returns the number of values above the current frame's function
+// slot — the official lua_gettop (lapi.c:176-178: top - (ci->func + 1)),
+// NOT the absolute stack top (Top()). At the base sentinel this is top-1;
+// inside a C frame it is the native function's argument count. The
+// coroutine status machine (auxstatus's dead discriminator, lcorolib.c:139)
+// and lua_resume's dead check (ldo.c:868: "top - (func+1) == nargs") read
+// the relative count — see coro.go's header for the probe-pinned geometry.
+func (L *State) GetTop() int { return L.top - (L.frames[L.ci].Func + 1) }
+
+// HasFrames reports whether any call frame exists above the base sentinel —
+// the truth value of the official lua_getstack(co, 0, &ar) (ldebug.c:163-
+// 177: level 0 resolves iff L->ci != &L->base_ci; negative levels never
+// do). auxstatus uses it to tell "running" from "dead"/"suspended"
+// (lcorolib.c:136-138).
+func (L *State) HasFrames() bool { return L.ci != 0 }
 
 // Ci returns the current frame.
 func (L *State) Ci() *CallInfo { return L.frames[L.ci] }
@@ -303,8 +353,14 @@ func (L *State) reallocStack(newSize int) {
 	}
 }
 
-// NCCalls returns the current nested C-call depth (official getCcalls).
-func (L *State) NCCalls() int { return L.nCCalls }
+// NCCalls returns the current nested C-call depth — the official getCcalls
+// (lstate.h:107): the LOW 16 bits of nCCalls. The high half counts
+// non-yieldable calls in flight (the nyci addend, lstate.h:117) and is
+// invisible here; Yieldable (call.go) reports it. Comparisons against the
+// depth budget must go through this accessor: the official luaE_checkcstack
+// (lstate.c:170-175) reads the masked count, and a raw comparison would
+// misfire once the noyield half is set.
+func (L *State) NCCalls() int { return L.nCCalls & 0xffff }
 
 // --- error handler (xpcall) state -----------------------------------------
 

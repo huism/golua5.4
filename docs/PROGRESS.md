@@ -5,98 +5,97 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 5 完成——签核（2026-12-14）：CMP-007/CMP-008/
-               VM-007/VM-008/VM-009 全 DONE；范围验收达成（元方法含
-               __call/MMBIN 执行、goto/label codegen、<close> 关闭变量、
-               error level 完整语义）
-Current Task: Phase 6——COR-001（协程状态模型与线程对象：State
-               status/mainthread 链接/nCcalls noyield 高 16 位标记 +
-               NewThread + auxstatus 状态机 + resetthread 基座）；任务行
-               COR-001..007 已展开登记于 TASKS «Phase 6» 节，机制核实
-               基线（ldo.c resume/yield/unroll/finishCcall/finishpcallk/
-               precover、lapi.c pcallk 双路径、ltm.c isLuacode 边界、
-               lstate.c resetthread/closethread、lcorolib.c 全量）与
-               /tmp/cor001 探针基线（y01-y04：yield 穿透 pcall/TM、
-               状态转换、dead 消息）已固化于该节
-Last Completed Task: VM-009（error 对象细化）：范围裁定——装饰机制
-               runtime.Where（luaL_where lauxlib.c:217-228 镜像）VM-004 已
-               完成且 where_test.go 全量钉死（levels 0/1/2/3/4/10/-1、line
-               0/-1、无 proto）；error level 完整语义的实际落点 = 测试
-               harness error fixture（ErrorNative 为语料执行面，Phase 8 真实
-               luaB_error 将取代，doc 注释保留完整引注链）+ lexer 数字符串
-               转换导出。ErrorNative 重写：errorLevel coercion 三态（integer
-               直通 / float 需 int64 精确整数表示 floatToInt / string 经
-               lexer.NumberFromString——官方 lua_tointegerx 字符串路径
-               l_strton → luaO_str2num lvm.c:155-161 同源）+ bad-argument
-               错误（luaL_argerror lauxlib.c:176「bad argument #%d to '%s'
-               (%s)」+ luaL_error :235-243 调用者帧装饰 luaL_where(L,1)）+
-               level 先于对象类型读取 + lua_settop(L,1) nil-fill（error()
-               零参 → nil 对象，stale 槽不泄漏）+ 字符串对象 level>0 →
-               L.Where(level) 装饰；原四处偏差修复：string level 静默忽略 /
-               float level 读错 payload / 无 bad-argument 错误 / 零参 stale
-               槽读取。internal/lexer/number.go NumberFromString 导出
-               （str2Num wrapper，Phase 8 tonumber 同源注记）。KI-026
-               rescope：traceback 层数比较无语言层消费方（官方消费方 =
-               debug 库 db_traceback ldblib.c:435-443 Phase 8 + CLI
-               msghandler lua.c:135-146 Phase 10；机制核实引注
-               luaL_traceback lauxlib.c:131-160 / LEVELS1·2:43-44 /
-               pushfuncname / istailcall）——不投机实现。此前 VM-008
-               （<close> 执行，a96d8c9）
-Last Commit: 7bd0786 feat(harness): mirror official error level semantics (VM-009)
-Working Tree Status: clean（VM-009 实现+测试+语料已提交；hash 回填随文档
-               提交完成）
-Files Changed: tests/harness/harness.go（ErrorNative 重写 + errorLevel +
-               floatToInt + 包 doc 更新）、tests/harness/harness_test.go
-               （新：35 RUN 节点——14 bad-arg + 14 accepted + 4 objects）、
-               tests/harness/corpus.go（p64-p76 13 程序 + 批次注记）、
-               internal/lexer/number.go（NumberFromString 导出）、
-               docs/TASKS.md（VM-009 → DONE + 完成证据）、docs/PROGRESS.md、
-               docs/ROADMAP.md（Phase 5 → DONE 签核）、docs/KNOWN_ISSUES.md
-               （KI-026 rescope）、CHANGELOG.md（VM-009 条目）
-Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l
-               （清洁，无输出）；CGO_ENABLED=0 go build ./cmd/lua
-               ./cmd/luac；go test ./... 全绿（exit 0，2116 RUN 节点 0 FAIL，
-               15 包——+61 = harness 35 + e2e 13 + differential 13）；
-               go test -race ./... 全绿（15 包清洁）；go test -coverprofile
-               实测：全局 raw 92.1%、cross-package internal/ 95.2%（重测
-               确认——会话中期 91.9% 系过期 profile + 缺陷解析脚本伪象：
-               新 profile number.go 全函数 100%，lexer -coverpkg 全 ./...
-               隔离实验 98.6% 与自测一致）；per-package 自测 lexer 98.4%/
-               parser 96.7%/compiler 91.9%/semantic 94.2%/ast 100%/
-               bytecode 100%/token 100%/value 96.4%/table 99.6%/runtime
-               93.7%/vm 90.3%（§7 目标全达标）；tests/harness 22.2%（自有
-               单测）；tests/integration TestE2EPrograms 76 子测试 +
-               tests/differential TestVMProgramDifferential 76 子测试全
-               PASS（含新增 p64-p76）
-Actual Test Results: 全部通过（2026-12-14 实测）：golden 纪律——corpus
-               p64-p76 每例先官方二进制实测捕获（BARE 文件名，chunk 名与
-               golua54「@<name>.lua」一致）再与人工推导对照；行号相关
-               golden（p74/p75/p76 装饰行号）在注释移除后重捕获（house
-               style：Src 无注释）；p76 level-3 几何误计经官方几何推导
-               修正（main → pcall(C) → f → g → error：level 3 = pcall C
-               帧 → 裸；改 level 4 四层几何装饰 pin——更有价值）；p68/p69
-               pin 语义明确 = level 接受性（level 2 = pcall C 帧 → 裸，
-               拒绝会 raise bad-argument——仍可区分）；harness_test.go
-               语法缺陷（float 字面量构造错误）与不存在的 table.AsTableOrDie
-               API——经编译捕获修正；ErrorNative 四处偏差修复全部 test-first
-               （14+14+4 例先红后绿）；差分 76/76 对官方 5.4.9 全 PASS；
-               探针 /tmp/vm009（e01-e11）+ corpus goldens /tmp/vm009/corpus
-               （p64-p76 .lua/.out/.err）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
-               KI 编号——KI-026 rescope：traceback 层数比较归 Phase 8 debug
-               库 + Phase 10 CLI msghandler，机制核实引注；溢出深度偏差
-               （~333K vs ~500K 层，帧窗口 3 vs 2 槽）仍登记；TD-003 矩阵
-               批量同步债仍登记；已知轻微 lint 债未动：statement.go:324
-               minmax、close_test.go:51 stringsseq）
+Current Phase: Phase 6 进行中——COR-001 完成（2026-12-14）：协程状态模型
+               与线程对象（internal/runtime），Phase 6 首任务
+Current Task: COR-002（yield/resume 核心机制：*YieldError 哨兵通道 +
+               Pcall 穿透 + lua_yieldk ldo.c:901-929 / lua_resume
+               ldo.c:861-893 / resume worker ldo.c:811-839 镜像 + yield
+               值传递 + 嵌套 resume 基础；resume#2-through-pcall =
+               ErrUnimplemented 边界至 COR-003）；COR-001..007 机制核实
+               基线与 /tmp/cor001 探针基线已固化于 TASKS «Phase 6» 节
+Last Completed Task: COR-001（协程状态模型与线程对象）：lua_gettop 相对
+               top 发现（lapi.c:176-178：top - (ci->func+1)，非 top -
+               stack）解锁 fresh/completed 协程几何源追踪矛盾——fresh
+               gettop=1 → "suspended"（auxstatus 初始态分支）、completed
+               gettop=0 → "dead"（任意结果数）、lua_resume dead 检查 ≡
+               gettop == nargs（ldo.c:868 "no function?"）；任务行
+               "base_ci.func = stack-1 dummy" 猜测经 stack_init 逐字 +
+               探针证伪（base_ci.func = stack+0，nil 'function' 槽
+               stack[0]，top=1，ci->top = 1+MINSTACK）。实现：coro.go
+               新（ThreadStatus 0-6 + errorstatus；CoroutineStatus =
+               auxstatus 逐分支；statname 逐字；NewThread = lua_newthread
+               镜像 + mainthread 继承（嵌套 → 真主线程）；NewThreadValue/
+               AsThread typed-nil 拒绝（ADR-0008）；ResetThread =
+               luaE_resetthread（status=OK 无条件 "so it can run
+               __close metamethods" + CloseProtected(1) 复用 VM-008；
+               close-error = ErrUnimplemented 边界 COR-004））；state.go
+               （status/mainthread 字段 + GetTop 相对 + HasFrames =
+               lua_getstack level 0 + NCCalls 掩码 getCcalls）；call.go
+               （nyciInc = 0x10001 / Yieldable / ccall 重构 Call·
+               CallNoYield——TD-002 基础）；error.go（checkCStack 掩码
+               比较——潜伏缺陷修复：noyield 半设后 raw ≥ 220 恒真吞掉
+               == 200 "C stack overflow"）。登记偏差：线程锚定 → Go GC
+               可达性 root（ADR-0005 Phase 6；Lua 层遍历 = Phase 7）；
+               hook/extraspace 继承未接线（Phase 7/8）。此前 VM-009
+               （error 对象细化，7bd0786）
+Last Commit: （本提交）
+Working Tree Status: clean（COR-001 实现+测试+文档已提交；hash 回填随
+               文档提交完成）
+Files Changed: internal/runtime/coro.go（新，241 行）、internal/runtime/
+               coro_test.go（新，468 行——16 函数 + 7 子测 = 23 RUN）、
+               internal/runtime/state.go（status/mainthread 字段 +
+               GetTop/HasFrames + NCCalls 掩码 + NewState preinit）、
+               internal/runtime/call.go（nyciInc/Yieldable/ccall 重构 +
+               Call/CallNoYield）、internal/runtime/error.go（checkCStack
+               掩码）、scripts/cover-union.py（新，59 行——union 去重
+               覆盖率解析器 + TD-004 测量纪律）、docs/TASKS.md（COR-001
+               → DONE + 完成证据）、docs/PROGRESS.md、docs/ROADMAP.md
+               （Phase 6 → 进行中）、docs/KNOWN_ISSUES.md（TD-004）、
+               CHANGELOG.md（COR-001 条目）
+Tests Executed: 2026-12-14 实测（全部 -count=1）：go build ./...；
+               go vet ./...；gofmt -l（清洁，无输出）；CGO_ENABLED=0
+               go build ./cmd/lua ./cmd/luac；go test ./... 全绿（exit 0，
+               2139 RUN 节点 0 FAIL，15 包——+23 = COR-001 16 函数 +
+               7 子测）；go test -race ./... exit 0（0 警告）；覆盖率
+               实测（scripts/cover-union.py union 去重）：全局 raw 92.2%、
+               cross-package internal/ 95.2%（5481/5758——VM-009 基线
+               5442/5718 = 95.2% 同度量对比，分母 +40 = COR-001 新增
+               语句）；per-package 自测 lexer 98.4%/parser 96.7%/
+               compiler 91.9%/semantic 94.2%/value 96.4%/table 99.6%/
+               runtime 94.0%/vm 90.3%（§7 目标全达标）；runtime 文件级
+               coro.go 97.1%/state.go 100%/call.go 98.3%/error.go 98.4%
+Actual Test Results: 全部通过（2026-12-14 实测）：golden 纪律——探针
+               先行：cprobe3 电池（官方 5.4.9 二进制 + liblua.a，
+               auxresume 协议镜像 xmove→resume→xmove）钉 fresh/
+               completed/yield/dead-resume 几何先于实现；lua_gettop
+               相对 top 发现解决 "completed 协程 gettop vs resume
+               dead-check 算术" 矛盾（源追踪矛盾经源码+探针双路核实
+               消解）；test-first RED→GREEN（23 节点先红【未定义符号】
+               后绿）；checkCStack raw 比较潜伏缺陷经
+               TestCheckCStackWithNoYieldBits 暴露后修复（掩码）；
+               TD-004 覆盖率测量方法：首测 cross 88.3% 伪值——根因 =
+               Go 测试缓存重放 VM-009 时代 coverpkg profile（state.go
+               94 位置 = 48 当前 ×6 段 + 46 HEAD 时代 ×9 段混合，段数
+               合计 = 15 测试二进制），-count=1 重测 95.2% 清洁且位置
+               数与 self 模式一致（48）；union 解析器验证锚 = 在
+               vm009_x2.out 上精确复现 VM-009 的 95.2%（5442/5718）；
+               探针 /tmp/cor001（cprobe3 + s01.lua + build/ 官方源码
+               副本）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；TD-004
+               新增 = 覆盖率测量必须 -count=1 + union 去重 + self 模式
+               位置数核对；KI-026 traceback 归 Phase 8/10；TD-003
+               language.md 同步债仍登记；溢出深度偏差（~333K vs ~500K
+               层）仍登记；lint 债未动：statement.go:324 minmax、
+               close_test.go:51 stringsseq）
 Blocking Issues: 无
-Next Action: Phase 6 COR-001（协程状态模型与线程对象——internal/runtime：
-               State status/mainthread 链接/nCcalls noyield 标记 + NewThread
-               + auxstatus + resetthread 基座；任务行 COR-001..007 已展开
-               登记，机制核实基线与探针基线见 docs/TASKS.md «Phase 6» 节）。
-               Phase 5 已签核（2026-12-14）：CMP-007（89c0f72）/
-               CMP-008（2d3b2c9）/VM-007（6a4d511）/VM-008（a96d8c9）/
-               VM-009（7bd0786）全 DONE；Phase 4 已签核（VM-006，
-               c3bdea2）。
+Next Action: Phase 6 COR-002（yield/resume 核心机制——*YieldError 哨兵
+               + lua_yieldk ldo.c:901-929 + lua_resume ldo.c:861-893 +
+               resume worker ldo.c:811-839 + yield 值传递 + 嵌套 resume
+               基础；机制核实基线固化于 docs/TASKS.md «Phase 6» 节；
+               resume#2-through-pcall = ErrUnimplemented 边界至
+               COR-003）。Phase 5 已签核（2026-12-14）：CMP-007
+               （89c0f72）/CMP-008（2d3b2c9）/VM-007（6a4d511）/
+               VM-008（a96d8c9）/VM-009（7bd0786）全 DONE。
 ```
 
 ## 环境事实（2026-12-12 实测）
