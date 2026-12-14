@@ -65,7 +65,7 @@ Project versioning is independent from the Lua language version targeted
   explicit task line; COR-004 completes the runtime side and pins
   the state contracts auxresume's error branch consumes. The
   wrap-propagation differential is blocked until COR-005
-  (closethread) + COR-006 (xmove). COR-004 complete ((this commit)).
+  (closethread) + COR-006 (xmove). COR-004 complete (commit 70d157c).
 
 - Phase 6: yield/resume core mechanism (`internal/runtime` +
   `internal/vm`, COR-002) — the suspension machinery every coroutine

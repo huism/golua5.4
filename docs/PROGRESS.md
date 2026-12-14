@@ -63,8 +63,8 @@ Last Completed Task: COR-004（协程错误传播——dead 标记 + errcode 分
                lcorolib.c）；COR-004 = runtime 侧 + 逐字核实 + auxresume
                错误分支契约钉扎；wrap 传播差分 → COR-005+006。此前
                COR-003（a76d842）/COR-002（127f13d）/COR-001（cb63e08）
-Last Commit: （本提交，hash 随文档回填提交记录）
-Working Tree Status: COR-004 实现+测试+文档已提交（（本提交））；
+Last Commit: 70d157c
+Working Tree Status: COR-004 实现+测试+文档已提交（70d157c）；
                hash 回填随文档提交完成
 Files Changed: internal/runtime/error.go（ErrErrHandling + Unwrap/Error 委托
                + isLuaError + raiseErrErr 返回类型）、internal/runtime/
