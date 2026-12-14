@@ -28,4 +28,9 @@ func init() {
 	// ldebug.c:664-678) — the third seam; runtime.callError consults it for
 	// the " (kind 'name')" suffix (callerr.go).
 	runtime.SetCallExtraNamer(callExtraNamer)
+	// VM-008: the non-closable variable namer (official checkclosemth ->
+	// luaG_findlocal -> luaF_getlocalname, lfunc.c:127-131) — the fourth
+	// seam; runtime.checkCloseMth consults it for the
+	// "variable '<name>' got a non-closable value" message (objname.go).
+	runtime.SetTbcVarNamer(tbcVarName)
 }

@@ -1,8 +1,8 @@
 // Package harness is the shared support package for the end-to-end Lua
 // program tests (VM-005): a test _ENV whose natives mirror the official
-// builtins the corpus needs (print/type/error/pcall/xpcall/setmetatable),
-// and a compile+execute helper that runs a program through the REAL compiler
-// and VM end-to-end inside a protection boundary.
+// builtins the corpus needs (print/type/tostring/error/pcall/xpcall/
+// setmetatable), and a compile+execute helper that runs a program through
+// the REAL compiler and VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -25,8 +25,9 @@
 //     as harness errors (test bugs), never silently.
 //   - No string arithmetic (the official string-metatable arithmetic path
 //     is a Phase 8 boundary — KI-020).
-//   - No <close> (Phase 5 — CMP-008/VM-008). goto/label IS supported
-//     (CMP-007) and covered by the p19-p30 corpus batch.
+//   - <close> IS supported (CMP-008 codegen + VM-008 execution) and covered
+//     by the p39-p63 corpus batch. goto/label IS supported (CMP-007) and
+//     covered by the p19-p30 corpus batch.
 //   - print only receives scalar values (nil/bool/number/string); reference
 //     kinds (table/function) have address-based official rendering that is
 //     not comparable, so printNative refuses them loudly instead of faking
@@ -112,7 +113,7 @@ func LuaError(err error) *runtime.Error {
 }
 
 // NewEnv builds a fresh _ENV table with the harness natives registered:
-// print, type, error, pcall, xpcall, setmetatable.
+// print, type, tostring, error, pcall, xpcall, setmetatable.
 func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	env := table.New()
 	set := func(name string, f runtime.NativeFunc) error {
@@ -123,6 +124,9 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	}
 	if err := set("type", TypeNative); err != nil {
 		return nil, fmt.Errorf("harness: set type: %w", err)
+	}
+	if err := set("tostring", ToStringNative); err != nil {
+		return nil, fmt.Errorf("harness: set tostring: %w", err)
 	}
 	if err := set("error", ErrorNative); err != nil {
 		return nil, fmt.Errorf("harness: set error: %w", err)
@@ -213,6 +217,30 @@ func TypeNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	return 1, nil
+}
+
+// ToStringNative mirrors luaB_tostring (lbaselib.c:499-503, via
+// luaL_tolstring, lauxlib.c) for the scalar kinds: the rendering equals
+// print's (value.ToString). The official also accepts reference kinds, but
+// their rendering is address-based ("table: 0x...") and not comparable, so
+// the fixture refuses them loudly instead of faking output — same policy as
+// PrintNative. The corpus only stringifies error objects, which are strings
+// (p39-p63).
+func ToStringNative(L *runtime.State) (int, error) {
+	funcIdx := L.Ci().Func
+	if L.Top() <= funcIdx+1 {
+		return 0, fmt.Errorf("harness tostring: missing arg 1 (corpus constraint)")
+	}
+	v := L.Get(funcIdx + 1)
+	switch v.Kind() {
+	case value.KindNil, value.KindBool, value.KindInt, value.KindFloat, value.KindString:
+		if err := L.Push(value.Str(value.ToString(v))); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	}
+	return 0, fmt.Errorf("harness tostring: %s value (arg 1) is not comparable (corpus constraint)",
+		v.TypeName())
 }
 
 // ErrorNative mirrors luaB_error (lbaselib.c:114-124): level = the second

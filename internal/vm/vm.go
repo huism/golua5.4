@@ -46,12 +46,13 @@
 // Boundary policy (VM-001): the fetch pc and register operands are
 // validated; violations return *ErrIllegalInstruction (Go-level: never an
 // out-of-bounds access, never a panic — the official release build checks
-// nothing here, lua_assert only). Opcodes without execution report
-// runtime.ErrUnimplemented naming the opcode (CLAUDE.md §6: unimplemented
-// features fail loudly). Hooks/trap (the 'ret:' label tail, lvm.c; Phase
-// 5/8) and the nCcalls accounting (runtime.Call's job — the official
-// luaV_execute never touches it; VM-003 wiring) are outside the loop's
-// scope. Metamethod dispatch IS in the loop's scope since VM-007: lookups
+// nothing here, lua_assert only). VM-008 completed the official opcode
+// enum — every value below NumOpcodes has a handler, so a code word outside
+// [0, NumOpcodes) is a malformed-code structural violation reported as
+// *ErrIllegalInstruction (CLAUDE.md §6: fail loudly, never pretend to run).
+// Hooks/trap (the 'ret:' label tail, lvm.c; Phase 5/8) and the nCcalls
+// accounting (runtime.Call's job — the official luaV_execute never touches
+// it; VM-003 wiring) are outside the loop's scope. Metamethod dispatch IS in the loop's scope since VM-007: lookups
 // and invocations run through tmmeta.go, the __call retry chain through
 // runtime.ResolveCallChain (luaD_tryfuncTM, ldo.c:438-450), and dead-end
 // call errors name themselves through the namer (funcnamefromcode mirror).

@@ -102,16 +102,6 @@ func (x *execCtx) getReg(reg int, field string) (value.Value, error) {
 	return x.L.Get(idx), nil
 }
 
-// setReg writes register reg (window-checked).
-func (x *execCtx) setReg(reg int, field string, v value.Value) error {
-	idx, err := x.regIdx(reg, field)
-	if err != nil {
-		return err
-	}
-	x.L.Set(idx, v)
-	return nil
-}
-
 // getK reads constant-pool entry index, bounds-checked at the current pc.
 func (x *execCtx) getK(index int) (value.Value, error) {
 	return x.getKAt(index, x.pc)
@@ -219,9 +209,11 @@ func isArithOpcode(op bytecode.OpCode) bool {
 }
 
 // dispatch routes the current instruction to its opcode family (vmdispatch,
-// ADR-0001: Go switch). Opcodes whose execution belongs to a later phase
-// report runtime.ErrUnimplemented by name (CLAUDE.md §6: unimplemented
-// features fail loudly, never silently).
+// ADR-0001: Go switch). VM-008 completed the official opcode enum — every
+// value below NumOpcodes has a handler; the default branch only sees a
+// MALFORMED code word (hand-built or untrusted bytecode) and reports it as
+// *ErrIllegalInstruction (the default-branch comment below carries the
+// rationale).
 func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
 	switch op {
 	case bytecode.OpMove, bytecode.OpLoadi, bytecode.OpLoadf, bytecode.OpLoadk,
@@ -267,6 +259,9 @@ func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
 		bytecode.OpClose:
 		return x.execClosure(op, i)
 
+	case bytecode.OpTbc:
+		return x.execTbc(i)
+
 	case bytecode.OpVararg, bytecode.OpVarargprep:
 		return x.execVararg(op, i)
 
@@ -280,12 +275,16 @@ func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
 		return x.illegal("OP_EXTRAARG is consumed by its preceding instruction")
 
 	default:
-		// Phase 5 (OP_TBC / __call machinery) and VM-004 (error-decoration
-		// wiring) — fail loudly (CLAUDE.md §6: unimplemented features never
-		// pretend to run).
-		return &runtime.ErrUnimplemented{
-			What: "opcode " + op.String() + " execution",
-		}
+		// VM-008 completed the official opcode enum: every value below
+		// NumOpcodes has a handler, so this branch only sees a MALFORMED
+		// code word (a proto built by hand or by untrusted bytecode —
+		// Phase 9 will validate those before execution). The package
+		// boundary policy classifies structural violations as
+		// *ErrIllegalInstruction (pc range, register window); the opcode
+		// is named numerically because OpCode.String() panics out of
+		// range. Fail loudly — never pretend to run (CLAUDE.md §6).
+		return x.illegal("opcode " + strconv.Itoa(int(op)) +
+			" is outside the official enum [0," + strconv.Itoa(int(bytecode.NumOpcodes)) + ")")
 	}
 }
 
@@ -305,8 +304,8 @@ func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
 // violates that gets the OP_RETURN treatment (vararg func restore / close
 // boundary) — a documented superset; the official ignores C/k for these
 // two opcodes. The window check, vararg func restore, raw top set, and
-// poscall mirror the official OP_RETURN case; k=1 (open upvalues /
-// to-be-closed) is the Phase 5 boundary.
+// poscall mirror the official OP_RETURN case; k=1 (top lift + the
+// upvalue/__close chain, VM-008) is implemented inline below.
 func (x *execCtx) execReturn(i bytecode.Instruction) error {
 	aIdx, err := x.regIdx(i.A(), "A")
 	if err != nil {
@@ -322,24 +321,28 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 		}
 	}
 	if i.K() != 0 {
-		// k=1: open upvalues may exist at the return point (VM-003, official
-		// lvm.c:1731-1737 verbatim):
+		// k=1: open upvalues and to-be-closed variables may exist at the
+		// return point (VM-008, official lvm.c:1724-1744 verbatim):
 		//   ci->u2.nres = n      yield accounting — Phase 6, not replicated;
-		//   top lift             raise top to ci->top so __close methods can
-		//                        push above the frame (Phase 5: no to-be-closed
-		//                        variables exist yet, so no close method runs
-		//                        and the lift is unobservable — and it is
-		//                        overwritten by 'L->top = ra+n' below anyway);
-		//   luaF_close(base)     close the open upvalues at or above base.
-		// Phase 4 has no to-be-closed variables, so luaF_close is exactly
-		// luaF_closeupval (runtime.CloseUpvalues); the Protect wrapper that
-		// catches __close method errors is Phase 5.
+		//   top lift             raise top to ci->top so the __close call
+		//                        area (CLOSEKTOP placement: at L->top) pushes
+		//                        above the frame;
+		//   luaF_close(base, CLOSEKTOP, 1)
+		//                        close upvalues + run the __close chain
+		//                        (runtime.Close CloseTop: errobj forced nil —
+		//                        probe t01 "err=nil"). The official Protect
+		//                        wrapper converges with golua54's boundary: a
+		//                        failing __close unwinds Execute to the
+		//                        protection boundary, which owns the retry
+		//                        (luaD_closeprotected, ldo.c:954-972).
 		if x.L.Top() < x.ci.Top {
 			if err := x.L.SetTopUnfilled(x.ci.Top); err != nil {
 				return err
 			}
 		}
-		x.L.CloseUpvalues(x.base)
+		if err := x.L.Close(x.base, runtime.CloseTop, nil); err != nil {
+			return err
+		}
 	}
 	if c := i.C(); c != 0 {
 		// Vararg function: restore 'func' over the vararg region so results

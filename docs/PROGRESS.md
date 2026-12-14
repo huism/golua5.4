@@ -5,105 +5,134 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 5 进行中——CMP-008（<close> codegen）完成，
-               compiler 侧 Phase 5 边界 exhausted；
-               剩余任务：VM-008（<close> 执行）、VM-009（error 对象细化）
-Current Task: Phase 5 下一任务——VM-008（<close> 执行：OP_TBC（#55）执行、
-               to-be-closed upvalue 创建 luaF_newtbcupval（lfunc.c:168-179，
-               checkclosemth __close 校验 + tbclist delta 链；lvm.c:1821
-               TFORPREP 非 false 槽——exec_for.go 边界移除）、luaF_close tbc
-               部分 __close 链（lfunc.c:101-190 + prepcallclosemth，依赖
-               VM-007 __close 执行）、RETURN/TAILCALL k=1 tbc close
-               （lvm.c:1731/1710）、错误路径关闭；随后 e2e 语料 <close>
-               程序 + harness 约束文本更新）
-Last Completed Task: CMP-008（<close> codegen）：localStat toclose 簿记
-               （官方 localstat lparser.c:1728-1767 逐字镜像——decl 循环
-               RdkToClose kind + toclose = nactvar + nvars 绝对变量索引；
-               重复 <close> backstop「multiple to-be-closed variables in
-               local list」lparser.c:1741-1743，完整管线由 parser stat.go:
-               380 先报 ADR-0011）+ checktoclose lparser.c:1719-1725
-               无条件调用——markToBeClosed（bl.Upval/InsideTbc + needclose）
-               + OP_TBC 发射 regLevel(toclose)（= 变量自身寄存器：局部寄存器
-               连续、CTC 折叠变量不占寄存器）；机制侧核验（leaveBlock 块退出
-               CLOSE upval 路径 / retstat !InsideTbc 尾调用抑制 lparser.c:
-               1826 / luaK_finish needclose → 全函数 RETURN k=1 + RETURN0/1
-               提升 lcode.c:1847-1885 / forlist marktobeclosed R[A+3] tbc 槽
-               CMP-005 已在）；goto×<close> 交互核实（block_follow last-
-               label nactvar 重置 lparser.c:613-616 → 前向跳越声明合法，
-               c11/c16 官方实测 exit=0；违例形 p07 官方消息 semantic 已钉）；
-               for 控制变量拒绝属性（p01/p02 golua54 parser 逐字一致实测）；
-               generic for 第 4 值 tbc 机制（r04 可关闭 → 作用域结束关闭 /
-               r05 不可关闭 → 循环入口报错——执行 = VM-008）；边界迁移
-               compiler_test.go boundaries[] 清零——compiler 侧 Phase 5 边界
-               exhausted（<close> 执行 = VM-008）。此前 VM-007（元方法执行
-               tmExec 完整，6a4d511）
-Last Commit: 2d3b2c9 feat(compiler): implement <close> codegen (CMP-008)
-Working Tree Status: clean（CMP-008 已提交 2d3b2c9；hash 回填随本文档
+Current Phase: Phase 5 进行中——VM-008（<close> 执行）完成，KI-025 已解决；
+               剩余任务：VM-009（error 对象细化）
+Current Task: Phase 5 下一任务——VM-009（error 对象细化：level 完整语义
+               （level 超栈深/level 0 消息）、traceback 能力边界——官方
+               msghandler luaL_traceback 追加（lua.c:135-165）属 Phase 10
+               CLI 边界，语言层 error level 语义属本任务；KI-026 溢出深度
+               已登记）
+Last Completed Task: VM-008（<close> 执行）：internal/runtime/tbc.go 新增
+               （官方 lfunc.c:95-240 / ldo.c:954-995 / lvm.c:1596-1605/
+               1710-1744/1818-1826 逐字镜像）——State.tbcList 索引升序列表
+               （末元素 = 表头；官方 delta 链 = C union overlay 伪象
+               lobject.h:151-157，索引列表观测等价且 relocation 安全）、
+               NewTbcUpvalue（ordering violation level ≤ head → panic
+               「runtime: to-be-closed level N not above list head M」——
+               lfunc.c:170 lua_assert 严格，ADR-0008 case (a)；l_isfalse
+               skip；checkCloseMth：lookupTM "__close" 命中 → nil，否则
+               namer seam → "" → luaG_findlocal geometry fallback
+               「(temporary)」/「(C temporary)」/「?」（ldebug.c 镜像）、
+               TbcHead、Close（CloseUpvalues 先行 lfunc.c:228；每轮迭代
+               重读表头——嵌套关闭再入安全；pop 先于 call——失败条目永不
+               重试；返回首个失败）、callCloseMethod（obj 先读后写；
+               CloseTop → top=L.Top() 且 errobj 恒 nil；否则 errobj =
+               边界错误对象写入 seterrorobj 之前的 level+1；tm 关闭时刻
+               经 lookupTM 重取（移除后 nil → 「attempt to call a nil value
+               (metamethod 'close')」）；CheckStack(3) EXTRA_STACK 策略；
+               Set×3 = tm/obj/errobj；L.Call(top,0)，yy 区分 = Phase 6）、
+               CloseProtected（ldo.c:954-972 镜像——frames/ci/nCCalls
+               save-restore、循环 protectedRun、*Error → 替换重试、Go 级
+               错误 → 恢复并立即返回（documented divergence））；pcall.go
+               错误路径重排（frames/ci/nCCalls 先恢复 → asLuaError →
+               CloseProtected(savedTop, luaErr)；Go 级错误仅运行关闭副作用
+               → top=savedTop）；call.go lookupTM 泛化（luaT_gettmbyobj
+               形状）；VM 接线：execTbc（halfProtect savestate 不可观测）、
+               execClose → Close(ra, CloseOK, nil)、execReturn k=1 → top
+               lift + Close(base, CloseTop, nil)（lvm.c:1724-1744）、
+               execTailcall k=1 pending-tbc guard（TbcHead ≥ base →
+               illegal——lvm.c:1710-1715 lua_assert 镜像；compiler 抑制
+               lparser.c:1826）、execTforprep ErrUnimplemented 边界移除 →
+               NewTbcUpvalue(ra+3)（第 4 值 prep 时已在 R[A+3]——r04 反
+               汇编「CALL 2 1 5; 0 in 4 out」后接 TFORPREP）、dispatch
+               default → 数值化 illegal（OpCode.String() 越界 panic；
+               malformed code word 分类）、objname.go tbcVarName + wire.go
+               第四 seam SetTbcVarNamer；dispatch 83/83 全枚举经脚本交叉
+               核实。此前 CMP-008（<close> codegen，2d3b2c9）
+Last Commit: （本提交）feat(vm): implement <close> execution (VM-008)
+Working Tree Status: clean（VM-008 实现+测试+语料已提交；hash 回填随文档
                提交完成）
-Files Changed: internal/compiler/statement.go（localStat toclose 簿记 +
-               重复 backstop + checktoclose OP_TBC 发射 + 包注释更新）、
-               internal/compiler/close_test.go（新：单元 golden 16 节点——
-               TestCloseCodegenGolden 10 形状 / TestCloseFunctionGolden 3 /
-               TestCloseGotoInteractionGolden 2 / TestCloseDuplicateBackstop +
-               protoInstructionLines 主 proto 段隔离助手）、internal/compiler/
-               compiler_test.go（边界迁移：<close> → implemented[] +2 形状，
-               boundaries[] 清零）、tests/differential/compiler_diff_test.go
-               （语料 18 例：close1-8 单行逐字节 + mlclose1-8 多行形状级 +
-               fn-close1/2 函数逐字节）、internal/compiler/{compiler,labels,
-               funcstate,statement,exprarith}.go（过时边界注释 6 处更新）、
-               docs/TASKS.md（CMP-008 → DONE + 完成证据）、docs/PROGRESS.md、
-               docs/ROADMAP.md（Phase 5 行）、docs/KNOWN_ISSUES.md（KI-025
-               codegen 解决 + for-属性非法语法示例更正）、docs/compatibility/
-               language.md（<const>/<close>/__close 行 → 🚧）、docs/
-               specifications/opcodes.md（头部/§2 注记/TBC 行 #55/RETURN 行/
-               §8 执行状态）、CHANGELOG.md（CMP-008 条目）
+Files Changed: internal/runtime/tbc.go（新：tbc 机制全量——CloseTop/
+               CloseOK、tbcVarNamer seam、NewTbcUpvalue/checkCloseMth/
+               TbcHead/Close/callCloseMethod/CloseProtected）、
+               internal/runtime/state.go（tbcList 字段 + 设计注释）、
+               internal/runtime/pcall.go（错误路径重排 + asLuaError）、
+               internal/runtime/call.go（lookupTM 泛化 + Poscall/moveResults
+               注释更新）、internal/runtime/tbc_test.go（新：15 测试）、
+               internal/runtime/function.go（Upvalue 注释更新）、
+               internal/vm/exec.go（dispatch OpTbc + default 分支数值化 +
+               execReturn k=1 接线 + 死代码 setReg 移除 + 包注释更新）、
+               internal/vm/exec_closure.go（execClose 接线 + execTbc 新增）、
+               internal/vm/exec_call.go（execTailcall guard）、
+               internal/vm/exec_for.go（execTforprep 边界移除）、
+               internal/vm/exec_tbc_test.go（新：18 测试——raw 7 + 编译源码 11）、
+               internal/vm/exec_for_test.go（TestForGenericTbcBoundary →
+               TestForGenericTbcSlot 4 子测）、internal/vm/vm_test.go
+               （malformed opcode fixture 迁移）、internal/vm/objname.go
+               （tbcVarName）、internal/vm/wire.go（SetTbcVarNamer 注册）、
+               internal/vm/exec_test.go（注释更新）、
+               internal/vm/vm.go（边界政策注释更新）、
+               tests/harness/harness.go（ToStringNative + 注册 + 包 doc）、
+               tests/harness/corpus.go（p39-p63 25 程序 + 批次注记）、
+               docs/TASKS.md（VM-008 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 5 行）、docs/KNOWN_ISSUES.md
+               （KI-025 → 已解决）、docs/compatibility/language.md
+               （<const>/<close>/__close 行 → ✅ + Metatable 行）、
+               docs/specifications/opcodes.md（头部/§3 图例/CLOSE/TBC/
+               TAILCALL/RETURN/TFORPREP 行/§8/§9）、CHANGELOG.md（VM-008
+               条目）、internal/compiler/{compiler,labels,close_test}.go
+               （过时边界注释 3 处）
 Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l
                （清洁，无输出）；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
-               go test ./... 全绿（exit 0，模块级 1958 RUN 节点 0 FAIL）；
+               go test ./... 全绿（exit 0，2055 RUN 节点 0 FAIL，14 包）；
                go test -race ./... 全绿（RACE_EXIT=0）；go test -coverprofile
-               实测：internal/compiler 91.9%（1402/1525）、全局 raw 91.9%
-               （5285/5750）、生产代码 93.9%（5285/5626）；tests/harness
-               0/124 测量口径伪象同前；tests/differential 新增 18 语料节点
-               （close1-8/mlclose1-8/fn-close1-2）0 FAIL；internal/compiler
-               新增 16 节点（TestClose* 系列）0 FAIL
-Actual Test Results: 全部通过（2026-12-14 实测）：差分新增 18 例一次通过
-               （close1-8/fn-close1-2 对官方 luac -l -l 归一化后逐字节、
-               mlclose1-8 形状级——mlclose3/4/5 含函数 proto identity
-               归一化）；单元 golden 16 节点全过——golden 纪律：每例先官方
-               源码人工推导（lparser.c localstat/checktoclose/reglevel/
-               leaveblock/createlabel/luaK_finish）再经 luac -l -l 实测复核；
-               首轮 3 处测试结构缺陷经测试捕获按官方事实修正（instructionLines
-               全 dump 含子 proto 段 → protoInstructionLines 主 proto 段隔离；
-               c18 函数 proto CLOSURE identity 注释；重复 backstop 经
-               compileMainSource 被 parser 先拦 → direct localStat 驱动），
-               实现未迁就测试；官方探针核实（/tmp/cmp008，固定 5.4.9）：
-               c01-c20 codegen 形状 + r01-r03 运行期关闭（VM-007 前已捕获）
-               + r04/r05 generic for 第 4 值 tbc（可关闭 → 作用域结束关闭
-               "closed\nafter" / 不可关闭 → 循环入口 "variable '(for state)'
-               got a non-closable value"）+ p01-p07 goto/for 语法（p07 违例
-               形官方报 "<goto L> at line 2 jumps into the scope of local
-               'x'"——semantic 测试已钉；p01/p02 for 属性拒绝 golua54
-               parser 实测逐字一致）
+               实测：internal/vm 90.3%、internal/runtime 93.7%、全局 raw
+               92.0%、cross-package internal/ 95.2%；lexer 98.6%/parser
+               96.7%/compiler 91.9%/semantic 94.2%/ast 100%/bytecode 100%/
+               value 96.4%/table 99.6%（§7 目标全达标）；tests/integration
+               TestE2EPrograms 63 子测试 + tests/differential
+               TestVMProgramDifferential 63 子测试全 PASS（含新增 p39-p63）
+Actual Test Results: 全部通过（2026-12-14 实测）：golden 纪律——语料
+               p39-p63 每例先官方二进制实测捕获（BARE 文件名，chunk 名与
+               golua54「@<name>.lua」一致）再与人工推导对照，全部一致；
+               实现期捕获并修复的缺陷：(1) NewTbcUpvalue 漏 append tbcList
+               （checkCloseMth 结果直接返回——测试捕获「log = 0 calls」后
+               修复）；(2) CloseProtected typed-nil 陷阱（nil *Error 装入
+               error 接口 → 非 nil——显式 nil 守卫修复）；(3) VM 测试挂起
+               经临时 scratch 反汇编诊断 = 测试源缺陷两处（`for k in it4 do`
+               裸名 → 函数自身为迭代器永不停止——官方同挂；compiled 源
+               `local u = ca` 缺 `<close>` 属性 → 无 TBC 发射）——按官方
+               事实修正测试源，实现未迁就；(4) e2e 全败根因 = harness 缺
+               tostring native（p39/p40/p42/p44/p50/p54/p55/p61 调用
+               tostring(e)；p50 xpcall handler 崩溃 → 「error in error
+               handling」；p61 b __close 崩溃 → 替换链错位）——新增
+               ToStringNative（luaB_tostring lbaselib.c:499-503 标量镜像，
+               引用类型 loud refusal——print 同策略）后全绿；(5) chunk 名
+               装饰（无 @ 前缀 → [string "..."] 包裹——改 "@tbc.lua"）；
+               (6) 边界 pin 迁移：OpTbc 由 ErrUnimplemented → 已实现，
+               「unimplemented opcode」pin 迁移至 malformed OpCode(127)
+               fixture（OpCode.String() 越界 panic → dispatch default 数值化
+               分类）。差分 63/63 对官方 5.4.9 全 PASS；探针 /tmp/vm008
+               （t01-t20/u01-u13/r04-r05）+ CMP-008 /tmp/cmp008 系列
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
-               KI 编号——KI-025 codegen 部分解决（CMP-008：TBC 发射/k=1/
-               尾调用抑制/块 CLOSE 与官方一致），运行时执行仍为 VM-008
-               显式边界；原文「for <close> v in ...」非法语法示例更正为
-               第 4 值机制（p01/p02/r04/r05 探针）；TD-003 矩阵批量同步债
-               仍登记）
+               KI 编号——KI-025 已解决（CMP-008 codegen + VM-008 运行时：
+               tbclist/newtbcupval/LIFO __close 链/errobj 放置/替换重试/
+               geometry 命名与官方一致，语料 p39-p63 golden 全核实）；
+               t04/t11 形状（uncaught + Lua 代码打印错误对象）依赖官方 CLI
+               msghandler luaL_traceback 追加（lua.c:135-165）= Phase 10
+               边界，corpus.go 批次注记记录；TD-003 矩阵批量同步债仍登记
+               （language.md Phase 3/4 行批次同步待办）；已知轻微 lint 债
+               未动：statement.go:324 minmax、close_test.go:51 stringsseq）
 Blocking Issues: 无
-Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：VM-008
-               （<close> 执行——OP_TBC 执行、to-be-closed upvalue 创建
-               luaF_newtbcupval（lfunc.c:168-179：nil/false 跳过 +
-               checkclosemth __close 校验 + tbclist delta 链；lvm.c:1821
-               TFORPREP 非 false 槽——exec_for.go:340-349/388 边界移除）、
-               luaF_close tbc 部分 __close 链（lfunc.c:101-190 +
-               prepcallclosemth，依赖 VM-007 __close 执行）、RETURN/
-               TAILCALL k=1 tbc close（lvm.c:1731/1710）、错误路径关闭；
-               随后 e2e 语料 <close> 程序 + harness 约束文本更新）→
-               VM-009（error 对象细化——level 完整语义/traceback，KI-026）。
-               协程错误传播属 Phase 6（COR-*）。
+Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：VM-009
+               （error 对象细化——level 完整语义（level 超栈深/level 0 消息
+               luaB_error lbaselib.c:114-124 + luaG_runerror level 处理）、
+               错误对象装饰边界；KI-026 溢出深度已登记）；随后 Phase 5
+               收尾签核 → Phase 6（协程——COR-*，含 __close 内 yield 的 yy
+               区分与协程错误传播）。协程错误传播属 Phase 6。
                Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
-               VM-007 完成（6a4d511）；CMP-008 完成（2d3b2c9）。
+               VM-007 完成（6a4d511）；CMP-008 完成（2d3b2c9）；VM-008 完成
+               （（本提交））。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -118,6 +147,68 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
+- Phase 5 VM-008 <close> 执行（（本提交））：
+  **实现**（官方 lfunc.c:95-240 / ldo.c:954-995 / lvm.c:1596-1605/1710-
+  1744/1818-1826 逐字镜像）：internal/runtime/tbc.go——State.tbcList 索引
+  升序列表（末元素 = 表头；官方 delta 链 = C union overlay 伪象
+  lobject.h:151-157，索引列表观测等价且 relocation 安全）；NewTbcUpvalue
+  （ordering violation level ≤ head → panic「runtime: to-be-closed level N
+  not above list head M」——lfunc.c:170 lua_assert 严格，ADR-0008 case (a)；
+  l_isfalse skip；checkCloseMth：lookupTM "__close" 命中 → nil，否则 namer
+  seam → "" → luaG_findlocal geometry fallback「(temporary)」/「(C
+  temporary)」/「?」（ldebug.c 镜像））；Close（CloseUpvalues 先行
+  lfunc.c:228；每轮迭代重读表头——嵌套关闭再入安全；pop 先于 call——
+  失败条目永不重试；返回首个失败）；callCloseMethod（obj 先读后写；
+  CloseTop → top=L.Top() 且 errobj 恒 nil；否则 errobj = 边界错误对象写入
+  seterrorobj 之前的 level+1；tm 关闭时刻经 lookupTM 重取（移除后 nil →
+  「attempt to call a nil value (metamethod 'close')」）；CheckStack(3)
+  EXTRA_STACK；Set×3 = tm/obj/errobj；L.Call(top,0)，yy 区分 = Phase 6）；
+  CloseProtected（ldo.c:954-972 镜像——frames/ci/nCCalls save-restore、
+  循环 protectedRun、*Error → 替换重试、Go 级错误 → 恢复并立即返回
+  （documented divergence））。pcall.go 错误路径重排（frames/ci/nCCalls
+  先恢复 → asLuaError → CloseProtected(savedTop, luaErr)；Go 级错误仅运行
+  关闭副作用 → top=savedTop）；call.go lookupTM 泛化（luaT_gettmbyobj 形状，
+  lookupCallTM 委托）。VM 接线：execTbc（halfProtect savestate 不可观测——
+  无 traps/hooks，top 由下一条 call 指令重设）、execClose → Close(ra,
+  CloseOK, nil)、execReturn k=1 → top lift 至 ci.Top + Close(base, CloseTop,
+  nil)（lvm.c:1724-1744）、execTailcall k=1 pending-tbc guard（TbcHead ≥
+  base → illegal「pending to-be-closed variable at or above the tail-call
+  base」——lvm.c:1710-1715 lua_assert 镜像；compiler 抑制 lparser.c:1826）、
+  execTforprep ErrUnimplemented 边界移除 → NewTbcUpvalue(ra+3)（第 4 值在
+  prep 时已在 R[A+3]——r04 反汇编「CALL 2 1 5; 0 in 4 out」后接 TFORPREP；
+  TFORPREP 每循环入口仅执行一次）、dispatch default → 数值化 illegal
+  （OpCode.String() 越界 panic；malformed code word 分类——83/83 全枚举经
+  脚本交叉核实）、objname.go tbcVarName（luaG_findlocal 镜像）+ wire.go
+  第四 seam SetTbcVarNamer。**官方行为核实**：lfunc.c:95-240 逐字
+  （callclosemethod/checkclosemth/prepcallclosemth/newtbcupval/poptbclist/
+  luaF_close）；ldo.c:954-995；ldebug.c luaG_findlocal geometry fallback；
+  lvm.c CLOSE/TBC/TFORPREP/RETURN k=1/TAILCALL 各位点；r04 反汇编 + forbody
+  源码（4× new_localvarliteral「(for state)」、adjust_assign 在 TFORPREP 前
+  运行迭代器表达式）；探针 /tmp/vm008（t01-t20/u01-u13/r04-r05）+ 语料
+  p39-p63 官方 golden。**测试**：runtime 单元 tbc_test.go 15（falsey skip/
+  注册/非可关闭 6 形状/geometry 命名 4 子测/namer 索引/ordering panic/LIFO/
+  errobj 放置/CLOSEKTOP 放置/upvalues 先行/错误传播/元方法移除/
+  CloseProtected 替换+直通+Go 错误）+ VM exec_tbc_test.go 18（raw 7：注册/
+  关闭链/falsey/非可关闭/ordering panic/RETURN k=1/TAILCALL guard；编译源码
+  11：块退出/函数返回/顶层返回/错误路径 errobj 装饰/替换/LIFO/goto-out/
+  goto-over/break×2/for 第 4 值可关闭/「(for state)」逐字）+
+  TestForGenericTbcSlot 4 子测 + malformed opcode fixture 迁移 = 48 Tbc RUN
+  0 FAIL；语料 p39-p63 25 程序（官方二进制 BARE 文件名捕获 golden，与人工
+  推导全一致——p42 边界/p43 替换/p47 RETURN 行 4 归属/p50 errfunc 贯穿关闭
+  阶段/p55 自同一性/p61 LIFO+替换链/p62 vararg return）；harness tostring
+  native（luaB_tostring lbaselib.c:499-503 标量镜像，引用类型 loud refusal
+  ——print 同策略；e2e 全部失败根因——p50 handler 崩溃「error in error
+  handling」/p61 替换链错位同根因）。t04/t11 形状不入语料（uncaught + Lua
+  代码打印错误对象 → 官方 CLI msghandler 追加 luaL_traceback lua.c:135-165
+  = Phase 10 边界，corpus.go 批次注记）。**实现期缺陷经测试捕获修复**：
+  (1) NewTbcUpvalue 漏 append tbcList；(2) CloseProtected typed-nil 陷阱
+  （显式 nil 守卫）；(3) VM 测试挂起 = 测试源两处缺陷（`for k in it4 do`
+  裸名迭代器官方同挂；compiled 源缺 `<close>` 属性）——按官方事实修正测试
+  源，实现未迁就；(4) chunk 名 @ 前缀装饰。**结果**：go test ./... 全绿
+  （2055 RUN 0 FAIL）；race 清洁；build/vet/gofmt/CGO_ENABLED=0 CLI 全绿；
+  覆盖率 vm 90.3%（死代码 setReg 移除）/runtime 93.7%/全局 raw 92.0%/
+  cross-package 95.2%（§7 全达标）；KI-025 已解决；差分 63/63 对官方
+  5.4.9 全 PASS。
 - Phase 5 CMP-008 <close> codegen（2d3b2c9）：
   **实现**：localStat toclose 簿记（官方 localstat lparser.c:1728-1767
   逐字镜像——decl 循环 RdkToClose kind + toclose = nactvar + nvars 绝对

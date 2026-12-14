@@ -3,7 +3,7 @@ package compiler
 // CMP-008 — <close> code generation (official checktoclose + localstat
 // toclose bookkeeping, lparser.c:1719-1767; marktobeclosed lparser.c:
 // 422-428; leaveblock CLOSE lparser.c:684-686; retstat tail-call
-// suppression lparser.c:1826; OP_TBC execution is VM-008).
+// suppression lparser.c:1826; OP_TBC execution: VM-008).
 //
 // Golden discipline: every expected sequence below was derived by hand
 // from the official Lua 5.4.9 sources and verified against the official
@@ -321,7 +321,8 @@ func TestCloseGotoInteractionGolden(t *testing.T) {
 			// LOADI+TBC and lands on the final RETURN — which still
 			// carries k=1 (needclose is function-wide, luaK_finish). At
 			// runtime the jump path never created the tbc entry, so the
-			// return's close is a no-op (VM-008).
+			// return's close is a no-op (runtime Close, empty list —
+			// VM-008; pinned by TestTbcCompiledGotoOverDeclaration).
 			name: "goto over close at chunk end",
 			src: "goto L\n" +
 				"local x <close> = 1\n" +

@@ -120,9 +120,16 @@ func (x *execCtx) execTailcall(i bytecode.Instruction) error {
 	if i.K() != 0 {
 		// k=1: close the current frame's open upvalues before the frame is
 		// rewritten (luaF_closeupval, lvm.c:1712-1715). The official also
-		// asserts no pending to-be-closed variables below base (lvm.c:1714,
-		// lua_assert) — tbc is Phase 5.
+		// asserts no pending to-be-closed variables AT OR ABOVE base
+		// (lvm.c:1714, lua_assert(tbclist.p < base)): the compiler suppresses
+		// tbc entries at tail-call points (retstat close handling,
+		// lparser.c:1826), so the assertion holds for compiled code — and a
+		// hand-built proto that violates it would rewrite the frame over a
+		// live tbc slot (release-build corruption). golua54 reports instead.
 		x.L.CloseUpvalues(x.base)
+		if head, ok := x.L.TbcHead(); ok && head >= x.base {
+			return x.illegal("pending to-be-closed variable at or above the tail-call base")
+		}
 	}
 	v := x.L.Get(ra)
 	f, ok := runtime.AsFunction(v)

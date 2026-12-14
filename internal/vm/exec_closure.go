@@ -136,15 +136,34 @@ func (x *execCtx) execSetupval(i bytecode.Instruction) error {
 }
 
 // execClose runs OP_CLOSE (lvm.c:1596-1600): Protect(luaF_close(L, ra,
-// LUA_OK, 1)) — close every open upvalue at or above R[A], moving each
-// captured value out of its stack slot (runtime.CloseUpvalues). Phase 4 has
-// no to-be-closed variables, so luaF_close is exactly luaF_closeupval and
-// the Protect wrapper (which catches __close method errors) is Phase 5.
+// LUA_OK, 1)) — close every open upvalue at or above R[A] AND run the
+// __close methods of the to-be-closed variables registered at or above it,
+// LIFO (runtime.Close; lfunc.c:226-237). An error raised by a __close
+// method propagates out of Execute to the protection boundary, which
+// retries the remaining entries (luaD_closeprotected, ldo.c:954-972 — the
+// official Protect wrapper here catches the same error and unwinds; the
+// two converge because golua54's boundary owns the retry). yy=1
+// (yieldable) collapses to the single Call path — Phase 6.
 func (x *execCtx) execClose(i bytecode.Instruction) error {
 	ra, err := x.regIdx(i.A(), "A")
 	if err != nil {
 		return err
 	}
-	x.L.CloseUpvalues(ra)
-	return nil
+	return x.L.Close(ra, runtime.CloseOK, nil)
+}
+
+// execTbc runs OP_TBC (lvm.c:1601-1605): halfProtect(luaF_newtbcupval(L,
+// ra)) — register the variable at R[A] on the to-be-closed list when its
+// value is non-false and carries __close (runtime.NewTbcUpvalue;
+// lfunc.c:169-179). The halfProtect savestate (savepc + top = ci->top) is
+// unobservable in golua54: SavedPc is already stamped per instruction and
+// no trap/hook reads top between instructions. An error (non-closable
+// value) propagates to the boundary like any other raise (probe r05: the
+// "(for state)" message at the generic-for slot).
+func (x *execCtx) execTbc(i bytecode.Instruction) error {
+	ra, err := x.regIdx(i.A(), "A")
+	if err != nil {
+		return err
+	}
+	return x.L.NewTbcUpvalue(ra)
 }

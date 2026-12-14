@@ -10,6 +10,65 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 5: `<close>` execution — to-be-closed variables (`internal/runtime`
+  + `internal/vm`, VM-008) — the runtime half of KI-025, now resolved. New
+  `internal/runtime/tbc.go` mirrors the official lfunc.c:95-240 machinery
+  verbatim: `State.tbcList` is an ascending index list whose last element is
+  the head (the official delta-field chain overlaid on stack TValues,
+  lobject.h:151-157, is a C union artifact — an index list is
+  observationally identical and relocation-safe). `NewTbcUpvalue` (official
+  luaF_newtbcupval) enforces the strict caller contract `level > head`
+  (lfunc.c:170 lua_assert — a violation panics per ADR-0008 case (a)),
+  skips falsey slots (l_isfalse), and validates closability (checkclosemth):
+  a value without `__close` raises the official "variable '%s' got a
+  non-closable value", the name resolved through the luaG_findlocal geometry
+  fallback ("(temporary)" / "(C temporary)" / "?", ldebug.c). `Close` runs
+  the full official luaF_close chain — closeupvals FIRST (lfunc.c:228), then
+  the tbc entries LIFO, re-reading the head each iteration (reentrant-safe
+  for nested closes from `__close` frames), popping each entry BEFORE its
+  `__close` call (a failed entry is never retried, ldo.c:963-967).
+  `callCloseMethod` mirrors prepcallclosemth/callclosemethod: the
+  metamethod is re-fetched at close time (a removed `__close` yields the
+  official "attempt to call a nil value (metamethod 'close')"), the error
+  object is placed at `level+1` BEFORE luaD_seterrorobj overwrites it
+  (CLOSEKTOP: error forced nil, call area at top), EXTRA_STACK honored via
+  CheckStack(3). `CloseProtected` mirrors luaD_closeprotected (ldo.c:954-972):
+  each iteration saves/restores frames/ci/nCcalls, a Lua error raised by a
+  `__close` REPLACES the error in flight and the remaining entries are
+  retried with it; `Pcall`'s error path was reordered accordingly (frames
+  restored first, then the close phase, then top restored). VM wiring:
+  `OP_TBC` → NewTbcUpvalue (the halfProtect savestate is unobservable
+  without traps/hooks); `OP_CLOSE` → the full chain; `OP_RETURN` k=1 lifts
+  top to ci.Top then closes with CLOSEKTOP placement (lvm.c:1724-1744);
+  `OP_TAILCALL` k=1 gained the official pending-tbc guard (lvm.c:1710-1715
+  lua_assert — the compiler suppresses such shapes, lparser.c:1826);
+  `OP_TFORPREP`'s ErrUnimplemented boundary was removed — the generic-for
+  fourth value registers at prep time (it already sits in R[A+3] from the
+  iterator-expression call, r04 disassembly "CALL 2 1 5; 0 in 4 out" then
+  TFORPREP). A fourth VM seam `SetTbcVarNamer` (objname.go tbcVarName)
+  names non-closable variables from the frame's debug info. Dispatch now
+  covers the ENTIRE official opcode enum (83/83, script-verified against
+  the enum); a code word outside [0, NumOpcodes) is reported as
+  *ErrIllegalInstruction (malformed bytecode — OpCode.String() panics out
+  of range, so the diagnostic names it numerically). Harness: new
+  `tostring` native (luaB_tostring scalar mirror, lbaselib.c:499-503 —
+  reference kinds refused loudly, same policy as print; this was the root
+  cause of every e2e corpus failure, including p50's "error in error
+  handling" from the crashing xpcall handler). Corpus: 25 new programs
+  p39-p63 with official 5.4.9 goldens (block exit, function return,
+  top-level return, LIFO, pcall/xpcall boundaries, error replacement,
+  4th-value closable and "(for state)" non-closable byte-exact,
+  metamethod removal, goto out/over, break in loops, slot reuse, vararg
+  return) — all match the hand-derived expectations; the t04/t11 shapes
+  (uncaught error printed by Lua code) are documented as a Phase 10 CLI
+  msghandler/traceback boundary (lua.c:135-165). Tests: runtime unit suite
+  (15 tests) + VM suite (18: raw bytecode 7 + compiled source 11) +
+  TestForGenericTbcSlot (4 subtests) + malformed-opcode fixture migration
+  (48 Tbc RUN nodes, 0 FAIL); gates green: go test ./... (2055 RUN nodes,
+  0 FAIL), -race clean, build/vet/gofmt/CGO_ENABLED=0 CLI; coverage
+  internal/vm 90.3% (dead setReg helper removed), internal/runtime 93.7%,
+  global 92.0% raw / 95.2% cross-package (all §7 targets met).
+
 - Phase 5: `<close>` code generation (`internal/compiler`, CMP-008) —
   `localStat` now implements the official to-close bookkeeping
   (lparser.c:1728-1767): `<close>` variables record `RdkToClose` and

@@ -183,7 +183,8 @@ func (c *Compiler) undefGoto(gt *LabelDesc) {
 // lparser.c:1826). Two callers: the generic for calls this for its control
 // variables (forlist, lparser.c:1615 — "last control var. must be closed";
 // the tbc slot R[base+3] receives the iterator expression's 4th value,
-// closed at runtime by OP_TFORPREP's newtbcupval — VM-008), and localStat's
+// closed at runtime by OP_TFORPREP's newtbcupval — VM-008, internal/runtime/
+// tbc.go), and localStat's
 // checktoclose for an explicit <close> variable (CMP-008, lparser.c:
 // 1719-1725/1767: OP_TBC at reglevel(toclose)).
 func (c *Compiler) markToBeClosed(fs *FuncState) {

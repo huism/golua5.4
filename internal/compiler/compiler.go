@@ -50,7 +50,8 @@
 // codegen → CMP-008) fail loudly if they ever regress (CLAUDE.md §6/§10 —
 // never fake success; see TestCompileMainRemainingBoundaries). <close>
 // EXECUTION (OP_TBC / OP_CLOSE / RETURN k=1 runtime semantics, the tbclist
-// and __close dispatch) is the VM-008 boundary (internal/vm).
+// and __close dispatch) landed in VM-008 (internal/vm + internal/runtime/
+// tbc.go, 2026-12-14).
 //
 // # Error model
 //

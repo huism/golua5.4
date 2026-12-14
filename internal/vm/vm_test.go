@@ -615,28 +615,25 @@ func TestExecuteReturn(t *testing.T) {
 		}
 	})
 
-	t.Run("unimplemented opcode reports the boundary", func(t *testing.T) {
+	t.Run("malformed opcode code word reports the boundary", func(t *testing.T) {
 		// VM-001 executed RETURN only; every other opcode failed loudly
-		// (CLAUDE.md §6), naming the opcode. VM-002 implemented the
-		// arithmetic/comparison/jump/table families, VM-003 the call/for/
-		// closure/vararg/setlist families — the boundary moves forward with
-		// each task, so the fixture uses an opcode still unimplemented
-		// (OP_TBC: the to-be-closed machinery is Phase 5).
+		// (CLAUDE.md §6), naming the opcode. VM-002..VM-008 implemented the
+		// remaining families — including OP_TBC (VM-008) — completing the
+		// official enum, so the default branch now only sees a MALFORMED
+		// code word: a value outside [0, NumOpcodes). The fixture uses the
+		// 7-bit maximum (encodable in the instruction's opcode field, out
+		// of enum range); the classification follows the package boundary
+		// policy — structural violations are *ErrIllegalInstruction, and
+		// OpCode.String() panics out of range, so the message is numeric.
 		L := runtime.NewState()
-		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpTbc, 0, 0, 0, 0))
+		proto := makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpCode(127), 0, 0, 0, 0))
 		idx := pushClosure(t, L, proto)
 		ci, err := PrecallLua(L, idx, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		err = Execute(L, ci)
-		var unimpl *runtime.ErrUnimplemented
-		if !errors.As(err, &unimpl) {
-			t.Fatalf("err = %v (%T), want *runtime.ErrUnimplemented", err, err)
-		}
-		if !strings.Contains(unimpl.Error(), bytecode.OpTbc.String()) {
-			t.Errorf("message = %q, want mention of %s", unimpl.Error(), bytecode.OpTbc.String())
-		}
+		wantIllegal(t, err, 0, "outside the official enum")
 	})
 }
 
@@ -718,7 +715,7 @@ func TestExecuteBoundaries(t *testing.T) {
 			makeProto(0, 1, 0), // empty code
 			makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn, 5, 1, 0, 0)),   // A out of range
 			makeProto(0, 2, 0, bytecode.NewABC(bytecode.OpReturn, 1, 0, 0, 0)),   // n < 0
-			makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpGetupval, 1, 0, 0, 0)), // unimplemented opcode (VM-003)
+			makeProto(0, 1, 0, bytecode.NewABC(bytecode.OpGetupval, 1, 0, 0, 0)), // register A=1 outside the 1-slot window
 		}
 		for i, proto := range malformed {
 			L := runtime.NewState()

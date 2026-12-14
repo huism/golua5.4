@@ -7,9 +7,13 @@
 > __call 链经 runtime.ResolveCallChain，KI-023 已解决）。**`<close>` codegen
 > 已实现**（CMP-008，2026-12-14：localStat toclose 簿记 + checktoclose 的
 > OP_TBC 发射，lparser.c:1719-1767；needclose → RETURN k=1、`<close>` 作用域
-> 内尾调用抑制 lparser.c:1826、块退出 CLOSE）。**Phase 5 剩余显式
-> 边界**（VM 明确报错，不伪装成功）：`<close>`/TBC **运行时执行**
-> （OP_TBC newtbcupval、RETURN k=1 tbc close，KI-025；VM-008）。goto/label
+> 内尾调用抑制 lparser.c:1826、块退出 CLOSE）。**`<close>`/TBC 运行时执行
+> 已实现**（VM-008，2026-12-14：internal/runtime/tbc.go——tbclist 索引列表、
+> NewTbcUpvalue（ordering panic/l_isfalse skip/checkclosemth + namer geometry
+> fallback）、luaF_close tbc 部分 LIFO __close 链（CloseUpvalues 先行）、
+> prepcallclosemth 放置（CloseTop errobj 恒 nil / 错误路径 errobj = 边界对象）、
+> luaD_closeprotected 替换重试（pcall.go 错误路径重排）、OP_TBC/OP_CLOSE/
+> RETURN k=1/TFORPREP/TAILCALL guard 接线；KI-025 已解决）。goto/label
 > codegen 已实现（CMP-007，2026-12-14）。
 > **基准**：Lua 5.4.9 固定官方源码（~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/）。
 > **来源**：`lopcodes.h`（枚举/格式/字段/语义注释/Notes）、`lopcodes.c`（luaP_opmodes 表）、
@@ -128,10 +132,11 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
   打开 upvalue 关闭（VM-003）；错误展开与装饰（VM-004）；端到端程序语料
   （VM-005）。编码/解码（CMP-001）与反汇编显示（CMP-002，golden 覆盖
   全部 83 条分支）已实现核验。
-- 未实现执行在 VM 中**明确报错**（ErrUnimplemented 点名，CLAUDE.md §6/§10），
-  不伪装成功：`<close>`/TBC **运行时执行**（OP_TBC newtbcupval、RETURN k=1
-  tbc close，KI-025）为 Phase 5 剩余显式边界（VM-008）；`P5` = Phase 5
-  边界标注。`<close>` codegen 已实现（CMP-008，2026-12-14）：opcode #55 由
+- VM-008（2026-12-14）起官方 opcode 枚举**全部有处理器**（83/83 经脚本
+  交叉核实）：枚举外的 code word 属 malformed 代码，报 *ErrIllegalInstruction
+  （dispatch default 分支）。`<close>`/TBC 运行时执行已实现（KI-025 已解决）；
+  `P5` = Phase 5 边界标注（历史）。未实现执行在 VM 中必须明确报错
+  （CLAUDE.md §6/§10），不伪装成功。`<close>` codegen 已实现（CMP-008，2026-12-14）：opcode #55 由
   localStat checktoclose 发射（lparser.c:1719-1725/1767，reglevel(toclose) =
   变量自身寄存器），generic for 的 tbc 槽簿记（marktobeclosed，lparser.c:
   1615）自 CMP-005 起已在。
@@ -201,8 +206,8 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 51 | NOT | iABC | A B | R[A] := not R[B] | 无元方法 | VM-002 |
 | 52 | LEN | iABC | A B | R[A] := #R[B] | __len 执行（VM-007，objlen：TM 收同一对象两次，lvm.c:704-706） | VM-002（调用→VM-007） |
 | 53 | CONCAT | iABC | A B | R[A] := R[A]..…..R[A+B−1] | B≥2 拼接；__concat 执行（VM-007，tryconcatTM：ProtectNT 位点无 savestate，结果替换首操作数槽后 fall-through 续行，lvm.c:651-692）；消息对齐官方 concat 家族 | VM-002（调用→VM-007） |
-| 54 | CLOSE | iABC | A | 关闭所有 ≥ R[A] 的 upvalue | 作用域结束/open upvalue；CMP-006 发射点 | VM-003 |
-| 55 | TBC | iABC | A | 标记变量 A「待关闭」（<close>） | codegen 已发射（CMP-008：localStat checktoclose，lparser.c:1719-1725/1767 — reglevel(toclose) = 变量自身寄存器；marktobeclosed → needclose → RETURN k=1；重复 `<close>` 检查 backstop lparser.c:1741-1743）；运行时 = luaF_newtbcupval/tbclist（lfunc.c:168-179）为 VM-008 | VM-008 |
+| 54 | CLOSE | iABC | A | 关闭所有 ≥ R[A] 的 upvalue | 作用域结束/open upvalue；CMP-006 发射点；执行 = 完整链：CloseUpvalues 先行（lfunc.c:228）+ tbc 部分 LIFO __close（VM-008，tbc.go Close——重读表头再入安全、pop 先于 call） | VM-003（tbc→VM-008） |
+| 55 | TBC | iABC | A | 标记变量 A「待关闭」（<close>） | codegen 已发射（CMP-008：localStat checktoclose，lparser.c:1719-1725/1767 — reglevel(toclose) = 变量自身寄存器；marktobeclosed → needclose → RETURN k=1；重复 `<close>` 检查 backstop lparser.c:1741-1743）；运行时已实现（VM-008：execTbc → NewTbcUpvalue——ordering violation level ≤ head → panic（lfunc.c:170 lua_assert 严格，ADR-0008 case (a)）、l_isfalse skip、checkclosemth __close 校验 + namer geometry fallback "(temporary)"/"(C temporary)"/"?"（luaG_findlocal 镜像）；tbclist 索引列表，官方 delta 链 = C union overlay 伪象 lobject.h:151-157） | VM-008 |
 | 56 | JMP | isJ | sJ | pc += sJ | 目标 ∈ [0, sizecode)；sJ ±16M；k 位恒 0（§1.2） | VM-002 |
 | 57 | EQ | iABC | A B k | if ((R[A] == R[B]) ~= k) then pc++ | k 取反；__eq 执行（VM-007，equalobj：恒等先行 → t1 → t2，!isfalse 结果，lvm.c:577-626） | VM-002（调用→VM-007） |
 | 58 | LT | iABC | A B k | if ((R[A] < R[B]) ~= k) then pc++ | 比较语义 numerics.md；__lt 执行（VM-007，callOrderTM）；CIST_LEQ yield 续行 = Phase 6 | VM-002（调用→VM-007） |
@@ -216,13 +221,13 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 66 | TEST | iABC | A k | if (not R[A] == k) then pc++ | 真值测试（nil/false 为假） | VM-002 |
 | 67 | TESTSET | iABC | A B k | if (not R[B] == k) then pc++ else R[A] := R[B] | 短路且产值（a = b or c，Notes） | VM-002 |
 | 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；非函数 → __call 链（VM-007，ResolveCallChain：原值上移为首参数，ldo.c:438-450） | VM-003（链→VM-007） |
-| 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003）；非函数 → __call 链 + narg1 重推导（VM-007，ldo.c:596-601） | VM-003（链→VM-007） |
-| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001；k=1 标记（needclose → luaK_finish 全函数 RETURN/TAILCALL 置 k，lcode.c:1847-1885）与 RETURN0/1 提升已实现（CMP-008） | VM-001（k=1 open-upvalue close→VM-003；tbc close→VM-008） |
+| 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue + pending tbc guard（TbcHead ≥ base → illegal "pending to-be-closed variable at or above the tail-call base"，lvm.c:1710-1715 lua_assert 镜像；compiler codegen 抑制 lparser.c:1826；VM-008）；KI-015 复核（VM-003）；非函数 → __call 链 + narg1 重推导（VM-007，ldo.c:596-601） | VM-003（链→VM-007） |
+| 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → top lift 至 ci.Top + 完整关闭链（CloseUpvalues 先行 + tbc 部分 LIFO __close，CLOSEKTOP 放置 errobj 恒 nil；lvm.c:1724-1744 + lfunc.c:147-150；VM-008；失败 __close 经保护边界替换重试）；帧恢复机制 VM-001；k=1 标记（needclose → luaK_finish 全函数 RETURN/TAILCALL 置 k，lcode.c:1847-1885）与 RETURN0/1 提升已实现（CMP-008） | VM-001（k=1 open-upvalue close→VM-003；tbc close→VM-008 已实现） |
 | 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab）；luaK_ret 发 B=nret+1=1 填充（lcode.c:215）；官方内联快路径（lvm.c:1746-1762）= pop + top=base−1 + nil 补齐 nresults ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN（lcode.c:1854-1859） | VM-002 |
 | 72 | RETURN1 | iABC | A | return R[A] | luaK_ret 发 B=2 填充；官方内联快路径（lvm.c:1763-1783）= R[A]→func 槽 + nil 补齐 ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN | VM-002 |
 | 73 | FORLOOP | iABx | A Bx | 更新计数器；若循环继续则 pc −= Bx | 状态寄存器 A..A+3（idx/limit/step/内部计数）；整数/浮点循环区分（lvm.c:210-276） | VM-003 |
 | 74 | FORPREP | iABx | A Bx | 检查值并准备计数器；若不运行则 pc += Bx+1 | 类型检查（initial/limit/step 数值化）→ 错误消息对齐官方 | VM-003 |
-| 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+3（迭代器/state/控制变量/tbc）；R[A+3] 非 false/nil → luaF_newtbcupval = Phase 5 显式报错边界（VM-003），false/nil 为 no-op；下一条必为 TFORCALL（lvm.c:1824 断言） | VM-003 |
+| 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+3（迭代器/state/控制变量/tbc）；R[A+3] 非 false/nil → luaF_newtbcupval 注册（VM-008 已实现：execTforprep → NewTbcUpvalue(ra+3)——第 4 值在 prep 时已在 R[A+3]，r04 反汇编 "CALL 2 1 5; 0 in 4 out" 后接 TFORPREP；不可关闭 → "variable '(for state)' got a non-closable value" 逐字 golden；TFORPREP 每循环入口仅执行一次），false/nil 为 no-op；下一条必为 TFORCALL（lvm.c:1824 断言） | VM-003 |
 | 76 | TFORCALL | iABC | A C | R[A+4],...,R[A+3+C] := R[A](R[A+1], R[A+2]) | C = 可见控制变量数 nvars（lparser.c:1561 luaK_codeABC(..., nvars)），luaD_call 请求 C 个结果（lvm.c:1838）；调用区 R[A+4..] 先 memcpy 迭代器/state/控制变量 3 槽、top = R[A]+7（lvm.c:1836-1837）；下一条必为 TFORLOOP（lvm.c:1841 断言）；非函数迭代器 → __call 链（VM-007，经 runtime.Call） | VM-003（链→VM-007） |
 | 77 | TFORLOOP | iABx | A Bx | if R[A+4] ~= nil then { R[A+2] := R[A+4]; pc −= Bx } | 官方 lopcodes.h:299 注释陈旧（"R[A+2]/R[A]" 为旧布局残留）；以 lvm.c:1847-1849 为准：检查**首个结果** R[A+4]，非 nil 则写入**控制变量** R[A+2] 并回跳 | VM-003 |
 | 78 | SETLIST | iABC | A B C k | R[A][C+i] := R[A+i], 1 ≤ i ≤ B | 仅写**数组部分**（lvm.c:1869-1873）；B==0 → B = top−A−1（Notes）；k=1 → 末索引 += Ax(EXTRAARG)*256 且**必消费**下一条（lvm.c:1863-1865）；必要时 luaH_resizearray 预分配 | VM-003 |
@@ -332,7 +337,7 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   upvalue 关闭）、VM-004（错误展开与装饰）、VM-005（端到端程序语料）
   （internal/vm + tests，详见 §9 执行模型与 docs/TASKS.md）；本清单的
   「执行」列是**实现排期标注**。未实现执行在 VM 中必须明确报错
-  （CLAUDE.md §6/§10）：TBC 运行时执行为 Phase 5 显式边界（VM-008），
+  （CLAUDE.md §6/§10）：TBC 运行时执行已实现（VM-008，2026-12-14），
   见 §3/§4；函数元方法调用已实现（VM-007）；goto·label codegen（CMP-007）
   与 `<close>` codegen（CMP-008）已实现（均 2026-12-14）；
   分歧登记 KI-019..026（docs/KNOWN_ISSUES.md）。
@@ -370,8 +375,9 @@ PrintCode 源码逐 case 推导，再以官方实际输出复核（d1.lua，cat 
   LUAI_MAXCCALLS 计数仅属 C 调用（VM-003 接线），VM 不触碰。
 - **OP_RETURN 帧恢复**（lvm.c:1724-1744）：`ra = base+A`；`n = B-1`
   （B=0 → `n = top-ra`）；k=1 → 打开 upvalue 关闭已实现（VM-003，
-  CloseUpvalues，lfunc.c:193-207 等价）；TBC 关闭为 Phase 5 显式边界
-  （luaF_close tbc 部分，lvm.c:1731-1737，KI-025）；C≠0 → `ci.Func -= NextraArgs+C`
+  CloseUpvalues，lfunc.c:193-207 等价）+ top lift 至 ci.Top（lvm.c:1734-1738）
+  + TBC 关闭已实现（VM-008：Close(base, CloseTop)——luaF_close tbc 部分，
+  lvm.c:1731-1737 + lfunc.c:101-190，KI-025 已解决）；C≠0 → `ci.Func -= NextraArgs+C`
   （vararg 函数槽恢复，lvm.c:1739-1740，结果落回原函数位置）；raw top 置位
   `SetTopUnfilled(ra+n)`（lvm.c:1741 `L->top.p = ra+n`——结果位于 top 之上，
   nil-fill 的 SetTop 会灭结果）；`Poscall(n)`（luaD_poscall，ldo.c:511-519，

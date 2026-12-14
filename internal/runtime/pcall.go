@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	"fmt"
 
 	"golua54/internal/value"
@@ -15,11 +16,15 @@ import (
 //     error value (ADR-0008 safety-net case (b): native Go function
 //     panics — and internal-invariant panics, case (a) — never cross the
 //     API boundary; CLAUDE.md §1);
-//   - on error: restore every saved field and return the error. The
-//     *Error's Value is the Lua error object — the official places it at
-//     old_top via luaD_seterrorobj (ldo.c:988); golua54 carries it on the
-//     error instead of the stack, so the boundary reads it from the
-//     returned error (the Phase 10 API maps it onto the public stack);
+//   - on error: restore every saved field, close the unwound region (open
+//     upvalues + to-be-closed __close methods — official
+//     luaD_closeprotected, ldo.c:954-972: a failing __close REPLACES the
+//     error in flight, so the returned error may not be f's), and return
+//     the error. The *Error's Value is the Lua error object — the official
+//     places it at old_top via luaD_seterrorobj (ldo.c:988); golua54
+//     carries it on the error instead of the stack, so the boundary reads
+//     it from the returned error (the Phase 10 API maps it onto the public
+//     stack);
 //   - on success: keep the state as f left it (results stay on the stack).
 //
 // Error taxonomy of the return value:
@@ -51,20 +56,45 @@ func (L *State) Pcall(f func() error) error {
 	if err == nil {
 		return nil
 	}
-	// Restore (official: rawrunprotected restores nCcalls; luaD_pcall
-	// restores ci and closes the stack back to old_top).
-	L.top = savedTop
+	// Restore, in the official order (luaD_pcall error branch, ldo.c:984-
+	// 990: ci first, then closeprotected(old_top, status), then the stack
+	// back to old_top via luaD_seterrorobj): the frame state the failed run
+	// leaked is restored BEFORE the close so the __close methods run on the
+	// boundary's own frame chain, and top is reset only after the close
+	// (CloseProtected's call areas sit at/above savedTop by level, and the
+	// boundary restores the stack underneath the returned error object —
+	// carried on the *Error here, mapped onto the stack by the Phase 10 API).
 	L.frames = L.frames[:savedFrames]
 	L.ci = savedCi
 	L.nCCalls = savedNCCalls
-	// Official luaD_closeprotected (ldo.c:988 -> lfunc.c:227): close every
-	// open upvalue at or above the saved top so closures that survived the
-	// unwinding (e.g. stored in a global before the error) observe their
-	// captured values, not dead stack slots. The official retries the close
-	// when a to-be-closed method errors during it (ldo.c:957-970); Phase 4
-	// has no close methods, so a single pass suffices.
-	L.CloseUpvalues(savedTop)
+	// Official luaD_closeprotected (ldo.c:988 -> lfunc.c:226-237): close
+	// every open upvalue at or above the saved top (closures that survived
+	// the unwinding observe their captured values, not dead stack slots)
+	// AND run the __close methods of the to-be-closed variables registered
+	// at or above it, with the replacement/retry semantics of ldo.c:954-972
+	// (a failing __close replaces the error in flight — probes t05/t06/u12).
+	// A Go-level failure (the taxonomy above) has no Lua error object: the
+	// close pass still runs — the unwound region is dead either way — but a
+	// Lua error raised BY the close pass does not replace the Go diagnostic
+	// (documented divergence: the official has no Go errors to weigh).
+	if luaErr, ok := asLuaError(err); ok {
+		err = L.CloseProtected(savedTop, luaErr)
+	} else {
+		_ = L.CloseProtected(savedTop, nil)
+	}
+	L.top = savedTop
 	return err
+}
+
+// asLuaError classifies a boundary error: ok=true carries the Lua error
+// object (*Error — the official status != LUA_OK path); ok=false is a
+// Go-level failure that must never surface to Lua code as one.
+func asLuaError(err error) (*Error, bool) {
+	var luaErr *Error
+	if errors.As(err, &luaErr) {
+		return luaErr, true
+	}
+	return nil, false
 }
 
 // protectedRun runs f, converting a Go panic into a Lua error value

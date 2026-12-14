@@ -201,7 +201,11 @@ const maxCallChain = 2000
 // with the userdata library. The metamethod name is a language constant
 // here (the runtime must not know bytecode types — ADR layering), so unlike
 // the VM's event-numbered getTMByObj this needs no bytecode.EventName.
-func lookupCallTM(v value.Value) (value.Value, bool) {
+// lookupTM is the golua54 shape of luaT_gettmbyobj (lvm.c:274-287): the
+// metamethod 'name' of v — a table with a metatable carrying a NON-NIL
+// field. ok=false covers every nil branch of the official (non-table value,
+// missing metatable, nil field), which callers test with ttisnil.
+func lookupTM(v value.Value, name string) (value.Value, bool) {
 	tbl, ok := table.AsTable(v)
 	if !ok {
 		return value.Nil(), false
@@ -210,11 +214,16 @@ func lookupCallTM(v value.Value) (value.Value, bool) {
 	if mt == nil {
 		return value.Nil(), false
 	}
-	tm := mt.Get(value.Str("__call"))
+	tm := mt.Get(value.Str(name))
 	if tm.IsNil() {
 		return value.Nil(), false
 	}
 	return tm, true
+}
+
+// lookupCallTM resolves the __call metamethod (the tryfuncTM event).
+func lookupCallTM(v value.Value) (value.Value, bool) {
+	return lookupTM(v, "__call")
 }
 
 // tryFuncTM performs one official tryfuncTM hop (ldo.c:438-450): the value
@@ -324,7 +333,11 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) (int, error) {
 
 // Poscall mirrors luaD_poscall (ldo.c:511-519): move the current frame's
 // results down onto its function slot (moveresults) and pop the frame.
-// The return hook and the to-be-closed adjustment are Phase 5/6. Exported
+// The return hook and the to-be-closed C-result adjustment
+// (hastocloseCfunc — lua_toclose/CIST_CLSRET, ldo.c:477-491) are not
+// replicated here: the adjustment belongs to the Phase 10 C API, the hook
+// to the hook phase. The LANGUAGE-level <close> machinery (VM-008) lives
+// in tbc.go and is driven by the VM handlers, not by poscall. Exported
 // because the VM's frame teardown calls it across files, exactly like the
 // official (LUAI_FUNC, ldo.h:78; OP_RETURN/OP_TAILCALL call luaD_poscall
 // from lvm.c).
@@ -346,8 +359,9 @@ func (L *State) Poscall(nres int) {
 //
 // The generic loop copies forward (res+i <- firstresult+i), which is
 // overlap-safe because res >= firstresult — the official relies on the
-// same direction. The to-be-closed branch (hastocloseCfunc) and the
-// return hook are Phase 5/6.
+// same direction. The to-be-closed branch (hastocloseCfunc — the
+// lua_toclose/CIST_CLSRET C-API result protocol, ldo.c:477-491) belongs
+// to the Phase 10 C API; the return hook arrives with the hook phase.
 func (L *State) moveResults(res, nres, wanted int) {
 	switch wanted {
 	case 0:

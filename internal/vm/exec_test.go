@@ -89,7 +89,8 @@ func execProtoK(maxStack int, k []value.Value, code ...bytecode.Instruction) *by
 // pushClosureWith pushes a closure carrying the given upvalues (official
 // LClosure: proto + upvalue array). VM-003 closures carry open upvalues
 // (runtime.State.FindUpvalue, captured from live stack slots) as well as
-// closed ones; the to-be-closed (<close>) machinery stays Phase 5.
+// closed ones; the to-be-closed (<close>) machinery landed in VM-008
+// (runtime tbc list + OP_TBC/OP_CLOSE execution, exec_tbc_test.go).
 func pushClosureWith(t *testing.T, L *runtime.State, proto *bytecode.Proto, ups []*runtime.Upvalue) int {
 	t.Helper()
 	fn := runtime.WrapFunction(&runtime.Function{Closure: &runtime.Closure{Proto: proto, Upvalues: ups}})

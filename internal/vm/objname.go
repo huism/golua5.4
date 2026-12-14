@@ -20,6 +20,7 @@ package vm
 
 import (
 	"golua54/internal/bytecode"
+	"golua54/internal/runtime"
 	"golua54/internal/value"
 )
 
@@ -95,6 +96,34 @@ func getLocalName(p *bytecode.Proto, reg, pc int) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// tbcVarName is the VM implementation of the runtime tbcVarNamer seam
+// (VM-008): the name lookup behind the official checkclosemth
+// (lfunc.c:127-131 -> luaG_findlocal -> luaF_getlocalname, lfunc.c:283-
+// 292). idx is the 0-based register of the closing slot; the frame's
+// SavedPc selects the LocVar window exactly as currentpc does (the
+// documented savedpc-vs-savedpc-1 equivalence applies — objname.go header).
+// "" selects the runtime's geometry fallback ("(temporary)"/"?" — the
+// official NULL path). Defensive guards mirror callExtraNamer: the namer
+// runs on error paths, where a panic would replace the Lua error message.
+func tbcVarName(L *runtime.State, ci *runtime.CallInfo, idx int) string {
+	if !ci.IsLua() || idx < 0 {
+		return ""
+	}
+	f, ok := runtime.AsFunction(L.Get(ci.Func))
+	if !ok || f.Closure == nil {
+		return ""
+	}
+	proto, ok := f.Closure.Proto.(*bytecode.Proto)
+	if !ok {
+		return ""
+	}
+	name, ok := getLocalName(proto, idx, ci.SavedPc)
+	if !ok {
+		return ""
+	}
+	return name
 }
 
 // upvalName is the official upvalname (ldebug.c:180-184): the upvalue's

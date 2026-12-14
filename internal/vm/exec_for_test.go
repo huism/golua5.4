@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"strings"
 	"testing"
 
 	"golua54/internal/bytecode"
@@ -368,24 +369,80 @@ func TestForGenericLuaIterator(t *testing.T) {
 	wantInt(t, L, idx, 6)
 }
 
-func TestForGenericTbcBoundary(t *testing.T) {
-	// OP_TFORPREP creates the to-be-closed upvalue for R[A+3] when it is
-	// non-false (lvm.c:1821, luaF_newtbcupval). The <close> machinery is
-	// the Phase 5 boundary — a loud ErrUnimplemented, never a silent skip
-	// (CLAUDE.md §6). false/nil (the normal case) is a no-op above.
-	k := []value.Value{value.Bool(true)}
-	proto := execProtoK(9, k,
-		bytecode.NewABC(bytecode.OpGetupval, 2, 0, 0, 0), // R2 = iterator
-		bytecode.NewAsBx(bytecode.OpLoadi, 1, 0),         // R1 = 0
-		bytecode.NewAsBx(bytecode.OpLoadi, 4, 0),         // R4 = 0
-		bytecode.NewABC(bytecode.OpLoadnil, 3, 0, 0, 0),  // R3 = nil
-		bytecode.NewABx(bytecode.OpLoadk, 5, 0),          // R5 = true (tbc slot!)
-		bytecode.NewABx(bytecode.OpTforprep, 2, 2),       // pc=5: boundary
-	)
-	L := runtime.NewState()
-	it := fnValue(func(L *runtime.State) (int, error) { return 0, nil })
-	err := runExecErr(t, L, proto, []*runtime.Upvalue{runtime.NewClosedUpvalue(it)}, 1)
-	wantUnimpl(t, err, "to-be-closed upvalue creation")
+func TestForGenericTbcSlot(t *testing.T) {
+	// VM-008 migration of the Phase 4 boundary pin (was
+	// TestForGenericTbcBoundary, wantUnimpl "to-be-closed upvalue
+	// creation"): OP_TFORPREP creates the to-be-closed upvalue for R[A+3]
+	// when it is non-false (lvm.c:1818-1826, luaF_newtbcupval
+	// lfunc.c:169-179). At TFORPREP time the fourth value is ALREADY in
+	// R[A+3]: the forlist codegen runs the iterator expression with 4
+	// results before the prep (official r04 disassembly: "CALL 2 1 5 ; 0 in
+	// 4 out" then "TFORPREP 2 3"). false/nil (the normal case — adjust_assign
+	// nil-pads the hidden slot whenever the iterator yields fewer than four
+	// values) is a no-op (probe t12); a closable registers (probe r04/t09 —
+	// closed once at loop exit); anything else raises the non-closable error
+	// (probe r05; the compiled-source "(for state)" golden lives in
+	// exec_tbc_test.go). The proto jumps TFORPREP straight to RETURN0
+	// (Bx=0), so the loop machinery itself is not exercised here —
+	// TFORCALL/TFORLOOP have their own tests above.
+	tests := []struct {
+		name    string
+		fourth  value.Value
+		closabl bool
+		wantErr string // "" = success
+		wantReg bool   // a list entry survives the frame
+	}{
+		{name: "closable registers", closabl: true, wantReg: true},
+		{name: "true is non-closable", fourth: value.Bool(true),
+			wantErr: "variable '?' got a non-closable value"},
+		{name: "nil is skipped", fourth: value.Nil()},
+		{name: "false is skipped", fourth: value.Bool(false)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var log []tbcCall
+			fourth := tt.fourth
+			if tt.closabl {
+				fourth = closableVM("x", &log, nil)
+			}
+			proto := execProtoK(9, []value.Value{fourth},
+				bytecode.NewABC(bytecode.OpGetupval, 2, 0, 0, 0), // R2 = iterator
+				bytecode.NewAsBx(bytecode.OpLoadi, 1, 0),         // R1 = 0
+				bytecode.NewAsBx(bytecode.OpLoadi, 4, 0),         // R4 = 0
+				bytecode.NewABC(bytecode.OpLoadnil, 3, 0, 0, 0),  // R3 = nil
+				bytecode.NewABx(bytecode.OpLoadk, 5, 0),          // R5 = fourth value (tbc slot)
+				bytecode.NewABx(bytecode.OpTforprep, 2, 0),       // pc=5: -> RETURN0
+				bytecode.NewABC(bytecode.OpReturn0, 0, 1, 0, 0),
+			)
+			L := runtime.NewState()
+			it := fnValue(func(L *runtime.State) (int, error) { return 0, nil })
+			idx := pushClosureWith(t, L, proto, []*runtime.Upvalue{runtime.NewClosedUpvalue(it)})
+			ci, err := PrecallLua(L, idx, 1)
+			if err != nil {
+				t.Fatalf("PrecallLua: %v", err)
+			}
+			err = Execute(L, ci)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatal("Execute: nil error, want the non-closable failure")
+				}
+				if !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("error = %q, want substring %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			_, ok := L.TbcHead()
+			if ok != tt.wantReg {
+				t.Errorf("registered = %v, want %v", ok, tt.wantReg)
+			}
+			if len(log) != 0 {
+				t.Errorf("__close ran %d times, want 0 (RETURN0 does not close)", len(log))
+			}
+		})
+	}
 }
 
 func TestForGenericWindowViolation(t *testing.T) {

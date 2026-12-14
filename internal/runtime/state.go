@@ -111,6 +111,15 @@ type State struct {
 	// Empty while no closure captures a live local.
 	openupvals []*Upvalue
 
+	// tbcList holds the stack indices of the to-be-closed (<close>)
+	// variables, ascending — the last element is the list head (official
+	// L->tbclist.p, lstate.h:320; machinery in tbc.go). The official stores
+	// the chain INSIDE the stack via a delta field overlaid on each slot's
+	// TValue (lobject.h:151-157) with MAXDELTA dummy nodes; that union
+	// overlay is a C artifact — an index list is observationally identical
+	// and relocation-safe. Empty while no <close> variable is live.
+	tbcList []int
+
 	errfunc int // stack index of the error handler function (xpcall); slotNone when unset
 
 	// Lua globals and the registry live here from Phase 4/8 onward (the

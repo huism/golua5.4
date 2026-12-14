@@ -332,22 +332,25 @@ func (x *execCtx) execForloop(i bytecode.Instruction) error {
 // the next instruction and lua_asserts it is OP_TFORCALL — golua54 jumps
 // straight there and the loop's bounds check covers the fetch).
 //
-// newtbcupval is a no-op for false/nil (l_isfalse, lfunc.c:101-105) — the
+// newtbcupval is a no-op for false/nil (l_isfalse, lfunc.c:171-173) — the
 // normal case: adjust_assign nil-pads the fourth hidden register whenever
 // the iterator expression yields fewer than four values. A non-false slot
-// needs the full <close> machinery (tbc upvalue creation plus the __close
-// dispatch in luaF_close, lfunc.c:101-190): the Phase 5 boundary — an
-// explicit ErrUnimplemented, never a silent skip (CLAUDE.md §6).
+// registers on the to-be-closed list (VM-008: runtime.NewTbcUpvalue — the
+// fourth value is already in R[A+3] at prep time because the forlist
+// codegen runs the iterator expression with 4 results BEFORE TFORPREP;
+// official r04 disassembly "CALL 2 1 5 ; 0 in 4 out" then "TFORPREP 2 3").
+// The entry closes once at loop exit (leaveblock CLOSE) or on any exit
+// path (break/goto — probes r04/t09/u08); a non-closable fourth value
+// raises here (probe r05: "variable '(for state)' got a non-closable
+// value"). The official halfProtect savestate is unobservable in golua54
+// (no traps/hooks; SavedPc stamped per instruction).
 func (x *execCtx) execTforprep(i bytecode.Instruction) error {
 	ra, err := x.forWindow(i, 4)
 	if err != nil {
 		return err
 	}
-	if v := x.L.Get(ra + 3); !v.IsFalse() {
-		return &runtime.ErrUnimplemented{
-			What: "to-be-closed upvalue creation (OP_TFORPREP R[A+3] = " +
-				v.TypeName() + ")",
-		}
+	if err := x.L.NewTbcUpvalue(ra + 3); err != nil {
+		return err
 	}
 	x.next = x.pc + 1 + i.Bx() // pc += Bx: go to TFORCALL (lvm.c:1822)
 	return nil
