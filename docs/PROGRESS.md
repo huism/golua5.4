@@ -9,11 +9,15 @@ Current Phase: Phase 5 完成——签核（2026-12-14）：CMP-007/CMP-008/
                VM-007/VM-008/VM-009 全 DONE；范围验收达成（元方法含
                __call/MMBIN 执行、goto/label codegen、<close> 关闭变量、
                error level 完整语义）
-Current Task: Phase 6 启动——协程 COR-* 任务展开（yield/resume/close、嵌套、
-               错误传播、Root；ADR-0005 显式 VM 状态挂起/恢复）；依赖登记
-               点已就位：__close 内 yield 的 yy 区分（VM-008 tbc.go
-               callCloseMethod L.Call(top,0) yy 区分登记）、协程错误传播
-               （Phase 5 占位说明）、协程关闭路径 tbc close
+Current Task: Phase 6——COR-001（协程状态模型与线程对象：State
+               status/mainthread 链接/nCcalls noyield 高 16 位标记 +
+               NewThread + auxstatus 状态机 + resetthread 基座）；任务行
+               COR-001..007 已展开登记于 TASKS «Phase 6» 节，机制核实
+               基线（ldo.c resume/yield/unroll/finishCcall/finishpcallk/
+               precover、lapi.c pcallk 双路径、ltm.c isLuacode 边界、
+               lstate.c resetthread/closethread、lcorolib.c 全量）与
+               /tmp/cor001 探针基线（y01-y04：yield 穿透 pcall/TM、
+               状态转换、dead 消息）已固化于该节
 Last Completed Task: VM-009（error 对象细化）：范围裁定——装饰机制
                runtime.Where（luaL_where lauxlib.c:217-228 镜像）VM-004 已
                完成且 where_test.go 全量钉死（levels 0/1/2/3/4/10/-1、line
@@ -85,11 +89,11 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
                批量同步债仍登记；已知轻微 lint 债未动：statement.go:324
                minmax、close_test.go:51 stringsseq）
 Blocking Issues: 无
-Next Action: Phase 6（协程——COR-* 任务展开）：yield/resume/close、嵌套、
-               错误传播、Root（ADR-0005 显式 VM 状态挂起/恢复）；登记点：
-               __close 内 yield 的 yy 区分（VM-008 callCloseMethod yy
-               区分登记）、协程错误传播（Phase 5 占位说明）、协程关闭路径
-               tbc close。Phase 5 已签核（2026-12-14）：CMP-007（89c0f72）/
+Next Action: Phase 6 COR-001（协程状态模型与线程对象——internal/runtime：
+               State status/mainthread 链接/nCcalls noyield 标记 + NewThread
+               + auxstatus + resetthread 基座；任务行 COR-001..007 已展开
+               登记，机制核实基线与探针基线见 docs/TASKS.md «Phase 6» 节）。
+               Phase 5 已签核（2026-12-14）：CMP-007（89c0f72）/
                CMP-008（2d3b2c9）/VM-007（6a4d511）/VM-008（a96d8c9）/
                VM-009（7bd0786）全 DONE；Phase 4 已签核（VM-006，
                c3bdea2）。
