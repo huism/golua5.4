@@ -49,7 +49,7 @@ Last Completed Task: VM-008（<close> 执行）：internal/runtime/tbc.go 新增
                malformed code word 分类）、objname.go tbcVarName + wire.go
                第四 seam SetTbcVarNamer；dispatch 83/83 全枚举经脚本交叉
                核实。此前 CMP-008（<close> codegen，2d3b2c9）
-Last Commit: （本提交）feat(vm): implement <close> execution (VM-008)
+Last Commit: a96d8c9 feat(vm): implement <close> execution (VM-008)
 Working Tree Status: clean（VM-008 实现+测试+语料已提交；hash 回填随文档
                提交完成）
 Files Changed: internal/runtime/tbc.go（新：tbc 机制全量——CloseTop/
@@ -131,8 +131,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
                收尾签核 → Phase 6（协程——COR-*，含 __close 内 yield 的 yy
                区分与协程错误传播）。协程错误传播属 Phase 6。
                Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
-               VM-007 完成（6a4d511）；CMP-008 完成（2d3b2c9）；VM-008 完成
-               （（本提交））。
+               VM-007 完成（6a4d511）；CMP-008 完成（2d3b2c9）；VM-008 完成（a96d8c9）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -147,7 +146,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
-- Phase 5 VM-008 <close> 执行（（本提交））：
+- Phase 5 VM-008 <close> 执行（a96d8c9）：
   **实现**（官方 lfunc.c:95-240 / ldo.c:954-995 / lvm.c:1596-1605/1710-
   1744/1818-1826 逐字镜像）：internal/runtime/tbc.go——State.tbcList 索引
   升序列表（末元素 = 表头；官方 delta 链 = C union overlay 伪象

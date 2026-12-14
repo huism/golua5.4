@@ -68,6 +68,7 @@ Project versioning is independent from the Lua language version targeted
   0 FAIL), -race clean, build/vet/gofmt/CGO_ENABLED=0 CLI; coverage
   internal/vm 90.3% (dead setReg helper removed), internal/runtime 93.7%,
   global 92.0% raw / 95.2% cross-package (all §7 targets met).
+  KI-025 resolved (commit a96d8c9).
 
 - Phase 5: `<close>` code generation (`internal/compiler`, CMP-008) —
   `localStat` now implements the official to-close bookkeeping
