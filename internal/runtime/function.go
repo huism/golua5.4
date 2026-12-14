@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"golua54/internal/gc"
 	"golua54/internal/value"
 )
 
@@ -70,6 +71,33 @@ type Upvalue struct {
 	// the READING thread's stack and saw garbage across threads). Nil when
 	// closed: the value lives in Value.
 	Owner *State
+
+	// GC is the object header (GC-001): upvalues are chain objects with
+	// official LUA_VUPVAL parity — the official chains every UpVal from
+	// birth (newupval, lfunc.c:64-80) and the collector treats them as
+	// first-class (reallymarkobject's UPVAL arm, lgc.c:313-320: open upvals
+	// stay gray and their CONTENT is marked; closed upvals go black and
+	// their value is marked here). Chaining happens at FindUpvalue (the
+	// State method that creates open upvalues); NewClosedUpvalue is a pure
+	// constructor, so closures built by the harness/tests carry unchained
+	// upvalues that the collector's lazy net registers on first sight
+	// (registered deviation, docs/TASKS.md GC-001).
+	GC gc.Header
+}
+
+// GCProto is the GC-facing view of a prototype (GC-001). The runtime cannot
+// import internal/bytecode (bytecode -> runtime is the allowed direction;
+// see the ProtoInfo comment), so the collector reaches a prototype's
+// constant table and nested prototypes through this interface, which
+// *bytecode.Proto implements (lobject.h Proto's k[]/p[] arms of
+// traverseproto, lgc.c:570-590: the literals and nested protos are marked;
+// the proto object itself is NOT chained in GC-001 — registered deviation,
+// its bytes stay unaccounted and reclamation falls to the Go GC).
+type GCProto interface {
+	// GCLiterals returns the prototype's constant table (official k[]).
+	GCLiterals() []value.Value
+	// GCChildProtos returns the nested prototypes (official p[]).
+	GCChildProtos() []ProtoInfo
 }
 
 // ProtoInfo is the debug-info view of a Prototype that the runtime needs

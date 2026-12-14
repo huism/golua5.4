@@ -95,9 +95,7 @@ close；状态 running/suspended/normal/dead；验证嵌套、多次切换、参
   /p90-close-yy；n09 dead-marking 装饰分歧修复后全链绿——
   TestDeadMarkingRaiseSiteCopySurvivesXmove）。**
 - 挂起协程持有对象在 GC cycle 中存活（与 ADR-0004 联合测试）。
-  **→ Phase 7（internal/gc + internal/memory 当前为空 .gitkeep
-  占位；Lua 层可达性 root 遍历未实现——COR-007 登记延期，随 GC
-  root 联合测试回归）。**
+  **已验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（可达挂起协程栈 + openupval 链跨 cycle 存活——traversethread 栈臂 + openupvals 链臂，lgc.c:633-661）+ TestGCOpenUpvalueResurrection（g03 golden 镜像：逃逸闭包在 owner 协程被 collect 后仍读 "secret-value"——sweep onDead = luaE_freethread closeupval 镜像 + upvalue 臂内容标记）；与 ADR-0004 的 root 联合测试闭环。
 - 差分测试：官方 coroutine.lua 测试 + 自写边界脚本。
   **部分完成（2026-12-15，COR-007）：自写边界脚本电池 = 16 探针
   （n01-n15/n10b）+ corpus p77-p92 官方 golden 差分全 PASS；官方

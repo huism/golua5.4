@@ -5,113 +5,122 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 7 启动——GC（2026-12-15 登记：任务展开为
-               TASKS «Phase 7» GC-001..007；ADR-0004 修订——setpause
-               记载更正 + 默认模式双事实核实：库嵌入 KGC_INC
-               （lstate.c:395 + C 探针）/ 官方 CLI 显式 GCRESTART+GCGEN
-               切分代（lua.c:645-646）→ Phase 10 CLI 必须复刻；
-               Phase 6 已签核：COR-001..007 全 DONE）
-Current Task: GC-001（GC 基础引擎：对象头 + 分配簿记 + allgc 链 +
-               Root 集 + 停止世界原子 mark/sweep；官方 atomic() root
-               臂/traverse 臂/sweep 逐字核实先行）
-Last Completed Task: COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官方
-               套件差分分类）：16 探针电池（n01-n15/n10b，官方 goldens
-               先于实现捕获）14/16 首跑一致。**n09 dead-marking 装饰
-               分歧（唯一真实缺陷，已修复）**：官方死线程 top-1 保留
-               错误对象（seterrorobj default 臂 setobjs2s 复制，copy 不
-               移动，ldo.c:104-107）+ 库 xmove 仅移除顶副本（lcorolib.c:
-               50）→ luaE_resetthread top-1 读取（lstate.c:342-343）→
-               库 resume 错误后 coroutine.close 返回装饰消息；golua54
-               *Error 通道（ADR-0008）丢弃 raise-site push → 裸消息；
-               修复 = resume.go dead-marking 分支补 top-1 复制（COR-006
-               「duplicate 无活路径读取」登记更正）；回归
-               TestDeadMarkingRaiseSiteCopySurvivesXmove + corpus p86。
-               **重大语义发现（官方核实）**：无调用深度限制（尾递归恒
-               循环；非尾递归触 LUAI_MAXSTACK 1M 槽 → 装饰 "stack
-               overflow" + traceback；n02）；LUAI_MAXCCALLS=200（llimits.
-               h:254-255）resume 链预算（ldo.c:873-876 → "C stack
-               overflow"；链累积继承 from.NCCalls()；n03/chain(400)）；
-               local 单语句初始化器作用域规则（内层引用 → 全局 nil；
-               n06b/p83）；逐元方法 yield 矩阵（8/8 TM + __call 均允许
-               yield；"metamethod/C-call boundary" 消息 5.4.9 不存在——
-               仅 ldo.c:910/912；n15/p92）；__close×协程五契约（n13/
-               p90：close 中 __close yield 禁位 + tbc.go yy 标志机制/
-               跨 yield 挂起/嵌套 close resume/__close error 后续仍执行
-               LIFO/未保护 error 跳过 __close）；auxwrap 装饰条件（Lua 帧
-               上一格装饰 vs C 帧裸；n08）；luaG_runerror 仅 isLua(ci)
-               装饰（ldebug.c:848-862 → yield 边界消息裸形，TD-002 钉）。
-               **corpus p77-p92**（16 条目官方 golden，e2e+差分首跑全绿）。
-               **TD-002 验证**（TestTD002NativeReentersLuaInCoroutine-
-               Context）：native 经 CallNoYield 在当前协程上下文重入
-               （官方 lua_call lapi.c:1020 → luaD_callnoyield ldo.c:677-
-               679）——running()==co/非 yieldable 区域/裸边界错误经 body
-               pcall 恢复（nyci 计数边界恢复 ldo.c:145）/失败重入后 body
-               仍 yieldable；跨协程 Go 栈引用 → Phase 10 登记。**官方
-               套件差分分类**：coroutine.lua 独立运行官方 exit 0 "OK"
-               （C-API 段守卫）；all.lua 框架 BLOCKED main.lua:67（lib2-v2
-               C 库缺）；golua54 侧 BLOCKED Phase 8/10 依赖（require'debug/
-               T/string/table/math）——诚实 SKIP/UNSUPPORTED 登记。**延期**：
-               GC 存活（验证项 5）→ Phase 7（internal/gc/memory 空占位）。
-               此前 COR-006（f79774d+b05aa97）/COR-005（7074aea）/COR-004
-               （70d157c）/COR-003（a76d842）/COR-002（127f13d）/COR-001
-               （cb63e08）
-Last Commit: fb6bf3b
-Working Tree Status: COR-007 实现+测试+文档已提交（fb6bf3b+ 27ac5f6）；
-               hash 回填随文档提交完成
-Files Changed: internal/runtime/resume.go（n09 dead-marking top-1 复制
-               修复 + seterrorobj 文档更正）、internal/runtime/resume_test.go
-               （TestDeadMarkingRaiseSiteCopySurvivesXmove）、tests/harness/
-               corpus.go（p77-p92 批次 16 条目）、tests/integration/
-               coroutine_matrix_test.go（新：n10b + TD-002 + 套件分类
-               文档）、docs/TASKS.md（COR-007 → DONE + 证据）、
-               docs/PROGRESS.md、docs/ROADMAP.md（Phase 6 行）、
-               CHANGELOG.md、docs/KNOWN_ISSUES.md（TD-002 更新）、
-               docs/adr/ADR-0005-coroutine-model.md（Status + Validation
-               结果）
+Current Phase: Phase 7 进行中 — GC（2026-12-15：GC-001 基础引擎完成——
+               停止世界原子 mark/sweep 落地：internal/gc leaf 包 +
+               runtime 引擎 + 注册 chokepoint + VM 接线；GC-002..007
+               登记于 TASKS «Phase 7»）
+Current Task: GC-002（增量引擎：GCS 九态状态机 + incstep/singlestep +
+               debt 簿记 + luaC_step/keepinvariant——增量期写屏障与
+               parser 在制对象保护开放问题随本任务解决）
+Last Completed Task: GC-001（GC 基础引擎：对象头 + 分配簿记 + allgc 链 +
+               Root 集 + 停止世界原子 mark/sweep，完整证据见 TASKS
+               «Phase 7» GC-001 行）：internal/gc 新 leaf 包——Header =
+               官方 CommonHeader GC 字段（Marked/Next/Size/linked/Owner
+               载体回指替代 container_of——无 unsafe）+ lgc.h 位常量逐字
+               （WHITE0BIT=3/WHITE1BIT=4/BLACKBIT=5/FINALIZEDBIT=6/
+               TESTBIT=7/AGEBITS + G_* age 码——GC-004 消费）+ Ledger =
+               lmem.c 簿记（Total = totalbytes+GCdebt lstate.h:394；
+               Add/Del = lmem.c:212/187；SetDebt = lstate.c:89-95 **void**
+               逐字 + 守恒，MAX_LMEM 钳制顺延 GC-002）+ Group{AllGC/
+               CurWhite/Ledger} = 官方 global_State GC 块 + Link =
+               luaC_newobjdt lgc.c:258-268 镜像 + Sweep = sweeplist
+               lgc.c:828-852 prev-splice + onDead 钩子 + 存活者重染。
+               runtime/gc.go 新引擎：Collect() = atomic() 镜像（roots =
+               mainthread + running threadObj **对象**——官方 markobject
+               语义；worklist drain = propagateall 收敛等价；白翻转
+               lgc.c:1563；sweep onDead = luaE_freethread lstate.c:320-327
+               CloseUpvalues(0) 镜像——g03 复活机制）+ markValue/
+               markObject/markUpvalue（reallymarkobject lgc.c:297-332）+
+               traverseObject 臂（string 叶/table = metatable+Traverse 强臂
+               lgc.c:523-539/function = upvalues+GCProto/thread/userdata
+               = 无出生点登记）+ traverseUpvalue（开→Owner 槽内容/闭→
+               Value）+ markProto（k[]/p[] lgc.c:570-590）+ traverseThread
+               （栈 [0,top) + openupvals 链 + atomic 支死栈片 nil 清除
+               lgc.c:650-658；shrinkstack 不镜像 = KI-017）+ sizeOfObject
+               每类型估算。注册 chokepoint（D 案落地）：newState 急切
+               threadObj 并链入（官方线程从出生链入——LX 头
+               luaM_newobject(LUA_TTHREAD)）+ NewState/NewThread 统一
+               newState(parent)（组继承+mainthread+nCcalls）；FindUpvalue
+               出生链入（LUA_VUPVAL 对齐）；table.Join+Wrap 链入
+               （OP_NEWTABLE 接线 exec_table.go）；lazy net = 收集器首见
+               链入（纯构造器无 State 上下文）。twups/remarkupvals 吸收：
+               closure→upvalue→Owner 槽追逐（= 官方 up->v 追逐，无需线程
+               注册表）。测试 +26 RUN 节点（gc 包 6 + runtime 17 + vm 3）：
+               g01/g02 goldens（不可达循环 table → 簿记精确归基线 + 幂等）、
+               g03 golden（开 upvalue 复活：逃逸闭包在 owner 被 collect 后
+               仍读 "secret-value"）、可达挂起协程栈存活 + openupval 链
+               rooting、Root 覆盖矩阵 6 子测、closure 互引环、主线程永不
+               sweep ×3、白交替、死栈片 nil 清除、簿记守恒、VM 端到端 3
+               （OP_NEWTABLE Join+GCAccounted / LOADK 字面量经结果槽存活 /
+               GCProto 字面量经嵌套 proto 遍历存活）。结果：2344 RUN 0
+               FAIL（17 包含新 internal/gc）；race exit 0；gofmt/vet 全绿；
+               覆盖率 cross-union 6011/6349 = 94.7%；internal/gc 100.0%；
+               per-package runtime 93.6/vm 90.0/table 93.0/value 96.1/
+               bytecode 98.2——§7 门达标（GC≥90 ✓ VM≥90 ✓）。首跑缺陷 4
+               处诚实诊断修复（见 Actual Test Results）。登记偏差 7 项
+               → TD-005（GC-007 count 口径汇总）
+Last Commit: （本提交——GC-001，hash 待回填；此前 7a8b893）
+Files Changed: internal/gc/gc.go（新）+ gc_test.go（新）、internal/runtime/
+               gc.go（新）+ gc_test.go（新）、internal/vm/gc_test.go（新）、
+               internal/value/value.go（Object.GC + Kind()）、internal/
+               runtime/function.go（Upvalue.GC + GCProto 接口）、internal/
+               table/table.go（gc 字段 + Join/GCSize/GCAccounted/Traverse +
+               Wrap 链入）、internal/runtime/upvalue.go（FindUpvalue 出生
+               链入）、internal/runtime/state.go（gc 字段 + newState 重构 +
+               急切 threadObj）、internal/runtime/coro.go（NewThread/
+               NewThreadValue 简化）、internal/bytecode/gcproto.go（新）、
+               internal/vm/exec_table.go（OP_NEWTABLE Join 接线）、
+               docs/TASKS.md（GC-001 → DONE + 证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 7 行）、CHANGELOG.md、
+               docs/KNOWN_ISSUES.md（TD-005）、docs/adr/ADR-0004 +
+               ADR-0005（验证更新）
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
-               ./...；gofmt -l（清洁）；go test ./... 全绿（**2318 RUN
-               节点 0 FAIL**，16 包）；go test -race ./... exit 0（0 DATA
-               RACE）；覆盖率（TD-004 纪律：-count=1 + cover-union.py）：
-               cross-union **5857/6178 = 94.8%** ≥85%；per-package：lexer
-               98.6/parser 96.8/compiler 93.5/vm 90.4/runtime 97.9/value
-               97.3/table 99.6——§7 全达标；stdlib/coroutine union
-               **114/142 = 80.3%** < §7 stdlib ≥85%——COR-008 登记维持
-               （P3，自然归宿 SEC-001）
-Actual Test Results: 全部通过（2026-12-15 实测）：golden 纪律——探针先行：
-               n01-n15/n10b（官方 5.4.9 二进制 /tmp/cor001/build/lua，
-               /tmp/cor007 goldens 先于实现捕获）；corpus p77-p92 官方
-               p 名 goldens e2e+差分首跑全绿；**n09 缺陷诊断（诚实）**：
-               首跑 golua54 裸 "z" vs 官方装饰 "n09-close-status.lua:10: z"
-               ——源追踪钉根因（seterrorobj copy-up + xmove 单副本移除 +
-               resetthread top-1 读取）→ resume.go 修复 → scratch 差分
-               复跑全绿 → 修复先于 corpus 捕获（p86 golden 为官方装饰形）；
-               **TD-002 测试几何教训（诚实）**：首版 bodySrc 误写为创建
-               协程的程序（body chunk 应为协程 body 本身——harness
-               NewCoroutine 契约）→ 修正后经 pcall 缺失/断言层次（直接
-               Resume 结果留 co 栈 vs 库 xmove 取走——p91 钉库级 dead）
-               两轮修正全绿；n10b 行号期望随本 src 修正（消息内容本就
-               逐字一致）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；**TD-002
-               更新**：native 重入语义已验证（Phase 6 COR-007，CallNoYield
-               探针 + TestTD002NativeReentersLuaInCoroutineContext）——
-               跨协程 Go 栈引用校验仍登记 Phase 10 API；**COR-008 登记
-               维持**：stdlib/coroutine union 80.3% < 85%（自然归宿
-               SEC-001）；官方 coroutine.lua 全套件差分依赖阻塞已分类
-               登记（TASKS COR-007 证据——Phase 8/10 依赖清单 + SKIP/
-               UNSUPPORTED）；GC 存活（ADR-0005 验证项 5）→ Phase 7；
-               COR-006/005 登记偏差沿前值；KI-026 traceback 归 Phase
-               8/10；TD-003 language.md 同步债仍登记
+               ./...；gofmt -l（清洁）；go test ./... 全绿（**2344 RUN
+               节点 0 FAIL**，17 包——internal/gc 新）；go test -race ./...
+               exit 0（0 DATA RACE）；覆盖率（TD-004 纪律：-count=1 +
+               cover-union.py）：cross-union **6011/6349 = 94.7%** ≥85%；
+               internal/gc 自测 **100.0%**（49/49）；per-package 自测：
+               runtime 93.6/vm 90.0/table 93.0/value 96.1/bytecode 98.2
+               ——§7 全达标（GC≥90 ✓ VM≥90 ✓；vm 90.0 贴线）；stdlib/
+               coroutine union 80.3% < 85%——COR-008 登记维持（P3，自然
+               归宿 SEC-001）
+Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：g01-g03
+               官方探针 goldens 先于实现捕获（/tmp/gc001，官方 5.4.9
+               二进制）→ Go 级镜像断言 + VM 端到端。**首跑缺陷 4（诚实
+               诊断）**：(1) root 集原样只 traverseThread 遍历栈而未标记
+               线程对象自身 → 主线程对象首 cycle 被 sweep（官方
+               markobject(root) 语义 + !iswhite(mainthread) 不变量——
+               TestGCMainThreadNeverSwept/循环 table 簿记双双首跑 RED）→
+               markObject(threadObj) 修复；(2) sweep onDead 类型断言对象
+               错误（Header.Owner = 载体对象，*State 在其 Payload 内）→
+               g03 复活测试首跑 RED（upvalue 未闭）→ 两段提取修复；(3)
+               SetDebt 返回值与官方不符（luaE_setdebt 逐字 = void +
+               下溢钳制，lstate.c:89-95）→ 测试钉错期望 → 实现与测试同
+               正（钳制顺延 GC-002 随 MAX_LMEM）；(4) gc 包 Sweep 测试
+               期望按 FIFO 写而实际链为 LIFO（luaC_newobjdt 头插）→ 测试
+               期望修正（实现正确）。**语义发现（登记）**：字符串键按
+               内容存储（keyStr 规范化）——官方 interned TString 节点键
+               指针保身份，golua54 无 interning → 键对象不经表格存活
+               （查找语义恒等——内容比较）；Traverse 每轮重建键对象 →
+               lazy net 逐 cycle 链入、次 cycle 扫除（簿记稳定——vm
+               测试断言；churn 登记 GC-005 复核）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
+               **GC-001 登记偏差 7 项 → TD-005**（GC-007 count 口径
+               文档化）：proto 字节不簿记/未链对象 Lua GC 不可见（Go GC
+               兜底）/栈增长不重簿记/主线程恒 root 无 fixedgc 链/registry
+               （Phase 8）+全局元表（host 持有）root 缺席/字符串键内容
+               口径/size = 结构估算非测量；**COR-008 登记维持**：stdlib/
+               coroutine union 80.3% < 85%（自然归宿 SEC-001）；TD-003
+               language.md 同步债仍登记；KI-026 traceback 归 Phase 8/10）
 Blocking Issues: 无
-Next Action: GC-001（任务循环第一步 = 官方行为核实：lgc.c atomic()
-               root 臂 + traverse_* 全臂 + sweep 各阶段逐字；lstate.h
-               global_State 布局；lmem.c 簿记站点；官方 count/循环引用
-               探针 goldens 先于实现捕获。随后对象头 + 分配入口 + Root
-               集 + 原子 mark/sweep + Go 内部测试矩阵）。COR-008（P3）
-               随 SEC-001 资源限制模式解决——或 §7 强制时以耗尽夹具补。
-               Phase 6 已签核（2026-12-15）：COR-001..007 全 DONE
-               （COR-008 P3 登记）；Phase 5 已签核（2026-12-14）：
-               CMP-007（89c0f72）/CMP-008（2d3b2c9）/VM-007（6a4d511）/
-               VM-008（a96d8c9）/VM-009（7bd0786）全 DONE。
+Next Action: GC-002（增量引擎——任务循环第一步 = 官方行为核实：lgc.c
+               incstep/singlestep/luaC_step 逐字 + GCS 九态转换表 +
+               debt/WORK2MEM 换算 + luaC_fullgc/restartcollection/luaC_fix
+               + 写屏障站点矩阵（lvm.c luaC_barrier_/barrierback_ 消费点
+               + lparser.c 在制对象保护开放问题——停止世界无 mutator
+               交错，增量须解决；GCSTP* 三停位 + gcrunning）。随后增量
+               实现 + step 探针。COR-008（P3）随 SEC-001 解决。Phase 6
+               已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -126,6 +135,21 @@ Next Action: GC-001（任务循环第一步 = 官方行为核实：lgc.c atomic(
 
 ## 最近完成
 
+- Phase 7 GC-001 GC 基础引擎：停止世界原子 mark/sweep 完成（（本提交），
+  2026-12-15）：internal/gc leaf 包（Header = 官方 CommonHeader GC 字段 +
+  lgc.h 位常量逐字 + Ledger = lmem.c 簿记 + Group = global_State GC 块 +
+  Link/Sweep = luaC_newobjdt/sweeplist 镜像）+ runtime 引擎（Collect =
+  atomic() 镜像：roots = mainthread + running 线程对象、worklist drain =
+  propagateall 收敛、白翻转、onDead = luaE_freethread closeupval 镜像——
+  g03 复活 golden）+ 注册 chokepoint（D 案：threadObj/FindUpvalue 出生
+  链入 + table.Join/Wrap + lazy net 首见链入）+ twups 吸收（Upvalue.Owner
+  追逐）+ traverseThread 死栈片 nil 清除 + OP_NEWTABLE 接线。测试 +26 RUN
+  节点（2318→2344，0 FAIL）：g01/g02/g03 官方 goldens Go 级镜像 + Root
+  覆盖矩阵 6 子测 + table/closure 互引环 + 主线程恒活 ×3 + 簿记守恒 +
+  VM 端到端 3。race 清洁；覆盖率 cross-union 94.7%/internal/gc 100.0%/
+  §7 门达标。首跑缺陷 4 处全部诚实诊断修复（root 对象标记/onDead 提取/
+  SetDebt void/LIFO 期望）。登记偏差 7 项 → TD-005（GC-007 count 口径
+  汇总）。证据：TASKS «Phase 7» GC-001。
 - Phase 6 COR-007 嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分分类
   （fb6bf3b+ 27ac5f6，2026-12-15）：16 探针电池（n01-n15/n10b，官方 goldens
   先于实现捕获）14/16 首跑一致；**n09 dead-marking 装饰分歧发现并修复**
@@ -832,6 +856,57 @@ Next Action: GC-001（任务循环第一步 = 官方行为核实：lgc.c atomic(
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-001 基础引擎：停止世界原子 mark/sweep，2026-12-15）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + /tmp/gc001 探针电池 g01-g03，
+  官方二进制 /tmp/cor001/build/lua，goldens 先于实现捕获）：
+  1. luaC_newobjdt（lgc.c:258-268）：出生白 = currentwhite + 链头插 +
+     簿记——Group.Link 镜像（LIFO 链序测试钉死）。
+  2. sweeplist（lgc.c:828-852）：prev-splice 且 splice 后不前进 + 存活者
+     重染 `(marked & ~maskgcbits) | white`——Group.Sweep 镜像。
+  3. atomic()/restartcollection（lgc.c:1529-1568/403-409）：roots =
+     mainthread + running L **对象**（markobject 语义——只遍历栈不标记
+     对象自身则对象可被 sweep，首跑缺陷 #1 钉出）+ 白翻转 lgc.c:1563
+     ——Collect 镜像。
+  4. reallymarkobject/traversethread/traversestrongtable/traverseproto/
+     traverseLclosure（lgc.c:297-332/633-661/523-539/570-590）：三色
+     颜色舞 + atomic 支死栈片 [top, len) nil 清除 + metatable 强臂 +
+     k[]/p[] 字面量臂——mark/traverse 臂镜像。
+  5. luaE_freethread（lstate.c:320-327）：被收集线程先 closeupval（槽值
+     迁入 upvalue 对象）——sweep onDead 镜像（g03 复活的另一半）。
+  6. luaE_setdebt（lstate.c:89-95）逐字 = **void** + 下溢钳制（MAX_LMEM）
+     ——Ledger.SetDebt 镜像（钳制顺延 GC-002）；首版测试钉错返回值
+     （首跑缺陷 #3），实现与测试同正。
+  7. 默认模式双事实（库默认 KGC_INC：lstate.c:395 + C 探针；官方 CLI
+     显式 GCRESTART+GCGEN：lua.c:645-646 → Phase 10 CLI 必须复刻；
+     Phase 7 探针对齐经显式 collectgarbage("incremental") 前缀）。
+  8. twups/remarkupvals（lgc.c:1546-1553）：官方线程注册表臂被
+     Upvalue.Owner 指针追逐吸收（= 官方 up->v 追逐，golua54 无需对应
+     注册表）。
+- 探针 goldens（官方 5.4.9 二进制先于实现捕获）：g01 循环引用图被收集
+  （delta 回落）；g02 10000 整型 table → 精确 0.0 KB delta；g03 逃逸
+  闭包在 owner 被 collect 后仍读 "alive"（开 upvalue 复活）；strings
+  62→30 KB stringtable 残留（interning 口径佐证）。
+- 测试执行（2026-12-15，全部 -count=1）：go test ./... 全绿 **2344 RUN
+  节点 0 FAIL**（17 包含新 internal/gc；+26 = gc 6 + runtime 17 + vm 3）；
+  go test -race ./... exit 0（0 DATA RACE）；gofmt/vet 清洁。
+- 覆盖率（TD-004 纪律：-count=1 + scripts/cover-union.py）：cross-union
+  **6011/6349 = 94.7%** ≥85%；internal/gc 自测 **100.0%**（49/49）；
+  per-package 自测：runtime 93.6/vm 90.0/table 93.0/value 96.1/bytecode
+  98.2——§7 门达标（GC≥90 ✓ VM≥90 ✓；vm 90.0 贴线）；stdlib/coroutine
+  union 80.3% < 85% → COR-008 登记维持（P3，SEC-001）。
+- 首跑缺陷诊断（4 处，全部诚实修复）：#1 root 集只遍历栈未标记线程对象
+  → 主线程对象首 cycle 被 sweep（TestGCMainThreadNeverSwept/循环 table
+  簿记双双 RED）→ markObject(threadObj) 修复；#2 sweep onDead 断言对象
+  错误（Header.Owner = 载体对象，*State 在 Payload 内）→ g03 首跑 RED →
+  两段提取修复；#3 SetDebt 返回值与官方不符（逐字 = void）→ 测试期望
+  同正；#4 gc 包 Sweep 测试期望 FIFO 而实际链为 LIFO（luaC_newobjdt
+  头插——实现正确，测试期望修正）。
+- 语义发现（登记 → TD-005）：字符串键按内容存储（keyStr 规范化；官方
+  interned TString 节点键指针保身份，golua54 无 interning → 键对象不经
+  表格存活，查找语义恒等）；Traverse 每轮重建键对象 → lazy net 逐 cycle
+  链入、次 cycle 扫除（簿记稳定——vm 测试断言；churn 待 GC-005 复核）。
 
 Phase 6（COR-007 嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分分类，
 2026-12-15）：

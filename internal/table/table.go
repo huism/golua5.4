@@ -56,8 +56,35 @@ import (
 	"math"
 	"math/bits"
 
+	"golua54/internal/gc"
 	"golua54/internal/value"
 )
+
+// GC size estimates for a table object (GC-001, design D in
+// docs/TASKS.md): the official sizetable counts the header, the array part
+// (allocsizenode... ltable.c) and the hash node vector; golua54 estimates
+// from its own layout — every constant is a documented Go struct-size
+// estimate, not a measurement (the absolute count caliber is registered for
+// GC-007; relative deltas are what GC-001's tests assert).
+const (
+	tableStructBase = 320                      // Table struct: slices 3*24 + map 8 + nums 200 + scalars
+	valueSize       = 32                       // value.Value: tag+pad 8 + int 8 + float 8 + object ptr 8
+	keySize         = 48                       // key: tag+pad 8 + int 8 + float 8 + string 16 + object 8
+	hashEntrySize   = keySize + valueSize + 64 // entry + hpos map slot estimate
+)
+
+// GCSize returns the estimated accounting size of this table's object
+// (official luaH_resize/sizetable caliber, Go-ized estimates). Called by
+// Wrap/Join when the object is chained into the group allgc.
+func (t *Table) GCSize() int {
+	size := gc.SizeObjectBase + tableStructBase
+	size += cap(t.array) * valueSize
+	size += len(t.hkeys) * hashEntrySize
+	if t.hpos != nil {
+		size += 64 // map header estimate
+	}
+	return size
+}
 
 // maxArrayCap bounds the array part length. The official bound is
 // memory-driven (MAXASIZE via luaM_limitN); this cap keeps a single
@@ -131,6 +158,52 @@ type Table struct {
 	// GC layer (Phase 7, ADR-0003/ADR-0004). Always zero so far; no weak
 	// semantics are implemented yet.
 	flags uint8
+
+	// gc is the group this table belongs to for GC purposes (GC-001), set
+	// by Join when the table enters a Lua context (the VM's OP_NEWTABLE,
+	// the harness). A nil gc means host-owned: the table's object is not
+	// chained at Wrap time and reclamation falls to the Go GC (registered
+	// deviation). Child registration is NOT eager here in GC-001: the
+	// collector's lazy net chains children on first traversal with correct
+	// per-kind sizing (eager child chaining arrives with GC-005, where
+	// weak-table dead-key detection requires it — see docs/TASKS.md GC-001).
+	gc *gc.Group
+}
+
+// Join binds the table to a GC group (GC-001): from now on the table's
+// object is chained into the group's allgc when created (Wrap), and the
+// collector can reach its contents. Joining an already-wrapped table chains
+// its existing object immediately. The official analog is every table being
+// born into g->allgc (luaH_new -> luaC_newobj, ltable.c); golua54 chains at
+// the Lua-context boundary because table.New is a pure constructor.
+func (t *Table) Join(g *gc.Group) {
+	t.gc = g
+	if t.obj != nil {
+		g.Link(&t.obj.GC, t.GCSize(), t.obj)
+	}
+}
+
+// GCAccounted reports whether this table's object is chained into a group
+// (diagnostics and tests).
+func (t *Table) GCAccounted() bool { return t.obj != nil && t.obj.GC.IsLinked() }
+
+// Traverse walks every live entry (official traversestrongtable's marking
+// scope, lgc.c:523-539: the array part and the hash part's live nodes;
+// dead hash entries are skipped — their keys stay node-retained, and the
+// official clearkey release of dead-entry keys is a GC-005 concern). Keys
+// are reconstructed as values (integer array keys as KindInt); the
+// collector marks both keys and values exactly like the official strong
+// arm. Array holes yield nil values (markValue is a no-op for them).
+func (t *Table) Traverse(f func(k, v value.Value)) {
+	for i, v := range t.array {
+		f(value.Int(int64(i)+1), v)
+	}
+	for i := range t.hkeys {
+		if t.hvals[i].IsNil() {
+			continue // dead entry: node retained, key not marked (clearkey is GC-005)
+		}
+		f(t.hkeys[i].keyValue(), t.hvals[i])
+	}
 }
 
 // New returns an empty table.
@@ -141,9 +214,15 @@ func New() *Table {
 // Wrap returns t as a table-kind value.Value. The first call allocates
 // t's single value.Object (Payload holds *Table); later calls reuse it,
 // preserving the reference identity that keyRef comparison relies on.
+// When the table is joined to a GC group (Join), the object is chained
+// into the group's allgc here (GC-001 design D: the pure constructor has
+// no State context, so chaining rides the Lua-context boundary).
 func (t *Table) Wrap() value.Value {
 	if t.obj == nil {
 		t.obj = value.NewRefObject(value.KindTable, t)
+		if t.gc != nil {
+			t.gc.Link(&t.obj.GC, t.GCSize(), t.obj)
+		}
 	}
 	return value.Ref(t.obj)
 }

@@ -10,6 +10,41 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: the GC base engine — stop-the-world atomic mark/sweep (GC-001).
+  New internal/gc leaf package: the object header mirroring the official
+  CommonHeader GC fields (the marked-byte bit layout ported verbatim from
+  lgc.h — WHITE0BIT/WHITE1BIT/BLACKBIT/FINALIZEDBIT/TESTBIT plus the G_*
+  age codes for GC-004; an explicit carrier back-pointer replaces the C
+  container_of), the per-group Ledger (the official lmem.c debt arithmetic:
+  gettotalbytes = totalbytes + GCdebt, malloc/free debt updates, and
+  luaE_setdebt's invariant — void, verified against lstate.c:89-95), and
+  the Group (allgc chain + current white + ledger — the official
+  global_State's GC block). New runtime engine: State.Collect runs one
+  full cycle — root marking of the main and running thread OBJECTS
+  (mirroring atomic()'s markobject roots; the official twups/remarkupvals
+  arm is subsumed by the Upvalue.Owner pointer chase), a worklist drain
+  equivalent to propagateall's convergence, the white flip (lgc.c:1563),
+  and the sweep (sweeplist's prev-splice + survivor recolor; dead threads
+  first run the luaE_freethread mirror — closing their open upvalues so
+  escaped closures keep reading their captured values: the probe-pinned
+  g03 "alive" golden). The traverse arms mirror reallymarkobject/
+  traversethread/traversestrongtable/traverseproto/traverseLclosure, and
+  traversethread nil-clears the dead stack slice like the official atomic
+  branch. Registration happens at Lua-context chokepoints (threads chain
+  at birth like the official LX header, upvalues at FindUpvalue, tables at
+  Join/Wrap — OP_NEWTABLE wired in the VM) plus a lazy net that chains any
+  object the collector first observes (the pure value constructors carry
+  no State context — registered deviation). value.Object and runtime.
+  Upvalue carry headers; bytecode.Proto exposes its literals and nested
+  protos through the runtime.GCProto interface (the import direction
+  forbids runtime -> bytecode; protos themselves stay unchained —
+  registered). Tests: +26 RUN nodes mirroring the official g01-g03 probe
+  goldens at the Go level (cyclic-table exact reclamation, suspended-
+  coroutine stack survival, open-upvalue resurrection), a six-case root-
+  coverage matrix, closure and table reference cycles, main-thread
+  immunity across cycles, white alternation, stale-stack-slot clearing,
+  ledger invariants, and three end-to-end VM checks. internal/gc coverage
+  100%; cross-union 94.7%; full suite 2344 RUN / 0 FAIL / race clean.
 - Phase 6: the coroutine nesting/switching/combination matrix and the
   TD-002 native-reentrance verification (COR-007). Sixteen official
   probe programs (n01-n15, n10b) captured from the 5.4.9 reference

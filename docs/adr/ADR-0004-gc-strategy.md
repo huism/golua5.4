@@ -4,8 +4,7 @@
   增量 = GC-002、collectgarbage 面 = GC-003、分代+写屏障 = GC-004、
   弱表/Ephemeron = GC-005、finalizer = GC-006、State close = GC-007。
   **2026-12-15 更正**：原「Phase 5 基础 mark/sweep」未随 Phase 5 实现
-  ——internal/gc 与 internal/memory 仍为 .gitkeep 占位，对象物理回收
-  一直由 Go GC 承担；基础引擎顺延至 Phase 7 首位）
+  ——internal/gc 已随 GC-001 落地（2026-12-15：leaf 包 Header/lgc.h 位常量/Ledger/Group + runtime 停止世界原子 mark/sweep 引擎），internal/memory 仍为 .gitkeep 占位（簿记已随 gc 包落地；分配器层留待 SEC 阶段评估）。GC-001 完成——验证状态见 Validation 节；登记偏差 7 项 → TD-005（GC-007 count 口径文档化））
 - **Date**: 2026-12-12（2026-12-15 修订）
 
 ## Context
@@ -40,8 +39,8 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   但 Lua 可达性判定以 Lua root 集合为准（Go root 额外并入，
   防止 host 持有的对象被 Lua GC 提前回收——host root 语义）。
 - **三色标记**：增量模式用写屏障（删除屏障/影子栈，Phase 7 选定，
-  以差分与压力测试验证）；Phase 5 先做 stop-the-world mark/sweep
-  保证正确性，再迭代增量。
+  以差分与压力测试验证）；基础 stop-the-world mark/sweep
+  已随 Phase 7 GC-001 落地（2026-12-15），增量随 GC-002 迭代。
 - **分代**：Phase 7 实现（5.4 官方为分代+增量混合，card marking /
   write barrier 策略以官方 lgc.h 为行为基准，不移植代码）。
 - **Finalizer**：`__gc` 链表；sweep 阶段对带 finalizer 的不可达对象
@@ -90,9 +89,12 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 ## Validation
 
 - 循环引用回收测试（table 互引、closure 互引）。
+  **已验证（GC-001，2026-12-15）**：TestGCCollectsUnreachableCyclicTables + TestGCCollectsCyclicClosures（g01/g02 goldens：不可达循环 → 簿记精确归基线 + 幂等；lazy net 首见链入后颜色舞收敛于环）。
 - 弱键/弱值/ephemeron 清除测试（键死值活、值死键活、两者死）。
 - finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
   变量与 `__gc` 的关闭顺序，§16）。
 - collectgarbage 全选项行为差分（vs 官方 5.4.9）。
 - 挂起协程中对象不被回收；State Close 后无泄漏（Go pprof 对比）。
+  **部分验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（挂起协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+ TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被 collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue 臂内容标记）；State Close 无泄漏 → GC-007。
 - 统计差异记录：KNOWN_ISSUES / compatibility 文档。
+  **已登记（GC-001，2026-12-15）**：7 项口径偏差 → TD-005（GC-007 文档化责任；proto 不簿记/未链对象不可见/字符串键内容口径/栈增长不重簿记/主线程恒 root/registry+全局元表缺席/size 估算）。

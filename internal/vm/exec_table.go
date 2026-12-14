@@ -404,6 +404,11 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 			return x.illegalAt(w, "expected OP_EXTRAARG after OP_NEWTABLE")
 		}
 		tbl := table.New()
+		// GC-001 design D: the table enters a Lua context here, so it
+		// joins the group — Wrap then chains the object into the allgc
+		// (the official chains every table from birth, luaH_new ->
+		// luaC_newobj).
+		x.L.JoinTable(tbl)
 		x.L.Set(aIdx, tbl.Wrap())
 		if err := x.L.SetTopUnfilled(aIdx + 1); err != nil { // L->top = ra+1
 			return err

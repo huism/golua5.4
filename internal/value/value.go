@@ -16,6 +16,8 @@
 // metatable (lstrlib.c), so it belongs to the runtime/stdlib layer.
 package value
 
+import "golua54/internal/gc"
+
 // Kind enumerates the Lua basic types. Number is split into KindInt and
 // KindFloat (the official LUA_VNUMINT/LUA_VNUMFLT variants); both report
 // the type name "number".
@@ -59,12 +61,24 @@ func TypeName(k Kind) string {
 // concrete payload in Payload (set by the owning package — runtime.Table,
 // runtime.Function, ... — as an untyped pointer to avoid import cycles;
 // the Go GC still tracks it, Lua-layer reachability is managed per ADR-0004).
+//
+// GC header (GC-001): every Object carries the official CommonHeader's GC
+// record (internal/gc.Header). Chaining into the group allgc and accounting
+// happen at container-write chokepoints (design D, docs/TASKS.md GC-001:
+// the pure constructors below have no State context) plus a lazy net when
+// the collector first observes the object; an unchained object is invisible
+// to Lua-level collection and reclamation falls to the Go GC (registered
+// deviation).
 type Object struct {
 	t       Kind   // object kind: KindString or a reference kind
 	s       string // string content (KindString only); bytes, NUL allowed
 	hash    uint64 // cached string hash; 0 means "not computed yet"
 	Payload any    // concrete payload for reference kinds
+	GC      gc.Header
 }
+
+// Kind returns the object's kind.
+func (o *Object) Kind() Kind { return o.t }
 
 // String returns the content of a string object.
 func (o *Object) String() string { return o.s }

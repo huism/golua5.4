@@ -169,15 +169,15 @@ func CoroutineStatus(self, co *State) int {
 //     the extraspace copy (lstate.c:311-312) have no golua54 counterparts
 //     yet: hooks are Phase 7/8 and extraspace is Go-managed.
 func NewThread(parent *State) *State {
-	L1 := NewState()
-	L1.mainthread = parent.mainthread
-	// lua_newthread runs preinit_thread (nCcalls = 0, lstate.c:254-268)
-	// WITHOUT lua_newstate's incnny (lstate.c:382): coroutines are born
-	// yieldable. NewState's main-thread noyield mark is cleared here — the
-	// official preinit_thread zeroes nCcalls for every thread and only
-	// lua_newstate adds the mark afterwards.
-	L1.nCCalls = 0
-	return L1
+	// newState(parent) covers everything lua_newthread does (lstate.c:
+	// 293-317): preinit_thread (nCcalls = 0, status LUA_OK), the
+	// mainthread-link inheritance, the creator's global_State share (GC-001:
+	// the official lua_newthread inherits the creator's G — coroutines are
+	// born yieldable because lua_newstate's incnny is main-only,
+	// lstate.c:382), and the eager chained thread object (the official
+	// chains every thread from birth — the thread GC object IS the LX
+	// header, luaM_newobject(LUA_TTHREAD)).
+	return newState(parent)
 }
 
 // IsMain reports whether L is the main thread of its group — the official
@@ -195,18 +195,16 @@ func (L *State) IsMain() bool { return L.mainthread == L }
 // rooting, Go GC reachability of the value roots the suspended stack
 // (Lua-layer root traversal = Phase 7, ADR-0004).
 //
-// The object is cached per State (State.threadObj): the official thread GC
-// object IS the lua_State's own LX header — one per lua_State, so every
-// push of the same thread yields the same object pointer (lua_pushthread,
-// lapi.c:624-630: setthvalue stores L itself). Caching preserves value
-// identity across calls (value.Equal compares reference kinds by object
-// pointer), which coroutine.running() == coroutine.running() requires
-// (official suite coroutine.lua:788). The VM is single-goroutine per State,
-// so the lazy init needs no lock.
+// The object is the per-State cache field (State.threadObj), created
+// EAGERLY and chained into the group allgc by newState (GC-001): the
+// official thread GC object IS the lua_State's own LX header — one per
+// lua_State, so every push of the same thread yields the same object
+// pointer (lua_pushthread, lapi.c:624-630: setthvalue stores L itself).
+// Caching preserves value identity across calls (value.Equal compares
+// reference kinds by object pointer), which coroutine.running() ==
+// coroutine.running() requires (official suite coroutine.lua:788). This
+// function is a pure identity accessor since GC-001 made creation eager.
 func NewThreadValue(L *State) value.Value {
-	if L.threadObj == nil {
-		L.threadObj = value.NewRefObject(value.KindThread, L)
-	}
 	return value.Ref(L.threadObj)
 }
 

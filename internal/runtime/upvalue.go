@@ -50,6 +50,12 @@ func (L *State) FindUpvalue(level int) *Upvalue {
 		// uv.StackIdx > level: keep walking (official 'uplevel(p) >= level')
 	}
 	nuv := &Upvalue{Value: value.Nil(), StackIdx: level, Owner: L}
+	// GC-001: chain the upvalue at birth — the official newupval creates
+	// the UpVal through the collector's object path (LUA_VUPVAL is a chain
+	// type; lfunc.c:64-80 + lgc.c:258-268), and the open/closed color
+	// discipline (reallymarkobject lgc.c:313-320) needs the object's
+	// identity from the start.
+	L.gc.Link(&nuv.GC, upvalueGCSize, nuv)
 	L.openupvals = append(L.openupvals, nil)
 	copy(L.openupvals[i+1:], L.openupvals[i:])
 	L.openupvals[i] = nuv

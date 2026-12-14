@@ -59,6 +59,7 @@
 package runtime
 
 import (
+	"golua54/internal/gc"
 	"golua54/internal/value"
 )
 
@@ -162,9 +163,21 @@ type State struct {
 
 	errfunc int // stack index of the error handler function (xpcall); slotNone when unset
 
-	// Lua globals and the registry live here from Phase 4/8 onward (the
-	// official global_State fields); Phase 3 exercises the call machinery
-	// with native functions only, so they are not needed yet.
+	// gc is the group's GC state (GC-001): the official global_State's GC
+	// block (allgc chain, currentwhite, the lmem.c accounting — lstate.h:
+	// 404-451). One Group is shared by every thread of a lua_State group
+	// (the official lua_newthread inherits the creator's G, lstate.c:
+	// 293-317): the main thread creates its own (newState), coroutines
+	// inherit through newState(parent). The registry root (official
+	// g->l_registry) and the global-metatable array (g->mt[]) have no
+	// golua54 counterparts yet — the registry arrives with Phase 8 and the
+	// stdlib metatables are host-owned Go objects (registered deviation,
+	// docs/TASKS.md GC-001).
+	gc *gc.Group
+
+	// Lua globals live here from Phase 4/8 onward (the official
+	// global_State fields); Phase 3 exercises the call machinery with
+	// native functions only, so they are not needed yet.
 }
 
 // slotNone marks "no stack slot" for optional positions (official 0/NULL).
@@ -199,13 +212,43 @@ const incnnyInc = 1 << 16
 // (coro.go). The main-thread link follows lua_newstate's assignment
 // g->mainthread = L (lstate.c:387): the main thread is its own mainthread;
 // coroutines inherit the link through NewThread.
-func NewState() *State {
+func NewState() *State { return newState(nil) }
+
+// newState is the shared construction base of lua_newstate and
+// lua_newthread (GC-001 refactor): the stack_init layout (lstate.c:185-205)
+// and preinit_thread fields (lstate.c:254-268) are identical for both; the
+// differences are the group link (a main thread creates its own
+// global_State, a coroutine inherits the creator's — lstate.c:293-317), the
+// mainthread assignment (g->mainthread = L, lstate.c:387), and the noyield
+// mark (lua_newstate's incnny, lstate.c:382; lua_newthread does NOT run it,
+// so coroutines are born yieldable).
+//
+// The thread GC object is created EAGERLY here and chained into the group
+// allgc (GC-001): the official chains every thread from birth — the thread
+// object IS the lua_State's own LX header, allocated with
+// luaM_newobject(LUA_TTHREAD) in both lua_newstate and lua_newthread
+// (lstate.c:370-393/293-317) — so every thread is chain-visible from birth
+// and the collector can sweep unreachable coroutines (g03 golden: a
+// coroutine whose value was dropped is collected, and its open upvalues are
+// closed on the way out, luaE_freethread, lstate.c:320-327). The per-State
+// threadObj cache field remains the identity anchor (NewThreadValue).
+func newState(parent *State) *State {
 	L := &State{
-		stack:      make([]value.Value, BasicStackSize),
-		errfunc:    slotNone,
-		status:     StatusOK,  // preinit_thread: L->status = LUA_OK (lstate.c:268)
-		mainthread: nil,       // set below, once L exists
-		nCCalls:    incnnyInc, // incnny(L): main is always non-yieldable (lstate.c:382)
+		stack:   make([]value.Value, BasicStackSize),
+		errfunc: slotNone,
+		status:  StatusOK, // preinit_thread: L->status = LUA_OK (lstate.c:268)
+	}
+	if parent != nil {
+		// lua_newthread: share the creator's global_State and mainthread
+		// link; preinit_thread's nCcalls=0 WITHOUT lua_newstate's incnny
+		// (lstate.c:382) — coroutines are born yieldable.
+		L.mainthread = parent.mainthread
+		L.gc = parent.gc
+		L.nCCalls = 0
+	} else {
+		L.gc = gc.NewGroup()
+		L.nCCalls = incnnyInc // incnny(L): main is always non-yieldable (lstate.c:382)
+		// mainthread set below, once L exists.
 	}
 	// Base sentinel frame: func slot 0 holds nil, frame top = 1 + MinStack
 	// (official base_ci: callstatus CIST_C, func = top, top = top+MINSTACK).
@@ -217,7 +260,12 @@ func NewState() *State {
 	L.stack[0] = value.Nil() // 'function' entry for the base frame
 	L.top = 1
 	L.ci = 0
-	L.mainthread = L // g->mainthread = L (lstate.c:387)
+	if parent == nil {
+		L.mainthread = L // g->mainthread = L (lstate.c:387)
+	}
+	// Eager chained thread object (see newState's doc).
+	L.threadObj = value.NewRefObject(value.KindThread, L)
+	L.gc.Link(&L.threadObj.GC, L.threadGCSize(), L.threadObj)
 	return L
 }
 
