@@ -35,7 +35,7 @@ Project versioning is independent from the Lua language version targeted
   layer — deferred to the debug library (Phase 8, ldblib.c:435-443) and
   the CLI msghandler (Phase 10, lua.c:135-146), mechanism verified with
   citations, no speculative implementation. Phase 5 signed off:
-  CMP-007/CMP-008/VM-007/VM-008/VM-009 all DONE.
+  CMP-007/CMP-008/VM-007/VM-008/VM-009 all DONE (commit 7bd0786).
 - Phase 5: `<close>` execution — to-be-closed variables (`internal/runtime`
   + `internal/vm`, VM-008) — the runtime half of KI-025, now resolved. New
   `internal/runtime/tbc.go` mirrors the official lfunc.c:95-240 machinery

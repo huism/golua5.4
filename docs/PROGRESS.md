@@ -38,7 +38,7 @@ Last Completed Task: VM-009（error 对象细化）：范围裁定——装饰�
                luaL_traceback lauxlib.c:131-160 / LEVELS1·2:43-44 /
                pushfuncname / istailcall）——不投机实现。此前 VM-008
                （<close> 执行，a96d8c9）
-Last Commit: （本提交） feat(harness): mirror official error level semantics (VM-009)
+Last Commit: 7bd0786 feat(harness): mirror official error level semantics (VM-009)
 Working Tree Status: clean（VM-009 实现+测试+语料已提交；hash 回填随文档
                提交完成）
 Files Changed: tests/harness/harness.go（ErrorNative 重写 + errorLevel +
@@ -91,7 +91,7 @@ Next Action: Phase 6（协程——COR-* 任务展开）：yield/resume/close、
                区分登记）、协程错误传播（Phase 5 占位说明）、协程关闭路径
                tbc close。Phase 5 已签核（2026-12-14）：CMP-007（89c0f72）/
                CMP-008（2d3b2c9）/VM-007（6a4d511）/VM-008（a96d8c9）/
-               VM-009（（本提交））全 DONE；Phase 4 已签核（VM-006，
+               VM-009（7bd0786）全 DONE；Phase 4 已签核（VM-006，
                c3bdea2）。
 ```
 
@@ -107,7 +107,7 @@ Next Action: Phase 6（协程——COR-* 任务展开）：yield/resume/close、
 
 ## 最近完成
 
-- Phase 5 VM-009 error 对象细化（（本提交））：
+- Phase 5 VM-009 error 对象细化（7bd0786）：
   **范围裁定**（官方源码核实先行）：装饰机制 runtime.Where（luaL_where
   lauxlib.c:217-228 镜像）VM-004 已完成且 where_test.go 全量钉死（levels
   0/1/2/3/4/10/-1、line 0/-1、无 proto）——error level 完整语义的实际落点
