@@ -45,8 +45,8 @@ Last Completed Task: COR-006（coroutine 库全量镜像）：官方逐字核实
                cocreate 几何/InsertTopRotation 槽序。此前 COR-005（7074aea）
                /COR-004（70d157c）/COR-003（a76d842）/COR-002（127f13d）/
                COR-001（cb63e08）
-Last Commit: （本提交）
-Working Tree Status: COR-006 实现+测试+文档已提交（（本提交））；
+Last Commit: f79774d
+Working Tree Status: COR-006 实现+测试+文档已提交（f79774d）；
                跨线程 upvalue 修复已提交（b05aa97）；hash 回填随文档提交完成
 Files Changed: internal/stdlib/coroutine/library.go（新，11 函数镜像）、
                internal/stdlib/coroutine/library_test.go（新，16）、
