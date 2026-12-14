@@ -5,92 +5,105 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 5 进行中——VM-007（元方法执行 tmExec 完整）完成；
-               剩余任务：CMP-008（<close> codegen）、VM-008（<close> 执行）、
-               VM-009（error 对象细化）
-Current Task: Phase 5 下一任务——CMP-008（<close> codegen：toclose
-               bookkeeping（localstat 重复检查 + checktoclose 的 TBC 发射，
-               lparser.c:1719-1725/1767 族）、forlist <close>（lparser.c:
-               1615 族，R[A+3] tbc 槽）、块退出 __close 调用序列 + RETURN
-               k=1 tbc close、OP_TBC（#55）发射）
-Last Completed Task: VM-007（元方法执行 tmExec 完整）：函数元方法真实
-               调用全接线——tmmeta callTMres/callTM（savestate + Push×3/×4
-               + Call，lvm.c:1064-1080 协议）、arithReg 镜像 op_arithf_aux
-               双非数值操作数落入 paired MMBIN（lvm.c:932-937）、equalobj
-               身份→t1→t2（!isfalse，lvm.c:609-624）、callOrderTM + LE→LT
-               回退 '!(p2<p1)'（ltm.c:211）、__concat 结果替换第一操作数槽
-               + fall-through（lvm.c:651-692）、finishget/finishset 函数
-               分支 + 非函数链随 t=tm + MAXTAGLOOP=2000（lvm.c:289-375）、
-               runtime.ResolveCallChain 共享 __call 链封顶 maxCallChain=
-               2000（KI-019 复核：官方 cyclic __call 挂起 timeout exit 124，
-               __index/__newindex 环官方封顶干净报错）、OP_CALL/OP_TAILCALL/
-               TFORCALL 非函数 __call 链（ldo.c:438-450/596-601/672）、
-               callerr.go namer 全臂（funcnamefromcode 镜像 ldebug.c:620-
-               658）；20 边界 pin 迁移（错误 pin → 结果 pin，MMBIN 结果槽 =
-               paired 指令 A、docondjump k=1 正常极性两处经测试捕获修正）
-               + 4 机制测试（OP_CALL/OP_TAILCALL/TFORCALL __call 链——单值
-               迭代器表达式 nil-control 事实经官方 p35 捕获）+ 17 例 namer
-               直测；harness setmetatable fixture（镜像 luaB_setmetatable
-               lbaselib.c:137-146 有效路径，非法参数响亮失败）；e2e 语料
-               p31-p38（算术族/__len·__eq·ordering/__concat/__index·
-               __newindex/__call 链/死端命名/链环/未捕获装饰）+ 差分 38/38
-               对官方 5.4.9 全 PASS；覆盖率 internal/vm 90.1%（1235/1370）、
-               runtime 90.2%（268/297）、compiler 92.0%、全局 raw 91.9%
-               （5279/5742）、生产代码 94.0%（5279/5618）。此前 CMP-007
-               （goto/label codegen，89c0f72）
-Last Commit: 6a4d511 feat(vm): implement metamethod execution (VM-007)
-Working Tree Status: clean（VM-007 已提交 6a4d511；hash 回填随本文档提交完成）
-Files Changed: internal/runtime/call.go（ResolveCallChain 共享 __call 链
-               封顶）、internal/vm/{tmmeta,exec_arith,exec_compare,exec_concat,
-               exec_table,exec_call,callerr,exec,vm,exec_table 相关}.go（函数
-               元方法调用全接线）、internal/vm/{exec_arith,exec_compare,
-               exec_concat,exec_table,exec_table_set,exec_varinfo,exec_call,
-               exec_for}_test.go（20 pin 迁移 + 4 机制测试 + 17 例 namer 直测）、
-               tests/harness/harness.go（SetmetatableNative fixture + 约束
-               文本）、tests/harness/corpus.go（再生 38 程序）、
-               docs/TASKS.md（VM-007 → DONE + 完成证据）、docs/PROGRESS.md、
-               docs/KNOWN_ISSUES.md（KI-019 复核/KI-020 字符串元表链补充/
-               KI-023 → 已解决）、docs/ROADMAP.md（Phase 5 行更新）、docs/
-               compatibility/language.md（Metatable 行 → 🚧）、docs/
-               specifications/opcodes.md（约 20 行元方法注释转执行 + EQK
-               raw 更正）、CHANGELOG.md（Phase 5 VM-007 条目）
+Current Phase: Phase 5 进行中——CMP-008（<close> codegen）完成，
+               compiler 侧 Phase 5 边界 exhausted；
+               剩余任务：VM-008（<close> 执行）、VM-009（error 对象细化）
+Current Task: Phase 5 下一任务——VM-008（<close> 执行：OP_TBC（#55）执行、
+               to-be-closed upvalue 创建 luaF_newtbcupval（lfunc.c:168-179，
+               checkclosemth __close 校验 + tbclist delta 链；lvm.c:1821
+               TFORPREP 非 false 槽——exec_for.go 边界移除）、luaF_close tbc
+               部分 __close 链（lfunc.c:101-190 + prepcallclosemth，依赖
+               VM-007 __close 执行）、RETURN/TAILCALL k=1 tbc close
+               （lvm.c:1731/1710）、错误路径关闭；随后 e2e 语料 <close>
+               程序 + harness 约束文本更新）
+Last Completed Task: CMP-008（<close> codegen）：localStat toclose 簿记
+               （官方 localstat lparser.c:1728-1767 逐字镜像——decl 循环
+               RdkToClose kind + toclose = nactvar + nvars 绝对变量索引；
+               重复 <close> backstop「multiple to-be-closed variables in
+               local list」lparser.c:1741-1743，完整管线由 parser stat.go:
+               380 先报 ADR-0011）+ checktoclose lparser.c:1719-1725
+               无条件调用——markToBeClosed（bl.Upval/InsideTbc + needclose）
+               + OP_TBC 发射 regLevel(toclose)（= 变量自身寄存器：局部寄存器
+               连续、CTC 折叠变量不占寄存器）；机制侧核验（leaveBlock 块退出
+               CLOSE upval 路径 / retstat !InsideTbc 尾调用抑制 lparser.c:
+               1826 / luaK_finish needclose → 全函数 RETURN k=1 + RETURN0/1
+               提升 lcode.c:1847-1885 / forlist marktobeclosed R[A+3] tbc 槽
+               CMP-005 已在）；goto×<close> 交互核实（block_follow last-
+               label nactvar 重置 lparser.c:613-616 → 前向跳越声明合法，
+               c11/c16 官方实测 exit=0；违例形 p07 官方消息 semantic 已钉）；
+               for 控制变量拒绝属性（p01/p02 golua54 parser 逐字一致实测）；
+               generic for 第 4 值 tbc 机制（r04 可关闭 → 作用域结束关闭 /
+               r05 不可关闭 → 循环入口报错——执行 = VM-008）；边界迁移
+               compiler_test.go boundaries[] 清零——compiler 侧 Phase 5 边界
+               exhausted（<close> 执行 = VM-008）。此前 VM-007（元方法执行
+               tmExec 完整，6a4d511）
+Last Commit: （本提交）feat(compiler): implement <close> codegen (CMP-008)
+Working Tree Status: clean（CMP-008 已提交（本提交）；hash 回填随后续
+               docs 提交完成）
+Files Changed: internal/compiler/statement.go（localStat toclose 簿记 +
+               重复 backstop + checktoclose OP_TBC 发射 + 包注释更新）、
+               internal/compiler/close_test.go（新：单元 golden 16 节点——
+               TestCloseCodegenGolden 10 形状 / TestCloseFunctionGolden 3 /
+               TestCloseGotoInteractionGolden 2 / TestCloseDuplicateBackstop +
+               protoInstructionLines 主 proto 段隔离助手）、internal/compiler/
+               compiler_test.go（边界迁移：<close> → implemented[] +2 形状，
+               boundaries[] 清零）、tests/differential/compiler_diff_test.go
+               （语料 18 例：close1-8 单行逐字节 + mlclose1-8 多行形状级 +
+               fn-close1/2 函数逐字节）、internal/compiler/{compiler,labels,
+               funcstate,statement,exprarith}.go（过时边界注释 6 处更新）、
+               docs/TASKS.md（CMP-008 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 5 行）、docs/KNOWN_ISSUES.md（KI-025
+               codegen 解决 + for-属性非法语法示例更正）、docs/compatibility/
+               language.md（<const>/<close>/__close 行 → 🚧）、docs/
+               specifications/opcodes.md（头部/§2 注记/TBC 行 #55/RETURN 行/
+               §8 执行状态）、CHANGELOG.md（CMP-008 条目）
 Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l
                （清洁，无输出）；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
-               go test ./... 全绿（exit 0，模块级 1922 RUN 节点 0 FAIL）；
-               go test -race ./... 全绿（RACE-EXIT=0）；go test -coverprofile
-               实测：internal/vm 90.1%（1235/1370）、internal/runtime 90.2%
-               （268/297）、internal/compiler 92.0%（1396/1517）、internal/
-               value 96.4%、internal/table 99.6%、internal/bytecode 100.0%、
-               全局 raw 91.9%（5279/5742）、生产代码 94.0%（5279/5618）；
-               tests/differential 232 RUN 节点（CMP-007 的 224 + e2e 语料
-               p31-p38 8）0 FAIL；tests/integration 39 节点（TestE2EPrograms
-               1 父 + 38 子）；internal/vm 515 RUN 节点（VM-006 签核的
-               495 + 20）0 FAIL
-Actual Test Results: 全部通过（2026-12-14 实测）：差分 38/38（含 p31-p38
-               实时对官方 5.4.9——exit 0 → stdout 逐字节、未捕获 → 首行
-               stderr + exit 类）；e2e 固定 golden 38/38；golden 纪律经
-               两次官方捕获验证——p35 首版失败（官方 "attempt to compare
-               nil with number"：单值迭代器表达式 adjust_assign nil 补齐
-               state 与 control，首次调用 control=nil）按官方事实修正
-               程序后重捕获；MMBIN 结果槽（paired 指令 A）与 docondjump
-               k 位极性（k=1 正常极性）两处迁移 pin 缺陷经测试捕获按官方
-               源码裁定修正，实现未迁就测试
+               go test ./... 全绿（exit 0，模块级 1958 RUN 节点 0 FAIL）；
+               go test -race ./... 全绿（RACE_EXIT=0）；go test -coverprofile
+               实测：internal/compiler 91.9%（1402/1525）、全局 raw 91.9%
+               （5285/5750）、生产代码 93.9%（5285/5626）；tests/harness
+               0/124 测量口径伪象同前；tests/differential 新增 18 语料节点
+               （close1-8/mlclose1-8/fn-close1-2）0 FAIL；internal/compiler
+               新增 16 节点（TestClose* 系列）0 FAIL
+Actual Test Results: 全部通过（2026-12-14 实测）：差分新增 18 例一次通过
+               （close1-8/fn-close1-2 对官方 luac -l -l 归一化后逐字节、
+               mlclose1-8 形状级——mlclose3/4/5 含函数 proto identity
+               归一化）；单元 golden 16 节点全过——golden 纪律：每例先官方
+               源码人工推导（lparser.c localstat/checktoclose/reglevel/
+               leaveblock/createlabel/luaK_finish）再经 luac -l -l 实测复核；
+               首轮 3 处测试结构缺陷经测试捕获按官方事实修正（instructionLines
+               全 dump 含子 proto 段 → protoInstructionLines 主 proto 段隔离；
+               c18 函数 proto CLOSURE identity 注释；重复 backstop 经
+               compileMainSource 被 parser 先拦 → direct localStat 驱动），
+               实现未迁就测试；官方探针核实（/tmp/cmp008，固定 5.4.9）：
+               c01-c20 codegen 形状 + r01-r03 运行期关闭（VM-007 前已捕获）
+               + r04/r05 generic for 第 4 值 tbc（可关闭 → 作用域结束关闭
+               "closed\nafter" / 不可关闭 → 循环入口 "variable '(for state)'
+               got a non-closable value"）+ p01-p07 goto/for 语法（p07 违例
+               形官方报 "<goto L> at line 2 jumps into the scope of local
+               'x'"——semantic 测试已钉；p01/p02 for 属性拒绝 golua54
+               parser 实测逐字一致）
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
-               KI 编号——KI-019 复核并迁移至 runtime.maxCallChain（2000，
-               全调用点共享）、KI-020 补充 p18/p19 观察（非函数 __index
-               字符串链经字符串元表 → 官方 nil vs golua54 报错，同 Phase 8
-               边界，语料规避该形态）、KI-023 → 已解决（VM-007）；TD-003
-               矩阵批量同步债仍登记）
+               KI 编号——KI-025 codegen 部分解决（CMP-008：TBC 发射/k=1/
+               尾调用抑制/块 CLOSE 与官方一致），运行时执行仍为 VM-008
+               显式边界；原文「for <close> v in ...」非法语法示例更正为
+               第 4 值机制（p01/p02/r04/r05 探针）；TD-003 矩阵批量同步债
+               仍登记）
 Blocking Issues: 无
-Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：CMP-008
-               （<close> codegen——toclose bookkeeping、forlist <close>、
-               块退出 __close 调用序列 + RETURN k=1 tbc close、OP_TBC 发射），
-               随后 VM-008（<close> 执行——OP_TBC 执行、to-be-closed
-               upvalue 创建 luaF_newtbcupval、luaF_close tbc 部分 __close
-               链、错误路径关闭）→ VM-009（error 对象细化——level 完整
-               语义/traceback，KI-026）。协程错误传播属 Phase 6（COR-*）。
+Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：VM-008
+               （<close> 执行——OP_TBC 执行、to-be-closed upvalue 创建
+               luaF_newtbcupval（lfunc.c:168-179：nil/false 跳过 +
+               checkclosemth __close 校验 + tbclist delta 链；lvm.c:1821
+               TFORPREP 非 false 槽——exec_for.go:340-349/388 边界移除）、
+               luaF_close tbc 部分 __close 链（lfunc.c:101-190 +
+               prepcallclosemth，依赖 VM-007 __close 执行）、RETURN/
+               TAILCALL k=1 tbc close（lvm.c:1731/1710）、错误路径关闭；
+               随后 e2e 语料 <close> 程序 + harness 约束文本更新）→
+               VM-009（error 对象细化——level 完整语义/traceback，KI-026）。
+               协程错误传播属 Phase 6（COR-*）。
                Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
-               VM-007 完成（6a4d511）。
+               VM-007 完成（6a4d511）；CMP-008 完成（（本提交））。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -105,6 +118,42 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
+- Phase 5 CMP-008 <close> codegen（（本提交））：
+  **实现**：localStat toclose 簿记（官方 localstat lparser.c:1728-1767
+  逐字镜像——decl 循环 RdkToClose kind + toclose = nactvar + nvars 绝对
+  变量索引；重复 `<close>` backstop「multiple to-be-closed variables in
+  local list」lparser.c:1741-1743——完整管线由 parser stat.go:380 先报
+  ADR-0011，与 MAXVARS backstop 同模式）+ 作用域调整后无条件 checktoclose
+  lparser.c:1719-1725（markToBeClosed：bl.Upval/InsideTbc + needclose；
+  OP_TBC 发射 regLevel(toclose) = 变量自身寄存器——局部寄存器连续、CTC
+  折叠变量不占寄存器）；机制侧核验（此前任务已在，经官方源码逐句核对）：
+  leaveBlock 块退出 CLOSE（upval 路径，stklevel = regLevel(bl.Nactvar)
+  块入口级——BlockCnt.Nactvar 为块入口电平）、retstat !InsideTbc 尾调用
+  抑制（lparser.c:1826）、luaK_finish needclose → 函数内全部 RETURN k=1 +
+  RETURN0/1 提升（lcode.c:1847-1885）、forlist marktobeclosed R[A+3] tbc 槽
+  （CMP-005 已在）。**官方行为核实**（固定 5.4.9 源码 + /tmp/cmp008 探针
+  c01-c20/r01-r05/p01-p07）：属性语法在名后（`local x <close> = 1`）；
+  goto×`<close>` 交互——block_follow(TK_EOS/TK_END) → createlabel last=1
+  → nactvar=bl.Nactvar 重置（lparser.c:613-616）使前向跳越声明合法
+  （c11/c16 官方实测 exit=0，跳落点 = k=1 RETURN / 块 CLOSE，运行期无
+  tbc 项 → no-op），违例形 p07 官方报「<goto L> at line 2 jumps into the
+  scope of local 'x'」（semantic 测试已钉）；for 控制变量不接受属性
+  （str_checkname；p01/p02 官方报错，golua54 parser 实测逐字一致）；
+  generic for 第 4 值 = tbc 值（r04 可关闭 → 作用域结束关闭；r05 不可
+  关闭 → 循环入口「variable '(for state)' got a non-closable value」
+  ——执行 = VM-008）。**测试**：单元 golden 16 节点（TestCloseCodegen-
+  Golden 10 形状 + TestCloseFunctionGolden 3 + TestCloseGotoInteraction-
+  Golden 2 + TestCloseDuplicateBackstop direct localStat 驱动；proto-
+  InstructionLines 新助手隔离主 proto 段——instructionLines 全 dump 含
+  子 proto 段，printFunction header/code/debug/children 深度优先）；
+  边界迁移 compiler_test.go boundaries[] 清零——compiler 侧 Phase 5 边界
+  exhausted（<close> 执行 = VM-008）；差分 18 例一次通过（close1-8 单行
+  逐字节 + mlclose1-8 形状级 + fn-close1/2 函数逐字节）。**结果**：全绿
+  （1958 RUN 节点 0 FAIL、race exit 0、build/vet/gofmt/CGO CLI）；覆盖率
+  compiler 91.9%（1402/1525）、全局 raw 91.9%（5285/5750）、生产 93.9%
+  （5285/5626）达标。**文档**：opcodes.md（TBC 行 codegen 已发射 →
+  VM-008）、KI-025（codegen 解决 + 非法语法示例更正）、compiler.go 包 doc
+  + labels.go/funcstate.go/statement.go/exprarith.go 过时注释 6 处。
 - Phase 5 VM-007 元方法执行 tmExec 完整（6a4d511）：
   **实现**：函数元方法真实调用全接线——tmmeta.go callTMres/callTM
   （savestate SetTopUnfilled(ci.Top) + Push×3/×4 + Call(funcIdx,1/0) +
@@ -636,6 +685,61 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 5（CMP-008 <close> codegen，2026-12-14）：
+
+- 覆盖率（go test -count=1 -coverprofile ./... 实测）：全局 raw
+  **91.9%**（5285/5750 ≥85% 达标）、生产代码全局 **93.9%**（5285/5626
+  ——tests/ 测试支持代码除外；VM-007 的 94.0%（5279/5618）→ localStat
+  新实现语句 +8 总/+6 覆盖）；per-package：internal/compiler
+  **91.9%**（1402/1525 ≥90% 达标——VM-007 的 92.0%（1396/1517）→
+  localStat toclose 簿记/checktoclose/backstop 新语句）。
+  tests/harness per-package 0%（0/124）为测量口径伪象（与 VM-005/006
+  签核记录一致）。
+- 门禁：`go build ./...`、`go vet ./...` 通过；`gofmt -l` 无输出
+  （close_test.go/compiler_test.go 经 gofmt -w 修尾换行与注释对齐）；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac` 通过；`go test ./...`
+  全绿（exit 0，模块级 **1958 RUN 节点 0 FAIL**——VM-007 的 1922 + 36：
+  TestClose* 16（含模块行）− 边界子测试 1 + 差分语料 18）；
+  `go test -race ./...` 全绿（RACE_EXIT=0）。
+- 测试节点：internal/compiler **16 新节点**（TestCloseCodegenGolden 10 +
+  TestCloseFunctionGolden 3 + TestCloseGotoInteractionGolden 2 +
+  TestCloseDuplicateBackstop 1）0 FAIL；tests/differential **18 新语料
+  节点**（close1-8 单行逐字节 + mlclose1-8 多行形状级 + fn-close1/2
+  函数逐字节——逐字节经 normalizeProtoListings 归一化对照，形状级剥
+  [line] 标签）全数一次通过。
+- 官方探针/源码核实（2026-12-14，/tmp/cmp008 固定 5.4.9）：checktoclose
+  无条件调用 + reglevel(toclose) = 变量自身寄存器（lparser.c:1719-1725/
+  229-237——10 形状核实：init/block/mid-list/no-init/const-before/
+  folded/nested/two-in-block/mixed/captured）；marktobeclosed（lparser.c:
+  422-428）与 leaveblock CLOSE（lparser.c:673-695——BlockCnt.Nactvar 为
+  块入口电平，reglevel(bl.Nactvar) = for/do base）；luaK_finish 全函数
+  RETURN k=1 + RETURN0/1 提升（lcode.c:1847-1885，RETURN1 的 B 位携带
+  nret+1）；retstat 尾调用抑制（!insidetbc，lparser.c:1826——c04 保留
+  CALL + k=1 RETURN vs c20 无 <close> 的 MOVE+TAILCALL 通用机制）；
+  goto×<close>：createlabel last=1 → nactvar=bl.Nactvar 重置（lparser.c:
+  608-624）+ block_follow（TK_EOS/TK_END → 1）——c11/c16 合法（exit=0，
+  跳落点 = k=1 RETURN / 块 CLOSE），违例形 p07 官方报「<goto L> at line 2
+  jumps into the scope of local 'x'」（jumpscopeerror lparser.c:511-533——
+  错误行号 = 词法当前行即 label 后 token 行）；for 控制变量无属性解析
+  （str_checkname——p01「'=' or 'in' expected near '<'」/p02「'in'
+  expected near '<'」，golua54 parser 实测逐字一致，throwaway 探针后删除）；
+  generic for 第 4 值 = tbc 值（forlist adjust_assign(4) + marktobeclosed
+  「last control var. must be closed」lparser.c:1593-1618——r04 可关闭 →
+  作用域结束关闭「closed\nafter」，r05 不可关闭 → 循环入口「variable
+  '(for state)' got a non-closable value」（checkclosemth，luaF_newtbcupval
+  lfunc.c:168-179；执行 = VM-008）。
+- golden 纪律：单元 golden 每例先官方源码人工推导再经 luac -l -l 实测
+  复核（c01-c20 探针）；首轮 3 处测试结构缺陷经测试捕获按官方事实修正
+  （instructionLines 全 dump 含子 proto 段——printFunction header/code/
+  debug/children 深度优先 → protoInstructionLines 以 constants ( 行切段
+  隔离主 proto；c18 函数 proto CLOSURE 携带 identity 注释；重复 backstop
+  经 compileMainSource 被 parser 先拦 → direct localStat 驱动（MAXVARS
+  同模式）），实现未迁就测试。
+- 语料约束：e2e 语料「无 <close>」约束文本（harness）维持——<close>
+  程序运行期仍显式报错（VM-008），VM-008 落地后解除并补 <close> e2e
+  程序；差分 compiler 语料 close1-8/mlclose1-8/fn-close1-2 为编译对照
+  （listing，不执行）。
 
 Phase 5（VM-007 元方法执行，2026-12-14）：
 

@@ -31,11 +31,12 @@ import (
 // compiler has no C stack to guard — parser depth limits bound recursion
 // instead — so they are intentionally absent.
 //
-// Boundaries fail loudly (CLAUDE.md §6/§10): function bodies → CMP-006,
-// goto/label statements and <close> locals → Phase 5. The label/goto
-// machinery itself (labels.go) is complete — break resolution consumes
-// it — so the Phase 5 label implementation only needs the two statement
-// functions.
+// The former loud boundaries are all wired in: function bodies (CMP-006),
+// goto/label statements (CMP-007, on the labels.go machinery break
+// resolution consumes) and <close> locals (CMP-008 — localStat's toclose
+// bookkeeping + checktoclose). Any regression must keep failing loudly
+// with the official wording (CLAUDE.md §6/§10 — never fake success; see
+// TestCompileMainRemainingBoundaries).
 
 // ---------------------------------------------------------------------------
 // Kind predicates (official lparser.h:64-65)
@@ -362,14 +363,19 @@ func (c *Compiler) exprStat(fs *FuncState, n *ast.ExprStmt) {
 // Local declarations (official localstat, lparser.c:1727-1767)
 // ---------------------------------------------------------------------------
 
-// localStat compiles "local namelist [= explist]". The <close> attribute
-// is the Phase 5 boundary: the official's toclose bookkeeping (the
-// duplicate check in the declaration loop and checktoclose's TBC emission,
-// lparser.c:1719-1725) is unreachable until then and fails loudly here
-// instead of being faked.
+// localStat compiles "local namelist [= explist]" (official localstat,
+// lparser.c:1728-1767). The <close> attribute records RDKTOCLOSE on the
+// variable and drives the toclose bookkeeping: at most one <close> per
+// declaration list (the official duplicate check — "multiple to-be-closed
+// variables in local list" — is reported by the parser/semantic layer
+// first, ADR-0011; the compiler keeps it as a defensive backstop for
+// direct compiles), and checktoclose (lparser.c:1719-1725) marks the
+// block and emits OP_TBC at the variable's register after the values are
+// assigned and the variables enter their scope.
 func (c *Compiler) localStat(fs *FuncState, n *ast.LocalAssignStmt) {
 	nvars := 0
 	vidx := 0
+	toclose := -1 // index of the to-be-closed variable (official localstat)
 	for _, lv := range n.Vars {
 		vidx = c.newLocalVar(lv.Name)
 		kind := VdkReg
@@ -377,12 +383,21 @@ func (c *Compiler) localStat(fs *FuncState, n *ast.LocalAssignStmt) {
 		case ast.AttrConst:
 			kind = RdkConst // read-only variable
 		case ast.AttrClose:
-			c.fail("to-be-closed variables (<close>) not implemented (Phase 5)")
-			return
+			kind = RdkToClose // to-be-closed variable
 		}
 		fs.localVar(vidx).Kind = kind
-		// Official toclose duplicate check ("multiple to-be-closed
-		// variables in local list"): unreachable — <close> fails above.
+		if kind == RdkToClose {
+			// Official duplicate check ("multiple to-be-closed variables
+			// in local list", lparser.c:1741-1743): the full pipeline
+			// reports it in the parser (internal/parser/stat.go) before
+			// codegen; this is the defensive backstop (same pattern as
+			// newLocalVar's MAXVARS check).
+			if toclose != -1 {
+				c.fail("multiple to-be-closed variables in local list")
+				return
+			}
+			toclose = fs.nactvar + nvars // absolute variable index
+		}
 		nvars++
 	}
 	var e ExpDesc
@@ -411,9 +426,17 @@ func (c *Compiler) localStat(fs *FuncState, n *ast.LocalAssignStmt) {
 		c.adjustAssign(fs, nvars, nexps, &e)
 		c.adjustLocalVars(nvars)
 	}
-	// Official checktoclose(fs, toclose): <close> is the Phase 5 boundary
-	// (it fails loudly above), so toclose stays -1 — nothing to mark and
-	// no TBC to emit.
+	// Official checktoclose(fs, toclose) (lparser.c:1719-1725), called
+	// unconditionally after the scope adjustment: mark the block (block
+	// exit may need CLOSE, the function's returns get k=1) and emit
+	// OP_TBC at the to-be-closed variable's register. regLevel resolves
+	// the variable index: the topmost non-RdkCtc variable below it plus
+	// one — which is exactly the tbc variable's own register (local
+	// registers are contiguous; const-folded variables occupy none).
+	if toclose != -1 {
+		c.markToBeClosed(fs)
+		c.codeABC(fs, bytecode.OpTbc, fs.regLevel(toclose), 0, 0)
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -192,6 +192,33 @@ var statementCorpus = []struct{ name, src string }{
 	{"goto6.lua", "while true do if x then goto out end ::out:: end"},
 	{"goto7.lua", "for i = 1, 3 do if i == 2 then goto skip end print(i) ::skip:: end"},
 	{"goto8.lua", "repeat x = 1; ::L:: until y"},
+	// CMP-008 <close> codegen single-line forms (checktoclose + reglevel,
+	// lparser.c:1719-1767). close1/2: TBC at the variable's own register +
+	// k=1 return (needclose, luaK_finish). close3/4/5: toclose = nactvar +
+	// nvars bookkeeping — TBC 1 for a mid-list <close>; <const> folds only
+	// as a LAST variable (close4: a <const> before b <close> keeps its
+	// register; close5: trailing c <const> still folds and inlines). close6:
+	// do-block exit CLOSE (leaveblock upval path). close7/8: goto over a
+	// <close> declaration with the label as the block's last no-op
+	// (block_follow TK_EOS/TK_END → createlabel nactvar reset, lparser.c:
+	// 613-616) — the jump lands on the k=1 RETURN (close7) / the block
+	// CLOSE (close8); KI-008-safe (no ';'/'::' no-ops after the label).
+	// The generic-for tbc slot (R[base+3], marktobeclosed lparser.c:1615)
+	// needs no new form: codegen is independent of the iterator expression's
+	// value count (forin1/forin2 pin the shape); the 4th value's closing is
+	// runtime (VM-008; probes r04/r05: closeable 4th value closes at scope
+	// end, non-closeable errors at loop entry). For-control variables take
+	// NO attribute in the official grammar (str_checkname): "for i <close> =
+	// 1,3 do" is "'=' or 'in' expected near '<'", "for k, v <close> in ..."
+	// is "'in' expected near '<'" (probes p01/p02; parser gates).
+	{"close1.lua", "local x <close> = 1"},
+	{"close2.lua", "local x <close>"},
+	{"close3.lua", "local a, b <close> = 1, 2"},
+	{"close4.lua", "local a <const>, b <close> = 1, 2"},
+	{"close5.lua", "local a, b <close>, c <const> = 1, 2, 3; print(a, b, c)"},
+	{"close6.lua", "do local x <close> = 1 end"},
+	{"close7.lua", "goto L; local x <close> = 1; ::L::"},
+	{"close8.lua", "do goto L; local x <close> = 1; print(x); ::L:: end"},
 }
 
 // TestCompilerStatementsMatchOfficial is the CMP-005 byte-exact gate:
@@ -248,6 +275,21 @@ var multiLineCorpus = []struct{ name, src string }{
 	{"mlgoto10.lua", "local i = 0\n::top::\ni = i + 1\nif i < 3 then goto top end\nwhile true do\nif i == 3 then goto out end\ni = i + 1\nend\n::out::\nprint(i)\n"},
 	{"mlgoto11.lua", "local function f()\nlocal n = 0\n::L::\nlocal x = 1\nn = n + 1\nif n < 3 then goto L end\nreturn n + x\nend\nprint(f())\n"},
 	{"mlgoto12.lua", "local function g()\nlocal n = 0\n::L::\nlocal y = 1\nlocal function gy() return y end\nn = n + gy()\nif n < 6 then goto L end\nreturn n\nend\nprint(g())\n"},
+	// CMP-008 <close> multi-line shapes (probes c02/c03/c04/c09/c14/c19,
+	// 2026-12-14): block-exit CLOSE with following code, two <close> vars
+	// in one block, k=1 returns inside functions, tail-call suppression
+	// (retstat !insidetbc, lparser.c:1826), closure capture across CLOSE,
+	// <close> inside a for body, nested blocks (one CLOSE at the outer
+	// block), and the c16 goto-over-<close> form. mlclose3/4/5 carry
+	// function protos — multi-proto normalization keeps them comparable.
+	{"mlclose1.lua", "do\nlocal x <close> = 1\nend\nprint(\"after\")\n"},
+	{"mlclose2.lua", "do\nlocal x <close> = 1\nlocal y <close> = 2\nend\n"},
+	{"mlclose3.lua", "local function f()\nlocal x <close> = 1\nreturn x\nend\nprint(f())\n"},
+	{"mlclose4.lua", "local function f(g)\nlocal x <close> = 1\nreturn g()\nend\nprint(f(print))\n"},
+	{"mlclose5.lua", "do\nlocal x <close> = 1\nlocal y = function() return x end\nprint(y())\nend\n"},
+	{"mlclose6.lua", "for i = 1, 3 do\nlocal x <close> = 1\nend\n"},
+	{"mlclose7.lua", "do\nlocal x <close> = 1\ndo local y = 2 end\nend\n"},
+	{"mlclose8.lua", "do\ngoto L\nlocal x <close> = 1\nprint(x)\n::L::\nend\nprint(\"ok\")\n"},
 }
 
 // lineTagRe strips the "[line]" attribution tag from listing lines.
@@ -307,6 +349,15 @@ var funcCorpus = []struct{ name, src string }{
 	{"fn-global-recursion.lua", "function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end"},
 	{"fn-closure-state.lua", "local function ctr() local n = 0 return function() n = n + 1 return n end end; local c = ctr(); c(); c(); print(c())"},
 	{"fn-self-reference.lua", "local function f() return f end"},
+	// CMP-008 <close> inside function bodies, single-line byte-exact:
+	// fn-close1 pins the k=1 RETURN pair in the function proto (both the
+	// mid "return x" — promoted RETURN1 — and the final return; luaK_finish
+	// lcode.c). fn-close2 pins the tail-call suppression: "return g()"
+	// keeps CALL (no TAILCALL promotion inside a <close> scope, retstat's
+	// !insidetbc guard, lparser.c:1826) with the call target moved to the
+	// first return register.
+	{"fn-close1.lua", "local function f() local x <close> = 1 return x end"},
+	{"fn-close2.lua", "local function f(g) local x <close> = 1 return g() end"},
 }
 
 // TestCompilerFuncsMatchOfficial is the CMP-006 byte-exact gate: every

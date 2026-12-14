@@ -4,7 +4,8 @@
 // (instruction emission, constant pool, jump patching), ldebug.h/lcode.c
 // (line info) and lopcodes.h (instruction set).
 //
-// # Scope (CMP-003 compiler core · CMP-004 expressions · CMP-005 statements)
+// # Scope (CMP-003 compiler core · CMP-004 expressions · CMP-005 statements
+// · CMP-006 function bodies · CMP-007 goto/label · CMP-008 <close> codegen)
 //
 // This package provides the code-generation infrastructure the official
 // compiler is built from:
@@ -29,21 +30,27 @@
 //   - Statements (CMP-005): the official statement grammar of lparser.c —
 //     assignments (restassign recursion with the multi-assignment
 //     rotation, check_conflict, adjust_assign), local declarations (with
-//     the <const> compile-time-constant fold), if/while/repeat/do with
-//     jump backpatching and the block-level break label machinery,
+//     the <const> compile-time-constant fold and the <close> to-be-closed
+//     marking of CMP-008: the duplicate check backstop, toclose
+//     bookkeeping and checktoclose's OP_TBC emission), if/while/repeat/do
+//     with jump backpatching and the block-level break label machinery,
 //     numeric for (FORPREP/FORLOOP over the hidden "(for state)"
-//     registers) and generic for (TFORPREP/TFORCALL/TFORLOOP), return
-//     (with the official tail-call promotion) and local function
-//     scaffolding.
-//   - Labels (labels.go): the official Labeldesc list / pending-goto list
-//     machinery (newlabelentry/findlabel/solvegoto/createlabel/
-//     movegotosout/undefgoto) — what break resolution consumes; the
-//     label/goto statements themselves are Phase 5.
+//     registers) and generic for (TFORPREP/TFORCALL/TFORLOOP over the
+//     hidden state registers including the tbc slot R[base+3]), return
+//     (with the official tail-call promotion, suppressed inside <close>
+//     scopes — lparser.c:1826) and local function scaffolding.
+//   - Labels/goto (CMP-007, labels.go + statement.go): the official
+//     Labeldesc list / pending-goto list machinery (newlabelentry/
+//     findlabel/solvegoto/createlabel/movegotosout/undefgoto) consumed by
+//     the labelstat/gotostat statements and by break resolution.
 //
-// Boundaries fail loudly (CLAUDE.md §6/§10 — never fake success):
-// function bodies / upvalue capture → CMP-006 (docs/TASKS.md);
-// goto/label statements, <close> locals, goto-in-break scope errors are
-// Phase 5. Everything else in the Lua 5.4 statement grammar compiles.
+// As of CMP-008 no Phase 5 compiler boundary remains: every construct of
+// the Lua 5.4 grammar that the parser accepts compiles, and the boundaries
+// that existed (function bodies → CMP-006, goto/label → CMP-007, <close>
+// codegen → CMP-008) fail loudly if they ever regress (CLAUDE.md §6/§10 —
+// never fake success; see TestCompileMainRemainingBoundaries). <close>
+// EXECUTION (OP_TBC / OP_CLOSE / RETURN k=1 runtime semantics, the tbclist
+// and __close dispatch) is the VM-008 boundary (internal/vm).
 //
 // # Error model
 //
@@ -142,9 +149,10 @@ func (c *Compiler) fail(msg string) {
 // (VARARGPREP A=numparams=0), the _ENV upvalue (instack, idx 0), the
 // statement list, then close_func (final return + luaK_finish).
 //
-// Statement code generation is wired in (CMP-005); the remaining loud
-// boundaries are the function bodies (CMP-006) and goto/label/<close>
-// (Phase 5) — see the package scope above.
+// Statement code generation is wired in (CMP-005), function bodies
+// (CMP-006), goto/label (CMP-007) and <close> codegen (CMP-008); as of
+// CMP-008 no compiler-side Phase 5 boundary remains — see the package
+// scope above.
 func (c *Compiler) CompileMain(block *ast.Block) (*bytecode.Proto, error) {
 	main := &bytecode.Proto{SourceName: c.source}
 	fs := c.openFunc(main, &BlockCnt{})

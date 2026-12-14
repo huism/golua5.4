@@ -12,7 +12,7 @@
 | 语句全集（if/while/repeat/for/ goto/return/local/do/break） | ⬜ | — | PAR-002..005 |
 | 表达式全集与优先级/结合性 | ⬜ | — | PAR-002 |
 | 多重赋值/多返回值/vararg | ⬜ | — | PAR-003 |
-| `<const>` / `<close>` / `__close` | ⬜ | — | PAR-004 + Phase 5 |
+| `<const>` / `<close>` / `__close` | 🚧 | `<const>`：语义拒绝（PAR-006 check_readonly）+ codegen CTC 折叠（差分 local4/5 逐字节 + fn-const-inline；reglevel 跳过 RdkCtc 单测钉）。`<close>` codegen（CMP-008，2026-12-14）：localStat toclose 簿记 + checktoclose OP_TBC 发射（lparser.c:1719-1767，reglevel(toclose) = 变量自身寄存器）、重复 `<close>` backstop（parser 先报 + compiler 防御）、机制核验（leaveBlock 块退出 CLOSE / retstat 尾调用抑制 lparser.c:1826 / luaK_finish 全函数 RETURN k=1 lcode.c:1847-1885 / forlist tbc 槽 CMP-005 已在）；goto×`<close>` 交互（block_follow last-label nactvar 重置 → 前向跳越声明合法，c11/c16 官方实测；违例形 p07 官方消息 semantic 已钉）、for 控制变量拒绝属性（p01/p02 golua54 parser 逐字一致）、generic for 第 4 值 tbc 机制（r04 可关闭 → 作用域结束关闭 / r05 不可关闭 → 循环入口报错——执行 = VM-008）；单元 golden 16 节点 + 差分 18 例（close1-8 单行逐字节 / mlclose1-8 形状级 / fn-close1-2 函数逐字节）一次通过，compiler 91.9%（1402/1525） | 剩余：`__close` 执行 / OP_TBC / RETURN k=1 tbc close = VM-008（KI-025 运行时部分）；e2e 语料 `<close>` 约束文本待 VM-008 后更新 |
 | goto/label 限制 | ✅ | PAR-004/006 语义检查（goto 可见性/重复 label/jump-into-local-scope，Msg/Near/Line 与官方一致，parser_diff 语料）；CMP-007 codegen（gotostat/labelstat lparser.c:1417-1437/1459-1467 镜像，2026-12-14）：单元 golden 5 + 机制 backstop 4、差分 goto1-8 单行逐字节 + mlgoto1-12 多行形状级（20 例全数一次通过）、e2e 语料 p19-p30 12 程序；块尾连续 label/`;` 边界分歧登记 KI-008(3) | PAR-004/006 + CMP-007 |
 | 数值 for / 泛型 for（含隐式关闭值） | ⬜ | — | PAR-005 + Phase 5 |
 | 整数/浮点运算语义（回绕/整除/模/位运算/移位） | ⬜ | — | VAL + Phase 3/5 |

@@ -12,11 +12,10 @@ import (
 // struct for both the label list (dyd->label) and the pending-goto list
 // (dyd->gt); a 'break' statement is a goto to the synthetic "break"
 // label that leaveBlock creates for every loop block (breakstat,
-// lparser.c:1438-1442). golua54 walks the AST, so labelstat/gotostat
-// themselves are the Phase 5 boundary (statement.go fails loudly); the
-// machinery here is what break resolution needs and is a faithful mirror
-// of the official, including the movegotosout/undefgoto end-of-block
-// bookkeeping that a future goto implementation consumes.
+// lparser.c:1438-1442). golua54 walks the AST: labelstat/gotostat are
+// implemented (CMP-007, statement.go) on top of this machinery, which is
+// a faithful mirror of the official including the movegotosout/undefgoto
+// end-of-block bookkeeping.
 //
 // The lists live on Compiler (official LexState.dyd is shared by every
 // function of one chunk); FuncState.firstlabel (open_func, lparser.c:747)
@@ -63,9 +62,9 @@ func (c *Compiler) newGotoEntry(name string, line, pc int) int {
 // findLabel searches the labels of the current function (official
 // findlabel, lparser.c:544-555): the scan starts at fs.firstlabel, so
 // labels of enclosing functions are not visible. Returns nil when the
-// label is not defined. (Consumed by checkrepeated — the official
-// duplicate-label error, which internal/semantic already reports per
-// ADR-0011; kept as the faithful mirror for the Phase 5 labelstat.)
+// label is not defined. Consumed by labelStat's checkrepeated (the
+// official duplicate-label error, which internal/semantic also reports
+// per ADR-0011) and by gotoStat's forward/backward dispatch (CMP-007).
 func (c *Compiler) findLabel(name string) *LabelDesc {
 	for i := c.fs.firstlabel; i < len(c.labels); i++ {
 		if c.labels[i].Name == name {
@@ -126,9 +125,11 @@ func (c *Compiler) solveGotos(label *LabelDesc) bool {
 // lparser.c:609-624). 'last' tells whether the label is the last no-op
 // statement of its block: the official then assumes the block's locals are
 // already out of scope and records bl->nactvar instead of the current
-// level (only labelstat passes last — the Phase 5 boundary). Solves all
-// pending gotos to the label; when any needs a CLOSE, the official emits
-// CLOSE at the register-stack level and returns true.
+// level (labelStat passes last = blockFollow(false); this is what makes a
+// goto over a declaration legal when the label closes the block — e.g.
+// "goto L; local x <close> = 1; ::L::"). Solves all pending gotos to the
+// label; when any needs a CLOSE, the official emits CLOSE at the
+// register-stack level and returns true.
 func (c *Compiler) createLabel(name string, line int, last bool) bool {
 	if c.err != nil {
 		return false // sentinel discipline
@@ -163,9 +164,10 @@ func (c *Compiler) moveGotosOut(fs *FuncState, bl *BlockCnt) {
 
 // undefGoto raises the official undefined-goto error (official undefgoto,
 // lparser.c:658-670). The "break" form fires when a break goto outlives
-// every loop block — unreachable in CMP-005 (the semantic analysis rejects
-// "break outside loop" first) and for goto/label until Phase 5; kept as
-// the faithful backstop leaveBlock's outermost-block branch consumes.
+// every loop block — unreachable through the full pipeline (the semantic
+// analysis rejects "break outside loop" first), and undefined gotos are
+// likewise rejected there per ADR-0011; both are kept as the faithful
+// backstop leaveBlock's outermost-block branch consumes.
 func (c *Compiler) undefGoto(gt *LabelDesc) {
 	if gt.Name == "break" {
 		c.fail(fmt.Sprintf("break outside loop at line %d", gt.Line))
@@ -178,9 +180,12 @@ func (c *Compiler) undefGoto(gt *LabelDesc) {
 // variable (official marktobeclosed, lparser.c:422-427): the block may
 // need a CLOSE, the function may need close-on-return, and retstat's tail
 // call promotion is suppressed inside (<close> scopes cannot tail call —
-// lparser.c:1832). The generic for calls this for its control variables
-// (forlist, lparser.c:1615); the explicit <close> attribute is the Phase 5
-// boundary (localstat fails loudly instead).
+// lparser.c:1826). Two callers: the generic for calls this for its control
+// variables (forlist, lparser.c:1615 — "last control var. must be closed";
+// the tbc slot R[base+3] receives the iterator expression's 4th value,
+// closed at runtime by OP_TFORPREP's newtbcupval — VM-008), and localStat's
+// checktoclose for an explicit <close> variable (CMP-008, lparser.c:
+// 1719-1725/1767: OP_TBC at reglevel(toclose)).
 func (c *Compiler) markToBeClosed(fs *FuncState) {
 	bl := fs.bl
 	bl.Upval = true

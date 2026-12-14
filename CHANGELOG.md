@@ -10,6 +10,47 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 5: `<close>` code generation (`internal/compiler`, CMP-008) —
+  `localStat` now implements the official to-close bookkeeping
+  (lparser.c:1728-1767): `<close>` variables record `RdkToClose` and
+  their absolute variable index is tracked; a duplicate `<close>` in one
+  declaration list fails loudly with the official message ("multiple
+  to-be-closed variables in local list", lparser.c:1741-1743 — the parser
+  reports it first in the full pipeline, the compiler keeps the defensive
+  backstop, same pattern as the MAXVARS check). After the scope adjustment
+  `checktoclose` (lparser.c:1719-1725) runs unconditionally: it marks the
+  block (marktobeclosed — block exit may need CLOSE, function returns get
+  k=1) and emits `OP_TBC` at `regLevel(toclose)`, the to-be-closed
+  variable's own register. Supporting machinery verified against the
+  official sources: block-exit CLOSE via leaveBlock's upval path, tail-call
+  suppression inside `<close>` scopes (retstat's !insidetbc guard,
+  lparser.c:1826), luaK_finish setting k=1 on EVERY return of a needclose
+  function with RETURN0/1 promotion (lcode.c:1847-1885), and the
+  generic-for tbc slot R[base+3] (forlist marktobeclosed, lparser.c:1615,
+  present since CMP-005). Official-behavior probes (fixed 5.4.9): a
+  forward goto skipping a `<close>` declaration is legal when the label is
+  the block's last no-op (createlabel's nactvar reset, lparser.c:613-616;
+  the jump path's close is a runtime no-op — no tbc entry was created);
+  for-control variables take NO attribute ("'=' or 'in' expected near '<'"
+  / "'in' expected near '<'" — golua54's parser verified byte-identical);
+  the generic-for iterator expression's 4th value is the tbc value
+  (closeable -> closed at scope end; non-closeable -> "variable '(for
+  state)' got a non-closable value" at loop entry — execution is VM-008).
+  Tests: 16 unit golden nodes (10 main-chunk shapes, 3 function-proto
+  shapes, 2 goto-x-close interactions, 1 duplicate backstop) with a new
+  protoInstructionLines helper isolating the main-proto section from the
+  full dump — each expectation derived by hand from the official sources
+  first, then cross-checked against `luac -l -l`; compiler_test.go's
+  boundary list is now empty (no compiler-side Phase 5 boundary remains;
+  `<close>` execution is VM-008). Differential corpus: 18 entries pass on
+  the first run (close1-8 single-line byte-exact, mlclose1-8 multi-line
+  shape-level, fn-close1/2 function byte-exact). KNOWN_ISSUES: KI-025's
+  codegen part resolved (runtime execution stays the VM-008 boundary);
+  its invalid `for <close> v in ...` example corrected to the verified
+  4th-value mechanism. Coverage: internal/compiler 91.9% (1402/1525),
+  global raw 91.9% (5285/5750), production-only 93.9% (5285/5626).
+  Full suite (1958 RUN nodes, 0 FAIL), vet, gofmt, race, and the
+  CGO_ENABLED=0 CLI build all green (commit (本提交)).
 - Phase 5: Metamethod execution, tmExec complete (`internal/vm` +
   `internal/runtime`, VM-007) — function metamethods now truly execute
   on every dead end: the callbinTM arithmetic family (callTMres/callTM

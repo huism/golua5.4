@@ -25,7 +25,8 @@ import (
 // B/C = the two operands, then marked VReloc — discharge2Reg later
 // rewrites A to the destination register. The paired MMBIN/MMBINI/MMBINK
 // word carries A=v1, B=v2, C=event, k=flip for the VM's metamethod path
-// (Phase 5).
+// (VM-007: callbinTM dispatch — the result slot is the paired instruction's
+// A, lvm.c:1518-1526).
 
 // Binary operators (official BinOpr, lcode.h:25-42 — "ORDER OPR").
 const (

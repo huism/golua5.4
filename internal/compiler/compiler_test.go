@@ -137,35 +137,39 @@ func TestCompileMainSkeleton(t *testing.T) {
 func TestCompileMainRemainingBoundaries(t *testing.T) {
 	// CMP-005 wired statement code generation, CMP-006 wired function
 	// bodies (funcstat/localfunc/function expressions, upvalue capture),
-	// and CMP-007 wired goto/label — those boundaries are gone; the
-	// byte-exact listing gates live in tests/differential and
-	// TestFuncCodegenGolden/TestGotoLabelCodegenGolden. The constructs
-	// still out of scope must keep failing loudly with the official
-	// wording, never a fake success (CLAUDE.md §6/§10).
+	// CMP-007 wired goto/label, and CMP-008 wired <close> code generation
+	// (checktoclose + OP_TBC emission, lparser.c:1719-1767) — those
+	// boundaries are gone; the byte-exact listing gates live in
+	// tests/differential and TestFuncCodegenGolden/TestGotoLabelCodegen-
+	// Golden/TestCloseCodegenGolden. The constructs still out of scope
+	// must keep failing loudly with the official wording, never a fake
+	// success (CLAUDE.md §6/§10).
 	implemented := []string{
 		"x = 1",                    // CMP-005
 		"function f() end",         // CMP-006 funcstat
 		"local function f() end",   // CMP-006 localfunc
 		"local f = function() end", // CMP-006 function expression
-		"local x = 1\nlocal function f() return x end", // CMP-006 upvalue capture
-		"goto skip\n::skip::\n",                        // CMP-007 goto/label
-		"::skip::\nlocal x = 1\n",                      // CMP-007 label
+		"local x = 1\nlocal function f() return x end",        // CMP-006 upvalue capture
+		"goto skip\n::skip::\n",                               // CMP-007 goto/label
+		"::skip::\nlocal x = 1\n",                             // CMP-007 label
+		"local x <close> = 1",                                 // CMP-008 checktoclose
+		"do local x <close> = 1 end",                          // CMP-008 block CLOSE
+		"local function f() local x <close> = 1 return x end", // CMP-008 k=1 return
 	}
 	for _, src := range implemented {
 		if _, err := compileMainSource(t, src); err != nil {
 			t.Errorf("CompileMain(%q) = %v; want success", src, err)
 		}
 	}
+	// As of CMP-008 no compiler-side Phase 5 boundary remains: every
+	// syntactically accepted construct compiles. <close> EXECUTION
+	// (OP_TBC / OP_CLOSE / RETURN k=1 runtime semantics) is the VM-008
+	// boundary (tracked by internal/vm boundary tests), not a compiler
+	// one. The guard loop below stays in place so any future regression
+	// to a fake success or wrong-wording error keeps failing loudly.
 	boundaries := []struct {
 		name, src, want string
-	}{
-		// <close> is syntactically accepted (the parser records the
-		// to-be-closed attribute) but its code generation (CMP-008) and
-		// execution (VM-008) are still Phase 5 boundaries — it must keep
-		// failing loudly with the official wording, never fake success.
-		{"close local", "local x <close>",
-			"to-be-closed variables (<close>) not implemented (Phase 5)"},
-	}
+	}{}
 	for _, b := range boundaries {
 		t.Run(b.name, func(t *testing.T) {
 			_, err := compileMainSource(t, b.src)

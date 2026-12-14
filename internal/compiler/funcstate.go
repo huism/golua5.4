@@ -46,7 +46,7 @@ type BlockCnt struct {
 	Nactvar    int       // # active locals outside the block
 	Upval      bool      // true if some variable in the block is an upvalue (CMP-006 sets it)
 	IsLoop     bool      // true if the block is a loop
-	InsideTbc  bool      // true inside the scope of a to-be-closed variable (<close>, Phase 5)
+	InsideTbc  bool      // true inside the scope of a to-be-closed variable (<close> — CMP-008 localStat; generic for — CMP-005 forList)
 	FirstLabel int       // index into Compiler.labels where this block's labels start
 	FirstGoto  int       // index into Compiler.gts where this block's pending gotos start
 }
@@ -142,9 +142,10 @@ func (fs *FuncState) enterBlock(bl *BlockCnt, isLoop bool) {
 // break label did not already need a close emits CLOSE at the level
 // outside the block; the register level and the label list truncate back
 // to the block's entry; nested blocks move pending gotos out, and the
-// outermost block reports undefined gotos (undefgoto — unreachable for
-// CMP-005 because the semantic analysis rejects "break outside loop"
-// first; kept faithful for the Phase 5 label implementation).
+// outermost block reports undefined gotos (undefgoto — unreachable
+// through the full pipeline because the semantic analysis rejects
+// "break outside loop" first; kept faithful for the CMP-007 label/
+// goto implementation's backstop path).
 func (c *Compiler) leaveBlock() {
 	fs := c.fs
 	bl := fs.bl
