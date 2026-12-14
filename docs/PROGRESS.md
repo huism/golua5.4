@@ -40,8 +40,8 @@ Last Completed Task: COR-005（coroutine.close 与 tbc 交互）：官方逐字�
                close_test.go 4 + integration coroutine_close_test.go 9+2
                子测。此前 COR-004（70d157c）/COR-003（a76d842）/COR-002
                （127f13d）/COR-001（cb63e08）
-Last Commit: （本提交）
-Working Tree Status: COR-005 实现+测试+文档已提交（（本提交））；
+Last Commit: 7074aea
+Working Tree Status: COR-005 实现+测试+文档已提交（7074aea）；
                hash 回填随文档提交完成
 Files Changed: internal/runtime/coro.go（ResetThread 错误分支 + CloseThread
                + XMove）、internal/runtime/tbc.go（Close/callCloseMethod yy

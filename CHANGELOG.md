@@ -67,7 +67,7 @@ Project versioning is independent from the Lua language version targeted
   counterpart, moveresults has no producer, a Go-level close failure
   rides the error channel (no official counterpart), the
   direct-Resume terminal state is simulated via xmove. COR-005
-  complete (commit （本提交）).
+  complete (commit 7074aea).
 
 - Phase 6: coroutine error propagation — dead marking and errcode
   classification (`internal/runtime`, COR-004) — the runtime side of
