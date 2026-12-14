@@ -1256,3 +1256,57 @@ func TestResumeNestedContexts(t *testing.T) {
 		t.Errorf("A frame count = %d, want 1 (completed)", got)
 	}
 }
+
+// --- COR-007: the dead-marking raise-site copy (ldo.c:104-107) ---------------
+
+func TestDeadMarkingRaiseSiteCopySurvivesXmove(t *testing.T) {
+	// Probe n09's regression: the official dead thread keeps the error
+	// object at oldtop-1 — seterrorobj's default arm copies top-1 with
+	// setobjs2s (copies, does not move), so the raise site's copy survives
+	// inside the dead thread. The library error xmove (auxresume,
+	// lcorolib.c:50) removes only the TOP copy, leaving top-1 = the object
+	// for luaE_resetthread's top-1 read (lstate.c:342-343) — so
+	// coroutine.close after a LIBRARY resume error returns the DECORATED
+	// message ("chunk:line: msg"). COR-005's p4b drove Resume directly (no
+	// xmove) and never exercised the gap; golua54's *Error channel
+	// (ADR-0008) discards the raise-site push, so the dead marking
+	// re-establishes the duplicate explicitly (resume.go's invariant note).
+	stubHooks(t, func(L *State, ci *CallInfo) error {
+		return &Error{Value: value.Str("n09.lua:10: z")}
+	})
+	co := NewThread(NewState())
+	pushLuaClosure(co) // [nil@0, body@1], top=2
+	st, _, err := co.Resume(nil, 0)
+	if st != StatusErrRun {
+		t.Fatalf("Resume status = %d, want StatusErrRun (the dead marking)", st)
+	}
+	if _, ok := asLuaError(err); !ok {
+		t.Fatalf("err = %v (%T), want a Lua error value", err, err)
+	}
+	// The library's error xmove (auxresume's shape): the caller takes the
+	// top copy ...
+	caller := NewState()
+	if err := caller.XMove(co, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := caller.Get(caller.Top()-1).Str(), "n09.lua:10: z"; got != want {
+		t.Errorf("xmoved object = %q, want %q", got, want)
+	}
+	// ... leaving top-1 = the object for the close pass.
+	if got, want := co.Get(co.Top()-1).Str(), "n09.lua:10: z"; got != want {
+		t.Errorf("raise-site copy = %q, want %q (ldo.c:104-107 duplicate)", got, want)
+	}
+	// CloseThread's top-1 read finds the decorated object (n09 d-close:
+	// (false, "n09-close-status.lua:10: z")).
+	st2, cerr := co.CloseThread(caller)
+	if st2 == StatusOK {
+		t.Fatal("CloseThread status = OK, want the carried error status")
+	}
+	closeErr, ok := asLuaError(cerr)
+	if !ok {
+		t.Fatalf("CloseThread err = %v (%T), want a Lua error value", cerr, cerr)
+	}
+	if got, want := closeErr.Value.Str(), "n09.lua:10: z"; got != want {
+		t.Errorf("close error = %q, want %q (n09 d-close)", got, want)
+	}
+}

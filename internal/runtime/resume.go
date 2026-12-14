@@ -244,6 +244,25 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 			// after the branch): nres = top - (ci->func+1).
 			errcode := errcodeOf(err)
 			L.status = errcode // ldo.c:884 — "mark thread as 'dead'"
+			// The official raise-site copy invariant (ldo.c:104-107):
+			// seterrorobj's default arm copies top-1 with setobjs2s (copies
+			// without moving), so a dead thread keeps the error object BOTH
+			// at oldtop-1 (the raise site's copy) and at oldtop. The library
+			// error xmove (lcorolib.c:50) removes only the TOP copy — leaving
+			// top-1 = the object for luaE_resetthread's top-1 read
+			// (lstate.c:342-343). Probe n09 pins the consequence:
+			// coroutine.close after a LIBRARY resume error returns the
+			// DECORATED object ("chunk:line: msg"), while COR-005's p4b
+			// (direct Resume, no xmove) never exercised the gap. golua54's
+			// protection boundaries restore the stack under the *Error
+			// channel (ADR-0008), discarding the raise-site push — so the
+			// invariant is re-established explicitly before the top copy is
+			// placed. (COR-006 registered the duplicate as "read by no live
+			// path"; n09 corrects that registration — the close pass reads
+			// it.)
+			if L.top >= 1 {
+				L.Set(L.top-1, luaErr.Value)
+			}
 			if serr := L.seterrorobj(luaErr); serr != nil {
 				// Structural edge (registered): Push failed only on
 				// budget exhaustion, and growStack then moved the
@@ -325,10 +344,13 @@ func errcodeOf(err error) ThreadStatus {
 // instead of copying top-1; the observable end state is identical (the
 // object at oldtop, top = oldtop+1, nresults the same formula). The
 // official also leaves the raise site's copy at oldtop-1 (setobjs2s
-// copies, it does not move) — a duplicate inside a dead thread's stack
-// that no live path reads (auxstatus is dead; a re-resume takes the
-// status branch; the library's error xmove reads only the top value,
-// lcorolib.c:50). Registered.
+// copies, it does not move) — and a LIVE path reads it: the dead marking
+// re-establishes that duplicate before this call (see resume.go's
+// invariant note), so the library error xmove (lcorolib.c:50 — the top
+// copy only) leaves top-1 = the object for luaE_resetthread's top-1 read
+// (lstate.c:342-343; probe n09: close after a library resume error
+// returns the decorated object). COR-006 originally registered the
+// duplicate as unread; n09 corrected that registration.
 func (L *State) seterrorobj(luaErr *Error) error {
 	return L.Push(luaErr.Value)
 }
