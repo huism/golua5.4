@@ -220,14 +220,20 @@ func TestVMFinishOpPcBounds(t *testing.T) {
 	}
 }
 
-func TestVMYieldInMetamethodBoundary(t *testing.T) {
-	// The metamethod yield shape (probe y03: a yield inside __index):
-	// resume#1 suspends correctly — the yield travels the TM call chain
-	// (callTMres -> runtime.Call, VM-007) like any other native. But the
-	// interrupted instruction is a GET-family one, and luaV_finishOp's GET
-	// arms (finishget/finishset completion, lvm.c:834-857) are COR-003:
-	// resume#2 must report the loud boundary (CLAUDE.md §6), never guess a
-	// completion.
+func TestVMYieldInMetamethodResume(t *testing.T) {
+	// The metamethod yield shape with a NATIVE __index (probe y03's GET
+	// family, lvm.c:833-840): resume#1 suspends inside the metamethod — the
+	// yield travels the TM call chain (callTMres -> runtime.Call, VM-007)
+	// like any other native. resume#2 then COMPLETES the interrupted GET:
+	// the worker's poscall delivers the resume arguments as the metamethod
+	// call's results (a native is not re-invoked — its frame is popped with
+	// the arguments moved onto the result site, Nresults=1 from callTMres's
+	// L.Call(funcIdx, 1)), and luaV_finishOp's GET-family arm moves that
+	// result into base+A(inst). This is the COR-003 completion that replaced
+	// the Phase-4 loud ErrUnimplemented boundary. (The Lua-function __index
+	// shape — where the metamethod frame RESUMES and computes its own result
+	// — is pinned by finishop_test.go's TestVMFinishOpGetFieldYield, probe
+	// t09.)
 	env := resumeEnv(t)
 	mt := table.New()
 	idx := runtime.WrapFunction(&runtime.Function{
@@ -248,18 +254,15 @@ func TestVMYieldInMetamethodBoundary(t *testing.T) {
 	if st != runtime.StatusYield || n != 0 {
 		t.Fatalf("resume#1 = (%d, %d), want (StatusYield, 0)", st, n)
 	}
-	// resume#2: poscall pops the TM native frame, then unroll reaches the
-	// body frame whose interrupted instruction is the GET — COR-003 arm.
-	st2, n2, err := co.Resume(nil, 0)
-	if st2 != runtime.StatusErrRun || n2 != 0 {
-		t.Fatalf("resume#2 = (%d, %d), want (StatusErrRun, 0)", st2, n2)
+	// resume#2: poscall pops the native __index frame, delivering "RET" as
+	// its result; unroll reaches the body frame whose interrupted instruction
+	// is the GET — finishOp's GET-family arm moves "RET" into v.
+	st2, n2 := resumeWith(t, co, value.Str("RET"))
+	if st2 != runtime.StatusOK || n2 != 1 {
+		t.Fatalf("resume#2 = (%d, %d), want (StatusOK, 1)", st2, n2)
 	}
-	var unimpl *runtime.ErrUnimplemented
-	if err == nil || !errors.As(err, &unimpl) {
-		t.Fatalf("resume#2 err = %v (%T), want *runtime.ErrUnimplemented", err, err)
-	}
-	if want := "luaV_finishOp arm for interrupted instruction (COR-003: metamethod/GET/CONCAT/CLOSE/RETURN/TAILCALL forms)"; unimpl.What != want {
-		t.Errorf("What = %q, want %q", unimpl.What, want)
+	if got := co.Get(co.Top() - 1); got.Str() != "RET" {
+		t.Errorf("result = %v, want RET (the resume argument became the __index result)", got)
 	}
 }
 

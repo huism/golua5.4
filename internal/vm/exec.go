@@ -323,7 +323,10 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 	if i.K() != 0 {
 		// k=1: open upvalues and to-be-closed variables may exist at the
 		// return point (VM-008, official lvm.c:1724-1744 verbatim):
-		//   ci->u2.nres = n      yield accounting — Phase 6, not replicated;
+		//   ci->u2.nres = n      yield accounting (lvm.c:1731) — the RETURN
+		//                        finishOp arm (lvm.c:873-879) restores
+		//                        top = ra+nres when a yield inside the __close
+		//                        chain is resumed (probe t08);
 		//   top lift             raise top to ci->top so the __close call
 		//                        area (CLOSEKTOP placement: at L->top) pushes
 		//                        above the frame;
@@ -335,6 +338,7 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 		//                        failing __close unwinds Execute to the
 		//                        protection boundary, which owns the retry
 		//                        (luaD_closeprotected, ldo.c:954-972).
+		x.ci.Nres = n // ci->u2.nres = n (lvm.c:1731)
 		if x.L.Top() < x.ci.Top {
 			if err := x.L.SetTopUnfilled(x.ci.Top); err != nil {
 				return err

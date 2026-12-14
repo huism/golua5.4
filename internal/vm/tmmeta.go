@@ -68,14 +68,12 @@ func (x *execCtx) savestate() error {
 //	func = L->top (EXTRA_STACK assumed)           L.Push x3 (bound-checked
 //	                                             growth absorbs the margin —
 //	                                             state.go ExtraStack doc)
-//	luaD_call(func, 1) / callnoyield (isLuacode) L.Call(funcIdx, 1) — the
-//	                                             isLuacode branch picks the
-//	                                             no-yield call info (ldo.c:
-//	                                             672-679): Phase 6 (coroutine
-//	                                             yield inside a metamethod);
-//	                                             Phase 5 has no coroutines,
-//	                                             so every TM call is the
-//	                                             luaD_call form
+//	luaD_call(func, 1) / callnoyield (isLuacode) isLuacode branch (ltm.c:
+//	                                             110-115): L.Call (yieldable)
+//	                                             when the caller frame is Lua,
+//	                                             L.CallNoYield when C — a
+//	                                             metamethod may yield across a
+//	                                             coroutine resume (COR-003)
 //	res = restorestack(...); setobjs2s(res,      result sits at funcIdx after
 //	  --L->top.p)                                 poscall (moveresults wanted=1,
 //	                                             ldo.c:466-471); top ends at
@@ -100,7 +98,17 @@ func (x *execCtx) callTMres(tm, p1, p2 value.Value, res int) error {
 	if err := x.L.Push(p2); err != nil { // 2nd argument
 		return err
 	}
-	if err := x.L.Call(funcIdx, 1); err != nil { // luaD_call(func, 1)
+	// ltm.c:110-115: isLuacode(L->ci) ? luaD_call : luaD_callnoyield. The
+	// pushes above do not change the frame, so L.Ci() is still the caller's
+	// frame here. In the VM context that frame is always Lua, so the
+	// yieldable arm (L.Call) is the live one; the C-context arm is faithful
+	// for a future C caller (isLuacode = !(CIST_C|CIST_HOOKED), lstate.h:244;
+	// golua54 has no hooks, so IsLua == isLuacode).
+	if x.L.Ci().IsLua() {
+		if err := x.L.Call(funcIdx, 1); err != nil { // luaD_call(func, 1)
+			return err
+		}
+	} else if err := x.L.CallNoYield(funcIdx, 1); err != nil { // luaD_callnoyield
 		return err
 	}
 	// After the call the single result sits at funcIdx and top = funcIdx+1;
@@ -132,7 +140,12 @@ func (x *execCtx) callTM(tm, p1, p2, p3 value.Value) error {
 	if err := x.L.Push(p3); err != nil { // 3rd argument
 		return err
 	}
-	return x.L.Call(funcIdx, 0) // luaD_call(func, 0)
+	// isLuacode branch (ltm.c:110-115), as in callTMres: the yieldable call
+	// when the caller frame is Lua, the no-yield call when C.
+	if x.L.Ci().IsLua() {
+		return x.L.Call(funcIdx, 0) // luaD_call(func, 0)
+	}
+	return x.L.CallNoYield(funcIdx, 0) // luaD_callnoyield(func, 0)
 }
 
 // findBinTM is callbinTM (ltm.c:137-145): try the first operand's
@@ -206,8 +219,9 @@ func (x *execCtx) tryConcatTM(p1, p2 value.Value, res int) error {
 // probe-verified (p08: onlylt <= other with a truthy __lt(other, onlylt)
 // returns FALSE); or ordererror. The official sites wrap the whole thing in
 // Protect (lvm.c:1104/1117) — savestate runs here. The CIST_LEQ mark
-// (lvm.c:212-213, yield continuation for a coroutine suspended inside the
-// fallback comparison) is Phase 6 — Phase 5 has no yields inside a TM.
+// (ltm.c:210-213) brackets the fallback comparison so a yield suspended
+// inside it is negated correctly on resume (COR-003; luaV_finishOp's
+// comparison arm, lvm.c:845-848).
 //
 // There is NO function check on the found metamethod: ANY non-nil value goes
 // through callTMres, and a non-function one dead-ends in runtime.Precall's
@@ -230,10 +244,18 @@ func (x *execCtx) callOrderTM(p1, p2 value.Value, event int) (bool, error) {
 	if event == tmLe {
 		if tm, found := x.findBinTM(p2, p1, tmLt); found {
 			// 'p1 <= p2' is the negation of 'p2 < p1' (ltm.c:211).
+			// ltm.c:210-213: mark CIST_LEQ so luaV_finishOp's comparison arm
+			// negates a yield-resumed result inside the fallback comparison
+			// (lvm.c:845-848). Cleared on success (ltm.c:212); on a yield or
+			// error the mark stays on the frame (ltm.c:216: "error will remove
+			// this ci; no need to clear mark") — resume#2's finishOp comparison
+			// arm clears it.
+			x.L.Ci().Status |= runtime.CistLeq
 			resIdx := x.L.Top()
 			if err := x.callTMres(tm, p2, p1, resIdx); err != nil {
 				return false, err
 			}
+			x.L.Ci().Status &^= runtime.CistLeq
 			return x.L.Get(resIdx).IsFalse(), nil // '!(b < a)'
 		}
 	}

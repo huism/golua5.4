@@ -8,7 +8,7 @@ package runtime
 type CallInfo struct {
 	Func     int    // stack index of the function value (official ci->func)
 	Top      int    // frame top: usable stack limit for this frame (official ci->top)
-	Prev     int    // chain index of the caller frame (-1 for the base sentinel)
+	Prev     int    // chain index of the caller frame; the base sentinel (frame 0) is the walk terminus (findpcall stops AT it, never reads its Prev)
 	Nresults int    // expected number of results (official ci->nresults)
 	Status   uint16 // callstatus bits below (official ci->callstatus)
 
@@ -26,11 +26,46 @@ type CallInfo struct {
 	// (ldo.c:916), read back by lua_resume's *nresults assignment for a
 	// yielded thread (ldo.c:889-890). The official u2 is a UNION — nres
 	// (CIST_CLSRET, finishCcall) and funcidx (CIST_YPCALL, finishpcallk)
-	// overlay the same field; those siblings arrive with COR-003. Zero
-	// except on a frame that yielded.
+	// overlay the same field. golua54 keeps them as separate fields: the
+	// overlay is a C union artifact, and distinct fields are observationally
+	// equivalent here (a frame is never both yielded and CLSRET/YPCALL at
+	// once) while being safer against aliasing bugs.
 	Nyield int
-	// C-continuation state (Phase 6, official ci->u.c):
-	// K/ctx/oldErrfunc for yieldable protected calls (COR-003).
+	// FuncIdx is the official ci->u2.funcidx (lstate.h:196): the stack index
+	// of a yieldable protected call's function slot (CIST_YPCALL, saved by
+	// lua_pcallk path 2, lapi.c:1072), read back by finishpcallk to close the
+	// region and place the error object (ldo.c:706-709). Zero except on a
+	// YPCALL frame.
+	FuncIdx int
+	// Nres is the official ci->u2.nres (lstate.h:198): the result count a
+	// CIST_CLSRET frame saved for the finishCcall poscall redo (ldo.c:737),
+	// and the count OP_RETURN k=1 saves for the RETURN finishOp arm's top
+	// reposition (lvm.c:1731/877). Zero except on a CLSRET frame or a
+	// yield-interrupted RETURN.
+	Nres int
+	// RecvErr is the official CIST_RECST storage (lstate.h:200-201,
+	// getcistrecst/setcistrecst — a 3-bit error status overlaid in
+	// callstatus): the protected error a yieldable call caught, stored by
+	// precover (setcistrecst, ldo.c:854) and read by finishpcallk
+	// (getcistrecst, ldo.c:702). nil is equivalent to the official recst
+	// LUA_OK ("no error in flight"); the errcode classification (which of
+	// LUA_ERRRUN/ERRMEM/ERRERR) is COR-004 — golua54 carries the *Error
+	// value itself, which subsumes the status byte for every consumer here.
+	RecvErr *Error
+
+	// C-continuation state (Phase 6, official ci->u.c, lstate.h:185-203):
+	//
+	// K/Ctx are ci->u.c.k / ci->u.c.ctx (lstate.h:190-191): the continuation
+	// and its context, saved by lua_pcallk path 2 (lapi.c:1069-1070),
+	// lua_callk (lapi.c:1015-1016) and lua_yieldk (ldo.c:923-925); run by
+	// finishCcall (ldo.c:749) and the resume worker's common shape
+	// (ldo.c:829-833). nil = no continuation.
+	K   KFunction
+	Ctx KContext
+	// OldErrfunc is ci->u.c.old_errfunc (lstate.h:192): the errfunc saved by
+	// lua_pcallk path 2 (lapi.c:1073) and restored by finishpcallk
+	// (ldo.c:715) / the path-2 normal completion (lapi.c:1079).
+	OldErrfunc int
 }
 
 // Callstatus bits (official lstate.h:205-217). Only the bits in use are
@@ -50,6 +85,28 @@ const (
 	// reads it is mirrored by the Go call stack — every Execute returns at
 	// its own frame boundary and the caller resumes.
 	CistTail uint16 = 1 << 5
+	// CistYpcall marks a frame running a yieldable protected call (COR-003):
+	// set by lua_pcallk path 2 (lapi.c:1076), the recovery point findpcall
+	// walks to (ldo.c:780-787) and precover recovers at (ldo.c:850-858), and
+	// the trigger finishCcall uses to run finishpcallk (ldo.c:743-746). The
+	// official also reads it in luaD_poscall's assert (ldo.c:517-519: a
+	// returning frame must not be YPCALL) — path 2 clears the bit before
+	// normal completion (lapi.c:1078), so the assert holds.
+	CistYpcall uint16 = 1 << 4
+	// CistClsret marks a frame whose results carry the lua_toclose "to-be-
+	// closed C-function" encoding (COR-003/Phase 10): set by moveresults
+	// (ldo.c:478) and read by finishCcall's poscall redo (ldo.c:736-738).
+	// The producer (lua_toclose's nresults encoding, lapi.h:30-38) is the
+	// Phase 10 C API; the bit and the finishCcall arm exist now, the marking
+	// branch is registered unreachable until then.
+	CistClsret uint16 = 1 << 9
+	// CistLeq marks a frame executing a '<=' through the '<' metamethod
+	// fallback (LUA_COMPAT_LT_LE, luaconf.h:371 — defined in the reference
+	// build): set by luaT_callorderTM before the fallback call (ltm.c:210),
+	// cleared on success (ltm.c:212), and read by luaV_finishOp's comparison
+	// arm to negate a yield-resumed result (lvm.c:845-848). On error the mark
+	// stays — "error will remove this ci; no need to clear mark" (ltm.c:216).
+	CistLeq uint16 = 1 << 13
 )
 
 // IsLua reports whether the frame runs a Lua function (official isLua,

@@ -145,6 +145,56 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	return env, nil
 }
 
+// YieldNative is the luaB_yield mirror (lcorolib.c:110-112): nresults is the
+// native's argument count (the relative lua_gettop), k = NULL. A TEST FIXTURE
+// standing in for the coroutine library's yield (the library mirror is COR-006);
+// it suspends the running coroutine through runtime.Yield.
+func YieldNative(L *runtime.State) (int, error) {
+	return 0, L.Yield(L.GetTop())
+}
+
+// NewCoroutine compiles src as a coroutine body named chunkName over a fresh
+// harness env extended with yield, pushes the closure onto a new coroutine
+// (the resume geometry: the body function is the single pushed value), and
+// returns the coroutine ready for Resume. The caller drives Resume directly to
+// exercise a yield crossing a protected call (COR-003) — the create+resume
+// shape of the official probes, which is what carries the suspension status
+// (coroutine.wrap drops it; see auxwrap).
+//
+// This mirrors Run's compile step (the same main-chunk over-_ENV contract) but
+// targets a coroutine instead of the main thread, so the body's pcall/xpcall
+// take lua_pcallk path 2 (yieldable) and a yield inside them travels the
+// continuation machinery.
+func NewCoroutine(chunkName, src string, out *bytes.Buffer) (*runtime.State, error) {
+	block, err := parser.Parse(lexer.NewString(src))
+	if err != nil {
+		return nil, fmt.Errorf("harness: parse %s: %w", chunkName, err)
+	}
+	main, err := compiler.New("@" + chunkName).CompileMain(block)
+	if err != nil {
+		return nil, fmt.Errorf("harness: compile %s: %w", chunkName, err)
+	}
+	if len(main.Upvalues) != 1 || !main.Upvalues[0].InStack || main.Upvalues[0].Idx != 0 {
+		return nil, fmt.Errorf("harness: main chunk upvalue set = %v, want the single _ENV (instack, idx 0)", main.Upvalues)
+	}
+	env, err := NewEnv(out)
+	if err != nil {
+		return nil, err
+	}
+	if err := env.Set(value.Str("yield"), runtime.WrapFunction(&runtime.Function{Native: YieldNative})); err != nil {
+		return nil, fmt.Errorf("harness: set yield: %w", err)
+	}
+	envUp := runtime.NewClosedUpvalue(env.Wrap())
+	fn := runtime.WrapFunction(&runtime.Function{
+		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
+	})
+	co := runtime.NewThread(runtime.NewState())
+	if err := co.Push(fn); err != nil {
+		return nil, fmt.Errorf("harness: push body: %w", err)
+	}
+	return co, nil
+}
+
 // SetmetatableNative mirrors luaB_setmetatable (lbaselib.c:137-146): a TEST
 // FIXTURE (see the package doc — the real base library is Phase 8). Valid
 // path: arg 1 must be a table, arg 2 a table (install) or nil (remove,
@@ -351,84 +401,100 @@ func floatToInt(f float64) (int64, bool) {
 	return 0, false
 }
 
-// PcallNative mirrors luaB_pcall/finishpcall (lbaselib.c:462-483): the
-// protected call runs through L.Call (nCcalls accounting per official
-// ccall); a Lua error becomes false + error object; Go-level errors
-// (never Lua values — pcall.go taxonomy) propagate.
-func PcallNative(L *runtime.State) (int, error) {
-	base := L.Ci().Func + 1 // f
-	err := L.Pcall(func() error { return L.Call(base, runtime.MultRet) })
-	if err != nil {
-		return finishProtectedError(L, err)
+// finishPcall is the official finishpcall continuation (lbaselib.c:462-470),
+// registered as the PcallK continuation of both protected calls. Both push
+// 'true' before the call, so on a completed call it returns everything on the
+// stack minus 'extra' values below the results; on an error status it returns
+// false + the error object (pushvalue(-2) — the object PcallK's seterrorobj
+// equivalent placed at funcIdx, now two slots below top after pushing false).
+// On LUA_YIELD (a yield crossing the boundary) it returns the yielded values
+// — finishCcall's k-branch invokes it exactly then (ldo.c:744).
+func finishPcall(L *runtime.State, status runtime.ThreadStatus, ctx runtime.KContext) (int, error) {
+	if status != runtime.StatusOK && status != runtime.StatusYield {
+		if err := L.Push(value.Bool(false)); err != nil {
+			return 0, err
+		}
+		if err := L.Push(L.Get(L.Top() - 2)); err != nil {
+			return 0, err
+		}
+		return 2, nil
 	}
-	return finishProtected(L, base)
+	return L.GetTop() - int(ctx), nil
 }
 
-// XcallNative mirrors luaB_xpcall (lbaselib.c:487-501): the stack is
-// rearranged to <f, err, true, f-copy> and the protected call runs on the
-// COPY at the top — the handler stays below the call region, so the
-// callee's frame registers can never overwrite it. (Calling f in place was
-// diagnosed live as a runaway: f's R[0] clobbered the handler slot, the
-// errfunc channel re-entered error(), and the nCcalls window forced
-// "error in error handling".) The handler is installed as the errfunc for
-// the duration of the protected call (the official luaD_pcall ef parameter,
-// ldo.c:976-995); errors pass through it at their raise site
-// (applyErrfunc <- luaG_errormsg) and its single result replaces the
-// object. The official luaL_checktype on the handler is Phase 8 stdlib
-// territory; the corpus always passes a function (documented simplification).
+// PcallNative mirrors luaB_pcall (lbaselib.c:472-483): checkany(1); push true;
+// lua_insert(L, 1) -> <true, f, args...>; lua_pcallk(func, MULTRET, 0, 0,
+// finishpcall); return finishpcall(L, status, 0). lua_insert(L, 1) is
+// frame-relative — index 1 = ci->func+1 (index2stack, lapi.c:95-108) — so
+// 'true' lands directly below f. The yield-crossing protection runs through
+// L.PcallK (lapi.c:1043-1082): path 1 (main thread, non-yieldable) protects
+// with no continuation; path 2 (coroutine) registers finishPcall as the C
+// continuation so a yield crossing pcall unwinds via unroll + precover and
+// re-enters finishPcall on resume (COR-003). Go-level errors (never Lua
+// values — pcall.go taxonomy) propagate.
+func PcallNative(L *runtime.State) (int, error) {
+	base0 := L.Ci().Func + 1 // f slot
+	if err := L.Push(value.Bool(true)); err != nil {
+		return 0, err
+	}
+	// lua_insert(L, 1): move f (and everything above it) up one slot, 'true'
+	// into index 1 (frame-relative). Descending copy avoids clobbering.
+	for i := L.Top() - 1; i >= base0; i-- {
+		L.Set(i+1, L.Get(i))
+	}
+	L.Set(base0, value.Bool(true))
+	funcIdx := base0 + 1 // f's new position
+	st, err := L.PcallK(funcIdx, runtime.MultRet, runtime.SlotNone, 0, finishPcall)
+	if err != nil {
+		return 0, err // Go failure or path-2 Lua error: propagate (precover above)
+	}
+	return finishPcall(L, st, 0)
+}
+
+// XcallNative mirrors luaB_xpcall (lbaselib.c:487-501): n=gettop;
+// checktype(2,FUNCTION); push true; pushvalue(1) (f-copy); lua_rotate(L, 3, 2)
+// -> <f, err, true, f-copy, args...>; lua_pcallk(f-copy, MULTRET, 2, 2,
+// finishpcall); return finishpcall(L, status, 2). The protected call runs on
+// the COPY — the handler stays below the call region, so the callee's frame
+// registers can never overwrite it (calling f in place was diagnosed live as
+// a runaway: f's R[0] clobbered the handler slot). The official lua_rotate
+// moves true/f-copy BELOW the function's arguments so f receives them as
+// arguments; the previous layout (<f, err, args, true, f-copy>) gave nargs=0
+// and dropped xpcall's arguments (discovered in COR-003). golua54 has no
+// Rotate primitive, so the left-rotation by 2 is done manually. The handler
+// is installed as the errfunc for the duration of the protected call (the
+// official lua_pcallk ef parameter, lapi.c:1055-1073); errors pass through it
+// at their raise site (applyErrfunc <- luaG_errormsg) and its single result
+// replaces the object. The official luaL_checktype on the handler is Phase 8
+// stdlib territory; the corpus always passes a function (documented
+// simplification).
 func XcallNative(L *runtime.State) (int, error) {
 	fIdx := L.Ci().Func + 1 // f
 	hIdx := fIdx + 1        // handler (errfunc)
-	// lua_pushboolean(1) + lua_pushvalue(1) + lua_rotate: the protected
-	// call runs on the copy, leaving <f, handler, true, f-copy> laid out
-	// so finishpcall can return [true, results...] by skipping 2.
 	if err := L.Push(value.Bool(true)); err != nil {
 		return 0, err
 	}
 	if err := L.Push(L.Get(fIdx)); err != nil {
 		return 0, err
 	}
-	copyIdx := L.Top() - 1
-	saved := L.ErrfuncSlot()
-	L.SetErrfunc(hIdx)
-	err := L.Pcall(func() error { return L.Call(copyIdx, runtime.MultRet) })
-	L.SetErrfunc(saved)
+	// lua_rotate(L, 3, 2) (lapi.c): index 3 = ci->func+3 = the first argument
+	// (index2stack, lapi.c:95-108); rotate the segment [args..., true, f-copy]
+	// left by 2 -> [true, f-copy, args...]. Manual left-rotation: save the two
+	// moved values, shift the args down by 2 (descending so no slot is read
+	// after being overwritten), place true/f-copy at the segment head.
+	segStart := L.Ci().Func + 3
+	k := L.Top() - segStart - 2 // argument count (between segStart and 'true')
+	eTrue := L.Get(segStart + k)
+	eFcopy := L.Get(segStart + k + 1)
+	for i := k - 1; i >= 0; i-- {
+		L.Set(segStart+2+i, L.Get(segStart+i))
+	}
+	L.Set(segStart, eTrue)
+	L.Set(segStart+1, eFcopy)
+	copyIdx := segStart + 1 // f-copy: the call runs on it
+	st, err := L.PcallK(copyIdx, runtime.MultRet, hIdx, 2, finishPcall)
 	if err != nil {
-		return finishProtectedError(L, err)
+		return 0, err // Go failure or path-2 Lua error: propagate (precover above)
 	}
-	// finishpcall success path (lbaselib.c:462-476): return everything
-	// above <f, handler> — [true, results...]; the 'true' already sits in
-	// place at fIdx+2.
-	return L.Top() - (fIdx + 2), nil
-}
-
-// finishProtectedError turns a boundary error into the false + object
-// result pair (Lua error values only; Go-level errors propagate).
-func finishProtectedError(L *runtime.State, err error) (int, error) {
-	var e *runtime.Error
-	if !errors.As(err, &e) {
-		return 0, err // Go-level failure: propagate
-	}
-	if perr := L.Push(value.Bool(false)); perr != nil {
-		return 0, perr
-	}
-	if perr := L.Push(e.Value); perr != nil {
-		return 0, perr
-	}
-	return 2, nil
-}
-
-// finishProtected lays out the success results as [true, results...]
-// (official luaB_pcall pushed 'true' before the call; finishpcall —
-// lbaselib.c:462-483 — returns everything from the saved top onward).
-func finishProtected(L *runtime.State, base int) (int, error) {
-	nres := L.Top() - base // results sit at [base, Top)
-	if err := L.Push(value.Bool(true)); err != nil {
-		return 0, err
-	}
-	for i := L.Top() - 2; i >= base; i-- {
-		L.Set(i+1, L.Get(i))
-	}
-	L.Set(base, value.Bool(true))
-	return nres + 1, nil
+	return finishPcall(L, st, 2)
 }

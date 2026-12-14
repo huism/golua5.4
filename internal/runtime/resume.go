@@ -12,15 +12,18 @@ import (
 // This file ports the official suspend/resume machinery:
 //
 //	official                                  golua54            notes
-//	lua_yieldk (ldo.c:901-929)                Yield              suspension
+//	lua_yieldk (ldo.c:901-929)                YieldK/Yield       suspension
 //	luaD_throw(L, LUA_YIELD) (ldo.c:926)      *YieldError        explicit sentinel
 //	lua_resume (ldo.c:861-893)                Resume             resume entry
 //	resume worker (ldo.c:811-839)             resumeWorker       body call / re-entry
 //	unroll (ldo.c:762-773)                    unroll             chain continuation
-//	precover (ldo.c:850-858)                  — (COR-003/004)    recovery walk
+//	precover (ldo.c:850-858)                  cont.go precover   recovery walk
 //	resume_error (ldo.c:795-801)              resumeError        pre-check failure
 //	luaD_rawrunprotected (ldo.c:135-147)      rawRunProtected    net + count restore
 //	ci->u2.nyield (lstate.h:197-199)          CallInfo.Nyield    suspension result count
+//
+// The C-continuation machinery the worker/unroll/precover lean on (lua_pcallk,
+// finishpcallk, finishCcall, findpcall, adjustresults) lives in cont.go.
 //
 // Ground truth (verified 2026-12-14 against the official 5.4.9 source,
 // verbatim citations inline): the worker's k==NULL poscall delivers the
@@ -57,10 +60,16 @@ func (e *YieldError) Error() string {
 	return fmt.Sprintf("coroutine yield (%d results)", e.Nresults)
 }
 
-// Yield suspends the running coroutine — the official lua_yieldk
-// (ldo.c:901-929) in its COR-002 shape (k = NULL: the sole producer today
-// is luaB_yield, lcorolib.c:110-112; the continuation save at ldo.c:923-925
-// arrives with COR-003's yieldable protected calls).
+// Yield suspends the running coroutine with no continuation — the official
+// lua_yield macro (ldo.c:928 / lapi.h: lua_yield(L,n) == lua_yieldk(L,n,0,NULL)):
+// the sole Lua-reachable producer today is luaB_yield (lcorolib.c:110-112,
+// which passes no continuation). See YieldK for the full mechanism.
+func (L *State) Yield(nresults int) error {
+	return L.YieldK(nresults, 0, nil)
+}
+
+// YieldK is the official lua_yieldk (ldo.c:901-929) in full: the suspension
+// entry point, optionally saving a continuation k to resume into.
 //
 // The official order is kept exactly:
 //
@@ -75,18 +84,25 @@ func (e *YieldError) Error() string {
 //     returns to luaD_hook without throwing; hooks are Phase 7/8, so a
 //     Lua-frame yield today is a loud boundary (CLAUDE.md §6), reported
 //     AFTER the status writes (the official order);
-//  5. otherwise the throw: luaD_throw(L, LUA_YIELD) (ldo.c:926) — here the
-//     explicit *YieldError. The official k/ctx continuation save
-//     (ci->u.c.k/ctx, ldo.c:923-925) has no COR-002 consumer: every yield
-//     comes from a native with k = NULL.
+//  5. otherwise the continuation save + the throw: ci->u.c.k = k, and ci->u.c.ctx
+//     = ctx only when k != NULL (ldo.c:923-925 — the official writes
+//     `if ((ci->u.c.k = k) != NULL) ci->u.c.ctx = ctx;`, k assigned
+//     unconditionally, ctx conditionally), then luaD_throw(L, LUA_YIELD)
+//     (ldo.c:926) — here the explicit *YieldError.
 //
 // The official lua_yieldk returns 0 to its C caller after the throw is
 // impossible (longjmp leaves the frame); golua54 returns the sentinel up
 // the Go chain instead — the native function returns it as its error, the
 // precallC frame leaks exactly like the official longjmp skips its pop, and
 // the protection boundaries between here and lua_resume see a value they
-// must pass through (Pcall does; COR-003's path-2 pcall will as well).
-func (L *State) Yield(nresults int) error {
+// must pass through (Pcall, PcallK path 2 and precover all do).
+//
+// The k producer: no Lua-reachable code passes a continuation today (luaB_yield
+// passes k = NULL). The consumers are wired — finishCcall (ldo.c:749) and the
+// resume worker's common shape (ldo.c:829-833) run a saved k — and the
+// lua_yieldk-with-k / lua_callk C API that produces one is Phase 10; the k
+// branches are pinned by hand-built-frame unit tests (runtime/cont_test.go).
+func (L *State) YieldK(nresults int, ctx KContext, k KFunction) error {
 	if !L.Yieldable() {
 		if !L.IsMain() {
 			return L.raiseRunError("attempt to yield across a C-call boundary")
@@ -103,9 +119,10 @@ func (L *State) Yield(nresults int) error {
 			What: "Lua-frame yield (hook suspension, Phase 7/8)",
 		}
 	}
-	// ldo.c:923-927: k == NULL today (luaB_yield, lcorolib.c:110-112) —
-	// the continuation save and the conditional throw simplification land
-	// with COR-003. The throw:
+	ci.K = k // (ci->u.c.k = k) (ldo.c:923)
+	if k != nil {
+		ci.Ctx = ctx // ci->u.c.ctx = ctx (ldo.c:924)
+	}
 	return &YieldError{Nresults: nresults}
 }
 
@@ -176,11 +193,16 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 	// the suspended geometry and COR-004's post-throw chain must survive
 	// (rawrunprotected restores only the count, ldo.c:135-147).
 	err := L.rawRunProtected(func() error { return L.resumeWorker(nargs) })
-	// precover (ldo.c:882, ldo.c:850-858) is omitted: it walks the chain to
-	// a yieldable pcall (CIST_YPCALL, findpcall ldo.c:780-787) and recovers
-	// there — machinery that does not exist until COR-003, and a no-op
-	// before it (findpcall never finds a recovery point). Errors therefore
-	// surface directly; the dead marking (ldo.c:883-888) is COR-004.
+	// precover (ldo.c:882 "continue running after recoverable errors", the
+	// loop at ldo.c:850-858): walk the chain to a yieldable protected call
+	// (CIST_YPCALL, findpcall ldo.c:780-787) and recover there. Before COR-003
+	// no frame carried YPCALL, so findpcall never found a recovery point and
+	// this was a no-op; now a protected error inside the coroutine is caught at
+	// its pcall/xpcall and the body runs on (probe p03). The dead marking for
+	// an UNRECOVERABLE error (ldo.c:883-888: status = errcode, seterrorobj,
+	// ci->top = top) is COR-004 — precover returns the error when findpcall
+	// finds nothing, and the classification below surfaces it.
+	err = L.precover(err)
 	var yieldErr *YieldError
 	switch {
 	case errors.As(err, &yieldErr):
@@ -261,11 +283,21 @@ func (L *State) resumeWorker(nargs int) error {
 			What: "hook-yield resume re-entry (CIST_HOOKYIELD, Phase 7/8)",
 		}
 	}
-	// The common yield (ldo.c:828-835): the continuation function k
-	// (ci->u.c.k) would run with LUA_YIELD and replace n — COR-003. With
-	// k == NULL (every yield today: luaB_yield passes no continuation,
-	// lcorolib.c:110-112), n stays nargs and poscall delivers the resume
-	// arguments as the yield's return values.
+	// The common yield (ldo.c:828-835): when the yielding frame saved a
+	// continuation k (ci->u.c.k — lua_yieldk from a C function, ldo.c:923, or
+	// lua_callk's save on the caller's frame, lapi.c:1015), it runs here with
+	// LUA_YIELD and replaces n with its result count (ldo.c:829-833). With
+	// k == NULL (every Lua-reachable yield today: luaB_yield passes no
+	// continuation, lcorolib.c:110-112), n stays nargs and poscall delivers
+	// the resume arguments as the yield's return values. The k producer is the
+	// Phase 10 C API; the branch is pinned by a hand-built-frame unit test.
+	if ci.K != nil {
+		kn, kerr := ci.K(L, StatusYield, ci.Ctx) // ldo.c:830-831
+		if kerr != nil {
+			return kerr
+		}
+		n = kn
+	}
 	L.Poscall(n) // luaD_poscall(L, ci, n) (ldo.c:834)
 	return L.unroll()
 }
@@ -277,19 +309,24 @@ func (L *State) resumeWorker(nargs int) error {
 // luaV_execute, ldo.c:768-770). The loop re-reads L.ci each iteration: a
 // frame that completes pops itself and the walk continues below it.
 //
-// COR-002 scope: the Lua-frame arm runs through the registered seams
-// (luaFinishOp + luaExecute). The C-frame arm is the finishCcall boundary —
-// the official reaches it only through yieldable C calls (lua_call is
-// callnoyield, lapi.c:1020 — TD-002), which COR-003 wires; golua54's
-// CallNoYield forbids the yield earlier, so the shape cannot arise yet.
-// The precover recovery loop around unroll (ldo.c:850-858) is COR-003/004.
+// The Lua-frame arm runs through the registered seams (luaFinishOp +
+// luaExecute); the C-frame arm through finishCcall (cont.go — the saved
+// continuation, or finishpcallk for a yieldable protected call). unroll is
+// called both by the resume worker (ldo.c:836) and by precover's recovery
+// retry (ldo.c:855).
 func (L *State) unroll() error {
 	for L.ci != 0 {
 		ci := L.Ci()
 		if ci.IsC() {
-			return &ErrUnimplemented{
-				What: "unroll C-frame continuation (finishCcall, COR-003)",
+			// ldo.c:766-767: finishCcall completes the frame; its Poscall pops
+			// it and the loop CONTINUES below (the official while re-reads
+			// L->ci). A finishCcall error (a failing __close during
+			// finishpcallk) leaves unroll here — the official longjmps past
+			// it to the rawrunprotected boundary, and precover retries.
+			if err := L.finishCcall(ci); err != nil {
+				return err
 			}
+			continue
 		}
 		if luaFinishOp == nil {
 			return &ErrUnimplemented{

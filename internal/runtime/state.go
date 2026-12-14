@@ -160,6 +160,13 @@ type State struct {
 // slotNone marks "no stack slot" for optional positions (official 0/NULL).
 const slotNone = -1
 
+// SlotNone is the exported "no stack slot" sentinel for callers outside the
+// runtime package — the errfunc argument of PcallK for a plain pcall (no error
+// handler, the official lua_pcallk's errfunc == 0, lapi.c:1055), mirroring
+// NewClosedUpvalue's role for the private upvalue sentinel. ErrfuncSlot
+// returns SlotNone when no handler is installed.
+const SlotNone = slotNone
+
 // incnnyInc is the official incnny (lstate.h:111): the addend that marks
 // a thread NON-yieldable — 1<<16 raises the HIGH half of nCCalls (the
 // noyield count) and leaves the low half (getCcalls, the C-call depth)

@@ -419,9 +419,14 @@ func (L *State) Poscall(nres int) {
 //
 // The generic loop copies forward (res+i <- firstresult+i), which is
 // overlap-safe because res >= firstresult — the official relies on the
-// same direction. The to-be-closed branch (hastocloseCfunc — the
-// lua_toclose/CIST_CLSRET C-API result protocol, ldo.c:477-491) belongs
-// to the Phase 10 C API; the return hook arrives with the hook phase.
+// same direction. The to-be-closed marking branch (hastocloseCfunc — the
+// lua_toclose/CIST_CLSRET C-API result protocol, ldo.c:477-491: set CIST_CLSRET,
+// save nres, luaF_close(yy=1), decode the count) has no golua54 producer yet —
+// the lua_toclose nresults encoding (lapi.h:30-38) is the Phase 10 C API, and
+// moveresults is void (no error channel for a failing __close, a Phase 10 design
+// point). Its consumer arm — finishCcall's CIST_CLSRET poscall redo (ldo.c:
+// 736-738) — is implemented (cont.go) and unit-tested through a hand-built
+// frame; the return hook arrives with the hook phase.
 func (L *State) moveResults(res, nres, wanted int) {
 	switch wanted {
 	case 0:

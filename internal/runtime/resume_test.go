@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"golua54/internal/value"
@@ -428,6 +429,233 @@ func TestResumeReentryPoscall(t *testing.T) {
 	}
 }
 
+func TestResumeReentryContinuationK(t *testing.T) {
+	// The worker's common-yield k branch (ldo.c:829-833): the yielding frame
+	// carries a saved continuation k — k runs with LUA_YIELD + ctx and its
+	// result count replaces n before the poscall (the resume arguments are
+	// consumed by k, not delivered as the yield's values). The producer of a
+	// k-bearing suspension is the lua_yieldk/lua_callk C API (Phase 10); the
+	// frame is hand-built — the branch contract is pinned here exactly as
+	// TestFinishCcallKArm pins finishCcall's k arm.
+	co := NewThread(NewState())
+	if err := co.Push(value.Int(42)); err != nil { // resume arg @1
+		t.Fatal(err)
+	}
+	var gotStatus ThreadStatus
+	var gotCtx KContext
+	co.PushFrame(&CallInfo{
+		Func: 1, Top: co.Top() + MinStack, Nresults: 1, Status: CistC,
+		K: func(L *State, status ThreadStatus, ctx KContext) (int, error) {
+			gotStatus, gotCtx = status, ctx
+			if err := L.Push(value.Int(77)); err != nil { // k's result @2
+				return 0, err
+			}
+			return 1, nil
+		},
+		Ctx: 9,
+	})
+	co.status = StatusYield
+
+	st, n, err := co.Resume(nil, 1)
+	if st != StatusOK || n != 1 || err != nil {
+		t.Fatalf("Resume = (%d, %d, %v), want (StatusOK, 1, nil)", st, n, err)
+	}
+	if gotStatus != StatusYield || gotCtx != 9 {
+		t.Errorf("k saw (status=%d, ctx=%d), want (StatusYield, 9)", gotStatus, gotCtx)
+	}
+	if got := co.Get(1); got.Int() != 77 {
+		t.Errorf("slot 1 = %v, want 77 (k's result delivered, replacing the resume arg)", got)
+	}
+	if got := co.FrameCount(); got != 1 {
+		t.Errorf("frame count = %d, want 1 (the yielding frame popped; nothing below)", got)
+	}
+	if co.status != StatusOK {
+		t.Errorf("status = %d, want StatusOK (worker marks running, ldo.c:820)", co.status)
+	}
+}
+
+func TestResumeReentryContinuationKError(t *testing.T) {
+	// k fails (a Go-level failure — the official continuation cannot fail
+	// except by longjmp): the worker returns the error (ldo.c:830-831 has no
+	// error channel — the documented divergence), precover passes it through
+	// (not a Lua error), and Resume surfaces it on the error channel.
+	co := NewThread(NewState())
+	if err := co.Push(value.Int(42)); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := errors.New("continuation failed")
+	co.PushFrame(&CallInfo{
+		Func: 1, Top: co.Top() + MinStack, Nresults: 1, Status: CistC,
+		K: func(L *State, status ThreadStatus, ctx KContext) (int, error) {
+			return 0, sentinel
+		},
+		Ctx: 9,
+	})
+	co.status = StatusYield
+	st, n, err := co.Resume(nil, 1)
+	if st != StatusErrRun || n != 0 || !errors.Is(err, sentinel) {
+		t.Fatalf("Resume = (%d, %d, %v), want (StatusErrRun, 0, %v)", st, n, err, sentinel)
+	}
+}
+
+func TestResumeUnrollContinuesBelowCFrame(t *testing.T) {
+	// The C-arm `continue` (resume.go unroll; ldo.c:762-773): the official
+	// while RE-READS L->ci each iteration — a C frame that finishCcall
+	// completes pops itself and the walk continues into the frame BELOW it.
+	// This is the p02/p03/p08 shape (a yield crossing a pcall frame) with
+	// hand-built frames: the early-`return` variant of this arm left the body
+	// frame unresumed (the COR-003 diagnosis — the p03 trace showed the body's
+	// print/"done" never running).
+	co := NewThread(NewState())
+	pushLuaClosure(co)                                            // body fn @1
+	pushNative(co, func(L *State) (int, error) { return 0, nil }) // pcall/yield fn @2
+	if err := co.Push(value.Int(99)); err != nil {                // resume arg @3
+		t.Fatal(err)
+	}
+	co.PushFrame(&CallInfo{Func: 1, Top: 1 + MinStack, Nresults: 1})                // body frame (Lua)
+	co.PushFrame(&CallInfo{Func: 2, Top: 2 + MinStack, Nresults: 1, Status: CistC}) // pcall frame
+	co.PushFrame(&CallInfo{Func: 2, Top: 3 + MinStack, Nresults: 1, Status: CistC}) // yield frame
+	co.status = StatusYield
+	var kStatus ThreadStatus
+	var kCtx KContext
+	pcall := co.frames[2] // the C frame between the yield frame and the body
+	pcall.K = func(L *State, status ThreadStatus, ctx KContext) (int, error) {
+		kStatus, kCtx = status, ctx
+		if err := L.Push(value.Int(77)); err != nil { // k's result
+			return 0, err
+		}
+		return 1, nil
+	}
+	pcall.Ctx = 3
+
+	var finishedPc, executedPc int
+	savedFinish := luaFinishOp
+	t.Cleanup(func() { luaFinishOp = savedFinish })
+	luaFinishOp = func(L *State, ci *CallInfo) error {
+		finishedPc = ci.SavedPc
+		ci.SavedPc++
+		return nil
+	}
+	stubHooks(t, func(L *State, ci *CallInfo) error {
+		executedPc = ci.SavedPc
+		L.PopFrameTo(ci.Prev) // the body returns: pop and the walk ends
+		return nil
+	})
+
+	st, n, err := co.Resume(nil, 1)
+	if st != StatusOK || n != 2 || err != nil {
+		t.Fatalf("Resume = (%d, %d, %v), want (StatusOK, 2, nil)", st, n, err)
+	}
+	if kStatus != StatusYield || kCtx != 3 {
+		t.Errorf("k saw (status=%d, ctx=%d), want (StatusYield, 3)", kStatus, kCtx)
+	}
+	if got := co.Get(2); got.Int() != 77 {
+		t.Errorf("slot 2 = %v, want 77 (k's result delivered by the pcall frame's poscall)", got)
+	}
+	if finishedPc != 0 || executedPc != 1 {
+		t.Errorf("finishOp/execute saw (pc=%d, pc=%d), want (0, 1) — the walk reached the body frame below", finishedPc, executedPc)
+	}
+	if got := co.FrameCount(); got != 1 {
+		t.Errorf("frame count = %d, want 1 (the whole chain completed)", got)
+	}
+}
+
+func TestResumeUnrollSeamErrors(t *testing.T) {
+	// unroll's seam error returns (ldo.c:768-770): a finishOp or execute
+	// failure leaves unroll at once — the official longjmps past unroll to
+	// the rawrunprotected boundary, and precover/Resume's classification own
+	// the error from there. A Go-level failure (no Lua error object) passes
+	// precover through untouched and surfaces on Resume's error channel (the
+	// documented divergence: the official has no Go errors).
+	newCo := func(t *testing.T) *State {
+		t.Helper()
+		co := NewThread(NewState())
+		pushLuaClosure(co)                                                              // body fn @1
+		pushNative(co, func(L *State) (int, error) { return 0, nil })                   // yield native @2
+		co.PushFrame(&CallInfo{Func: 1, Top: 1 + MinStack, Nresults: 1})                // body frame
+		co.PushFrame(&CallInfo{Func: 2, Top: 2 + MinStack, Nresults: 0, Status: CistC}) // yield frame
+		co.status = StatusYield
+		co.frames[1].SavedPc = 3 // the interrupted instruction index
+		return co
+	}
+	t.Run("finishop error", func(t *testing.T) {
+		co := newCo(t)
+		sentinel := errors.New("finishop failed")
+		savedFinish := luaFinishOp
+		t.Cleanup(func() { luaFinishOp = savedFinish })
+		luaFinishOp = func(L *State, ci *CallInfo) error { return sentinel }
+		stubHooks(t, func(L *State, ci *CallInfo) error {
+			t.Error("execute must not run when finishOp failed")
+			return nil
+		})
+		st, n, err := co.Resume(nil, 0)
+		if st != StatusErrRun || n != 0 || !errors.Is(err, sentinel) {
+			t.Fatalf("Resume = (%d, %d, %v), want (StatusErrRun, 0, %v)", st, n, err, sentinel)
+		}
+	})
+	t.Run("execute error", func(t *testing.T) {
+		co := newCo(t)
+		sentinel := errors.New("execute failed")
+		savedFinish := luaFinishOp
+		t.Cleanup(func() { luaFinishOp = savedFinish })
+		luaFinishOp = func(L *State, ci *CallInfo) error {
+			ci.SavedPc++ // mirror the vm arm: past the interrupted call
+			return nil
+		}
+		stubHooks(t, func(L *State, ci *CallInfo) error { return sentinel })
+		st, n, err := co.Resume(nil, 0)
+		if st != StatusErrRun || n != 0 || !errors.Is(err, sentinel) {
+			t.Fatalf("Resume = (%d, %d, %v), want (StatusErrRun, 0, %v)", st, n, err, sentinel)
+		}
+	})
+}
+
+func TestYieldKContinuationSave(t *testing.T) {
+	// YieldK's continuation save (ldo.c:923-925): k is stored unconditionally
+	// (ci->u.c.k = k) and ctx ONLY when k != NULL — the official's
+	// `if ((ci->u.c.k = k) != NULL) ci->u.c.ctx = ctx;` shape. The producer
+	// is the Phase 10 C API (lua_yieldk with a continuation); the save
+	// contract is pinned here — the resume worker's k branch consumes it
+	// (TestResumeReentryContinuationK).
+	co := NewThread(NewState())
+	co.PushFrame(&CallInfo{Func: 1, Top: co.Top() + MinStack, Nresults: 0, Status: CistC})
+	called := func(L *State, status ThreadStatus, ctx KContext) (int, error) { return 0, nil }
+	err := co.YieldK(2, 5, called)
+	var ye *YieldError
+	if err == nil || !errors.As(err, &ye) || ye.Nresults != 2 {
+		t.Fatalf("YieldK err = %v, want *YieldError{Nresults:2}", err)
+	}
+	ci := co.Ci()
+	// funcs are not comparable in Go (only to nil) — identity via the code
+	// pointer is the only faithful check.
+	if reflect.ValueOf(ci.K).Pointer() != reflect.ValueOf(called).Pointer() {
+		t.Error("ci.K not saved (ldo.c:923)")
+	}
+	if ci.Ctx != 5 {
+		t.Errorf("ci.Ctx = %d, want 5 (ldo.c:924)", ci.Ctx)
+	}
+	if ci.Nyield != 2 {
+		t.Errorf("Nyield = %d, want 2 (ldo.c:916)", ci.Nyield)
+	}
+	if co.status != StatusYield {
+		t.Errorf("status = %d, want StatusYield (ldo.c:915)", co.status)
+	}
+	// k == NULL: ctx is NOT written (the conditional half of ldo.c:924) — a
+	// pre-existing value survives.
+	co2 := NewThread(NewState())
+	co2.PushFrame(&CallInfo{Func: 1, Top: co2.Top() + MinStack, Nresults: 0, Status: CistC})
+	co2.Ci().Ctx = 77
+	if err := co2.YieldK(1, 5, nil); err == nil {
+		t.Fatal("YieldK(k=nil) err = nil, want *YieldError")
+	}
+	if co2.Ci().Ctx != 77 {
+		t.Errorf("ctx = %d, want 77 (k==NULL must not write ctx, ldo.c:924)", co2.Ci().Ctx)
+	}
+	if co2.Ci().K != nil {
+		t.Error("ci.K = non-nil, want nil (k==NULL, ldo.c:923)")
+	}
+}
+
 func TestResumeReentryHookYieldBoundary(t *testing.T) {
 	// The worker's isLua re-entry branch (ldo.c:821-827) is the hook-yield
 	// shape (CIST_HOOKYIELD) — Phase 7/8. Loud boundary (CLAUDE.md §6).
@@ -453,14 +681,16 @@ func TestResumeReentryHookYieldBoundary(t *testing.T) {
 }
 
 func TestResumeUnrollCFrameBoundary(t *testing.T) {
-	// A C frame below the yielding native frame: the official reaches
-	// finishCcall (ldo.c:734-754) only through yieldable C calls — which
-	// COR-003 wires (today lua_call is callnoyield, TD-002, and
-	// golua54's CallNoYield forbids the yield earlier). Loud boundary.
-	// The yielding frame is C (the yield comes from a native); the frame
-	// below is the C-frame continuation shape finishCcall will handle.
+	// A C frame below the yielding native frame, reached by unroll. COR-003
+	// wires finishCcall (ldo.c:734-754); the shape it handles is a C frame
+	// WITH a saved continuation k (a yieldable lua_callk/lua_pcallk call). A C
+	// frame with NO saved k is the lua_callk yieldable-call path (lapi.c:
+	// 1015-1018), which is Phase 10 C API — golua54 reports the loud boundary
+	// rather than guessing a completion. The yielding frame here is C (the
+	// yield comes from a native); the frame below carries no k, so finishCcall
+	// stops at its no-k boundary.
 	co := NewThread(NewState())
-	co.PushFrame(&CallInfo{Func: 1, Top: 1 + MinStack, Status: CistC})              // outer C frame
+	co.PushFrame(&CallInfo{Func: 1, Top: 1 + MinStack, Status: CistC})              // outer C frame (no k)
 	co.PushFrame(&CallInfo{Func: 2, Top: 2 + MinStack, Nresults: 0, Status: CistC}) // yielding native frame
 	co.status = StatusYield
 	_, _, err := co.Resume(nil, 0)
@@ -468,7 +698,7 @@ func TestResumeUnrollCFrameBoundary(t *testing.T) {
 	if !errors.As(err, &unimpl) {
 		t.Fatalf("err = %v (%T), want *ErrUnimplemented", err, err)
 	}
-	if want := "unroll C-frame continuation (finishCcall, COR-003)"; unimpl.What != want {
+	if want := "C-frame continuation without saved k (lua_callk yieldable-call path, Phase 10 C API)"; unimpl.What != want {
 		t.Errorf("What = %q, want %q", unimpl.What, want)
 	}
 }

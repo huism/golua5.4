@@ -60,6 +60,66 @@ Project versioning is independent from the Lua language version targeted
   finishCcall/finishpcallk, k-continuation, errcode classification,
   finishOp's non-call arms). COR-002 complete (commit 127f13d).
 
+- Phase 6: unroll + C continuations — yield crossing protected calls
+  (`internal/runtime` + `internal/vm` + `tests/harness`, COR-003) —
+  the machinery that lets a coroutine suspend from inside a `pcall`/
+  `xpcall` and recover an error back to a yieldable boundary. New
+  `cont.go` mirrors the official continuation path verbatim:
+  `PcallK` (lua_pcallk, lapi.c:1043-1082 — both paths selected exactly
+  as `k == NULL || !yieldable(L)`; path 2 marks the frame CIST_YPCALL
+  and saves k/ctx/funcidx/old_errfunc, and a suspension or error passes
+  through WITHOUT cleanup because the official longjmp skips the
+  CIST_YPCALL clear and errfunc restore, lapi.c:1078-1080);
+  `finishpcallk` (ldo.c:701-718 — RecvErr nil → LUA_YIELD with no stack
+  change, else close + seterrorobj + LUA_ERRRUN, consuming RecvErr);
+  `finishCcall` (ldo.c:734-754 — the CLSRET poscall redo, else the k
+  arm with finishpcallk first for YPCALL frames and a loud
+  ErrUnimplemented boundary for a k-less C frame — the lua_callk
+  yieldable path, Phase 10); `findpcall` (ldo.c:780-787, bounded by the
+  base sentinel exactly like `ci != &L->base_ci`); `precover`
+  (ldo.c:850-858 — the retry loop); `adjustresults` (lapi.h:26-28).
+  `CallInfo` gains the u.c/u2 equivalents (K/Ctx/FuncIdx/Nres/
+  OldErrfunc/RecvErr) and the CIST_YPCALL/CIST_CLSRET bits
+  (lstate.h:214/219). The resume worker grows the k branch
+  (ldo.c:829-833). `resumeop.go` completes luaV_finishOp (lvm.c:822-
+  885) — the MMBIN family, the GET family, the comparison arms with
+  the CIST_LEQ clear/negate and the JMP-skip logic, CONCAT's
+  reposition-and-re-concat, CLOSE/RETURN's repeat arms, under the
+  SavedPc translation rule (golua54's SavedPc = official savedpc - 1,
+  the savepc macro at lvm.c:1113 points PAST the interrupted
+  instruction); `tmmeta.go` carries the CIST_LEQ mark. The harness
+  `pcall`/`xpcall` are rewritten as path-2 calls with the official
+  finishpcall continuation (lbaselib.c:461-496, including xpcall's
+  lua_rotate(3,2) layout). **The core defect, diagnosed and fixed
+  honestly**: the first unroll returned after the first C frame,
+  abandoning the chain — the official `unroll` (ldo.c:762-773) is a
+  `while` that RE-READS `L->ci`, so a frame that completes pops itself
+  and the walk continues below it. Probe p02/p03/p08 failed and a
+  trace log pinned the root cause (the body frame never resumed; the
+  leftover `[false, errObj]` was misclassified as completion); p01/p11
+  had "passed" only because the leftover stack geometry happened to
+  match. The fix (`continue` after a successful finishCcall, error →
+  return for precover's retry) made all six cross tests pass, and the
+  stack arithmetic for p01/p02/p03 was hand-traced frame-by-frame
+  against the official goldens (including the vararg `ci->func -=
+  nextraargs + nparams1` restore, lvm.c:1725-1745). A false comment
+  claim ("pinned by a hand-built-frame unit test") was caught by grep
+  and made true by adding the test rather than weakening the comment.
+  37 new test nodes (16 continuation + 7 resume + 8 finishOp + 6
+  end-to-end cross tests running REAL compiled programs through the
+  real VM — p01 xpcall yield crossing, p02 nested pcall, p03 precover
+  error recovery, p08 deep pcall x3, p09 xpcall handler, p11 multi-
+  result yield; goldens captured from the official 5.4.9 build BEFORE
+  the implementation). Results: 2214 RUN nodes 0 FAIL, race clean,
+  coverage cross-union 95.1% (5692/5983) / global raw 91.9% / runtime
+  self 94.8% / resume.go 77/77 / cont.go 76/80 — all §7 targets met.
+  Registered divergences: the finishpcallk Close-error path and the
+  closepaux yy matrix → COR-005; dead marking + errcode
+  classification → COR-004; defensive SetTopUnfilled/structural
+  boundary returns registered; lua_callk/lua_toclose/the k producer →
+  Phase 10 C API; Go-level failures travel Resume's error channel (the
+  official has no Go errors). COR-003 complete ((this commit)).
+
 - Phase 6: coroutine state model and thread object (`internal/runtime`,
   COR-001) — the foundation every coroutine task stands on. New
   `coro.go` mirrors the official thread-state machinery verbatim:
