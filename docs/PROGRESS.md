@@ -51,9 +51,9 @@ Last Completed Task: COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官�
                此前 COR-006（f79774d+b05aa97）/COR-005（7074aea）/COR-004
                （70d157c）/COR-003（a76d842）/COR-002（127f13d）/COR-001
                （cb63e08）
-Last Commit: （本提交）
-Working Tree Status: COR-007 实现+测试+文档已提交（（本提交））；hash
-               回填随文档提交完成
+Last Commit: fb6bf3b
+Working Tree Status: COR-007 实现+测试+文档已提交（fb6bf3b+ 27ac5f6）；
+               hash 回填随文档提交完成
 Files Changed: internal/runtime/resume.go（n09 dead-marking top-1 复制
                修复 + seterrorobj 文档更正）、internal/runtime/resume_test.go
                （TestDeadMarkingRaiseSiteCopySurvivesXmove）、tests/harness/
@@ -122,7 +122,7 @@ Next Action: Phase 6 签核（COR-001..007 全 DONE；COR-008 P3 登记随
 ## 最近完成
 
 - Phase 6 COR-007 嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分分类
-  （（本提交），2026-12-15）：16 探针电池（n01-n15/n10b，官方 goldens
+  （fb6bf3b+ 27ac5f6，2026-12-15）：16 探针电池（n01-n15/n10b，官方 goldens
   先于实现捕获）14/16 首跑一致；**n09 dead-marking 装饰分歧发现并修复**
   （官方死线程 top-1 保留错误对象 ldo.c:104-107 + 库 xmove 仅移除顶副本
   lcorolib.c:50 → luaE_resetthread top-1 读取 lstate.c:342-343 → 库 resume
