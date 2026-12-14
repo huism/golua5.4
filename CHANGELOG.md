@@ -10,6 +10,63 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 6: coroutine error propagation — dead marking and errcode
+  classification (`internal/runtime`, COR-004) — the runtime side of
+  the official error channel, ported verbatim. `lua_resume`'s tail
+  (ldo.c:866-893) is now mirrored in full: after `precover` walks the
+  chain and finds no recovery point, the thread is marked DEAD —
+  `L->status = cast_byte(status)` (ldo.c:884), `luaD_seterrorobj`
+  places the error object at the top (ldo.c:91-109), `ci->top` pins
+  to it (ldo.c:886) — and `*nresults` is set on this path too (the
+  ldo.c:889-891 assignment runs after the branch). New `error.go`
+  `ErrErrHandling`: the official `luaD_errerr` (ldo.c:200-211,
+  LUA_ERRERR — "error in error handling", raised bare/undecorated
+  without the errfunc mechanism, which is what ends the
+  handler-recursion). The errcode rides the TYPE (golua54 errors are
+  values): `errcodeOf` classifies it for the dead marking
+  (`*ErrErrHandling` → StatusErrErr, `*Error` → StatusErrRun;
+  LUA_ERRMEM/LUA_ERRSYNTAX have no producer on this path — Go
+  allocation failure is process-fatal, ERRSYNTAX is load-time).
+  `raiseErrErr` now returns it, and the two direct `err.(*Error)`
+  assertions in `ccall` became the `errors.As`-based `isLuaError` so
+  the wrapper leaks the C-call count exactly like the official errerr
+  longjmp (which skips the ccall decrement, ldo.c:118 +
+  lstate.c:170-175 — the leak is what drives the count to the 220
+  handler-recursion ceiling). Go-level failures get NO dead marking
+  (a documented divergence: the official has no Go errors — the frame
+  chain survives and a re-resume reports "non-suspended").
+  `resumeError` (ldo.c:795-801) leaves *nresults unset exactly as
+  the official does — which is why the coroutine library's error
+  branch hardcodes a one-value xmove (lcorolib.c:50). Probe battery
+  /tmp/cor004 (e01-e05/e03b, captured from the official 5.4.9 build
+  BEFORE the implementation) pinned every golden verbatim: the dead
+  marking + `coroutine.status` "dead" + the three re-resume messages,
+  table/boolean/number error objects passing through AS-IS (no
+  stringification), the failing-xpcall-handler recursion ending in
+  the bare "error in error handling" inside a coroutine, and the
+  deep-chain budget. The deep-chain test's first run failed and a
+  trace pinned the real boundary: co_200's worker ccall (inc=0) trips
+  `checkCStack` BEFORE precall at depth 200 — co_200 is dead-marked
+  and its body never runs, so the resume pre-check budget path
+  (ldo.c:874-876) is unreachable from inside a Go-driven chain (it is
+  pinned directly by the budget-resume_error subtest); the stub was
+  rewritten to the observe-and-complete shape (e04's "print and
+  return"). 16 new test nodes (7 resume: dead-marking
+  rewrite/extension + ErrErr + identity×3 + self-resume + deep chain;
+  8 new end-to-end integration tests in `coroutine_error_test.go` —
+  e01's decoration pinned verbatim ("e01.lua:2: boom", the body
+  layout matching the probe file's line), e03b's bare "error in error
+  handling" and the succeeding-handler "H:e03b.lua:1: x", e05's
+  drained re-resume dead for both nargs=0 and nargs=99). Results:
+  2230 RUN nodes 0 FAIL, race clean, coverage cross-union 95.1%
+  (5708/6002) / global raw 91.9% / runtime self 94.5% / vm 90.0% —
+  all §7 targets met. Scope reading registered: coresume/auxwrap/
+  auxresume/xmove (the library functions) belong to COR-006 per its
+  explicit task line; COR-004 completes the runtime side and pins
+  the state contracts auxresume's error branch consumes. The
+  wrap-propagation differential is blocked until COR-005
+  (closethread) + COR-006 (xmove). COR-004 complete ((this commit)).
+
 - Phase 6: yield/resume core mechanism (`internal/runtime` +
   `internal/vm`, COR-002) — the suspension machinery every coroutine
   task builds on, ported verbatim from the official 5.4.9 source.

@@ -154,9 +154,27 @@ func (L *State) YieldK(nresults int, ctx KContext, k KFunction) error {
 //	                          ldo.c:889), and the coroutine library's
 //	                          error branch hardcodes a one-value xmove
 //	                          (lcorolib.c:50) — nres is unused there
-//	(StatusErrRun, 0, err)    the body failed: err is the Lua error value
-//	                          (*Error) or the Go-level failure. COR-004
-//	                          boundary — see the classification below.
+//	(errcode, GetTop(), err)  the body failed with a Lua error value
+//	                          (*Error — COR-004's dead marking, ldo.c:
+//	                          883-888): errcode is the classified status
+//	                          (StatusErrRun, or StatusErrErr for
+//	                          ErrErrHandling), the thread is marked DEAD
+//	                          (status = errcode), the error object sits
+//	                          at the top (seterrorobj), nres = top -
+//	                          (ci->func+1) — the official sets *nresults
+//	                          on every post-worker path (ldo.c:889-891).
+//	                          err also rides the Go channel (documented
+//	                          divergence: the official carries only the
+//	                          stack object; golua54 boundaries read the
+//	                          error channel — ADR-0008).
+//	(StatusErrRun, 0, err)    the body failed with a Go-level error (not
+//	                          a Lua value): NO dead marking — the thread
+//	                          is not official-killable by a diagnostic;
+//	                          the frame chain survives for the enclosing
+//	                          boundary and a later resume reports
+//	                          "non-suspended" (status still OK). The
+//	                          status is meaningless when err != nil (the
+//	                          official has no Go errors).
 func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 	// Pre-checks (ldo.c:864-871), in the official order:
 	if L.status == StatusOK { // may be starting a coroutine
@@ -216,18 +234,103 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 		// (ldo.c:891) — GetTop, the relative lua_gettop (lapi.c:176-178).
 		return L.status, L.GetTop(), nil
 	default:
-		// COR-004 boundary: the official marks the thread dead here
-		// (ldo.c:883-888: L->status = errcode; luaD_seterrorobj;
-		// L->ci->top.p = L->top.p) after precover failed to recover. Until
-		// then the error surfaces to the Go caller on the error channel,
-		// the frame chain keeps the post-throw shape, and StatusErrRun is
-		// provisional — every raise site today carries a run error, and
-		// the errcode classification (LUA_ERRMEM/ERRERR/ERRSYNTAX) lands
-		// with COR-004. A re-resume of the errored thread reports
-		// "non-suspended" (status still OK) instead of the official
-		// "dead" — the registered interim divergence.
+		var luaErr *Error
+		if errors.As(err, &luaErr) {
+			// Unrecoverable error — the official dead marking (ldo.c:
+			// 883-888): the thread is marked dead with the classified
+			// errcode, the error object is placed at the top
+			// (luaD_seterrorobj), and the frame top pins to the live
+			// top. *nresults IS set on this path (ldo.c:889-891 runs
+			// after the branch): nres = top - (ci->func+1).
+			errcode := errcodeOf(err)
+			L.status = errcode // ldo.c:884 — "mark thread as 'dead'"
+			if serr := L.seterrorobj(luaErr); serr != nil {
+				// Structural edge (registered): Push failed only on
+				// budget exhaustion, and growStack then moved the
+				// stack to ErrorStackSize (state.go — the official
+				// "reserve the error stack so the message can still
+				// be built", ldo.c:289-294), so the raw placement is
+				// in range in the overflow case. If the stack was
+				// ALREADY at ErrorStackSize and completely full, the
+				// placement is structurally impossible — the thread
+				// is dead regardless (the status was assigned above)
+				// and the object rides the error channel. The
+				// official cannot fail here (EXTRA_STACK invariant);
+				// frames reserve MinStack headroom in practice.
+				if L.top < len(L.stack) {
+					L.stack[L.top] = luaErr.Value
+					L.top++
+				}
+			}
+			L.Ci().Top = L.top // ldo.c:886
+			return errcode, L.GetTop(), err
+		}
+		// A Go-level failure (not a Lua value): no official counterpart —
+		// the official has no Go errors. NO dead marking: a diagnostic
+		// must not kill the thread (the frame chain survives for the
+		// enclosing boundary — rawrunprotected restored only the count),
+		// and a later resume reports "non-suspended" (status still OK),
+		// not "dead". Documented divergence; the status is meaningless
+		// when err != nil.
 		return StatusErrRun, 0, err
 	}
+}
+
+// errcodeOf classifies a boundary error into the official luaD_throw
+// errcode (ldo.c:112-129) that the dead marking (ldo.c:884) assigns to
+// L->status:
+//
+//	*ErrErrHandling -> StatusErrErr   (luaD_errerr, ldo.c:200-211 —
+//	                                   "error in error handling", the
+//	                                   handler-recursion ceiling)
+//	*Error          -> StatusErrRun   (every golua54 raise site today:
+//	                                   luaG_runerror ldebug.c:848-862 /
+//	                                   luaG_errormsg ldebug.c:835-845 /
+//	                                   lua_error all throw LUA_ERRRUN)
+//
+// The remaining official codes have no golua54 producer on this path
+// (registered): LUA_ERRMEM carries the preregistered "not enough memory"
+// message (ldo.c:93-96) and fires on allocation failure — Go allocation
+// failure is a runtime fatal (process-level), never a Lua error value;
+// LUA_ERRSYNTAX is a load-time code (the compiler reports it on its own
+// channel), never a resume status.
+func errcodeOf(err error) ThreadStatus {
+	var eeh *ErrErrHandling
+	if errors.As(err, &eeh) {
+		return StatusErrErr
+	}
+	return StatusErrRun
+}
+
+// seterrorobj mirrors luaD_seterrorobj (ldo.c:91-109) for the dead
+// marking's call (ldo.c:885 — luaD_seterrorobj(L, status, L->top.p)):
+// the error object lands at the top and top lifts one above it, so
+// *nresults (ldo.c:889-891) counts the object.
+//
+// The official switch has three arms:
+//
+//	LUA_ERRMEM -> the preregistered "not enough memory" message
+//	              (ldo.c:93-96) — no golua54 producer on this path
+//	              (errcodeOf never returns it; registered above).
+//	LUA_OK     -> nil, "special case only for closing upvalues"
+//	              (ldo.c:97-99) — not a resume path.
+//	default    -> setobjs2s copies the object sitting at top-1 (the
+//	              raise site pushed it there — luaG_runerror's
+//	              luaO_pushvfstring, ldebug.c:854, or luaD_errerr's
+//	              setsvalue2s, ldo.c:202).
+//
+// golua54 diverges in the channel (ADR-0008): the error object rides the
+// *Error, not the stack — protection boundaries restore the stack
+// underneath it (pcall.go). The default arm therefore Pushes luaErr.Value
+// instead of copying top-1; the observable end state is identical (the
+// object at oldtop, top = oldtop+1, nresults the same formula). The
+// official also leaves the raise site's copy at oldtop-1 (setobjs2s
+// copies, it does not move) — a duplicate inside a dead thread's stack
+// that no live path reads (auxstatus is dead; a re-resume takes the
+// status branch; the library's error xmove reads only the top value,
+// lcorolib.c:50). Registered.
+func (L *State) seterrorobj(luaErr *Error) error {
+	return L.Push(luaErr.Value)
 }
 
 // resumeError mirrors resume_error (ldo.c:795-801): remove the resume

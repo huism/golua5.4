@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -79,12 +80,55 @@ func (L *State) raiseRunError(msg string) error {
 	return L.applyErrfunc(&Error{Value: value.Str(msg)})
 }
 
+// ErrErrHandling is the luaD_errerr error (ldo.c:200-211): "error in
+// error handling", raised while an error is already being handled — the
+// handler-recursion ceiling (the C count leaks upward because the official
+// longjmp skips the ccall decrements; at MaxCCalls/10*11 = 220 the official
+// raises this instead of "C stack overflow", lstate.c:170-175).
+//
+// The official carries the errcode on the longjmp channel (errorJmp->status
+// = LUA_ERRERR, ldo.c:118) separately from the error object (on top); the
+// dead marking (ldo.c:884) then assigns it to L->status. golua54's errors
+// are values, so the errcode rides the TYPE: errcodeOf (resume.go)
+// classifies it for the dead marking. The value is a Lua error value like
+// any other — Unwrap keeps every *Error classification (asLuaError,
+// precover, the ccall count-leak rule) matching. Producers: checkCStack
+// (error.go) and growStack's overflow-during-overflow (state.go).
+type ErrErrHandling struct {
+	Err Error
+}
+
+// Unwrap exposes the Err value: errors.As(&Error) matches an
+// *ErrErrHandling (the object is a Lua error value; only the errcode
+// differs).
+func (e *ErrErrHandling) Unwrap() error { return &e.Err }
+
+// Error renders the message (a named field does not promote methods —
+// the delegation is explicit).
+func (e *ErrErrHandling) Error() string { return e.Err.Error() }
+
+// isLuaError reports whether err carries a Lua error value in flight:
+// *Error itself or a wrapper around one (*ErrErrHandling unwraps to
+// *Error). The ccall count-leak rule (call.go) keys off this: the
+// official longjmp skips the decrement for every error that travels the
+// error channel — LUA_ERRERR included, which is exactly what drives the
+// leaked count up to the handler-recursion ceiling (luaD_throw,
+// ldo.c:112-129 + luaE_checkcstack, lstate.c:170-175). Go-level failures
+// (ErrUnimplemented, *YieldError) carry no Lua error to unwind and
+// restore the count instead.
+func isLuaError(err error) bool {
+	var luaErr *Error
+	return errors.As(err, &luaErr)
+}
+
 // raiseErrErr raises "error in error handling" (official luaD_errerr,
 // ldo.c:200-211, LUA_ERRERR): thrown directly, WITHOUT the errfunc
 // mechanism — that is what stops the error-inside-handler recursion
-// (probe p43 C: a failing xpcall handler ends in this message).
-func (L *State) raiseErrErr() *Error {
-	return &Error{Value: value.Str("error in error handling")}
+// (probe p43 C: a failing xpcall handler ends in this message; the
+// coroutine shape is probe e03/e03b — the message rides xpcall's own
+// YPCALL frame recovery, bare/undecorated as luaD_errerr pushes it).
+func (L *State) raiseErrErr() *ErrErrHandling {
+	return &ErrErrHandling{Err: Error{Value: value.Str("error in error handling")}}
 }
 
 // checkCStack mirrors luaE_checkcstack (lstate.c:170-175): at exactly

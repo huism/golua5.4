@@ -165,21 +165,22 @@ func (L *State) ccall(funcIdx, nresults, inc int) error {
 	}
 	ci, err := L.Precall(funcIdx, nresults)
 	if err != nil {
-		if _, isLuaErr := err.(*Error); !isLuaErr {
+		if !isLuaError(err) {
 			L.nCCalls -= inc // Go-level failure: nothing Lua-level in flight
 		}
 		return err
 	}
 	if ci != nil {
 		// Official ccall tail (ldo.c:666-669): run the prepared frame;
-		// its errors follow the longjmp leak rule above (*Error leaks the
-		// count to the boundary, Go-level failures restore it here).
+		// its errors follow the longjmp leak rule above (a Lua error in
+		// flight — *Error, or *ErrErrHandling wrapping one — leaks the
+		// count to the boundary; Go-level failures restore it here).
 		if luaExecute == nil {
 			L.nCCalls -= inc // nothing Lua-level ran: no leak
 			return &ErrUnimplemented{What: "Lua frame execution (VM not wired)"}
 		}
 		if err := luaExecute(L, ci); err != nil {
-			if _, isLuaErr := err.(*Error); !isLuaErr {
+			if !isLuaError(err) {
 				L.nCCalls -= inc // Go-level failure: nothing Lua-level in flight
 			}
 			return err
