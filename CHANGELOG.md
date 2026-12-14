@@ -10,6 +10,65 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 6: coroutine.close and the `<close>` machinery
+  (`internal/runtime` + `internal/stdlib/coroutine`, COR-005) — the
+  close side of the coroutine library, ported verbatim. The official
+  `yy` (yieldable) matrix is now fully mirrored: `closepaux` runs
+  yy=0 (ldo.c:944-947), `finishpcallk` yy=1 (ldo.c:708),
+  `moveresults` yy=1 (ldo.c:478-481 — its producer `lua_toclose` is a
+  Phase 10 C-API concern with no golua54 producer, registered),
+  OP_CLOSE yy=1 (lvm.c:1598), OP_RETURN k=1 yy=1 (lvm.c:1735), and
+  `callclosemethod` dispatches on it (`if (yy) luaD_call else
+  luaD_callnoyield`, lfunc.c:114-117). `luaE_resetthread`
+  (lstate.c:330-347) now carries the NORMALIZED status into the close
+  pass, so a coroutine dead-from-error hands the ORIGINAL error to its
+  `__close` methods; `lua_closethread` (lstate.c:350-357) inherits
+  only the MASKED C-call depth (getCcalls, lstate.h:107). The
+  `finishpcallk` re-entry ordering (ldo.c:701-718) is fixed:
+  `Close(yy=1)` runs BEFORE the recst is cleared, so a `__close` that
+  yields preserves recst for re-entry (probe c08). New
+  `coroutine.CloseNative` + `getco` (`internal/stdlib/coroutine/
+  close.go`, lcorolib.c:170-189 / 20-24): dead/suspended threads
+  close (status OK → true, else false + message xmove'd to the
+  caller); normal/running raise "cannot close a %s coroutine".
+  `coro.go` gains the resetthread error branch, `CloseThread`, and
+  `XMove` (lua_xmove, lapi.c:128-139). The `<close>` attribute lesson
+  is recorded honestly: tbc registration requires the `<close>`
+  ATTRIBUTE (the compiler emits OP_TBC only for the attribute) — the
+  first probe battery used plain locals, so no `__close` was ever
+  registered and every golden was wrong until the bodies were
+  rewritten. The direct-Resume terminal geometry is also recorded
+  honestly: after a direct `Resume` completes the body the results
+  stay on the coroutine's stack (auxstatus reports "suspended"), while
+  the official `coroutine.resume` xmove's them off via `auxresume`
+  (lcorolib.c:50) → dead; the tests xmove the results off to reach the
+  official terminal state (the library xmove is COR-006). Probe battery
+  /tmp/cor005 (c01-c16/p1-p8/p4b, re-captured from the official 5.4.9
+  build BEFORE the implementation) pinned every golden verbatim: LIFO
+  close order + nil errobj (c01), the bare "cannot close a running
+  coroutine" (c04), a failing `__close` → false + decorated message +
+  a second close succeeding (c05), the yy=0 yield ban "attempt to
+  yield across a C-call boundary" (c06), the finishpcallk re-entry
+  delivering (false, "c08.lua:5: boom") (c08), OP_RETURN yy=1 (c09),
+  getco's argument checks (c10), the non-callable `__close` "attempt
+  to call a boolean value" with NO metamethod suffix (c13 — close
+  calls go through luaD_call, not the metamethod-dispatch path the
+  namer tracks), and dead-from-error carrying the original error
+  (p4b). 21 new test nodes (6 runtime close_test.go, 4
+  stdlib/coroutine close_test.go, 9+2 subtests integration
+  coroutine_close_test.go). Results: 2251 RUN nodes 0 FAIL, race
+  clean, coverage global raw 91.7% / cross-union 95.1% (5759/6056) /
+  vm 90.0% / runtime 94.6% / lexer 98.4 / parser 96.7 / compiler 91.9
+  / value 96.4 / table 99.6 — all §7 targets met; stdlib/coroutine
+  union 84.6% (new package; 4 Go-level defensive branches uncovered —
+  registered, the library completes in COR-006). Registered
+  deviations: getco's name is parameterized (the official uses a
+  dynamic ar.name), XMove's G(from)==G(to) has no official
+  counterpart, moveresults has no producer, a Go-level close failure
+  rides the error channel (no official counterpart), the
+  direct-Resume terminal state is simulated via xmove. COR-005
+  complete (commit （本提交）).
+
 - Phase 6: coroutine error propagation — dead marking and errcode
   classification (`internal/runtime`, COR-004) — the runtime side of
   the official error channel, ported verbatim. `lua_resume`'s tail

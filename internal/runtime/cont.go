@@ -163,20 +163,22 @@ func (L *State) finishpcallk(ci *CallInfo) (ThreadStatus, error) {
 	status := StatusYield
 	if ci.RecvErr != nil {
 		luaErr := ci.RecvErr
-		ci.RecvErr = nil // setcistrecst(ci, LUA_OK) (ldo.c:711)
 		// luaF_close(L, func, status, 1) (ldo.c:708): close the protected
-		// region's to-be-closed variables with the error in flight. golua54's
-		// Close runs the yy=1 __close chain (callCloseMethod); the full
-		// status/yy matrix (the closepaux yy=0 flip, prepcallclosemth's
-		// errobj placement) is COR-005 — COR-003 uses the existing CloseOK
-		// shape, which places the error object for the __close methods
-		// identically (tbc.go callCloseMethod: errobj = err.Value at level+1).
-		if err := L.Close(ci.FuncIdx, CloseOK, luaErr); err != nil {
-			// A failing __close replaces the error in flight and propagates to
-			// precover's retry (luaD_closeprotected semantics) — the official
-			// longjmps here too; unroll -> precover owns the retry.
+		// region's to-be-closed variables with the error in flight — yy=1
+		// (COR-005): the method calls are yieldable, so a __close here may
+		// suspend. The yield throws BEFORE recst is cleared: the official
+		// keeps recst (and CIST_YPCALL) so resume#2 re-enters finishpcallk
+		// and closes any still-pending methods (ldo.c:691-700 — "finishpcallk
+		// will run again and close any still pending '__close' methods";
+		// probes c08/p14 pin the re-entry). recst is cleared only after the
+		// close succeeds (setcistrecst, ldo.c:711). A failing __close
+		// replaces the error in flight and propagates to precover's retry
+		// (luaD_closeprotected semantics) — the official longjmps here too;
+		// unroll -> precover owns the retry.
+		if err := L.Close(ci.FuncIdx, CloseOK, luaErr, true); err != nil {
 			return 0, err
 		}
+		ci.RecvErr = nil // setcistrecst(ci, LUA_OK) (ldo.c:711) — AFTER the close
 		// luaD_seterrorobj(L, status, func) (ldo.c:91-109): the error object
 		// lands at the protected call's function slot, top one above it.
 		L.Set(ci.FuncIdx, luaErr.Value)

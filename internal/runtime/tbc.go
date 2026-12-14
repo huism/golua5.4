@@ -167,10 +167,18 @@ func (L *State) TbcHead() (int, bool) {
 // __close paths never relocate a live entry below the traversal point.
 //
 // An error returned here is the FIRST failing __close's error; the entries
-// below it stay registered for the caller's retry loop. yy (yieldable vs
-// not, lfunc.c:116-118) collapses to the single golua54 Call path — the
-// coroutine distinction arrives with Phase 6.
-func (L *State) Close(level, status int, err *Error) error {
+// below it stay registered for the caller's retry loop.
+//
+// yy (COR-005) is the official luaF_close's yieldable flag (lfunc.c:227,
+// threaded to callclosemethod lfunc.c:114-117): yy=true calls the method
+// through luaD_call (yieldable — a __close may suspend); yy=false through
+// luaD_callnoyield (nyci — a yield inside the method raises the official
+// boundary error). The official sites (COR-005 verified verbatim):
+// closepaux yy=0 (ldo.c:946 — the protected close of luaD_closeprotected /
+// luaE_resetthread), finishpcallk yy=1 (ldo.c:708), moveresults yy=1 with
+// CIST_CLSRET (ldo.c:478-481 — producer lua_toclose, Phase 10 C API), and
+// the VM's normal closes OP_CLOSE / OP_RETURN k=1 yy=1 (lvm.c:1598, 1735).
+func (L *State) Close(level, status int, err *Error, yy bool) error {
 	L.CloseUpvalues(level) // luaF_closeupval FIRST (lfunc.c:228)
 	for {
 		head, ok := L.TbcHead()
@@ -180,7 +188,7 @@ func (L *State) Close(level, status int, err *Error) error {
 		// poptbclist: remove the head BEFORE the method call (the delta
 		// chain's dummy-node skip has no index-list counterpart).
 		L.tbcList = L.tbcList[:len(L.tbcList)-1]
-		if e := L.callCloseMethod(head, status, err); e != nil {
+		if e := L.callCloseMethod(head, status, err, yy); e != nil {
 			return e
 		}
 	}
@@ -188,15 +196,16 @@ func (L *State) Close(level, status int, err *Error) error {
 
 // callCloseMethod is official prepcallclosemth + callclosemethod
 // (lfunc.c:106-119, 145-158): place the call area (metamethod, self,
-// error object), raise top over it, and invoke through the normal call
-// machinery (luaD_call / luaD_callnoyield — one path here, yy is Phase 6).
+// error object), raise top over it, and invoke through the call machinery —
+// luaD_call when yy (yieldable, lfunc.c:114-115), luaD_callnoyield when not
+// (lfunc.c:116-117; COR-005 wires the flag; probe c06 pins the yy=0 ban).
 //
 // The __close metamethod is re-fetched AT CLOSE TIME (lfunc.c:110
 // luaT_gettmbyobj): a metamethod removed after registration pushes nil and
 // the call itself fails — probe t13 "attempt to call a nil value
 // (metamethod 'close')" (the suffix comes from the VM's call-error namer,
 // whose OP_CLOSE/OP_RETURN arm names the close event, ldebug.c:652).
-func (L *State) callCloseMethod(level, status int, err *Error) error {
+func (L *State) callCloseMethod(level, status int, err *Error, yy bool) error {
 	obj := L.Get(level) // read BEFORE the call-area writes (aliasing safety)
 	var top int
 	var errobj value.Value // nil default: CLOSEKTOP forces nil (lfunc.c:149-150)
@@ -224,7 +233,10 @@ func (L *State) callCloseMethod(level, status int, err *Error) error {
 	if e := L.SetTopUnfilled(top + 3); e != nil {
 		return e
 	}
-	return L.Call(top, 0) // luaD_call(L, top, 0) / callnoyield
+	if yy {
+		return L.Call(top, 0) // luaD_call(L, top, 0) — yieldable (lfunc.c:115)
+	}
+	return L.CallNoYield(top, 0) // luaD_callnoyield — nyci (lfunc.c:117)
 }
 
 // CloseProtected runs Close in protected mode with the replacement and
@@ -257,7 +269,10 @@ func (L *State) CloseProtected(level int, err *Error) error {
 	savedCi := L.ci
 	savedNCCalls := L.nCCalls
 	for {
-		closeErr := protectedRun(func() error { return L.Close(level, CloseOK, err) })
+		// closepaux (ldo.c:944-947) calls luaF_close with yy=0: the protected
+		// close is NOT yieldable — a __close that yields here raises the
+		// official boundary error (probe c06). COR-005 wires the flag.
+		closeErr := protectedRun(func() error { return L.Close(level, CloseOK, err, false) })
 		if closeErr == nil {
 			if err == nil {
 				// Untyped nil on purpose: a nil *Error sitting in an error

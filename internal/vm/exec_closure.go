@@ -142,14 +142,15 @@ func (x *execCtx) execSetupval(i bytecode.Instruction) error {
 // method propagates out of Execute to the protection boundary, which
 // retries the remaining entries (luaD_closeprotected, ldo.c:954-972 — the
 // official Protect wrapper here catches the same error and unwinds; the
-// two converge because golua54's boundary owns the retry). yy=1
-// (yieldable) collapses to the single Call path — Phase 6.
+// two converge because golua54's boundary owns the retry). yy=1 (COR-005,
+// lvm.c:1598): the method calls are yieldable — a __close at a normal block
+// exit may suspend (probe c09).
 func (x *execCtx) execClose(i bytecode.Instruction) error {
 	ra, err := x.regIdx(i.A(), "A")
 	if err != nil {
 		return err
 	}
-	return x.L.Close(ra, runtime.CloseOK, nil)
+	return x.L.Close(ra, runtime.CloseOK, nil, true)
 }
 
 // execTbc runs OP_TBC (lvm.c:1601-1605): halfProtect(luaF_newtbcupval(L,

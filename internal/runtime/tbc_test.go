@@ -351,7 +351,7 @@ func TestTbcCloseLifo(t *testing.T) {
 	if err := L.NewTbcUpvalue(ib); err != nil {
 		t.Fatalf("register b: %v", err)
 	}
-	if err := L.Close(ia, CloseOK, nil); err != nil {
+	if err := L.Close(ia, CloseOK, nil, true); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if len(log) != 2 {
@@ -387,7 +387,7 @@ func TestTbcCloseErrorObjectPlacement(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	boom := &Error{Value: value.Str("boom")}
-	if err := L.Close(i, CloseOK, boom); err != nil {
+	if err := L.Close(i, CloseOK, boom, true); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if len(log) != 1 {
@@ -416,7 +416,7 @@ func TestTbcCloseTopPlacement(t *testing.T) {
 	if err := L.NewTbcUpvalue(i); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if err := L.Close(i, CloseTop, &Error{Value: value.Str("ignored")}); err != nil {
+	if err := L.Close(i, CloseTop, &Error{Value: value.Str("ignored")}, true); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if len(log) != 1 {
@@ -449,7 +449,7 @@ func TestTbcCloseUpvaluesFirst(t *testing.T) {
 	if err := L.NewTbcUpvalue(i); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if err := L.Close(i, CloseOK, nil); err != nil {
+	if err := L.Close(i, CloseOK, nil, true); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if len(log) != 1 {
@@ -478,7 +478,7 @@ func TestTbcCloseErrorPropagation(t *testing.T) {
 	if err := L.NewTbcUpvalue(ib); err != nil {
 		t.Fatalf("register b: %v", err)
 	}
-	err := L.Close(ia, CloseOK, &Error{Value: value.Str("orig")})
+	err := L.Close(ia, CloseOK, &Error{Value: value.Str("orig")}, true)
 	if err == nil {
 		t.Fatal("Close: nil error, want the __close failure")
 	}
@@ -492,7 +492,7 @@ func TestTbcCloseErrorPropagation(t *testing.T) {
 		t.Errorf("TbcHead = (%d, %v), want (%d, true) — a must remain", head, ok, ia)
 	}
 	// The boundary retry closes a — now with the replacement error object.
-	if err := L.Close(ia, CloseOK, luaErr); err != nil {
+	if err := L.Close(ia, CloseOK, luaErr, true); err != nil {
 		t.Fatalf("retry Close: %v", err)
 	}
 	if len(log) != 2 {
@@ -531,7 +531,7 @@ func TestTbcCloseMetamethodRemoved(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	tbl.SetMetatable(nil)
-	err := L.Close(i, CloseOK, nil)
+	err := L.Close(i, CloseOK, nil, true)
 	if err == nil {
 		t.Fatal("Close: nil error, want the nil-metamethod call failure")
 	}

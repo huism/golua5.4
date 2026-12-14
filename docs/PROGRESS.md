@@ -5,142 +5,101 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 6 进行中——COR-004 完成（2026-12-14/15）：协程错误
-               传播（runtime 侧）——dead 标记 + errcode 分类 + 身份穿透 +
-               深度机制 + error-in-error-handling
-Current Task: COR-005（coroutine.close 与 tbc 交互——lua_closethread/
-               luaE_resetthread 基座复用（COR-001 已建）、closepaux yy=0
-               翻转 + yy 矩阵、finishpcallk Close 错误路径
-               （cont.go:174-179/228-230，COR-003 登记）、tbc 逆序关闭、
-               luaB_close lcorolib.c:170-189、错误恢复中 __close yield）
-Last Completed Task: COR-004（协程错误传播——dead 标记 + errcode 分类 +
-               身份穿透 + 深度机制 + error-in-error-handling）：官方逐字
-               核实（lua_resume ldo.c:866-893 全链——三段 pre-check + dead
-               标记三步（status=errcode/seterrorobj/ci->top=top）+ *nresults
-               错误路径也被设置（:889-891 在分支后）；resume_error :795-801
-               ——不设 *nresults → 库错误分支硬编码一值 xmove lcorolib.c:50；
-               luaD_seterrorobj :91-109 三路 switch + copy-up duplicate；
-               luaD_throw :112-129 errcode 经 errorJmp；luaD_errerr
-               :200-211 裸消息不经 errfunc（handler 递归止点）；
-               luaE_checkcstack lstate.c:170-175（==200 → "C stack
-               overflow"，≥220 → errerr——计数泄漏因 longjmp 跳过 ccall
-               decrement）；ccall :655-665 预算检查在 precall 之前；
-               luaG_errormsg ldebug.c:835-845；lcorolib.c auxresume/
-               coresume/auxwrap 逐字；lua.h errcode 表 + LUAI_MAXCCALLS=200
-               llimits.h:255）。探针电池 /tmp/cor004 e01-e05/e03b goldens
-               逐字捕获（2026-12-14）。实现：error.go ErrErrHandling（具名
-               字段 Err + Unwrap + 显式 Error 委托——两次嵌入失败登记）+
-               raiseErrErr 改返 *ErrErrHandling + isLuaError（errors.As 基）；
-               resume.go default 分支 dead 标记（errcodeOf → status →
-               seterrorobj（ErrorStackSize 预留回退）→ Ci().Top）+ errcodeOf
-               （*ErrErrHandling→StatusErrErr；ERRMEM/ERRSYNTAX 无 producer
-               登记）+ seterrorobj（官方三路 switch 文档化；通道分歧 ADR-
-               0008）+ 返回契约重写（Lua 错误 → dead 标记 + n=GetTop()；Go
-               级 → 无 dead 标记，文档化分歧）；call.go 两处 err.(*Error)
-               断言 → isLuaError（ErrErrHandling 按 errerr longjmp 规则泄漏
-               计数）。**核心缺陷诊断**：深链测试首跑失败——stub 把嵌套
-               错误原样返回 → 每级向上 dead 标记级联（chain head 收到
-               *Error）；追踪揭示真实边界：co_200 继承 199、++ → 200，其
-               worker ccall（inc=0）在 precall 之前触发 checkCStack → co_200
-               被 dead 标记、body 从未运行；resume pre-check 预算路径在
-               Go 驱动链内不可达（深度 200 的 body 永远无法运行）→ 该路径
-               由 "budget resume_error" 子测试直接钉；测试改写为
-               observe-and-complete 形状（e04 的 print-and-return），修正后
-               算术钉住（深度阶梯 1..199、失败观测于 co_199→co_200、被阻级
-               dead 标记、co_201 未触碰）。测试 +16 RUN 节点（resume_test.go：
-               BodyErrorBoundary 重写 dead 契约 / GoErrorBoundary 扩展无 dead
-               标记 / budget-inside-worker-ccall 重写 sentinel 几何 n=3 +
-               DeadMarkingErrErr（StatusErrErr 分类 + Error() 委托）/
-               DeadMarkingIdentity×3（as-is + 身份）/ SelfResumeWhileRunning
-               （e05 形状）/ DeepChainBudget（201 级链）；tests/integration/
-               coroutine_error_test.go 新文件 8 RUN——e01 逐字 golden
-               "e01.lua:2: boom"（body 布局对齐探针文件行号）+ CosDead +
-               re-resume dead、e02 身份×3（table Kind+身份/bool/int 42）、
-               e03 body 完成 (OK,0,[])、e03b 裸 "error in error handling" +
-               succeeding-handler 子测试 "H:e03b.lua:1: x"、e05 drain →
-               nargs 0/99 均 dead）。**范围解读登记**：coresume/auxwrap/
-               auxresume/xmove 库函数 → COR-006（其任务行显式拥有
-               lcorolib.c）；COR-004 = runtime 侧 + 逐字核实 + auxresume
-               错误分支契约钉扎；wrap 传播差分 → COR-005+006。此前
-               COR-003（a76d842）/COR-002（127f13d）/COR-001（cb63e08）
-Last Commit: 70d157c
-Working Tree Status: COR-004 实现+测试+文档已提交（70d157c）；
+Current Phase: Phase 6 进行中——COR-005 完成（2026-12-15）：coroutine.close
+               与 tbc 交互——yy 矩阵全解析 + CloseThread/ResetThread 错误
+               分支 + finishpcallk recst 再入 + luaB_close 状态分派
+Current Task: COR-006（coroutine 库全量镜像——lcorolib.c 逐函数：getco/
+               auxresume/xmove/coresume/cocreate/cowrap/auxwrap/yield/
+               status/running/yieldable + auxwrap/auxresume 错误分支 +
+               官方 coroutine.lua 差分 + e04 exact-level 调和）
+Last Completed Task: COR-005（coroutine.close 与 tbc 交互）：官方逐字核实
+               （yy 站点矩阵——closepaux yy=0 ldo.c:946 / finishpcallk yy=1
+               ldo.c:708 / moveresults yy=1 ldo.c:478（producer lua_toclose
+               Phase 10 登记）/ OP_CLOSE yy=1 lvm.c:1598 / OP_RETURN k=1
+               yy=1 lvm.c:1735 / callclosemethod lfunc.c:114-117；
+               luaE_resetthread 错误分支 lstate.c:330-347——归一化状态携入
+               关闭通道，dead-from-error 携原始错误入 __close；
+               lua_closethread lstate.c:350-357 getCcalls 掩码继承；
+               finishpcallk recst 时序 ldo.c:701-718——Close(yy=1) 在 recst
+               清除之前（yield 保留 recst 供再入）；luaB_close
+               lcorolib.c:170-189；auxstatus 初始态 lcorolib.c:140-142
+               （fresh = COS_YIELD 可关闭）；lua_xmove lapi.c:128-139；
+               getco lcorolib.c:20-24）。探针电池 /tmp/cor005 c01-c16/
+               p1-p8/p4b goldens 2026-12-15 重捕获。实现：coro.go
+               ResetThread 错误分支完成 + CloseThread + XMove；tbc.go
+               Close/callCloseMethod yy 接线 + CloseProtected yy=0；cont.go
+               finishpcallk recst 清除移至 Close 后；exec.go/exec_closure.go
+               OP_RETURN/OP_CLOSE yy=1；stdlib/coroutine/close.go
+               CloseNative + getco（新）。**<close> 属性教训**：tbc 注册需
+               `<close>` 属性（编译器仅对属性发 OP_TBC）——首版探针电池
+               因此全错。**核心缺陷诊断**：c08/c09 终态——直接 Resume 完成
+               后结果留于 co 栈（auxstatus "suspended"），官方 coroutine.
+               resume 经 auxresume xmove 取走 → dead；测试以 xmove 取走结果
+               达官方终态（库 xmove = COR-006）。测试 +21 RUN 节点
+               （2230→2251）：runtime close_test.go 6 + stdlib/coroutine
+               close_test.go 4 + integration coroutine_close_test.go 9+2
+               子测。此前 COR-004（70d157c）/COR-003（a76d842）/COR-002
+               （127f13d）/COR-001（cb63e08）
+Last Commit: （本提交）
+Working Tree Status: COR-005 实现+测试+文档已提交（（本提交））；
                hash 回填随文档提交完成
-Files Changed: internal/runtime/error.go（ErrErrHandling + Unwrap/Error 委托
-               + isLuaError + raiseErrErr 返回类型）、internal/runtime/
-               resume.go（default 分支 dead 标记 + errcodeOf + seterrorobj +
-               返回契约文档）、internal/runtime/call.go（isLuaError 分类 ×2 +
-               泄漏规则注释）、internal/runtime/resume_test.go（2 重写 +
-               1 扩展 + 4 新增 + PrecheckErroredStatus 注释更新）、
-               tests/integration/coroutine_error_test.go（新，8 RUN）、
-               docs/TASKS.md（COR-004 → DONE + 完成证据）、docs/PROGRESS.md、
-               docs/ROADMAP.md（Phase 6 行）、CHANGELOG.md（COR-004 条目）
-Tests Executed: 2026-12-14/15 实测（全部 -count=1）：go build ./...；
-               go vet ./...；gofmt -l（清洁，无输出）；CGO_ENABLED=0
-               go build ./cmd/lua ./cmd/luac；go test ./... 全绿（exit 0，
-               **2230 RUN 节点 0 FAIL**，15 包——2214 + 16 本轮新节点）；
-               go test -race ./... exit 0（0 DATA RACE）；覆盖率实测
-               （TD-004 纪律：-count=1 强制 + scripts/cover-union.py union
-               去重）：cross-union **5708/6002 = 95.1%**（前值
-               5692/5983=95.1% → +16 语句覆盖 / +19 总语句——新实现语句
-               ErrErrHandling/errcodeOf/seterrorobj/dead 标记/回退）
-               ——resume.go 89/92=96.7%（3 语句 = 登记的 seterrorobj 失败
-               回退）、error.go 67/68=98.5%（1 语句 = 登记的 applyErrfunc
-               Push 失败边缘）、call.go 119/121=98.3%（不变）、cont.go
-               76/80=95.0%（不变）、pcall.go 26/26=100%、state.go
-               68/68=100%；全局 raw **91.9%** ≥85%；runtime self
-               **94.5%**；vm self 90.0% ≥90%（本轮 vm 源码未变，复测确认）；
-               §7 目标全达标（lexer 98.4/parser 96.7/compiler 91.9/
-               semantic 94.2/value 96.4/table 99.6 沿 COR-002 基线未触）
-Actual Test Results: 全部通过（2026-12-14/15 实测）：golden 纪律——探针
-               先行：/tmp/cor004 电池 e01-e05/e03b（官方 5.4.9 二进制，先于
-               实现捕获）钉 dead 标记 + status + re-resume 三消息 / 错误对象
-               身份穿透 / error-in-error-handling ×2 / 深链预算 / 完成后
-               re-resume；集成 golden 逐字："e01.lua:2: boom"（body 布局与
-               探针文件行号对齐——非迁就实现）、裸 "error in error
-               handling"、"H:e03b.lua:1: x"；源码逐字核实（lua_resume/
-               resume_error/luaD_seterrorobj/luaD_throw/luaD_errerr/
-               luaE_checkcstack/ccall/luaG_errormsg/lcorolib.c 全链/lua.h
-               errcodes——引注全链见 TASKS COR-004 证据）；**深链缺陷诚实
-               记录**：初版 stub 把嵌套错误原样返回 → 级联 dead 标记（chain
-               head 收到 (StatusErrRun,1,*Error)）；追踪钉真实边界（worker
-               ccall 预算检查在 precall 之前——co_200 dead 标记、body 从未
-               运行；pre-check 预算路径 Go 驱动链内不可达）→ 测试改写为
-               observe-and-complete + 修正算术钉住；ErrErrHandling 两次嵌入
-               失败（字段名/方法提升冲突）→ 具名字段 + 显式委托（编译诊断
-               钉）；TestResumeDeadMarkingErrErr 初版未断言 Error() →
-               error.go:108 未覆盖 → 补断言后 100%（覆盖率驱动诚实补齐）；
-               TestResumePrecheckNonSuspended 名称冲突（COR-002 既有同名
-               手搭帧测试）→ 新测试更名 TestResumeSelfResumeWhileRunning
-               （e05 真实运行形状，互补不替代）
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；COR-004
-               登记偏差于 TASKS COR-004 证据——范围解读 coresume/auxwrap →
-               COR-006、wrap 传播差分 → COR-005+006、ERRMEM/ERRSYNTAX 无
-               producer、e04 exact-level（官方库驱动 197）→ COR-006、Go 级
-               无 dead 标记 = 文档化分歧、seterrorobj 通道分歧 + dead 路径 n
-               比官方 nresults 少 1（库路径不可观测）→ Phase 10 C API 决策
-               点、resume.go:247-263 回退 + error.go:170-172 防御边缘登记、
-               checkCStack 计数泄漏有意为之；COR-003 登记偏差沿前值（finish
-               pcallk Close 错误路径 → COR-005 等）；KI-026 traceback 归
-               Phase 8/10；TD-003 language.md 同步债仍登记；溢出深度偏差
-               （~333K vs ~500K 层）仍登记；lint 债未动：statement.go:324
+Files Changed: internal/runtime/coro.go（ResetThread 错误分支 + CloseThread
+               + XMove）、internal/runtime/tbc.go（Close/callCloseMethod yy
+               接线 + CloseProtected yy=0）、internal/runtime/cont.go
+               （finishpcallk recst 清除时序）、internal/vm/exec.go（OP_RETURN
+               k=1 yy=1）、internal/vm/exec_closure.go（OP_CLOSE yy=1）、
+               internal/runtime/close_test.go（新，6）、internal/stdlib/
+               coroutine/close.go（新，CloseNative + getco）、internal/
+               stdlib/coroutine/close_test.go（新，4）、tests/integration/
+               coroutine_close_test.go（新，9+2 子测）、internal/runtime/
+               tbc_test.go（7 处 Close 调用 yy=true）、docs/TASKS.md
+               （COR-005 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 6 行）、CHANGELOG.md（COR-005 条目）
+Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
+               ./...；gofmt -l（清洁）；CGO_ENABLED=0 go build ./cmd/lua
+               ./cmd/luac；go test ./... 全绿（**2251 RUN 节点 0 FAIL**，
+               16 包——2230 + 21 本轮新节点）；go test -race ./... exit 0
+               （0 DATA RACE）；覆盖率（TD-004 纪律）：cross-union
+               **5759/6056 = 95.1%**、全局 raw **91.7%** ≥85%、vm self
+               **90.0%** ≥90%、runtime self **94.6%**、lexer 98.4/parser
+               96.7/compiler 91.9/value 96.4/table 99.6 均达标；stdlib/
+               coroutine union 84.6%（新包略低于 §7 stdlib ≥85%，登记）
+Actual Test Results: 全部通过（2026-12-15 实测）：golden 纪律——探针先行：
+               /tmp/cor005 电池（官方 5.4.9 二进制，先于实现捕获，
+               2026-12-15 重捕获）钉 LIFO+errobj=nil / running 禁闭 /
+               失败 __close false+装饰 / yy=0 yield 禁位 / finishpcallk
+               再入 / OP_RETURN yy=1 / getco 参数检查 / 非可调用 __close /
+               dead-from-error 携原始错误；集成 golden 逐字：LIFO
+               "close:b:err=nil|close:a:err=nil"、"c05.lua:4: close-a
+               failed"、"attempt to yield across a C-call boundary"、
+               "c08.lua:5: boom"、"p4b.lua:4: x"、"attempt to call a
+               boolean value"（无 (metamethod 'close') 后缀——close 调用经
+               luaD_call 非元方法分派）；<close> 属性教训诚实记录（首版探针
+               用普通 local 全错 → 重写为 <close> 属性后 golden 才正确）；
+               直接 Resume 终态几何诚实记录（结果留于 co 栈 → auxstatus
+               "suspended"，xmove 取走达官方 dead 终态——库 xmove = COR-006）；
+               源码逐字核实（yy 矩阵/resetthread 错误分支/closethread/
+               finishpcallk recst 时序/luaB_close/auxstatus/lua_xmove/
+               getco——引注全链见 TASKS COR-005 证据）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；COR-005
+               登记偏差于 TASKS COR-005 证据——getco name 参数化、XMove
+               G(from)==G(to) 无对应、moveresults 无 producer（Phase 10）、
+               Go 级关闭失败无官方对应、stdlib/coroutine 4 Go 级防御分支
+               未覆盖（union 84.6% < 85%，新包随 COR-006 补全）、直接 Resume
+               终态经 xmove 模拟 auxresume；COR-004/COR-003 登记偏差沿前值；
+               KI-026 traceback 归 Phase 8/10；TD-003 language.md 同步债仍
+               登记；溢出深度偏差仍登记；lint 债未动：statement.go:324
                minmax、close_test.go:51 stringsseq）
 Blocking Issues: 无
-Next Action: Phase 6 COR-005（coroutine.close 与 tbc 交互：lua_closethread/
-               luaE_resetthread 基座（COR-001 已建 resetthread 基座，COR-004
-               已钉 dead 状态）、closepaux yy=0 翻转 + yy 矩阵、finishpcallk
-               Close 错误路径（cont.go:174-179/228-230——COR-003 登记）、
-               luaB_close lcorolib.c:170-189（COS_DEAD/COS_YIELD →
-               closethread；OK → true；否则 false+消息；normal/running →
-               "cannot close a %s coroutine"）、tbc 逆序关闭、错误恢复中
-               __close yield；机制核实基线固化于 docs/TASKS.md «Phase 6» 节
-               与 COR-004 证据的登记偏差清单）。随后 COR-006（coroutine 库
-               全量镜像 + xmove + coresume/auxwrap 错误分支 + 官方
-               coroutine.lua 差分 + e04 exact-level）→ COR-007（嵌套/切换/
-               组合矩阵 + TD-002 + 套件差分 + corpus p77+ 批次）。Phase 5
-               已签核（2026-12-14）：CMP-007（89c0f72）/CMP-008（2d3b2c9）/
-               VM-007（6a4d511）/VM-008（a96d8c9）/VM-009（7bd0786）全
-               DONE。
+Next Action: Phase 6 COR-006（coroutine 库全量镜像——lcorolib.c 逐函数：
+               getco/auxresume/xmove/coresume/cocreate/cowrap/auxwrap/yield/
+               status/running/yieldable + 库注册面（harness NewEnv 注册
+               coroutine 表 + corpus 约束更新）+ 官方 coroutine.lua 套件
+               差分 + e04 exact-level=197 调和 + auxwrap closethread+装饰
+               错误分支）。随后 COR-007（嵌套/切换/组合矩阵 + TD-002 +
+               套件差分 + corpus p77+ 批次）。Phase 5 已签核（2026-12-14）：
+               CMP-007（89c0f72）/CMP-008（2d3b2c9）/VM-007（6a4d511）/
+               VM-008（a96d8c9）/VM-009（7bd0786）全 DONE。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -838,6 +797,67 @@ Next Action: Phase 6 COR-005（coroutine.close 与 tbc 交互：lua_closethread/
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 6（COR-005 coroutine.close 与 tbc 交互，2026-12-15）：
+
+- 覆盖率（go test -count=1 -coverprofile 实测，TD-004 纪律 +
+  scripts/cover-union.py union 去重）：cross-union **5759/6056 = 95.1%**
+  （COR-004 的 5708/6002=95.1% → +51 语句覆盖 / +54 总语句——新实现语句
+  coro.go/tbc.go/cont.go/exec.go/exec_closure.go/close.go）；全局 raw
+  **91.7%** ≥85% 达标；per-package self：internal/vm **90.0%**（≥90%
+  达标）、internal/runtime **94.6%**、internal/value 96.4%、internal/table
+  99.6%、internal/lexer 98.4%、internal/parser 96.7%、internal/compiler
+  91.9% 均达标；internal/stdlib/coroutine union **84.6%**（22/26，self
+  46.2%——新包；4 条未覆盖 union 语句 = Go 级防御分支：CloseNative 的
+  `return 0, cerr` Go 级关闭失败 + Push/XMove 错误返回，无官方对应，
+  登记偏差，略低于 §7 stdlib ≥85%，新包随 COR-006 补全）。
+- 门禁：`go build ./...`、`go vet ./...` 通过；`gofmt -l` 无输出
+  （close.go/close_test.go/coroutine_close_test.go 经 gofmt -w 修格式）；
+  `CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac` 通过；`go test ./...`
+  全绿（exit 0，模块级 **2251 RUN 节点 0 FAIL**——COR-004 的 2230 + 21
+  本轮：runtime close_test.go 6 + integration 9+2 子测 + stdlib/coroutine
+  close_test.go 4）；`go test -race ./...` 全绿（0 DATA RACE）。
+- 测试节点：internal/runtime **6 新节点**（TestXMove /
+  TestResetThreadSuspended / TestResetThreadErrorBranch（p4b 几何）/
+  TestCloseThreadNCCallsInheritance / TestCloseProtectedYy0YieldBannedMain
+  （c07）/ TestCloseThreadYy0YieldBannedCoroutine（c06））；internal/
+  stdlib/coroutine **4 新节点**（TestGetcoRejectsNonThread /
+  TestGetcoRejectsMissing / TestGetcoAcceptsThread / TestCloseNativeRunning）；
+  tests/integration **9 新节点 + 2 子测**（TestCloseSuspendedLIFO（c01）/
+  TestCloseRunningError（c04）/ TestCloseGetcoErrors（c10，number/no value）/
+  TestCloseFailingMethod（c05）/ TestCloseYieldBanned（c06）/
+  TestCloseDeadFromError（p4b，直接驱动 Resume）/ TestCloseNonCallableMethod
+  （c13）/ TestYieldDuringErrorUnwind（c08）/ TestYieldAtReturnClose（c09））。
+- 官方探针/源码核实（2026-12-15，/tmp/cor005 固定 5.4.9）：yy 站点矩阵
+  逐字——closepaux yy=0（ldo.c:944-947）、finishpcallk yy=1（ldo.c:708）、
+  moveresults yy=1（ldo.c:478-481，producer lua_toclose Phase 10 登记——
+  无 golua54 producer）、OP_CLOSE yy=1（lvm.c:1598）、OP_RETURN k=1 yy=1
+  （lvm.c:1735）、callclosemethod（lfunc.c:114-117）`if (yy) luaD_call
+  else luaD_callnoyield`；resetthread（lstate.c:330-347）——归一化状态携入
+  closeprotected，dead-from-error 携原始错误入 __close；closethread
+  （lstate.c:350-357）getCcalls 掩码 16 位（lstate.h:107）；finishpcallk
+  recst 时序（ldo.c:701-718，注释 ldo.c:691-700——recst 跨 yield 保留供
+  再入）；luaB_close（lcorolib.c:170-189）；auxstatus（lcorolib.c:127-146，
+  fresh = COS_YIELD「initial state」）；statname（lcorolib.c:123-124）；
+  lua_xmove（lapi.c:128-139）；getco（lcorolib.c:20-24）+ luaL_argexpected
+  链。探针 goldens 逐字：c01 LIFO+errobj=nil / c04 running 禁闭裸消息 /
+  c05 失败 __close false+装饰+二次 close true / c06 yy=0 yield 禁位 /
+  c08 finishpcallk 再入 / c09 OP_RETURN yy=1 / c10 getco 参数检查 / c13
+  非可调用 __close 无 (metamethod 'close') 后缀 / p4b dead-from-error 携
+  原始错误。
+- golden 纪律：探针先行——/tmp/cor005 电池先于实现捕获（c01-c16/p1-p8/
+  p4b，2026-12-15 重捕获）；集成 golden 逐字（body 布局把 error() 放探针
+  文件同 chunk 行钉装饰）；实现未迁就测试——c08/c09 终态几何诚实登记
+  （直接 Resume 结果留于 co 栈 → auxstatus「suspended」，官方 coroutine.
+  resume 经 auxresume xmove 取走 → dead；测试以 xmove 取走结果达官方终态，
+  库 xmove = COR-006）；<close> 属性教训诚实记录（首版探针电池用普通
+  local，__close 从不注册 → 全错；重写为 `<close>` 属性后 golden 才正确
+  ——编译器仅对属性发 OP_TBC）。
+- 登记偏差：getco name 参数化（官方为动态 ar.name）、XMove G(from)==G(to)
+  无对应、moveresults 无 producer（Phase 10）、Go 级关闭失败无官方对应
+  （经 error channel 承载）、stdlib/coroutine 4 Go 级防御分支未覆盖
+  （union 84.6% < 85%）、直接 Resume 终态经 xmove 模拟 auxresume（库
+  resume = COR-006）。
 
 Phase 5（CMP-008 <close> codegen，2026-12-14）：
 

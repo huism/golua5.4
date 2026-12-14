@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"errors"
+	"fmt"
+
 	"golua54/internal/value"
 )
 
@@ -20,7 +23,8 @@ import (
 //	auxstatus (lcorolib.c:127-146)        CoroutineStatus      four-state machine
 //	COS_* + statname (lcorolib.c:117-124) Cos*/CoStateName     status codes
 //	luaE_resetthread (lstate.c:330-347)   ResetThread          unwind base
-//	lua_closethread (lstate.c:350-357)    — (COR-005)          close entry
+//	lua_closethread (lstate.c:350-357)    CloseThread          close entry
+//	lua_xmove (lapi.c:128-139)            XMove                cross-thread move
 //
 // Ground truth (verified 2026-12-14 against the official 5.4.9 reference
 // build): the status values and the errorstatus predicate (lua.h:48-54 +
@@ -207,25 +211,38 @@ func AsThread(v value.Value) (*State, bool) {
 //   - clear errfunc ("stack unwind can throw away the error function")
 //   - close the to-be-closed variables from level 1 (CloseProtected — the
 //     VM-008 mirror of luaD_closeprotected, ldo.c:954-972; level 1 =
-//     stack+1, slot 0 being the function entry)
-//   - success: top = stack+1, ci->top = top + LUA_MINSTACK
+//     stack+1, slot 0 being the function entry). The NORMALIZED status
+//     carries into the close pass: a dead-from-error thread (ERRRUN/ERRERR)
+//     hands its original error to the __close methods as their err argument
+//     — the official's prepcallclosemth reaches it via luaD_seterrorobj
+//     copying top-1, the dead-marking object (probe p4b: the __close runs,
+//     and the close still returns the ORIGINAL error). Only YIELD
+//     normalizes to OK; ERRRUN/ERRERR pass through (lstate.c:338-339).
+//   - error branch (lstate.c:342-343): luaD_seterrorobj(L, status, stack+1)
+//     — the object lands at stack[1], top lifts to 2. The official's
+//     seterrorobj copies top-1; golua54 carries the object on *Error
+//     (ADR-0008), so the branch places the classified error's value.
+//     Status: no replacement -> the normalized INPUT status (closeprotected
+//     returns pcl.status = the passed status, preserving ERRERR distinctly
+//     from ERRRUN); replacement -> the replacement's errcode (errcodeOf).
+//   - success branch (lstate.c:344): top = stack+1, ci->top = top + LUA_MINSTACK
 //
 // Registered deviations:
 //
-//   - The official's error branch (closeprotected returned an error status)
-//     places the error object at stack+1 via luaD_seterrorobj (lstate.c:
-//     342-343). seterrorobj and the status-code mapping arrive with COR-004
-//     (dead marking); until then a failing close reports the loud
-//     ErrUnimplemented boundary (CLAUDE.md §6) instead of pretending the
-//     object was placed. COR-005's luaB_close false+message path consumes
-//     the completed version.
 //   - The trailing luaD_reallocstack shrink (lstate.c:345) has no golua54
 //     counterpart: Go GC reclaims the grown slice, and reallocStack only
 //     grows.
+//   - A Go-level (non-*Error) close failure has no official counterpart (C
+//     has no Go errors): the unwind is completed so the thread stays
+//     consistent, and the diagnostic rides the error channel.
+//   - The dead-from-error error object is read from top-1 defensively
+//     (guarded L.top >= 1): the official reads top-1 unconditionally (a
+//     top==0 dead thread is unreachable — dead marking always pushes).
 //
-// The returned status is the normalized one (YIELD -> OK); on the
-// close-error boundary it is returned alongside the ErrUnimplemented so
-// callers can distinguish "reset happened" from "close failed".
+// The returned status is the normalized one (YIELD -> OK) on success, or the
+// error status (input or replacement's errcode) on the close-error branch,
+// alongside the *Error so callers can distinguish "reset happened" from
+// "close failed" and read the message.
 func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 	L.ci = 0                   // unwind CallInfo list (ci = &L->base_ci)
 	L.stack[0] = value.Nil()   // 'function' entry for basic 'ci'
@@ -236,12 +253,78 @@ func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 	}
 	L.status = StatusOK  // "so it can run __close metamethods"
 	L.errfunc = slotNone // L->errfunc = 0
-	if err := L.CloseProtected(1, nil); err != nil {
-		return status, &ErrUnimplemented{
-			What: "ResetThread close-error path (luaD_seterrorobj, COR-004)",
-		}
+	// The error object for the errobj placement: a dead-from-error thread
+	// carries it at top (COR-004's seterrorobj pushed it there); the
+	// official's seterrorobj copies it from top-1 (probe p4b).
+	var closeErr *Error
+	if status != StatusOK && L.top >= 1 {
+		closeErr = &Error{Value: L.Get(L.top - 1)}
 	}
-	L.top = 1                          // L->top.p = L->stack.p + 1
-	L.frames[0].Top = L.top + MinStack // ci->top.p = L->top.p + LUA_MINSTACK
-	return status, nil
+	passed := L.CloseProtected(1, closeErr)
+	var luaErr *Error
+	if errors.As(passed, &luaErr) {
+		// Error branch (lstate.c:342-343): place the object at stack[1],
+		// top = 2 (the official seterrorobj sets top = oldtop+1).
+		if e := L.SetTopUnfilled(2); e != nil {
+			return status, e
+		}
+		L.Set(1, luaErr.Value)
+		L.frames[0].Top = 2 + MinStack
+		if closeErr != nil && luaErr == closeErr {
+			// No replacement: closeprotected returned the passed status —
+			// preserve it (ERRERR stays distinct from ERRRUN).
+			return status, luaErr
+		}
+		return errcodeOf(luaErr), luaErr // replacement: its errcode
+	}
+	// OK branch (lstate.c:344), or a Go-level failure (complete the unwind,
+	// ride the diagnostic on the error channel — registered divergence).
+	L.top = 1
+	L.frames[0].Top = L.top + MinStack
+	return status, passed
+}
+
+// CloseThread mirrors lua_closethread (lstate.c:350-357): the close entry
+// point behind coroutine.close (luaB_close, lcorolib.c:170-189). It inherits
+// the caller's MASKED C-call depth — getCcalls(from), lstate.h:107 — so the
+// noyield half is NOT inherited and the close pass starts yieldable-neutral
+// (the yy flag on each __close call decides yieldability; probe c06). A nil
+// from is the C-API shape (lua_resetthread, lstate.c:363-365): depth 0.
+func (L *State) CloseThread(from *State) (ThreadStatus, error) {
+	if from != nil {
+		L.nCCalls = from.NCCalls() // getCcalls(from) — masked depth only
+	} else {
+		L.nCCalls = 0
+	}
+	return L.ResetThread(L.status)
+}
+
+// XMove mirrors lua_xmove (lapi.c:128-139): moves the top n values from
+// `from`'s stack onto `to` (the receiver — the official's second argument).
+// from == to is a no-op (lapi.c:131). The official's debug asserts become
+// explicit checks (ADR-0008): api_checknelems (from holds n values,
+// lapi.h:32-34 — n <= from's gettop) and the destination room (the official
+// api_checks to->ci->top - to->top >= n, lapi.c:135; golua54 grows via
+// CheckStack instead of assuming the reserved margin). The G(from)==G(to)
+// "independent states" check (lapi.c:134) has no golua54 counterpart: a
+// process is a single Lua state and NewThread always shares its creator's
+// (registered divergence).
+func (to *State) XMove(from *State, n int) error {
+	if from == to {
+		return nil
+	}
+	if n > from.GetTop() {
+		// api_checknelems violation — the official is a debug assert with no
+		// release counterpart; golua54 reports a Go-level diagnostic.
+		return fmt.Errorf("xmove: not enough elements (n=%d, gettop=%d)", n, from.GetTop())
+	}
+	if err := to.CheckStack(n); err != nil {
+		return err
+	}
+	from.top -= n // lapi.c:136 — drop the moved values from the source first
+	for i := 0; i < n; i++ {
+		to.Set(to.top+i, from.Get(from.top+i)) // setobjs2s + api_incr_top
+	}
+	to.top += n
+	return nil
 }

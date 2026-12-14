@@ -344,7 +344,7 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 				return err
 			}
 		}
-		if err := x.L.Close(x.base, runtime.CloseTop, nil); err != nil {
+		if err := x.L.Close(x.base, runtime.CloseTop, nil, true); err != nil {
 			return err
 		}
 	}
