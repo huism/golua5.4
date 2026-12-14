@@ -59,7 +59,7 @@ Last Completed Task: GC-001（GC 基础引擎：对象头 + 分配簿记 + allgc
                bytecode 98.2——§7 门达标（GC≥90 ✓ VM≥90 ✓）。首跑缺陷 4
                处诚实诊断修复（见 Actual Test Results）。登记偏差 7 项
                → TD-005（GC-007 count 口径汇总）
-Last Commit: （本提交——GC-001，hash 待回填；此前 7a8b893）
+Last Commit: 9572fa6（feat(gc): GC-001 stop-the-world atomic mark/sweep engine；此前 7a8b893）
 Files Changed: internal/gc/gc.go（新）+ gc_test.go（新）、internal/runtime/
                gc.go（新）+ gc_test.go（新）、internal/vm/gc_test.go（新）、
                internal/value/value.go（Object.GC + Kind()）、internal/
@@ -135,7 +135,7 @@ Next Action: GC-002（增量引擎——任务循环第一步 = 官方行为核�
 
 ## 最近完成
 
-- Phase 7 GC-001 GC 基础引擎：停止世界原子 mark/sweep 完成（（本提交），
+- Phase 7 GC-001 GC 基础引擎：停止世界原子 mark/sweep 完成（9572fa6，
   2026-12-15）：internal/gc leaf 包（Header = 官方 CommonHeader GC 字段 +
   lgc.h 位常量逐字 + Ledger = lmem.c 簿记 + Group = global_State GC 块 +
   Link/Sweep = luaC_newobjdt/sweeplist 镜像）+ runtime 引擎（Collect =
