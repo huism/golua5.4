@@ -38,6 +38,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"golua54/internal/compiler"
@@ -45,6 +46,7 @@ import (
 	"golua54/internal/parser"
 	"golua54/internal/runtime"
 	"golua54/internal/table"
+	"golua54/internal/token"
 	"golua54/internal/value"
 	"golua54/internal/vm"
 )
@@ -243,24 +245,110 @@ func ToStringNative(L *runtime.State) (int, error) {
 		v.TypeName())
 }
 
-// ErrorNative mirrors luaB_error (lbaselib.c:114-124): level = the second
-// argument (default 1); a STRING object with level > 0 is prefixed with
-// luaL_where(level) ("src:line: " of the frame that many levels above the
-// error call — lauxlib.c:217-230); the object then throws via the raw
-// lua_error channel (L.Raise — bare; the builtin decorates strings itself).
+// ErrorNative mirrors luaB_error (lbaselib.c:114-124) with the complete
+// official level semantics (VM-009):
+//
+//   - level = luaL_optinteger(L, 2, 1) (lauxlib.c:455-458 ->
+//     luaL_checkinteger:445-453 -> lua_tointegerx -> luaV_tointeger
+//     lvm.c:155-161: string values convert via l_strton -> luaO_str2num,
+//     floats need an exact integer representation within int64). Missing
+//     or nil -> 1; a number WITHOUT an integer representation (2.7, inf,
+//     nan, "2.7", overflow) -> the interror message (lauxlib.c:436-442)
+//     "number has no integer representation"; a non-number ("abc", true,
+//     table, function) -> tag_error (lauxlib.c:208-211) "number expected,
+//     got <type>". Both raise through luaL_argerror (lauxlib.c:176) +
+//     luaL_error (lauxlib.c:235) as a LUA error whose object carries the
+//     luaL_where(L, 1) decoration of the frame that called error ("" when
+//     that frame has no line info — probe e04/e07/e08/e09).
+//   - The level is read BEFORE the object (luaB_error order): error({},
+//     "abc") raises the bad-argument error, not the raw table.
+//   - The funcname in "bad argument #2 to 'error' (...)" is the literal
+//     'error': the official derives it from lua_getinfo "n" with a
+//     pushglobalfuncname fallback (probe e07 — a local alias still reports
+//     'error' because the global binding is found by identity). The corpus
+//     calls the registered global; the full name-derivation machinery is
+//     funcnamefromcode territory (documented simplification).
+//   - lua_settop(L, 1): a MISSING arg 1 is nil-filled — the object is nil,
+//     never stale stack content (probe: pcall(error) -> false, nil).
+//   - a STRING object with level > 0 is prefixed with luaL_where(level)
+//     (lauxlib.c:217-228: "src:line: " of the frame that many levels above
+//     the error call; C frames, the base sentinel, out-of-range levels and
+//     frames without line info yield ""); level <= 0 or a non-string
+//     object throws bare (L.Raise — the official lua_error channel).
 func ErrorNative(L *runtime.State) (int, error) {
 	funcIdx := L.Ci().Func
-	obj := L.Get(funcIdx + 1)
-	level := int64(1)
-	if L.Top() > funcIdx+2 {
-		if lv := L.Get(funcIdx + 2); lv.IsNumber() {
-			level = lv.Int()
-		}
+	level, badArg := errorLevel(L, funcIdx)
+	if badArg != "" {
+		// luaL_error (lauxlib.c:235-243): luaL_where(L, 1) prefixes the
+		// message — level 1 from error's own frame = the caller of error.
+		msg := L.Where(1) + "bad argument #2 to 'error' (" + badArg + ")"
+		return 0, L.Raise(value.Str(msg))
+	}
+	var obj value.Value
+	if L.Top() > funcIdx+1 {
+		obj = L.Get(funcIdx + 1)
+	} else {
+		obj = value.Nil() // lua_settop(L, 1) nil-fill
 	}
 	if obj.IsString() && level > 0 {
 		obj = value.Str(L.Where(int(level)) + obj.Str())
 	}
 	return 0, L.Raise(obj)
+}
+
+// errorLevel mirrors the official error-level coercion chain (see
+// ErrorNative). It returns the level and a non-empty bad-argument reason
+// ("" = accepted). The coercion is tri-state per the official: an integer
+// result (accepted), a number without an integer representation (interror
+// first branch), or a non-number (tag_error).
+func errorLevel(L *runtime.State, funcIdx int) (level int64, reason string) {
+	if L.Top() <= funcIdx+2 {
+		return 1, "" // luaL_opt: missing arg -> default 1
+	}
+	v := L.Get(funcIdx + 2)
+	if v.IsNil() {
+		return 1, "" // lua_isnoneornil -> default
+	}
+	switch v.Kind() {
+	case value.KindInt:
+		return v.Int(), ""
+	case value.KindFloat:
+		// lua_isnumber(float) is true, so interror's first branch always
+		// applies: the only question is the integer representation.
+		if i, ok := floatToInt(v.Float()); ok {
+			return i, ""
+		}
+		return 0, "number has no integer representation"
+	case value.KindString:
+		// lua_tointegerx string path: l_strton -> luaO_str2num (integer
+		// path first, then float) — golua54's lexer port of the same.
+		kind, i, f, ok := lexer.NumberFromString(v.Str())
+		if !ok {
+			return 0, "number expected, got " + v.TypeName() // not a number
+		}
+		if kind == token.Int {
+			return i, ""
+		}
+		if j, ok := floatToInt(f); ok {
+			return j, ""
+		}
+		return 0, "number has no integer representation"
+	}
+	return 0, "number expected, got " + v.TypeName()
+}
+
+// floatToInt mirrors luaV_flttointeger's strict conversion (the
+// lua_tointegerx path): a float converts only when it has an exact integer
+// representation within lua_Integer (int64) range — probes e08/e11 pin
+// 2.0/-2.0/-2^63/MaxInt64 accepted and 2.7/2^63/inf/nan rejected.
+func floatToInt(f float64) (int64, bool) {
+	if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+		return 0, false
+	}
+	if f >= -9223372036854775808.0 && f < 9223372036854775808.0 {
+		return int64(f), true
+	}
+	return 0, false
 }
 
 // PcallNative mirrors luaB_pcall/finishpcall (lbaselib.c:462-483): the

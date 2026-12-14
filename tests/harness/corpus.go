@@ -49,7 +49,13 @@ type Program struct {
 // fourth value (closable / falsey / non-closable "(for state)" message),
 // closure capture across the close, metamethod removal after registration,
 // goto over/out of close blocks, break×close in for/while/repeat, self
-// identity, and vararg-frame closes). See the harness package doc for corpus
+// identity, and vararg-frame closes), and error() level semantics (p64-p76,
+// VM-009: level 0/negative/beyond-depth -> bare objects, non-string objects
+// thrown as-is (including error() with no arguments -> nil object), numeral-
+// string and integer-valued-float levels accepted, the bad-argument coercion
+// failures with the official interror/tag_error messages, the luaL_error
+// decoration geometry (the caller's line when error is called from Lua), and
+// the lua_getstack walk counting C frames). See the harness package doc for corpus
 // constraints (no stdlib beyond the natives — setmetatable is a documented
 // harness fixture, no string arithmetic, print only scalars).
 //
@@ -58,6 +64,12 @@ type Program struct {
 // CLI installs a msghandler that appends luaL_traceback to the object
 // (lua.c:135-165), a Phase 10 CLI concern; the caught forms (p42/p43/p50/
 // p54/p61) compare the object byte-exactly instead.
+//
+// Batch note (VM-009): the bad-argument funcname is the literal 'error' — a
+// documented fixture simplification (the official derives it via lua_getinfo
+// "n" with a pushglobalfuncname fallback, lauxlib.c:176-193; probe e07 shows
+// a local alias still reports 'error' because the global binding is found by
+// identity, and the corpus calls the registered global).
 
 var Corpus = []Program{
 	{
@@ -943,6 +955,126 @@ for k in gen() do goto L end
 print("p63 after")
 `,
 		WantStdout: "p63 4th\np63 after\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p64-close-error-level-zero.lua",
+		Src: `print(pcall(error, "m", 0))
+`,
+		WantStdout: "false\tm\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p65-close-error-level-negative.lua",
+		Src: `print(pcall(error, "m", -1))
+`,
+		WantStdout: "false\tm\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p66-close-error-level-deep.lua",
+		Src: `print(pcall(error, "deep", 99))
+`,
+		WantStdout: "false\tdeep\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p67-close-error-objects.lua",
+		Src: `local ok, e = pcall(error, {})
+print(ok, type(e))
+ok, e = pcall(error, true)
+print(ok, type(e))
+ok, e = pcall(error, nil, 2)
+print(ok, type(e))
+ok, e = pcall(error)
+print(ok, type(e), e == nil)
+`,
+		WantStdout: "false\ttable\nfalse\tboolean\nfalse\tnil\nfalse\tnil\ttrue\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p68-close-error-str-level.lua",
+		Src: `local function f()
+  error("m", "2")
+end
+print(pcall(f))
+`,
+		WantStdout: "false\tm\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p69-close-error-float-level.lua",
+		Src: `local function f()
+  error("m", 2.0)
+end
+print(pcall(f))
+`,
+		WantStdout: "false\tm\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p70-close-error-no-int-repr.lua",
+		Src: `print(pcall(error, "m", 2.7))
+print(pcall(error, "m", "2.7"))
+print(pcall(error, "m", 1e400))
+`,
+		WantStdout: "false\tbad argument #2 to 'error' (number has no integer representation)\nfalse\tbad argument #2 to 'error' (number has no integer representation)\nfalse\tbad argument #2 to 'error' (number has no integer representation)\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p71-close-error-got-string.lua",
+		Src: `print(pcall(error, "m", "abc"))
+`,
+		WantStdout: "false\tbad argument #2 to 'error' (number expected, got string)\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p72-close-error-got-boolean.lua",
+		Src: `print(pcall(error, "m", true))
+print(pcall(error, "m", {}))
+`,
+		WantStdout: "false\tbad argument #2 to 'error' (number expected, got boolean)\nfalse\tbad argument #2 to 'error' (number expected, got table)\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p73-close-error-no-args.lua",
+		Src: `local ok, e = pcall(error)
+print(ok, e == nil)
+`,
+		WantStdout: "false\ttrue\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p74-close-error-badarg-decorated.lua",
+		Src: `local function f()
+  error("m", "abc")
+end
+print(pcall(f))
+`,
+		WantStdout: "false\tp74-close-error-badarg-decorated.lua:2: bad argument #2 to 'error' (number expected, got string)\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p75-close-error-level-one.lua",
+		Src: `local function g()
+  error("m", 1)
+end
+print(pcall(g))
+`,
+		WantStdout: "false\tp75-close-error-level-one.lua:2: m\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p76-close-error-level-four.lua",
+		Src: `local function g()
+  error("m", 4)
+end
+local function f()
+  g()
+end
+print(pcall(f))
+`,
+		WantStdout: "false\tp76-close-error-level-four.lua:7: m\n",
 		WantErr:    "",
 	},
 }

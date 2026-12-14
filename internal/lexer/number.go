@@ -59,6 +59,17 @@ func (l *Lexer) readNumeral(pos token.Position) (token.Token, *Error) {
 	return tok, nil
 }
 
+// NumberFromString converts a numeral string to a Lua number, mirroring
+// official luaO_str2num (lobject.c): the integer path (l_str2int) is tried
+// first, then the float path (l_str2d). It returns the token kind and the
+// value in the matching field. Exported for consumers outside the lexer —
+// the test harness's error() level coercion (VM-009: the official
+// lua_tointegerx string path goes through l_strton -> luaO_str2num) and,
+// in Phase 8, the base library's tonumber.
+func NumberFromString(s string) (kind token.Kind, i int64, f float64, ok bool) {
+	return str2Num(s)
+}
+
 // str2Num converts a numeral string to a Lua number, mirroring official
 // luaO_str2num (lobject.c): the integer path (l_str2int) is tried first,
 // then the float path (l_str2d). It returns the token kind and value.

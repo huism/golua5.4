@@ -10,6 +10,32 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 5: error level semantics — complete `error()` object refinement
+  (`tests/harness` + `internal/lexer`, VM-009), and the Phase 5 sign-off.
+  The harness `error` fixture now mirrors the official luaB_error
+  (lbaselib.c:114-124) with the full level machinery: `luaL_optinteger`
+  (lauxlib.c:455-458) accepts integers, floats with an exact int64
+  representation, and numeral strings through the newly exported
+  `lexer.NumberFromString` (the faithful luaO_str2num port the official
+  `lua_tointegerx` string path uses via l_strton — the same basis Phase
+  8's `tonumber` will build on). A number without an integer
+  representation raises "bad argument #2 to 'error' (number has no
+  integer representation)", a non-number "(number expected, got <type>)",
+  both decorated with the caller frame through luaL_error/luaL_where
+  (lauxlib.c:235/217-228). The level is read BEFORE the object type
+  check, a string object with level > 0 is decorated through
+  `runtime.Where` (complete since VM-004), and `error()` with no
+  arguments nil-fills slot 1 (`lua_settop`) instead of leaking stale
+  stack content — fixing four divergences in the previous fixture
+  (silently ignored string levels, float levels reading the wrong
+  payload field, missing bad-argument errors, stale-slot reads). Corpus
+  p64-p76 (13 programs) pin the geometry end-to-end against official
+  5.4.9 goldens; 35 new harness unit nodes; differential 76/76. KI-026
+  rescoped: traceback level comparison has no consumer at the language
+  layer — deferred to the debug library (Phase 8, ldblib.c:435-443) and
+  the CLI msghandler (Phase 10, lua.c:135-146), mechanism verified with
+  citations, no speculative implementation. Phase 5 signed off:
+  CMP-007/CMP-008/VM-007/VM-008/VM-009 all DONE.
 - Phase 5: `<close>` execution — to-be-closed variables (`internal/runtime`
   + `internal/vm`, VM-008) — the runtime half of KI-025, now resolved. New
   `internal/runtime/tbc.go` mirrors the official lfunc.c:95-240 machinery

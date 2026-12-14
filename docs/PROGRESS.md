@@ -5,133 +5,94 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 5 进行中——VM-008（<close> 执行）完成，KI-025 已解决；
-               剩余任务：VM-009（error 对象细化）
-Current Task: Phase 5 下一任务——VM-009（error 对象细化：level 完整语义
-               （level 超栈深/level 0 消息）、traceback 能力边界——官方
-               msghandler luaL_traceback 追加（lua.c:135-165）属 Phase 10
-               CLI 边界，语言层 error level 语义属本任务；KI-026 溢出深度
-               已登记）
-Last Completed Task: VM-008（<close> 执行）：internal/runtime/tbc.go 新增
-               （官方 lfunc.c:95-240 / ldo.c:954-995 / lvm.c:1596-1605/
-               1710-1744/1818-1826 逐字镜像）——State.tbcList 索引升序列表
-               （末元素 = 表头；官方 delta 链 = C union overlay 伪象
-               lobject.h:151-157，索引列表观测等价且 relocation 安全）、
-               NewTbcUpvalue（ordering violation level ≤ head → panic
-               「runtime: to-be-closed level N not above list head M」——
-               lfunc.c:170 lua_assert 严格，ADR-0008 case (a)；l_isfalse
-               skip；checkCloseMth：lookupTM "__close" 命中 → nil，否则
-               namer seam → "" → luaG_findlocal geometry fallback
-               「(temporary)」/「(C temporary)」/「?」（ldebug.c 镜像）、
-               TbcHead、Close（CloseUpvalues 先行 lfunc.c:228；每轮迭代
-               重读表头——嵌套关闭再入安全；pop 先于 call——失败条目永不
-               重试；返回首个失败）、callCloseMethod（obj 先读后写；
-               CloseTop → top=L.Top() 且 errobj 恒 nil；否则 errobj =
-               边界错误对象写入 seterrorobj 之前的 level+1；tm 关闭时刻
-               经 lookupTM 重取（移除后 nil → 「attempt to call a nil value
-               (metamethod 'close')」）；CheckStack(3) EXTRA_STACK 策略；
-               Set×3 = tm/obj/errobj；L.Call(top,0)，yy 区分 = Phase 6）、
-               CloseProtected（ldo.c:954-972 镜像——frames/ci/nCCalls
-               save-restore、循环 protectedRun、*Error → 替换重试、Go 级
-               错误 → 恢复并立即返回（documented divergence））；pcall.go
-               错误路径重排（frames/ci/nCCalls 先恢复 → asLuaError →
-               CloseProtected(savedTop, luaErr)；Go 级错误仅运行关闭副作用
-               → top=savedTop）；call.go lookupTM 泛化（luaT_gettmbyobj
-               形状）；VM 接线：execTbc（halfProtect savestate 不可观测）、
-               execClose → Close(ra, CloseOK, nil)、execReturn k=1 → top
-               lift + Close(base, CloseTop, nil)（lvm.c:1724-1744）、
-               execTailcall k=1 pending-tbc guard（TbcHead ≥ base →
-               illegal——lvm.c:1710-1715 lua_assert 镜像；compiler 抑制
-               lparser.c:1826）、execTforprep ErrUnimplemented 边界移除 →
-               NewTbcUpvalue(ra+3)（第 4 值 prep 时已在 R[A+3]——r04 反
-               汇编「CALL 2 1 5; 0 in 4 out」后接 TFORPREP）、dispatch
-               default → 数值化 illegal（OpCode.String() 越界 panic；
-               malformed code word 分类）、objname.go tbcVarName + wire.go
-               第四 seam SetTbcVarNamer；dispatch 83/83 全枚举经脚本交叉
-               核实。此前 CMP-008（<close> codegen，2d3b2c9）
-Last Commit: a96d8c9 feat(vm): implement <close> execution (VM-008)
-Working Tree Status: clean（VM-008 实现+测试+语料已提交；hash 回填随文档
+Current Phase: Phase 5 完成——签核（2026-12-14）：CMP-007/CMP-008/
+               VM-007/VM-008/VM-009 全 DONE；范围验收达成（元方法含
+               __call/MMBIN 执行、goto/label codegen、<close> 关闭变量、
+               error level 完整语义）
+Current Task: Phase 6 启动——协程 COR-* 任务展开（yield/resume/close、嵌套、
+               错误传播、Root；ADR-0005 显式 VM 状态挂起/恢复）；依赖登记
+               点已就位：__close 内 yield 的 yy 区分（VM-008 tbc.go
+               callCloseMethod L.Call(top,0) yy 区分登记）、协程错误传播
+               （Phase 5 占位说明）、协程关闭路径 tbc close
+Last Completed Task: VM-009（error 对象细化）：范围裁定——装饰机制
+               runtime.Where（luaL_where lauxlib.c:217-228 镜像）VM-004 已
+               完成且 where_test.go 全量钉死（levels 0/1/2/3/4/10/-1、line
+               0/-1、无 proto）；error level 完整语义的实际落点 = 测试
+               harness error fixture（ErrorNative 为语料执行面，Phase 8 真实
+               luaB_error 将取代，doc 注释保留完整引注链）+ lexer 数字符串
+               转换导出。ErrorNative 重写：errorLevel coercion 三态（integer
+               直通 / float 需 int64 精确整数表示 floatToInt / string 经
+               lexer.NumberFromString——官方 lua_tointegerx 字符串路径
+               l_strton → luaO_str2num lvm.c:155-161 同源）+ bad-argument
+               错误（luaL_argerror lauxlib.c:176「bad argument #%d to '%s'
+               (%s)」+ luaL_error :235-243 调用者帧装饰 luaL_where(L,1)）+
+               level 先于对象类型读取 + lua_settop(L,1) nil-fill（error()
+               零参 → nil 对象，stale 槽不泄漏）+ 字符串对象 level>0 →
+               L.Where(level) 装饰；原四处偏差修复：string level 静默忽略 /
+               float level 读错 payload / 无 bad-argument 错误 / 零参 stale
+               槽读取。internal/lexer/number.go NumberFromString 导出
+               （str2Num wrapper，Phase 8 tonumber 同源注记）。KI-026
+               rescope：traceback 层数比较无语言层消费方（官方消费方 =
+               debug 库 db_traceback ldblib.c:435-443 Phase 8 + CLI
+               msghandler lua.c:135-146 Phase 10；机制核实引注
+               luaL_traceback lauxlib.c:131-160 / LEVELS1·2:43-44 /
+               pushfuncname / istailcall）——不投机实现。此前 VM-008
+               （<close> 执行，a96d8c9）
+Last Commit: （本提交） feat(harness): mirror official error level semantics (VM-009)
+Working Tree Status: clean（VM-009 实现+测试+语料已提交；hash 回填随文档
                提交完成）
-Files Changed: internal/runtime/tbc.go（新：tbc 机制全量——CloseTop/
-               CloseOK、tbcVarNamer seam、NewTbcUpvalue/checkCloseMth/
-               TbcHead/Close/callCloseMethod/CloseProtected）、
-               internal/runtime/state.go（tbcList 字段 + 设计注释）、
-               internal/runtime/pcall.go（错误路径重排 + asLuaError）、
-               internal/runtime/call.go（lookupTM 泛化 + Poscall/moveResults
-               注释更新）、internal/runtime/tbc_test.go（新：15 测试）、
-               internal/runtime/function.go（Upvalue 注释更新）、
-               internal/vm/exec.go（dispatch OpTbc + default 分支数值化 +
-               execReturn k=1 接线 + 死代码 setReg 移除 + 包注释更新）、
-               internal/vm/exec_closure.go（execClose 接线 + execTbc 新增）、
-               internal/vm/exec_call.go（execTailcall guard）、
-               internal/vm/exec_for.go（execTforprep 边界移除）、
-               internal/vm/exec_tbc_test.go（新：18 测试——raw 7 + 编译源码 11）、
-               internal/vm/exec_for_test.go（TestForGenericTbcBoundary →
-               TestForGenericTbcSlot 4 子测）、internal/vm/vm_test.go
-               （malformed opcode fixture 迁移）、internal/vm/objname.go
-               （tbcVarName）、internal/vm/wire.go（SetTbcVarNamer 注册）、
-               internal/vm/exec_test.go（注释更新）、
-               internal/vm/vm.go（边界政策注释更新）、
-               tests/harness/harness.go（ToStringNative + 注册 + 包 doc）、
-               tests/harness/corpus.go（p39-p63 25 程序 + 批次注记）、
-               docs/TASKS.md（VM-008 → DONE + 完成证据）、docs/PROGRESS.md、
-               docs/ROADMAP.md（Phase 5 行）、docs/KNOWN_ISSUES.md
-               （KI-025 → 已解决）、docs/compatibility/language.md
-               （<const>/<close>/__close 行 → ✅ + Metatable 行）、
-               docs/specifications/opcodes.md（头部/§3 图例/CLOSE/TBC/
-               TAILCALL/RETURN/TFORPREP 行/§8/§9）、CHANGELOG.md（VM-008
-               条目）、internal/compiler/{compiler,labels,close_test}.go
-               （过时边界注释 3 处）
+Files Changed: tests/harness/harness.go（ErrorNative 重写 + errorLevel +
+               floatToInt + 包 doc 更新）、tests/harness/harness_test.go
+               （新：35 RUN 节点——14 bad-arg + 14 accepted + 4 objects）、
+               tests/harness/corpus.go（p64-p76 13 程序 + 批次注记）、
+               internal/lexer/number.go（NumberFromString 导出）、
+               docs/TASKS.md（VM-009 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 5 → DONE 签核）、docs/KNOWN_ISSUES.md
+               （KI-026 rescope）、CHANGELOG.md（VM-009 条目）
 Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l
-               （清洁，无输出）；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
-               go test ./... 全绿（exit 0，2055 RUN 节点 0 FAIL，14 包）；
-               go test -race ./... 全绿（RACE_EXIT=0）；go test -coverprofile
-               实测：internal/vm 90.3%、internal/runtime 93.7%、全局 raw
-               92.0%、cross-package internal/ 95.2%；lexer 98.6%/parser
-               96.7%/compiler 91.9%/semantic 94.2%/ast 100%/bytecode 100%/
-               value 96.4%/table 99.6%（§7 目标全达标）；tests/integration
-               TestE2EPrograms 63 子测试 + tests/differential
-               TestVMProgramDifferential 63 子测试全 PASS（含新增 p39-p63）
-Actual Test Results: 全部通过（2026-12-14 实测）：golden 纪律——语料
-               p39-p63 每例先官方二进制实测捕获（BARE 文件名，chunk 名与
-               golua54「@<name>.lua」一致）再与人工推导对照，全部一致；
-               实现期捕获并修复的缺陷：(1) NewTbcUpvalue 漏 append tbcList
-               （checkCloseMth 结果直接返回——测试捕获「log = 0 calls」后
-               修复）；(2) CloseProtected typed-nil 陷阱（nil *Error 装入
-               error 接口 → 非 nil——显式 nil 守卫修复）；(3) VM 测试挂起
-               经临时 scratch 反汇编诊断 = 测试源缺陷两处（`for k in it4 do`
-               裸名 → 函数自身为迭代器永不停止——官方同挂；compiled 源
-               `local u = ca` 缺 `<close>` 属性 → 无 TBC 发射）——按官方
-               事实修正测试源，实现未迁就；(4) e2e 全败根因 = harness 缺
-               tostring native（p39/p40/p42/p44/p50/p54/p55/p61 调用
-               tostring(e)；p50 xpcall handler 崩溃 → 「error in error
-               handling」；p61 b __close 崩溃 → 替换链错位）——新增
-               ToStringNative（luaB_tostring lbaselib.c:499-503 标量镜像，
-               引用类型 loud refusal——print 同策略）后全绿；(5) chunk 名
-               装饰（无 @ 前缀 → [string "..."] 包裹——改 "@tbc.lua"）；
-               (6) 边界 pin 迁移：OpTbc 由 ErrUnimplemented → 已实现，
-               「unimplemented opcode」pin 迁移至 malformed OpCode(127)
-               fixture（OpCode.String() 越界 panic → dispatch default 数值化
-               分类）。差分 63/63 对官方 5.4.9 全 PASS；探针 /tmp/vm008
-               （t01-t20/u01-u13/r04-r05）+ CMP-008 /tmp/cmp008 系列
+               （清洁，无输出）；CGO_ENABLED=0 go build ./cmd/lua
+               ./cmd/luac；go test ./... 全绿（exit 0，2116 RUN 节点 0 FAIL，
+               15 包——+61 = harness 35 + e2e 13 + differential 13）；
+               go test -race ./... 全绿（15 包清洁）；go test -coverprofile
+               实测：全局 raw 92.1%、cross-package internal/ 95.2%（重测
+               确认——会话中期 91.9% 系过期 profile + 缺陷解析脚本伪象：
+               新 profile number.go 全函数 100%，lexer -coverpkg 全 ./...
+               隔离实验 98.6% 与自测一致）；per-package 自测 lexer 98.4%/
+               parser 96.7%/compiler 91.9%/semantic 94.2%/ast 100%/
+               bytecode 100%/token 100%/value 96.4%/table 99.6%/runtime
+               93.7%/vm 90.3%（§7 目标全达标）；tests/harness 22.2%（自有
+               单测）；tests/integration TestE2EPrograms 76 子测试 +
+               tests/differential TestVMProgramDifferential 76 子测试全
+               PASS（含新增 p64-p76）
+Actual Test Results: 全部通过（2026-12-14 实测）：golden 纪律——corpus
+               p64-p76 每例先官方二进制实测捕获（BARE 文件名，chunk 名与
+               golua54「@<name>.lua」一致）再与人工推导对照；行号相关
+               golden（p74/p75/p76 装饰行号）在注释移除后重捕获（house
+               style：Src 无注释）；p76 level-3 几何误计经官方几何推导
+               修正（main → pcall(C) → f → g → error：level 3 = pcall C
+               帧 → 裸；改 level 4 四层几何装饰 pin——更有价值）；p68/p69
+               pin 语义明确 = level 接受性（level 2 = pcall C 帧 → 裸，
+               拒绝会 raise bad-argument——仍可区分）；harness_test.go
+               语法缺陷（float 字面量构造错误）与不存在的 table.AsTableOrDie
+               API——经编译捕获修正；ErrorNative 四处偏差修复全部 test-first
+               （14+14+4 例先红后绿）；差分 76/76 对官方 5.4.9 全 PASS；
+               探针 /tmp/vm009（e01-e11）+ corpus goldens /tmp/vm009/corpus
+               （p64-p76 .lua/.out/.err）
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
-               KI 编号——KI-025 已解决（CMP-008 codegen + VM-008 运行时：
-               tbclist/newtbcupval/LIFO __close 链/errobj 放置/替换重试/
-               geometry 命名与官方一致，语料 p39-p63 golden 全核实）；
-               t04/t11 形状（uncaught + Lua 代码打印错误对象）依赖官方 CLI
-               msghandler luaL_traceback 追加（lua.c:135-165）= Phase 10
-               边界，corpus.go 批次注记记录；TD-003 矩阵批量同步债仍登记
-               （language.md Phase 3/4 行批次同步待办）；已知轻微 lint 债
-               未动：statement.go:324 minmax、close_test.go:51 stringsseq）
+               KI 编号——KI-026 rescope：traceback 层数比较归 Phase 8 debug
+               库 + Phase 10 CLI msghandler，机制核实引注；溢出深度偏差
+               （~333K vs ~500K 层，帧窗口 3 vs 2 槽）仍登记；TD-003 矩阵
+               批量同步债仍登记；已知轻微 lint 债未动：statement.go:324
+               minmax、close_test.go:51 stringsseq）
 Blocking Issues: 无
-Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：VM-009
-               （error 对象细化——level 完整语义（level 超栈深/level 0 消息
-               luaB_error lbaselib.c:114-124 + luaG_runerror level 处理）、
-               错误对象装饰边界；KI-026 溢出深度已登记）；随后 Phase 5
-               收尾签核 → Phase 6（协程——COR-*，含 __close 内 yield 的 yy
-               区分与协程错误传播）。协程错误传播属 Phase 6。
-               Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
-               VM-007 完成（6a4d511）；CMP-008 完成（2d3b2c9）；VM-008 完成（a96d8c9）。
+Next Action: Phase 6（协程——COR-* 任务展开）：yield/resume/close、嵌套、
+               错误传播、Root（ADR-0005 显式 VM 状态挂起/恢复）；登记点：
+               __close 内 yield 的 yy 区分（VM-008 callCloseMethod yy
+               区分登记）、协程错误传播（Phase 5 占位说明）、协程关闭路径
+               tbc close。Phase 5 已签核（2026-12-14）：CMP-007（89c0f72）/
+               CMP-008（2d3b2c9）/VM-007（6a4d511）/VM-008（a96d8c9）/
+               VM-009（（本提交））全 DONE；Phase 4 已签核（VM-006，
+               c3bdea2）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -146,6 +107,60 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
+- Phase 5 VM-009 error 对象细化（（本提交））：
+  **范围裁定**（官方源码核实先行）：装饰机制 runtime.Where（luaL_where
+  lauxlib.c:217-228 镜像）VM-004 已完成且 where_test.go 全量钉死（levels
+  0/1/2/3/4/10/-1、line 0/-1、无 proto）——error level 完整语义的实际落点
+  = 测试 harness error fixture（ErrorNative 为语料执行面，Phase 8 真实
+  luaB_error 将取代，doc 注释保留完整引注链）+ lexer 数字符串转换导出
+  （官方 lua_tointegerx 字符串路径 l_strton → luaO_str2num lvm.c:155-161
+  同源复用）。**官方行为核实**（固定 5.4.9 源码逐字 + /tmp/vm009 探针
+  e01-e11，2026-12-14）：luaB_error（lbaselib.c:114-124）先读 level 后查
+  对象类型——level = luaL_optinteger(L, 2, 1)（lauxlib.c:455-458 →
+  luaL_checkinteger:445-453 严格转换，nil/缺失 → 默认 1）；lua_settop(L,
+  1) 缺失 arg 1 nil-fill（pcall(error) → false, nil——非 stale 栈内容）；
+  coercion 三态：integer 直通、float 需 int64 范围内精确整数表示
+  （luaV_tointegerns lvm.c:155-161）、string 经 luaO_str2num（l_str2int
+  先、l_str2d 后——golua54 lexer str2Num 已是忠实 port：十进制溢出落
+  float/十六进制 wrap mod 2^64/str2d 拒 inf·nan/ERANGE 接受）；无整数
+  表示 → interror「number has no integer representation」（lauxlib.c:
+  436-442），非 number → tag_error「number expected, got <type>」
+  （:208-211）；两者经 luaL_argerror（:176「bad argument #%d to '%s'
+  (%s)」）+ luaL_error（:235-243）携 luaL_where(L, 1) 调用者帧装饰；
+  funcname 推导 = lua_getinfo "n" + pushglobalfuncname 全局身份扫描
+  （探针 e07：local 别名仍报 'error'）。**实现**：tests/harness/harness.go
+  ErrorNative 重写（errorLevel coercion 链 + bad-argument 装饰 + 字符串
+  对象 level>0 → L.Where(level) + lua_settop nil-fill）+ errorLevel 三态
+  + floatToInt 严格转换（NaN/Inf/!Trunc/超 int64 域 → 拒；-2^63 ≤ f <
+  2^63 → 受——e08/e11 钉）；internal/lexer/number.go NumberFromString
+  导出（str2Num wrapper，Phase 8 tonumber 同源注记）；原 ErrorNative
+  四处偏差修复：string level 静默忽略（IsNumber 只认 int/float）、float
+  level 读错 payload（Value 独立字段——KindFloat 上 Int() 读未用字段
+  = 0）、无 bad-argument 错误、零参 error() 读 stale 槽。**KI-026
+  rescope**：traceback 层数比较在 vm+runtime 层无消费方——官方消费方仅
+  debug 库 db_traceback（ldblib.c:435-443，Phase 8）与 CLI msghandler
+  （lua.c:135-146，Phase 10）；机制源码核实 + 引注（luaL_traceback
+  lauxlib.c:131-160：LEVELS1=10/LEVELS2=11 :43-44「skipping N levels」
+  截断、lua_getinfo "Slnt"、pushfuncname 四级回退、istailcall
+  "(...tail calls...)"；msghandler 非字符串对象 → __tostring 尝试或
+  "(error object is a %s value)"）——不投机实现，归 Phase 8/10。**测试**：
+  harness_test.go 新 35 RUN 节点（TestErrorNativeBadArgumentLevels 14 例
+  精确官方消息 golden 含非字符串对象+bad level 顺序 pin、
+  TestErrorNativeAcceptedLevels 14 例 coercion 接受 → 裸对象、
+  TestErrorNativeObjects 4 子测：no-args nil-fill stale 槽不泄漏/table
+  身份比较/bool/nil as-is）+ corpus p64-p76 13 程序官方 golden（level
+  0/负/深层级/string·float level 接受性/no-int-repr ×3/got string·boolean·
+  table/error() nil/bad-arg 调用者帧装饰/level 1·4 几何装饰——p76 四层
+  几何 main → pcall(C) → f → g → error，main print 行 7）。**结果**：
+  go test ./... 全绿（2116 RUN 0 FAIL，15 包——+61 = harness 35 + e2e 13
+  + differential 13）；race 清洁；build/vet/gofmt/CGO_ENABLED=0 CLI 全绿；
+  覆盖率全局 raw 92.1%/cross-package internal/ 95.2%（重测确认——会话
+  中期 91.9% 系过期 profile + 缺陷解析脚本伪象）/per-package 全达标
+  （§7：lexer 98.4/parser 96.7/compiler 91.9/semantic 94.2/ast 100/
+  bytecode 100/token 100/value 96.4/table 99.6/runtime 93.7/vm 90.3）；
+  差分 76/76 对官方 5.4.9 全 PASS；**Phase 5 签核**：CMP-007/CMP-008/
+  VM-007/VM-008/VM-009 全 DONE——范围验收达成；traceback 层数比较 =
+  KI-026 归 Phase 8/10，协程错误传播 = Phase 6 COR-*。
 - Phase 5 VM-008 <close> 执行（a96d8c9）：
   **实现**（官方 lfunc.c:95-240 / ldo.c:954-995 / lvm.c:1596-1605/1710-
   1744/1818-1826 逐字镜像）：internal/runtime/tbc.go——State.tbcList 索引
