@@ -50,7 +50,7 @@ Project versioning is independent from the Lua language version targeted
   4th-value mechanism. Coverage: internal/compiler 91.9% (1402/1525),
   global raw 91.9% (5285/5750), production-only 93.9% (5285/5626).
   Full suite (1958 RUN nodes, 0 FAIL), vet, gofmt, race, and the
-  CGO_ENABLED=0 CLI build all green (commit (本提交)).
+  CGO_ENABLED=0 CLI build all green (commit 2d3b2c9).
 - Phase 5: Metamethod execution, tmExec complete (`internal/vm` +
   `internal/runtime`, VM-007) — function metamethods now truly execute
   on every dead end: the callbinTM arithmetic family (callTMres/callTM

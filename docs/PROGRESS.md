@@ -37,9 +37,9 @@ Last Completed Task: CMP-008（<close> codegen）：localStat toclose 簿记
                compiler_test.go boundaries[] 清零——compiler 侧 Phase 5 边界
                exhausted（<close> 执行 = VM-008）。此前 VM-007（元方法执行
                tmExec 完整，6a4d511）
-Last Commit: （本提交）feat(compiler): implement <close> codegen (CMP-008)
-Working Tree Status: clean（CMP-008 已提交（本提交）；hash 回填随后续
-               docs 提交完成）
+Last Commit: 2d3b2c9 feat(compiler): implement <close> codegen (CMP-008)
+Working Tree Status: clean（CMP-008 已提交 2d3b2c9；hash 回填随本文档
+               提交完成）
 Files Changed: internal/compiler/statement.go（localStat toclose 簿记 +
                重复 backstop + checktoclose OP_TBC 发射 + 包注释更新）、
                internal/compiler/close_test.go（新：单元 golden 16 节点——
@@ -103,7 +103,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
                VM-009（error 对象细化——level 完整语义/traceback，KI-026）。
                协程错误传播属 Phase 6（COR-*）。
                Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
-               VM-007 完成（6a4d511）；CMP-008 完成（（本提交））。
+               VM-007 完成（6a4d511）；CMP-008 完成（2d3b2c9）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -118,7 +118,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
-- Phase 5 CMP-008 <close> codegen（（本提交））：
+- Phase 5 CMP-008 <close> codegen（2d3b2c9）：
   **实现**：localStat toclose 簿记（官方 localstat lparser.c:1728-1767
   逐字镜像——decl 循环 RdkToClose kind + toclose = nactvar + nvars 绝对
   变量索引；重复 `<close>` backstop「multiple to-be-closed variables in
