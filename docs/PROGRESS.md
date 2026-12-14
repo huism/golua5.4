@@ -38,7 +38,7 @@ Last Completed Task: COR-001（协程状态模型与线程对象）：lua_gettop
                可达性 root（ADR-0005 Phase 6；Lua 层遍历 = Phase 7）；
                hook/extraspace 继承未接线（Phase 7/8）。此前 VM-009
                （error 对象细化，7bd0786）
-Last Commit: （本提交）
+Last Commit: cb63e08 feat(runtime): add coroutine state model and thread object (COR-001)
 Working Tree Status: clean（COR-001 实现+测试+文档已提交；hash 回填随
                文档提交完成）
 Files Changed: internal/runtime/coro.go（新，241 行）、internal/runtime/

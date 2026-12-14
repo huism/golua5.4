@@ -48,7 +48,8 @@ Project versioning is independent from the Lua language version targeted
   multi-section coverpkg profiles) and TD-004: coverage measurements
   must run with `-count=1` — Go's test cache replayed a stale coverpkg
   profile mid-task (mixing pre-edit and current block positions,
-  reporting a false 88.3% against a true 95.2%).
+  reporting a false 88.3% against a true 95.2%). COR-001 complete
+  (commit cb63e08).
 - Phase 5: error level semantics — complete `error()` object refinement
   (`tests/harness` + `internal/lexer`, VM-009), and the Phase 5 sign-off.
   The harness `error` fixture now mirrors the official luaB_error
