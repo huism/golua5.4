@@ -10,6 +10,66 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 6: the coroutine nesting/switching/combination matrix and the
+  TD-002 native-reentrance verification (COR-007). Sixteen official
+  probe programs (n01-n15, n10b) captured from the 5.4.9 reference
+  FIRST, then mirrored end-to-end as corpus entries p77-p92 (official
+  p-name goldens; e2e + differential green on the first run after the
+  one real divergence below was fixed). The battery pins, with source
+  citations: no call-depth limit in 5.4 (unbounded tail recursion
+  reuses frames forever; bounded non-tail recursion hits LUAI_MAXSTACK
+  — 1M slots — and raises the luaG-decorated "stack overflow" with a
+  full traceback on the main thread); the LUAI_MAXCCALLS=200 C-nesting
+  budget for resume chains (llimits.h:254-255, ldo.c:873-876 — nested
+  resume chains accumulate `nCcalls` because each level inherits
+  `from.NCCalls()`, so a 400-deep chain dies with "C stack overflow"
+  while the intermediate threads stay suspended); the local-
+  declaration-initializer scoping rule (`local x = <closure referencing
+  x>` in ONE statement resolves the inner reference to the GLOBAL —
+  a local's scope starts at the statement AFTER its declaration; the
+  two-statement form and `local function` sugar are proper upvalues);
+  the per-metamethod yield permission record (every one of the eight
+  attempted metamethods — `__index`, `__newindex`, `__concat`, `__len`,
+  `__eq`, `__unm`, `__add`, `__lt` — plus `__call` yields cleanly in
+  5.4.9; the "attempt to yield across metamethod/C-call boundary"
+  message does NOT exist in 5.4 — only ldo.c:910's C-call boundary and
+  ldo.c:912's outside-a-coroutine); the five `__close`×coroutine
+  contracts (a yield inside `__close` during `coroutine.close` raises
+  the C-call boundary error because `callCloseMethod` branches on the
+  yy flag, lfunc.c:114-117; a pending `<close>` survives a yield and
+  runs at block exit; resuming inside `__close` works; an error in
+  `__close` still lets the remaining LIFO closes run; an UNPROTECTED
+  error in a coroutine body skips `__close` entirely); the auxwrap
+  decoration condition (decorated when a Lua frame sits one above the
+  wrap closure, bare when pcall's C frame does — lcorolib.c:73-92);
+  and `luaG_runerror`'s decoration rule (chunk:line only when
+  `isLua(ci)`, ldebug.c:848-862 — at `lua_yieldk` the current frame is
+  `coroutine.yield`'s C frame, so the boundary message is BARE).
+  `tests/integration/coroutine_matrix_test.go` adds what the corpus
+  cannot carry: the compile-time rejection of `...` outside a vararg
+  function (harness plain-error channel) and
+  `TestTD002NativeReentersLuaInCoroutineContext` — TD-002 (ADR-0005):
+  a Go native called from a coroutine body re-enters the run loop IN
+  THE COROUTINE'S CONTEXT through `CallNoYield` (the official
+  `lua_call` path, lapi.c:1020 → ldo.c:677-679); the re-entered code
+  sees `coroutine.running() == co`, reports `isyieldable` false, and a
+  yield inside it raises the bare boundary error recoverable through
+  the body's own pcall (the protection boundary restores the leaked
+  nyci count, ldo.c:145), leaving the body yieldable afterwards. The
+  other TD-002 half — "Go functions must not carry Lua stack
+  references across coroutines" — is API-layer validation registered
+  for Phase 10 (no public API surface exists yet). The official
+  `coroutine.lua` suite differential is classified honestly: it runs
+  standalone clean on the official binary (exit 0, "OK" — its C-API
+  sections are guarded by "testC not active"), the all.lua framework
+  baseline is blocked on C test libraries absent from the reference
+  build (main.lua:67, 'lib2-v2'), and against golua54 it stays BLOCKED
+  on Phase 8/10 dependencies (require'debug at suite line 6, the T
+  framework, string.*/table.*/math.*) — SKIP/UNSUPPORTED registered in
+  TASKS COR-007 with the dependency inventory. GC survival of
+  suspended threads (ADR-0005 validation item 5) is deferred to Phase
+  7 (`internal/gc`/`internal/memory` are still placeholders).
+
 - Phase 6: the full coroutine library (`internal/stdlib/coroutine`,
   COR-006) — the rest of the `lcorolib.c` surface, ported function by
   function against probe goldens captured from the official 5.4.9
@@ -1115,6 +1175,28 @@ Project versioning is independent from the Lua language version targeted
   corpus; SKIPs honestly when the reference build is absent.
 
 ### Fixed
+
+- Runtime: the dead-marking raise-site copy survives the library
+  error xmove (COR-007 probe n09 — the one real divergence the matrix
+  battery found). The official dead thread keeps the error object at
+  `top-1`: `luaD_seterrorobj`'s default arm copies `top-1` via
+  `setobjs2s` (copies do not move, ldo.c:104-107), and the library
+  error xmove (`lua_xmove(co, L, 1)`, lcorolib.c:50) removes only the
+  TOP copy — so `luaE_resetthread`'s `top-1` read (lstate.c:342-343)
+  still finds the object, and `coroutine.close` after a LIBRARY resume
+  error returns the DECORATED message ("chunk:line: z"). golua54's
+  `*Error` channel (ADR-0008) discards the raise-site push, leaving
+  stale garbage at `top-1` — close returned the bare "z" instead.
+  (COR-005's p4b drove Resume directly — no xmove — so the gap never
+  showed; COR-006's auxwrap bridge compensated the wrap path but
+  `CloseNative` had none.) Fix: `Resume`'s dead-marking branch now
+  writes the error value to `top-1` before `seterrorobj`'s Push
+  (`if L.top >= 1 { L.Set(L.top-1, luaErr.Value) }`), and COR-006's
+  "duplicate unread by any live path" registration is corrected — the
+  duplicate IS read, by the close pass. Regression:
+  `TestDeadMarkingRaiseSiteCopySurvivesXmove` (runtime: stub error →
+  Resume → XMove → CloseThread, the decorated object all the way) +
+  corpus p86-close-status (e2e, official golden).
 
 - Runtime: open upvalues now dereference the OWNING thread's stack.
   The official `UpVal`'s `v` pointer targets the stack of the thread

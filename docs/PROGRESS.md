@@ -5,101 +5,106 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 6 进行中——COR-006 完成（2026-12-15）：coroutine 库
-               全量镜像（lcorolib.c 逐函数）+ 跨线程 upvalue Owner 修复
-               （b05aa97）+ harness 注册 + 探针电池差分
-Current Task: COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分 +
-               corpus p77+ 批次；ADR-0005 Validation 清单全量）
-Last Completed Task: COR-006（coroutine 库全量镜像）：官方逐字核实
-               （lcorolib.c auxresume:32-53/coresume:56-70（从不 raise——
-               false+msg 经 push+insert(-2)+return 2）/auxwrap:73-92（raw
-               status→closethread→xmove→string 装饰→lua_error）/cocreate:
-               95-102/cowrap:105-109（pushcclosure 消费 thread）/yield:112-
-               114/auxstatus:127-146/yieldable:156-160（lua_isnone?L:getco）
-               /corunning:163-167/co_funcs:192-201/luaopen:206-209；
-               lua_pushthread lapi.c:624-630——thread 对象即 LX header →
-               per-State 缓存；lua_insert=lua_rotate lua.h:401；lua_status
-               lapi.c:1126-1128 raw；luaE_resetthread lstate.c:330-349——
-               status=OK 先于 closeprotected 且永不恢复 → 二次 wrap 调用
-               SKIP 分支裸消息（RawStatus load-bearing，case3/w07）；
-               closeprotected 返回原始 status（ldo.c:954-972）；seterrorobj
-               duplicate（ldo.c:91-109）→ 桥接设计；luaL_where lauxlib.c:
-               217-229 C 帧 ""；luaB_error lbaselib.c:114-124 自身调用点
-               装饰；OP_TAILCALL savepc lvm.c:1698-1723——w04 双装饰解析）。
-               探针 goldens：p01-p08/msgs/w04/w07/ident/case3/w6/where1-5/
-               x10/x11（官方二进制先于实现捕获）。**跨线程 upvalue 修复
-               （p06 发现，b05aa97）**：open Upvalue 仅存 StackIdx 对读取
-               线程解引用 → 官方 UpVal.v 指向 owner 栈（lstate.h）；修复
-               Owner *State + 三函数跟随；回归 TestUpvalueCrossThreadOwner-
-               Deref + x10/x11。**auxresume *Error 分类修复**：首版把 Lua
-               错误当 Go 级跳过 xmove → w04 丢装饰层；errors.As(*Error)
-               分类修复。**实现**：library.go（新，官方函数序 11 函数）；
-               coro.go RawStatus + NewThreadValue 缓存；state.go threadObj；
-               harness.go NewEnv 注册 NewLib + corpus 约束更新。**测试**
-               （+32 RUN 节点，2251→2283）：library_test.go 16 + integration
-               13 探针 + identity 1 + upvalue 回归 1。**结果**：2283 RUN 0
-               FAIL/race 清洁/覆盖率 cross-union 94.8%·全局 raw 91.0%·
-               runtime self 94.5%·stdlib/coroutine union 80.3% < 85% →
-               **COR-008 登记**（余 28 语句 = 预算耗尽防御分支）。三处单元
-               测试期望修正（实现正确）：WrapNative 净 +1/StatusNative 需
-               cocreate 几何/InsertTopRotation 槽序。此前 COR-005（7074aea）
-               /COR-004（70d157c）/COR-003（a76d842）/COR-002（127f13d）/
-               COR-001（cb63e08）
-Last Commit: f79774d
-Working Tree Status: COR-006 实现+测试+文档已提交（f79774d）；
-               跨线程 upvalue 修复已提交（b05aa97）；hash 回填随文档提交完成
-Files Changed: internal/stdlib/coroutine/library.go（新，11 函数镜像）、
-               internal/stdlib/coroutine/library_test.go（新，16）、
-               internal/stdlib/coroutine/close.go（package doc）、
-               internal/runtime/state.go（threadObj 缓存）、
-               internal/runtime/coro.go（RawStatus + NewThreadValue 缓存）、
-               internal/runtime/function.go + upvalue.go + function_test.go
-               + upvalue_test.go（Owner 修复，b05aa97）、tests/harness/
-               harness.go（coroutine 注册）、tests/integration/
-               coroutine_library_test.go（新，13 探针 + identity）、
-               docs/TASKS.md（COR-006 → DONE + 证据 + COR-008 登记）、
+Current Phase: Phase 6 收尾——COR-007 完成（2026-12-15）：嵌套/切换/
+               组合矩阵 + TD-002 验证 + 官方套件差分分类 + corpus
+               p77-p92 批次；n09 dead-marking 装饰分歧发现并修复
+Current Task: Phase 6 签核评估——COR-001..007 全 DONE；COR-008（P3，
+               覆盖率缺口，自然归宿 SEC-001）；随后 Phase 7（GC）
+Last Completed Task: COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官方
+               套件差分分类）：16 探针电池（n01-n15/n10b，官方 goldens
+               先于实现捕获）14/16 首跑一致。**n09 dead-marking 装饰
+               分歧（唯一真实缺陷，已修复）**：官方死线程 top-1 保留
+               错误对象（seterrorobj default 臂 setobjs2s 复制，copy 不
+               移动，ldo.c:104-107）+ 库 xmove 仅移除顶副本（lcorolib.c:
+               50）→ luaE_resetthread top-1 读取（lstate.c:342-343）→
+               库 resume 错误后 coroutine.close 返回装饰消息；golua54
+               *Error 通道（ADR-0008）丢弃 raise-site push → 裸消息；
+               修复 = resume.go dead-marking 分支补 top-1 复制（COR-006
+               「duplicate 无活路径读取」登记更正）；回归
+               TestDeadMarkingRaiseSiteCopySurvivesXmove + corpus p86。
+               **重大语义发现（官方核实）**：无调用深度限制（尾递归恒
+               循环；非尾递归触 LUAI_MAXSTACK 1M 槽 → 装饰 "stack
+               overflow" + traceback；n02）；LUAI_MAXCCALLS=200（llimits.
+               h:254-255）resume 链预算（ldo.c:873-876 → "C stack
+               overflow"；链累积继承 from.NCCalls()；n03/chain(400)）；
+               local 单语句初始化器作用域规则（内层引用 → 全局 nil；
+               n06b/p83）；逐元方法 yield 矩阵（8/8 TM + __call 均允许
+               yield；"metamethod/C-call boundary" 消息 5.4.9 不存在——
+               仅 ldo.c:910/912；n15/p92）；__close×协程五契约（n13/
+               p90：close 中 __close yield 禁位 + tbc.go yy 标志机制/
+               跨 yield 挂起/嵌套 close resume/__close error 后续仍执行
+               LIFO/未保护 error 跳过 __close）；auxwrap 装饰条件（Lua 帧
+               上一格装饰 vs C 帧裸；n08）；luaG_runerror 仅 isLua(ci)
+               装饰（ldebug.c:848-862 → yield 边界消息裸形，TD-002 钉）。
+               **corpus p77-p92**（16 条目官方 golden，e2e+差分首跑全绿）。
+               **TD-002 验证**（TestTD002NativeReentersLuaInCoroutine-
+               Context）：native 经 CallNoYield 在当前协程上下文重入
+               （官方 lua_call lapi.c:1020 → luaD_callnoyield ldo.c:677-
+               679）——running()==co/非 yieldable 区域/裸边界错误经 body
+               pcall 恢复（nyci 计数边界恢复 ldo.c:145）/失败重入后 body
+               仍 yieldable；跨协程 Go 栈引用 → Phase 10 登记。**官方
+               套件差分分类**：coroutine.lua 独立运行官方 exit 0 "OK"
+               （C-API 段守卫）；all.lua 框架 BLOCKED main.lua:67（lib2-v2
+               C 库缺）；golua54 侧 BLOCKED Phase 8/10 依赖（require'debug/
+               T/string/table/math）——诚实 SKIP/UNSUPPORTED 登记。**延期**：
+               GC 存活（验证项 5）→ Phase 7（internal/gc/memory 空占位）。
+               此前 COR-006（f79774d+b05aa97）/COR-005（7074aea）/COR-004
+               （70d157c）/COR-003（a76d842）/COR-002（127f13d）/COR-001
+               （cb63e08）
+Last Commit: （本提交）
+Working Tree Status: COR-007 实现+测试+文档已提交（（本提交））；hash
+               回填随文档提交完成
+Files Changed: internal/runtime/resume.go（n09 dead-marking top-1 复制
+               修复 + seterrorobj 文档更正）、internal/runtime/resume_test.go
+               （TestDeadMarkingRaiseSiteCopySurvivesXmove）、tests/harness/
+               corpus.go（p77-p92 批次 16 条目）、tests/integration/
+               coroutine_matrix_test.go（新：n10b + TD-002 + 套件分类
+               文档）、docs/TASKS.md（COR-007 → DONE + 证据）、
                docs/PROGRESS.md、docs/ROADMAP.md（Phase 6 行）、
-               CHANGELOG.md（COR-006 + upvalue 修复条目）
+               CHANGELOG.md、docs/KNOWN_ISSUES.md（TD-002 更新）、
+               docs/adr/ADR-0005-coroutine-model.md（Status + Validation
+               结果）
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
-               ./...；gofmt -l（清洁）；CGO_ENABLED=0 go build ./cmd/lua
-               ./cmd/luac；go test ./... 全绿（**2283 RUN 节点 0 FAIL**）；
-               go test -race ./... exit 0（0 DATA RACE）；覆盖率（TD-004
-               纪律）：cross-union **5855/6176 = 94.8%** ≥85%、全局 raw
-               **91.0%** ≥85%、runtime self **94.5%**、coroutine self
-               54.2%；stdlib/coroutine union **114/142 = 80.3%** < §7
-               stdlib ≥85%——COR-008 登记（余 28 语句 = 预算耗尽防御分支，
-               仅 >1M 槽耗尽状态可达，部分结构性死）
+               ./...；gofmt -l（清洁）；go test ./... 全绿（**2318 RUN
+               节点 0 FAIL**，16 包）；go test -race ./... exit 0（0 DATA
+               RACE）；覆盖率（TD-004 纪律：-count=1 + cover-union.py）：
+               cross-union **5857/6178 = 94.8%** ≥85%；per-package：lexer
+               98.6/parser 96.8/compiler 93.5/vm 90.4/runtime 97.9/value
+               97.3/table 99.6——§7 全达标；stdlib/coroutine union
+               **114/142 = 80.3%** < §7 stdlib ≥85%——COR-008 登记维持
+               （P3，自然归宿 SEC-001）
 Actual Test Results: 全部通过（2026-12-15 实测）：golden 纪律——探针先行：
-               p01-p08/msgs/w04/w07/ident/case3/w6/where1-5/x10/x11（官方
-               5.4.9 二进制，先于实现捕获）；集成 golden 逐字：w04 双装饰
-               "w04.lua:6: w04.lua:3: boom"、w07 first "w07.lua:1: boom" +
-               second 裸 "cannot resume dead coroutine"、p06 self-resume
-               (true, boolean)、ident same:true/distinct:false、x10 n:10、
-               x11 w1: 10；**p06 缺陷诊断（诚实）**：首跑 self-ok=false +
-               "thread expected, got function"——隔离探针（plain upvalue=
-               number ✓ / 协程 body=string/nil ✗）钉根因 = open upvalue
-               对读取线程解引用（非协程库缺陷）→ Owner 修复（b05aa97）；
-               **w04 缺陷诊断（诚实）**：首版 auxresume 把 *Error 当 Go 级
-               跳过 xmove → 丢装饰层；errors.As 分类修复；p08 通过纯属巧合
-               （golden 只查类型）——不迁就 golden，修实现
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；COR-006
-               登记偏差于 TASKS COR-006 证据——CheckStack 增长语义、Go 级
-               失败通道、closure 捕获 co、错误值桥接、装饰塌缩、name 参数
-               化、threadObj 缓存、*Error 分类；**COR-008 登记**：stdlib/
-               coroutine union 80.3% < 85%（余 28 语句 = 预算耗尽防御分支，
-               自然归宿 SEC-001）；官方 coroutine.lua 全套件差分依赖阻塞
-               （debug 库/stdlib/T 模块——Phase 8/10，随 COR-007 套件差分
-               推进）；COR-005 登记偏差沿前值；KI-026 traceback 归
-               Phase 8/10；TD-003 language.md 同步债仍登记
+               n01-n15/n10b（官方 5.4.9 二进制 /tmp/cor001/build/lua，
+               /tmp/cor007 goldens 先于实现捕获）；corpus p77-p92 官方
+               p 名 goldens e2e+差分首跑全绿；**n09 缺陷诊断（诚实）**：
+               首跑 golua54 裸 "z" vs 官方装饰 "n09-close-status.lua:10: z"
+               ——源追踪钉根因（seterrorobj copy-up + xmove 单副本移除 +
+               resetthread top-1 读取）→ resume.go 修复 → scratch 差分
+               复跑全绿 → 修复先于 corpus 捕获（p86 golden 为官方装饰形）；
+               **TD-002 测试几何教训（诚实）**：首版 bodySrc 误写为创建
+               协程的程序（body chunk 应为协程 body 本身——harness
+               NewCoroutine 契约）→ 修正后经 pcall 缺失/断言层次（直接
+               Resume 结果留 co 栈 vs 库 xmove 取走——p91 钉库级 dead）
+               两轮修正全绿；n10b 行号期望随本 src 修正（消息内容本就
+               逐字一致）
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..004；**TD-002
+               更新**：native 重入语义已验证（Phase 6 COR-007，CallNoYield
+               探针 + TestTD002NativeReentersLuaInCoroutineContext）——
+               跨协程 Go 栈引用校验仍登记 Phase 10 API；**COR-008 登记
+               维持**：stdlib/coroutine union 80.3% < 85%（自然归宿
+               SEC-001）；官方 coroutine.lua 全套件差分依赖阻塞已分类
+               登记（TASKS COR-007 证据——Phase 8/10 依赖清单 + SKIP/
+               UNSUPPORTED）；GC 存活（ADR-0005 验证项 5）→ Phase 7；
+               COR-006/005 登记偏差沿前值；KI-026 traceback 归 Phase
+               8/10；TD-003 language.md 同步债仍登记
 Blocking Issues: 无
-Next Action: Phase 6 COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官方
-               coroutine.lua 套件差分——依赖项核实：debug 库/stdlib loader/
-               T 模块的 Phase 8/10 边界与套件运行形态（all.lua 框架 vs
-               独立运行）——依赖阻塞部分显式登记 SKIP/UNSUPPORTED 分类 +
-               自写边界脚本电池 + corpus p77+ 批次 + 深嵌套 "C stack
-               overflow" 探针 + __close yield 矩阵复核）。随后 COR-008
-               （覆盖率缺口，P3，或随 SEC-001 资源限制模式解决）。Phase 5
-               已签核（2026-12-14）：CMP-007（89c0f72）/CMP-008（2d3b2c9）
+Next Action: Phase 6 签核（COR-001..007 全 DONE；COR-008 P3 登记随
+               SEC-001 资源限制模式解决——或 §7 强制时以耗尽夹具补）→
+               转入 Phase 7（GC：Root、弱表、Ephemeron、Finalizer、
+               增量/分代、复活——ADR-0004；internal/gc + internal/memory
+               当前为空 .gitkeep 占位；ADR-0005 验证项 5「挂起协程持有
+               对象 GC 存活」随 GC root 遍历联合测试回归）。Phase 5 已
+               签核（2026-12-14）：CMP-007（89c0f72）/CMP-008（2d3b2c9）
                /VM-007（6a4d511）/VM-008（a96d8c9）/VM-009（7bd0786）
                全 DONE。
 ```
@@ -115,6 +120,29 @@ Next Action: Phase 6 COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官�
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- Phase 6 COR-007 嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分分类
+  （（本提交），2026-12-15）：16 探针电池（n01-n15/n10b，官方 goldens
+  先于实现捕获）14/16 首跑一致；**n09 dead-marking 装饰分歧发现并修复**
+  （官方死线程 top-1 保留错误对象 ldo.c:104-107 + 库 xmove 仅移除顶副本
+  lcorolib.c:50 → luaE_resetthread top-1 读取 lstate.c:342-343 → 库 resume
+  错误后 close 返回装饰消息；golua54 *Error 通道丢弃 raise-site push →
+  裸消息；修复 = resume.go dead-marking 分支补 top-1 复制 + COR-006
+  「duplicate 无活路径读取」登记更正；回归 TestDeadMarkingRaiseSiteCopy-
+  SurvivesXmove + corpus p86-close-status）；重大语义发现官方核实（无
+  调用深度限制/LUAI_MAXSTACK 1M 槽装饰 "stack overflow"/LUAI_MAXCCALLS=
+  200 链预算 ldo.c:873-876/local 单语句初始化器作用域规则/逐元方法 yield
+  矩阵 8/8+__call/__close×协程五契约/auxwrap 装饰条件/luaG_runerror 仅
+  isLua(ci) 装饰 ldebug.c:848-862）；corpus p77-p92 16 条目官方 golden
+  e2e+差分首跑全绿；TD-002 验证（CallNoYield 当前协程上下文重入三契约：
+  running()==co/非 yieldable 区域裸边界错误经 body pcall 恢复/nyci 计数
+  边界恢复 ldo.c:145/失败重入后仍 yieldable；跨协程 Go 栈引用 → Phase 10）；
+  官方套件差分分类（coroutine.lua 独立运行官方 exit 0 "OK"/all.lua 框架
+  BLOCKED main.lua:67 lib2-v2/golua54 侧 BLOCKED Phase 8/10 依赖——诚实
+  SKIP/UNSUPPORTED 登记）；GC 存活（验证项 5）→ Phase 7；测试 +35 RUN
+  节点（2283→2318，0 FAIL）/race 清洁/覆盖率 cross-union 94.8%·per-
+  package §7 全达标（stdlib/coroutine 80.3% → COR-008 维持）；证据：
+  TASKS «Phase 6» COR-007
 
 - Phase 5 VM-009 error 对象细化（7bd0786）：
   **范围裁定**（官方源码核实先行）：装饰机制 runtime.Where（luaL_where
@@ -799,6 +827,49 @@ Next Action: Phase 6 COR-007（嵌套/切换/组合矩阵 + TD-002 验证 + 官�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 6（COR-007 嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分分类，
+2026-12-15）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + /tmp/cor007 探针电池 n01-n15/
+  n10b，官方二进制 /tmp/cor001/build/lua，goldens 先于实现捕获）：
+  16 探针 14/16 首跑一致；n09 分歧修复后 scratch 差分复跑全绿。
+  源码逐字核实清单：seterrorobj copy-up（ldo.c:104-107）、auxresume
+  xmove（lcorolib.c:43/50）、luaE_resetthread top-1 读取（lstate.c:
+  342-343）、LUAI_MAXCCALLS（llimits.h:254-255）、resume 预算检查
+  （ldo.c:873-876）、lua_yieldk 边界（ldo.c:907-913）、yieldable 掩码
+  （lstate.h:104）、incnny 站点（ldo.c:1039/lstate.c:382）、lua_call =
+  luaD_callnoyield（lapi.c:1020/ldo.c:677-679）、luaG_runerror 装饰
+  条件 isLua(ci)（ldebug.c:848-862）、auxstatus 四态（lcorolib.c:
+  127-146）、luaB_close（lcorolib.c:170-189）、callCloseMethod yy
+  分支（lfunc.c:114-117）、nyci 计数边界恢复（ldo.c:145）。
+- 覆盖率（go test -count=1 -coverpkg=./internal/... -coverprofile +
+  scripts/cover-union.py union 去重，TD-004 纪律）：cross-union
+  **5857/6178 = 94.8%**（COR-006 的 5855/6176=94.8% → +2 语句覆盖/
+  +2 总语句——resume.go 修复分支 + 测试变更）；per-package union：
+  lexer **98.6%**（482/489）≥95 ✓、parser **96.8%**（553/571）≥95 ✓、
+  compiler **93.5%**（1426/1525）≥90 ✓、vm **90.4%**（1309/1448）≥90 ✓、
+  runtime **97.9%**（621/634）、value **97.3%**（402/413）≥90 ✓、table
+  **99.6%**（237/238）≥90 ✓、ast **100%**（312/312）、bytecode
+  **100%**（272/272）、token **100%**（31/31）、semantic **95.1%**
+  （98/103，无独立 §7 门槛）；stdlib/coroutine union
+  **114/142 = 80.3%** < 85%——COR-008 登记维持（P3，自然归宿 SEC-001；
+  本任务 +35 RUN 节点未移动该值——corpus/e2e 覆盖经 harness 路径，
+  library.go 余量仍为预算耗尽防御分支）；global ≥85% ✓。
+- 测试执行（全部 -count=1 实测）：go build ./... ✓；go vet ./... ✓；
+  gofmt -l 清洁 ✓；go test ./... **2318 RUN 0 FAIL**（16 包全 ok）✓；
+  go test -race ./... exit 0（0 DATA RACE）✓；CGO_ENABLED=0 CLI 构建
+  沿 COR-006 基线（本任务未触碰 cmd/）。
+- 差分执行：tests/differential/vm_prog_diff_test.go 对官方 5.4.9 实跑
+  p77-p92 全 PASS（16/16）；tests/integration e2e corpus 批次全 PASS；
+  scratch 差分（/tmp/cor007 n*.lua vs .out/.err goldens）n09 修复后
+  全绿（临时文件已删除，不入库）。
+- 官方套件基线（实测）：coroutine.lua 独立运行官方二进制 → exit 0，
+  stdout 含 "OK"（C-API 段守卫 ">>> testC not active"）；all.lua 框架
+  → BLOCKED main.lua:67 "module 'lib2-v2' not found"（参考构建缺 C
+  测试库；tests 目录无 Makefile）。golua54 侧依赖清单：require'debug
+  （套件第 6 行）、T 框架（all.lua）、string.*/table.*/math.*（Phase
+  8/10）——SKIP/UNSUPPORTED 分类登记于 TASKS COR-007 证据。
 
 Phase 6（COR-006 coroutine 库全量镜像 + 跨线程 upvalue 修复，2026-12-15）：
 

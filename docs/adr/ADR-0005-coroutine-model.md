@@ -1,6 +1,9 @@
 # ADR-0005: 协程模型——显式 VM 状态挂起/恢复，而非 goroutine 替代
 
-- **Status**: Accepted（TD-002：native 重入语义待 Phase 6 前细化）
+- **Status**: Accepted（TD-002 native 重入语义已验证——Phase 6 COR-007，
+  2026-12-15：CallNoYield 当前协程上下文重入三契约钉死，
+  TestTD002NativeReentersLuaInCoroutineContext；跨协程 Go 栈引用校验
+  → Phase 10 API 登记）
 - **Date**: 2026-12-12
 
 ## Context
@@ -73,9 +76,33 @@ close；状态 running/suspended/normal/dead；验证嵌套、多次切换、参
 ## Validation
 
 - 状态机单元测试：normal/suspended/running/dead 全转换。
+  **已验证（COR-001..006 单元测试 + corpus p91-status-matrix——
+  全位置观测：initial suspended/self running/main normal/
+  co2 suspended→dead/error dead ×2）。**
 - 嵌套协程、多次切换、参数/多返回值传递。
+  **已验证（corpus p77-nest-chain 深链 + nCcalls 继承、p78
+  overflow 预算、p79-pingpong 多切换、p80-yield-forms 值形态、
+  p87-vararg/p88-tailcall/p89-forgen 交互）。**
 - yield 穿透 pcall 边界；禁止 yield 位置报错消息差分。
+  **已验证（corpus p81-pcall-yield 多层穿透、p82-isyieldable-matrix、
+  p90-close-yy、p92-tm-yield-matrix 逐元方法记录——8/8 TM + __call
+  均允许 yield；边界消息仅 ldo.c:910/912 两种，5.4.9 无
+  "metamethod/C-call boundary"；TD-002 native 重入非 yieldable
+  区域钉死于 TestTD002NativeReentersLuaInCoroutineContext）。**
 - coroutine.close：to-be-closed 变量逆序关闭、关闭中再错误、
   dead/running 状态报错。
+  **已验证（COR-005 电池 c01-c16/p1-p8/p4b + corpus p86-close-status
+  /p90-close-yy；n09 dead-marking 装饰分歧修复后全链绿——
+  TestDeadMarkingRaiseSiteCopySurvivesXmove）。**
 - 挂起协程持有对象在 GC cycle 中存活（与 ADR-0004 联合测试）。
+  **→ Phase 7（internal/gc + internal/memory 当前为空 .gitkeep
+  占位；Lua 层可达性 root 遍历未实现——COR-007 登记延期，随 GC
+  root 联合测试回归）。**
 - 差分测试：官方 coroutine.lua 测试 + 自写边界脚本。
+  **部分完成（2026-12-15，COR-007）：自写边界脚本电池 = 16 探针
+  （n01-n15/n10b）+ corpus p77-p92 官方 golden 差分全 PASS；官方
+  coroutine.lua 套件——独立运行官方二进制 exit 0 "OK"（C-API 段守卫），
+  对 golua54 运行 BLOCKED 于 Phase 8/10 依赖（require'debug/T 框架/
+  string.*/table.*/math.*），all.lua 全框架基线另需官方 C 测试库
+  （main.lua:67 lib2-v2 缺）——诚实 SKIP/UNSUPPORTED 分类登记于
+  TASKS COR-007，全套件差分随 Phase 8/10 回归。**
