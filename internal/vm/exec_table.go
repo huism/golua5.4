@@ -19,7 +19,9 @@ package vm
 //     errors "table index is nil"/"table index is NaN" surface here);
 //   - t not a table without the metamethod: luaG_typeerror(t, "index") — the
 //     message says "index" even on the __newindex path (probe-verified);
-//   - the metamethod is a function: Phase 5 call boundary (tmCallBoundary);
+//   - the metamethod is a function: executed (VM-007) — finishget via
+//     callTMres (result into R[A]), finishset via callTM (return ignored),
+//     each under a savestate mirroring the official Protect site;
 //   - otherwise the metamethod VALUE becomes the new t (chain following —
 //     it is never called here); a chain-table key HIT on the finishset path
 //     stores raw into that entry (setobj2t).
@@ -68,8 +70,11 @@ func (x *execCtx) rawSet(t value.Value, key, val value.Value) error {
 // finishGet is luaV_finishget (lvm.c:289-322): resolve resIdx = obj[key]
 // following the __index chain. t starts as obj; a table without __index
 // yields nil; a non-table without __index raises typeerror(t, "index"); a
-// function __index is the Phase 5 call boundary; any other __index value
-// becomes the new t and is fastget-ed against (a chain-table hit stores).
+// function __index is executed (official Protect site, lvm.c:1267/1282/...:
+// callTMres(tm, t, key, val) — t is the chain-position object, probe p03:
+// same-as-base=true on every hop, raw keys including non-strings); any other
+// __index value becomes the new t and is fastget-ed against (a chain-table
+// hit stores).
 func (x *execCtx) finishGet(obj, key value.Value, resIdx int) error {
 	t := obj
 	isTable := t.Kind() == value.KindTable
@@ -85,7 +90,12 @@ func (x *execCtx) finishGet(obj, key value.Value, resIdx int) error {
 			return x.luaTypeError(t, "index")
 		}
 		if isFunctionValue(tm) {
-			return x.tmCallBoundary(tmIndex) // Phase 5: callTMres(tm, t, key, val)
+			// Official: Protect(luaT_callTMres(L, tm, t, key, val)) — the
+			// metamethod receives the chain-position object t and the raw key.
+			if err := x.savestate(); err != nil {
+				return err
+			}
+			return x.callTMres(tm, t, key, resIdx)
 		}
 		t = tm // try to access tm[key] (chain following)
 		if tbl, ok := table.AsTable(t); ok {
@@ -120,7 +130,14 @@ func (x *execCtx) finishSet(obj, key, val value.Value) error {
 			return x.luaTypeError(t, "index") // slot==NULL: "index", not "newindex"
 		}
 		if isFunctionValue(tm) {
-			return x.tmCallBoundary(tmNewindex) // Phase 5: luaT_callTM
+			// Official: Protect(luaT_callTM(L, tm, t, key, val)) (finishset
+			// sites, lvm.c:1313/1326/1341/1356) — four slots, zero results:
+			// the metamethod's return value is ignored (probe p04). t is the
+			// chain-position object (probe p04: t-is-b=true).
+			if err := x.savestate(); err != nil {
+				return err
+			}
+			return x.callTM(tm, t, key, val)
 		}
 		t = tm
 		if tbl, ok := table.AsTable(t); ok {
@@ -137,14 +154,21 @@ func (x *execCtx) finishSet(obj, key, val value.Value) error {
 }
 
 // execLen is luaV_objlen (lvm.c:698-724): R[A] = #R[B]. A table consults
-// __len (Phase 5 boundary when present) else luaH_getn; a string yields its
-// byte length; everything else raises typeerror(o, "get length of") in
-// Phase 4 (the string/function default metatables are Phase 8).
+// __len (fasttm on its own metatable) else luaH_getn; a string yields its
+// byte length; everything else consults gettmbyobj and raises
+// typeerror(o, "get length of") when absent (the string/function default
+// metatables are Phase 8 — in the bare core only tables can carry __len).
+// The official OP_LEN site wraps objlen in Protect (lvm.c:1583-1596) — the
+// found-metamethod branches savestate here; callTMres receives the SAME
+// object twice (callTMres(tm, rb, rb, ra), lvm.c:711/722 — probe p06).
 func (x *execCtx) execLen(o value.Value, resIdx int) error {
 	switch o.Kind() {
 	case value.KindTable:
 		if tm, found := x.getTMByObj(o, tmLen); found {
-			return x.tmExec(tm, tmLen, tmLen) // Phase 5: callTMres
+			if err := x.savestate(); err != nil {
+				return err
+			}
+			return x.callTMres(tm, o, o, resIdx)
 		}
 		tbl, _ := table.AsTable(o)
 		x.L.Set(resIdx, value.Int(tbl.Len())) // luaH_getn (border, KI-013)
@@ -156,7 +180,10 @@ func (x *execCtx) execLen(o value.Value, resIdx int) error {
 		return nil
 	default:
 		if tm, found := x.getTMByObj(o, tmLen); found {
-			return x.tmExec(tm, tmLen, tmLen)
+			if err := x.savestate(); err != nil {
+				return err
+			}
+			return x.callTMres(tm, o, o, resIdx)
 		}
 		return x.luaTypeError(o, "get length of")
 	}

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -145,15 +146,23 @@ func (L *State) Call(funcIdx, nresults int) error {
 // registered VM seam (luaFramePrep -> vm.PrecallLua, which owns the
 // *bytecode.Proto knowledge); (nil, err) otherwise. Without a registered
 // preparation function the Lua-closure case reports the unimplemented
-// boundary rather than pretending to prepare (CLAUDE.md §6). tryfuncTM
-// stays Phase 5: a non-function value is the official call error.
+// boundary rather than pretending to prepare (CLAUDE.md §6).
+//
+// The non-function branch is the official 'default' case (ldo.c:639-642):
+// tryfuncTM installs the value's "__call" metamethod and the switch retries
+// (VM-007; the KI-023 boundary is removed). The chain walk lives in
+// ResolveCallChain, shared with luaD_pretailcall's retry (ldo.c:596-601),
+// which the VM's OP_TAILCALL reaches through the same method.
 func (L *State) Precall(funcIdx, nresults int) (*CallInfo, error) {
 	v := L.Get(funcIdx)
 	f, ok := AsFunction(v)
 	if !ok {
-		// tryfuncTM is Phase 5 (metamethod dispatch). Until then a
-		// non-function value is the official call error.
-		return nil, L.callError(v)
+		// Official: func = tryfuncTM(L, func); goto retry (ldo.c:640-642).
+		v, _, err := L.ResolveCallChain(funcIdx)
+		if err != nil {
+			return nil, err // dead end: the official call error; cycle: KI-019 cap
+		}
+		f, _ = AsFunction(v) // ResolveCallChain's contract: a function on success
 	}
 	switch {
 	case f.Native != nil:
@@ -169,6 +178,109 @@ func (L *State) Precall(funcIdx, nresults int) (*CallInfo, error) {
 		// a Lua value (ADR-0008 case (a)): panic; protection boundaries
 		// convert it to a Lua error.
 		panic("runtime: Function value with neither native nor closure payload")
+	}
+}
+
+// maxCallChain caps the "__call" retry chain (KI-019). The official has NO
+// cap: luaD_precall's 'goto retry' (ldo.c:640-642) with tryfuncTM
+// (ldo.c:438-450) follows a cyclic __call chain forever — each hop consumes
+// one stack slot and a GC step (checkstackGCp), so the walk degrades into a
+// hang long before the stack budget ends it (probes p11/p11b, 2026-12-14:
+// the reference build is SIGTERM'd by timeout 8, exit 124, no error).
+// golua54 borrows the official MAXTAGLOOP value (lvm.h:49 — the same 2000
+// that caps the __index/__newindex chain walks, vm maxTagLoop) and reports
+// "'__call' chain too long; possible loop", the official chain-length
+// message form (lvm.c:321/374).
+const maxCallChain = 2000
+
+// lookupCallTM finds the "__call" metamethod of v — the official
+// luaT_gettmbyobj(L, o, TM_CALL) (ltm.c:71-84) with the name from the
+// official tmname table (lobject.c). Only tables carry metatables in the
+// bare core: string metatables are installed by the string library
+// (lstrlib.c:257-299, Phase 8 — KI-020) and userdata metatables arrive
+// with the userdata library. The metamethod name is a language constant
+// here (the runtime must not know bytecode types — ADR layering), so unlike
+// the VM's event-numbered getTMByObj this needs no bytecode.EventName.
+func lookupCallTM(v value.Value) (value.Value, bool) {
+	tbl, ok := table.AsTable(v)
+	if !ok {
+		return value.Nil(), false
+	}
+	mt := tbl.Metatable()
+	if mt == nil {
+		return value.Nil(), false
+	}
+	tm := mt.Get(value.Str("__call"))
+	if tm.IsNil() {
+		return value.Nil(), false
+	}
+	return tm, true
+}
+
+// tryFuncTM performs one official tryfuncTM hop (ldo.c:438-450): the value
+// at funcIdx is a non-function; its "__call" metamethod is installed AT
+// funcIdx, shifting [funcIdx, top) up one slot — the previous value becomes
+// the metamethod's first argument — and raising top by one. The official
+// relies on the caller pre-allocating the slot (checkstackGCp(L, 1, func) +
+// EXTRA_STACK); golua54 bound-checks with CheckStack, the same policy as
+// every other push (state.go). Returns ok=false when the value carries no
+// __call — the caller then raises the official call error (luaG_callerror).
+func (L *State) tryFuncTM(funcIdx int) (tm value.Value, ok bool, err error) {
+	v := L.Get(funcIdx)
+	tm, ok = lookupCallTM(v)
+	if !ok {
+		return value.Nil(), false, nil
+	}
+	if err := L.CheckStack(1); err != nil { // checkstackGCp(L, 1, func)
+		return value.Nil(), false, err
+	}
+	// for (p = L->top.p; p > func; p--) setobjs2s(L, p, p-1);
+	for p := L.top - 1; p >= funcIdx; p-- {
+		L.Set(p+1, L.Get(p))
+	}
+	L.top++ // L->top.p++ (the slot was just checked)
+	L.Set(funcIdx, tm)
+	return tm, true, nil
+}
+
+// ResolveCallChain performs the official tryfuncTM retry chain — the
+// 'goto retry' loop of luaD_precall (ldo.c:640-642) and of
+// luaD_pretailcall (ldo.c:596-601, which also bumps narg1 per hop; the VM's
+// OP_TAILCALL re-derives its argument count from top afterwards). While the
+// value at funcIdx is not a function, its "__call" metamethod is installed
+// at funcIdx: one stack slot per hop, the previous value shifting up as the
+// metamethod's first argument (probe p09: a two-hop chain calls fn(tm1, tm0,
+// args...) and a three-hop chain calls fn(tm2, tm1, tm0, args...)).
+//
+// Returns the terminal function value — always a function on success (the
+// callers dispatch native/closure) — and the number of hops taken.
+//
+// Errors: a value without "__call" raises the official call error
+// (luaG_callerror, ldebug.c:772-778 — the blamed value is the one whose
+// __call was missing; the VM namer supplies the "(metamethod 'X')" suffix
+// from the current instruction, funcnamefromcode ldebug.c:617-660, so a
+// dead end inside a metamethod invocation names the INVOKING instruction's
+// event: probe p10, __lt dead end under OP_LE reports 'le'); a cyclic chain
+// hits the maxCallChain cap (KI-019: the official hangs).
+func (L *State) ResolveCallChain(funcIdx int) (value.Value, int, error) {
+	v := L.Get(funcIdx)
+	hops := 0
+	for {
+		if _, ok := AsFunction(v); ok {
+			return v, hops, nil
+		}
+		if hops >= maxCallChain {
+			return value.Nil(), hops, L.raiseRunError("'__call' chain too long; possible loop")
+		}
+		tm, ok, err := L.tryFuncTM(funcIdx)
+		if err != nil {
+			return value.Nil(), hops, err
+		}
+		if !ok {
+			return value.Nil(), hops, L.callError(v)
+		}
+		v = tm
+		hops++
 	}
 }
 
@@ -266,19 +378,42 @@ func (L *State) moveResults(res, nres, wanted int) {
 	L.top = res + wanted
 }
 
+// ObjTypeName is the official luaT_objtypename (ltm.c:91-100): a table or
+// full userdata whose metatable carries a __name STRING metafield reports
+// that name as its type; everything else gets the standard type name
+// (ttypename). The error family uses it everywhere the official typeerror
+// does (ldebug.c:751-755) — including the call error below, so
+// "attempt to call a widget value" names a __name="widget" table (the
+// Phase 4 VM pin TestExecTmNonFunction verified against the reference).
+// The bare core gives only tables metatables (string metatables arrive
+// with the string library, Phase 8 — KI-020; userdata with the userdata
+// library), so the table branch covers every reachable case today.
+func ObjTypeName(v value.Value) string {
+	if tbl, ok := table.AsTable(v); ok {
+		if mt := tbl.Metatable(); mt != nil {
+			if name := mt.Get(value.Str("__name")); name.IsString() {
+				return name.Str()
+			}
+		}
+	}
+	return value.TypeName(v.Kind())
+}
+
 // callError raises the official call error for a non-function value
-// (luaG_callerror, ldebug.c:772-778): "attempt to call a %s value" plus
-// the optional " (kind 'name')" operand description built by the registered
-// VM namer (funcnamefromcall/varinfo — local/upvalue/field/global/for-
-// iterator forms, probes p52b-e/q; the bare form from a C-frame context,
-// p39/p52k, and when no namer is registered). Position decoration follows
-// the isLua rule inside raiseRunError (C-frame errors arrive bare).
+// (luaG_callerror, ldebug.c:772-778): "attempt to call a %s value" with
+// objtypename (ObjTypeName) plus the optional " (kind 'name')" /
+// " (metamethod 'X')" operand description built by the registered VM namer
+// (funcnamefromcall/funcnamefromcode — local/upvalue/field/global/for-
+// iterator/metamethod forms, probes p52b-e/q and p10; the bare form from a
+// C-frame context, p39/p52k, and when no namer is registered). Position
+// decoration follows the isLua rule inside raiseRunError (C-frame errors
+// arrive bare).
 func (L *State) callError(v value.Value) error {
 	extra := ""
 	if callExtraNamer != nil {
 		extra = callExtraNamer(L, L.Ci(), v)
 	}
-	return L.raiseRunError("attempt to call a " + v.TypeName() + " value" + extra)
+	return L.raiseRunError("attempt to call a " + ObjTypeName(v) + " value" + extra)
 }
 
 // --- frame chain management -------------------------------------------------

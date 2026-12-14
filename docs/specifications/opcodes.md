@@ -2,10 +2,12 @@
 
 > **状态**：编码/解码（internal/bytecode）与反汇编（CMP-002）已实现并核验；
 > **Phase 4 核心执行已实现**（VM-001..005，internal/vm，docs/TASKS.md，截至
-> 2026-12-14；逐 opcode 见 §3「执行」列，执行模型见 §9）。**Phase 5 显式
-> 边界**（VM 明确报错，不伪装成功）：函数元方法调用（tmExec/tmCallBoundary，
-> KI-023）、`<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）。
-> goto/label codegen 已实现（CMP-007，2026-12-14）。
+> 2026-12-14；逐 opcode 见 §3「执行」列，执行模型见 §9）。**函数元方法调用
+> 已实现**（VM-007，2026-12-14：callTMres/callTM 经官方 push 协议执行，
+> __call 链经 runtime.ResolveCallChain，KI-023 已解决）。**Phase 5 剩余显式
+> 边界**（VM 明确报错，不伪装成功）：`<close>`/TBC（opcode #55 不发射、
+> RETURN k=1 tbc close，KI-025；VM-008）。goto/label codegen 已实现（CMP-007，
+> 2026-12-14）。
 > **基准**：Lua 5.4.9 固定官方源码（~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/）。
 > **来源**：`lopcodes.h`（枚举/格式/字段/语义注释/Notes）、`lopcodes.c`（luaP_opmodes 表）、
 > `lvm.c`（执行语义、k 位角色、EXTRAARG 读取）、`luac.c`（列表格式）、
@@ -124,9 +126,13 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
   （VM-005）。编码/解码（CMP-001）与反汇编显示（CMP-002，golden 覆盖
   全部 83 条分支）已实现核验。
 - 未实现执行在 VM 中**明确报错**（ErrUnimplemented 点名，CLAUDE.md §6/§10），
-  不伪装成功：函数元方法调用（tmExec/tmCallBoundary，KI-023 __call）、
-  `<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，KI-025）
-  为 Phase 5 显式边界；`P5` = Phase 5 边界标注。goto/label codegen
+  不伪装成功：`<close>`/TBC（opcode #55 不发射、RETURN k=1 tbc close，
+  KI-025）为 Phase 5 剩余显式边界（VM-008）；`P5` = Phase 5 边界标注。
+  函数元方法调用已实现（VM-007，2026-12-14）：元方法操作数族经
+  callTMres/callTM（官方 push 协议 + savestate/ProtectNT 位点对齐），
+  __call 链经 runtime.ResolveCallChain（tryfuncTM 镜像，KI-023 已解决），
+  死路报 "attempt to call a X value" + funcnamefromcode 镜像后缀（callerr.go）。
+  goto/label codegen
   已实现（CMP-007，2026-12-14）：前向跳转记为 pending goto、由
   createlabel 解析；后向跳转立即 patch，离开变量作用域时先发 CLOSE。
 
@@ -145,16 +151,16 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 8 | LOADNIL | iABC | A B | R[A]..R[A+B] := nil | A+B 寄存器范围 | VM-002 |
 | 9 | GETUPVAL | iABC | A B | R[A] := UpValue[B] | B < sizeupvalues | VM-003 |
 | 10 | SETUPVAL | iABC | A B | UpValue[B] := R[A] | B < sizeupvalues | VM-003 |
-| 11 | GETTABUP | iABC | A B C | R[A] := UpValue[B][K[C]] | B < sizeupvalues；__index 元方法 P5 | VM-002 |
-| 12 | GETTABLE | iABC | A B C | R[A] := R[B][R[C]] | 寄存器范围；__index P5 | VM-002 |
+| 11 | GETTABUP | iABC | A B C | R[A] := UpValue[B][K[C]] | B < sizeupvalues；__index 元方法执行（VM-007，finishget 函数分支） | VM-002（调用→VM-007） |
+| 12 | GETTABLE | iABC | A B C | R[A] := R[B][R[C]] | 寄存器范围；__index 元方法执行（VM-007） | VM-002（调用→VM-007） |
 | 13 | GETI | iABC | A B C | R[A] := R[B][C] | 整数键快路径（luaV_fastgeti） | VM-002 |
-| 14 | GETFIELD | iABC | A B C | R[A] := R[B][K[C]] | K[C] 范围；__index P5 | VM-002 |
-| 15 | SETTABUP | iABC | A B C k | UpValue[A][K[B]] := RK(C) | k 选 RKC（§2.2）；__newindex P5 | VM-002 |
-| 16 | SETTABLE | iABC | A B C k | R[A][R[B]] := RK(C) | 整数键快路径；__newindex P5 | VM-002 |
+| 14 | GETFIELD | iABC | A B C | R[A] := R[B][K[C]] | K[C] 范围；__index 元方法执行（VM-007） | VM-002（调用→VM-007） |
+| 15 | SETTABUP | iABC | A B C k | UpValue[A][K[B]] := RK(C) | k 选 RKC（§2.2）；__newindex 元方法执行（VM-007，finishset 函数分支，返回值忽略） | VM-002（调用→VM-007） |
+| 16 | SETTABLE | iABC | A B C k | R[A][R[B]] := RK(C) | 整数键快路径；__newindex 元方法执行（VM-007） | VM-002（调用→VM-007） |
 | 17 | SETI | iABC | A B C k | R[A][B] := RK(C) | 整数键 | VM-002 |
-| 18 | SETFIELD | iABC | A B C k | R[A][K[B]] := RK(C) | __newindex P5 | VM-002 |
+| 18 | SETFIELD | iABC | A B C k | R[A][K[B]] := RK(C) | __newindex 元方法执行（VM-007） | VM-002（调用→VM-007） |
 | 19 | NEWTABLE | iABC | A B C k | R[A] := {}（B: log2(哈希)+1；C: 数组大小） | k=1 → 数组 += Ax(EXTRAARG)*256；下一条必为 EXTRAARG（Notes）；k=1 ⟺ Ax≠0（lvm.c:1376）；容量上限 → 内存错误；golua54 忽略尺寸提示（table 包按需增长，capacity-hint 近似，不可观测）但 EXTRAARG 字仍消费并校验（官方无条件读 *pc，pc++） | VM-002 |
-| 20 | SELF | iABC | A B C k | R[A+1] := R[B]; R[A] := R[B][RK(C)] | 方法调用基址；__index P5 | VM-002 |
+| 20 | SELF | iABC | A B C k | R[A+1] := R[B]; R[A] := R[B][RK(C)] | 方法调用基址（self 拷贝先于查找，lvm.c:1390-1396）；__index 元方法执行（VM-007） | VM-002（调用→VM-007） |
 | 21 | ADDI | iABC | A B sC | R[A] := R[B] + sC | 数值语义见 specifications/numerics.md | VM-002 |
 | 22 | ADDK | iABC | A B C | R[A] := R[B] + K[C] | 同上 | VM-002 |
 | 23 | SUBK | iABC | A B C | R[A] := R[B] − K[C] | 同上 | VM-002 |
@@ -180,37 +186,37 @@ golden 核对（opcodes_test.go TestCondJumpOps）。
 | 43 | BXOR | iABC | A B C | R[A] := R[B] ~ R[C] | 同上 | VM-002 |
 | 44 | SHL | iABC | A B C | R[A] := R[B] << R[C] | 同上 | VM-002 |
 | 45 | SHR | iABC | A B C | R[A] := R[B] >> R[C] | 同上 | VM-002 |
-| 46 | MMBIN | iABC | A B C | 对 R[A]、R[B] 调用第 C 号元方法 | 事件名见 §4；VM-002 实现查找/链跟随/错误路径（callerror 事件名当前指令，探针核实），函数元方法调用 = P5 边界（tmCallBoundary 显式报错） | VM-002（调用→P5） |
-| 47 | MMBINI | iABC | A sB C k | 对 R[A]、sB 调用第 C 号元方法 | k=1 → flip（交换操作数）；同上 | VM-002（调用→P5） |
-| 48 | MMBINK | iABC | A B C k | 对 R[A]、K[B] 调用第 C 号元方法 | k=1 → flip；同上 | VM-002（调用→P5） |
-| 49 | UNM | iABC | A B | R[A] := −R[B] | 类型错误消息对齐官方；__unm 回退 P5 | VM-002 |
-| 50 | BNOT | iABC | A B | R[A] := ~R[B] | __bnot P5 | VM-002 |
+| 46 | MMBIN | iABC | A B C | 对 R[A]、R[B] 调用第 C 号元方法 | 事件名见 §4；VM-002 实现查找/链跟随/错误路径（callerror 事件名当前指令，探针核实）；函数元方法调用执行（VM-007，tryBinTM → callTMres，结果写 RA(pi)） | VM-002（调用→VM-007） |
+| 47 | MMBINI | iABC | A sB C k | 对 R[A]、sB 调用第 C 号元方法 | k=1 → flip（交换操作数）；同上（调用执行 VM-007，tryBinITM） | VM-002（调用→VM-007） |
+| 48 | MMBINK | iABC | A B C k | 对 R[A]、K[B] 调用第 C 号元方法 | k=1 → flip；同上（调用执行 VM-007，tryBinAssocTM） | VM-002（调用→VM-007） |
+| 49 | UNM | iABC | A B | R[A] := −R[B] | 类型错误消息对齐官方；__unm 回退执行（VM-007，tryBinTM(rb, rb)，lvm.c:1560） | VM-002（调用→VM-007） |
+| 50 | BNOT | iABC | A B | R[A] := ~R[B] | __bnot 回退执行（VM-007，lvm.c:1571） | VM-002（调用→VM-007） |
 | 51 | NOT | iABC | A B | R[A] := not R[B] | 无元方法 | VM-002 |
-| 52 | LEN | iABC | A B | R[A] := #R[B] | __len P5 | VM-002 |
-| 53 | CONCAT | iABC | A B | R[A] := R[A]..…..R[A+B−1] | B≥2 拼接；__concat P5；消息对齐官方 concat 家族 | VM-002 |
+| 52 | LEN | iABC | A B | R[A] := #R[B] | __len 执行（VM-007，objlen：TM 收同一对象两次，lvm.c:704-706） | VM-002（调用→VM-007） |
+| 53 | CONCAT | iABC | A B | R[A] := R[A]..…..R[A+B−1] | B≥2 拼接；__concat 执行（VM-007，tryconcatTM：ProtectNT 位点无 savestate，结果替换首操作数槽后 fall-through 续行，lvm.c:651-692）；消息对齐官方 concat 家族 | VM-002（调用→VM-007） |
 | 54 | CLOSE | iABC | A | 关闭所有 ≥ R[A] 的 upvalue | 作用域结束/open upvalue；CMP-006 发射点 | VM-003 |
 | 55 | TBC | iABC | A | 标记变量 A「待关闭」（<close>） | `<close>` 完整语义 P5；Phase 4 不发射 | P5 |
 | 56 | JMP | isJ | sJ | pc += sJ | 目标 ∈ [0, sizecode)；sJ ±16M；k 位恒 0（§1.2） | VM-002 |
-| 57 | EQ | iABC | A B k | if ((R[A] == R[B]) ~= k) then pc++ | k 取反；__eq P5 | VM-002 |
-| 58 | LT | iABC | A B k | if ((R[A] < R[B]) ~= k) then pc++ | 比较语义 numerics.md；CIST_LEQ 技巧 | VM-002 |
-| 59 | LE | iABC | A B k | if ((R[A] <= R[B]) ~= k) then pc++ | 官方以 LT + CIST_LEQ 实现（lvm.c:845-853） | VM-002 |
-| 60 | EQK | iABC | A B k | if ((R[A] == K[B]) ~= k) then pc++ | K[B] 范围；__eq P5 | VM-002 |
+| 57 | EQ | iABC | A B k | if ((R[A] == R[B]) ~= k) then pc++ | k 取反；__eq 执行（VM-007，equalobj：恒等先行 → t1 → t2，!isfalse 结果，lvm.c:577-626） | VM-002（调用→VM-007） |
+| 58 | LT | iABC | A B k | if ((R[A] < R[B]) ~= k) then pc++ | 比较语义 numerics.md；__lt 执行（VM-007，callOrderTM）；CIST_LEQ yield 续行 = Phase 6 | VM-002（调用→VM-007） |
+| 59 | LE | iABC | A B k | if ((R[A] <= R[B]) ~= k) then pc++ | 官方以 LT + CIST_LEQ 实现（lvm.c:845-853）；__le 执行（VM-007，含 LE→LT 回退 '!(p2 < p1)'，ltm.c:211）；CIST_LEQ yield 续行 = Phase 6 | VM-002（调用→VM-007） |
+| 60 | EQK | iABC | A B k | if ((R[A] == K[B]) ~= k) then pc++ | K[B] 范围；**raw 比较，无元方法**（luaV_rawequalobj，lvm.c:1627-1633；funcnamefromcode 亦无 EQK 臂，ldebug.c:649） | VM-002 |
 | 61 | EQI | iABC | A sB k | if ((R[A] == sB) ~= k) then pc++ | sB 立即数比较 | VM-002 |
-| 62 | LTI | iABC | A sB k | if ((R[A] < sB) ~= k) then pc++ | 同上 | VM-002 |
-| 63 | LEI | iABC | A sB k | if ((R[A] <= sB) ~= k) then pc++ | 同上 | VM-002 |
-| 64 | GTI | iABC | A sB k | if ((R[A] > sB) ~= k) then pc++ | 同上 | VM-002 |
-| 65 | GEI | iABC | A sB k | if ((R[A] >= sB) ~= k) then pc++ | 同上 | VM-002 |
+| 62 | LTI | iABC | A sB k | if ((R[A] < sB) ~= k) then pc++ | 同上；__lt 执行（VM-007，callOrderITM，isfloat → float 包装） | VM-002（调用→VM-007） |
+| 63 | LEI | iABC | A sB k | if ((R[A] <= sB) ~= k) then pc++ | 同上；__le 执行（VM-007，含 LE→LT 回退） | VM-002（调用→VM-007） |
+| 64 | GTI | iABC | A sB k | if ((R[A] > sB) ~= k) then pc++ | 同上；__lt 执行（VM-007，flip 交换操作数） | VM-002（调用→VM-007） |
+| 65 | GEI | iABC | A sB k | if ((R[A] >= sB) ~= k) then pc++ | 同上；__le 执行（VM-007，flip + LE→LT 回退） | VM-002（调用→VM-007） |
 | 66 | TEST | iABC | A k | if (not R[A] == k) then pc++ | 真值测试（nil/false 为假） | VM-002 |
 | 67 | TESTSET | iABC | A B k | if (not R[B] == k) then pc++ else R[A] := R[B] | 短路且产值（a = b or c，Notes） | VM-002 |
-| 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；__call P5 | VM-003 |
-| 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003） | VM-003 |
+| 68 | CALL | iABC | A B C | R[A],...,R[A+C−2] := R[A](R[A+1],...,R[A+B−1]) | B==0 → B = top−A；C==0 → 全部结果并置 top（Notes）；栈布局 ldo.c precall；非函数 → __call 链（VM-007，ResolveCallChain：原值上移为首参数，ldo.c:438-450） | VM-003（链→VM-007） |
+| 69 | TAILCALL | iABC | A B C k | return R[A](R[A+1],...,R[A+B−1]) | C = nparams1（vararg 帧 func 恢复，lvm.c:1702）；k=1 → 先关 upvalue（lvm.c:1710）；KI-015 复核（VM-003）；非函数 → __call 链 + narg1 重推导（VM-007，ldo.c:596-601） | VM-003（链→VM-007） |
 | 70 | RETURN | iABC | A B C k | return R[A],...,R[A+B−2] | B==0 → 返回至 top（Notes）；C = nparams1（lvm.c:1739）；k=1 → 先关 upvalue（lvm.c:1731）；帧恢复机制 VM-001 | VM-001（k=1 open-upvalue close→VM-003；tbc close→P5） |
 | 71 | RETURN0 | iABC | — | return | 无操作数（反汇编行尾随 tab）；luaK_ret 发 B=nret+1=1 填充（lcode.c:215）；官方内联快路径（lvm.c:1746-1762）= pop + top=base−1 + nil 补齐 nresults ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN（lcode.c:1854-1859） | VM-002 |
 | 72 | RETURN1 | iABC | A | return R[A] | luaK_ret 发 B=2 填充；官方内联快路径（lvm.c:1763-1783）= R[A]→func 槽 + nil 补齐 ≡ moveResults/Poscall；luaK_finish 对 vararg/needclose 提升为 RETURN | VM-002 |
 | 73 | FORLOOP | iABx | A Bx | 更新计数器；若循环继续则 pc −= Bx | 状态寄存器 A..A+3（idx/limit/step/内部计数）；整数/浮点循环区分（lvm.c:210-276） | VM-003 |
 | 74 | FORPREP | iABx | A Bx | 检查值并准备计数器；若不运行则 pc += Bx+1 | 类型检查（initial/limit/step 数值化）→ 错误消息对齐官方 | VM-003 |
 | 75 | TFORPREP | iABx | A Bx | 为 R[A+3] 创建 upvalue；pc += Bx | 通用 for 状态 A..A+3（迭代器/state/控制变量/tbc）；R[A+3] 非 false/nil → luaF_newtbcupval = Phase 5 显式报错边界（VM-003），false/nil 为 no-op；下一条必为 TFORCALL（lvm.c:1824 断言） | VM-003 |
-| 76 | TFORCALL | iABC | A C | R[A+4],...,R[A+3+C] := R[A](R[A+1], R[A+2]) | C = 可见控制变量数 nvars（lparser.c:1561 luaK_codeABC(..., nvars)），luaD_call 请求 C 个结果（lvm.c:1838）；调用区 R[A+4..] 先 memcpy 迭代器/state/控制变量 3 槽、top = R[A]+7（lvm.c:1836-1837）；下一条必为 TFORLOOP（lvm.c:1841 断言） | VM-003 |
+| 76 | TFORCALL | iABC | A C | R[A+4],...,R[A+3+C] := R[A](R[A+1], R[A+2]) | C = 可见控制变量数 nvars（lparser.c:1561 luaK_codeABC(..., nvars)），luaD_call 请求 C 个结果（lvm.c:1838）；调用区 R[A+4..] 先 memcpy 迭代器/state/控制变量 3 槽、top = R[A]+7（lvm.c:1836-1837）；下一条必为 TFORLOOP（lvm.c:1841 断言）；非函数迭代器 → __call 链（VM-007，经 runtime.Call） | VM-003（链→VM-007） |
 | 77 | TFORLOOP | iABx | A Bx | if R[A+4] ~= nil then { R[A+2] := R[A+4]; pc −= Bx } | 官方 lopcodes.h:299 注释陈旧（"R[A+2]/R[A]" 为旧布局残留）；以 lvm.c:1847-1849 为准：检查**首个结果** R[A+4]，非 nil 则写入**控制变量** R[A+2] 并回跳 | VM-003 |
 | 78 | SETLIST | iABC | A B C k | R[A][C+i] := R[A+i], 1 ≤ i ≤ B | 仅写**数组部分**（lvm.c:1869-1873）；B==0 → B = top−A−1（Notes）；k=1 → 末索引 += Ax(EXTRAARG)*256 且**必消费**下一条（lvm.c:1863-1865）；必要时 luaH_resizearray 预分配 | VM-003 |
 | 79 | CLOSURE | iABx | A Bx | R[A] := closure(KPROTO[Bx]) | Bx < sizep；捕获当前帧 upvalue（pushclosure） | VM-003 |

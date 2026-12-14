@@ -10,6 +10,42 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 5: Metamethod execution, tmExec complete (`internal/vm` +
+  `internal/runtime`, VM-007) — function metamethods now truly execute
+  on every dead end: the callbinTM arithmetic family (callTMres/callTM
+  under savestate, lvm.c:1064-1080; op_arithf_aux's non-numeric
+  fall-through into the paired MMBIN, lvm.c:932-937), __len (objlen,
+  same object twice), __eq (equalobj identity -> t1 -> t2 with !isfalse,
+  lvm.c:609-624), the ordering family (callOrderTM including the LE->LT
+  fallback '!(p2<p1)', ltm.c:211), __concat (result replaces the first
+  operand slot with the loop's fall-through bookkeeping, lvm.c:651-692),
+  __index/__newindex (finishget/finishset function branches plus the
+  pre-existing chain-following over non-function metamethods and the
+  MAXTAGLOOP=2000 cap, lvm.c:289-375), and __call chains through
+  OP_CALL/OP_TAILCALL and the generic-for iterator slot via the new
+  shared runtime.ResolveCallChain (maxCallChain=2000, ldo.c:438-450/
+  596-601/672). Dead-end call errors mirror funcnamefromcode through
+  the callerr.go namer (metamethod event names, called-operand names,
+  varinfo fallback; ldebug.c:620-658). Tests: 20 boundary pins migrated
+  from error-only to result pins (two migration defects caught by the
+  tests and fixed per the official sources: the MMBIN result slot comes
+  from the PAIRED instruction's A field, lvm.c:1518-1526, and
+  docondjump result pins need the k=1 normal polarity, lvm.c:1107),
+  4 mechanism tests (OP_CALL/OP_TAILCALL/TFORCALL __call chains; the
+  single-value iterator expression's nil control variable pinned by
+  official probe p35), and a 17-case direct test of the namer's
+  metamethod arms. Corpus extended to 38 programs (p31-p38: arithmetic
+  family, __len/__eq/ordering, __concat, __index/__newindex + chain
+  cycles, __call chains, dead-end naming, uncaught decoration) with a
+  documented harness setmetatable fixture mirroring luaB_setmetatable
+  (lbaselib.c:137-146). E2E 38/38 and differential 38/38 (live against
+  official 5.4.9) all PASS. KNOWN_ISSUES: KI-019 re-verified and
+  migrated to runtime.maxCallChain, KI-020 supplemented (string-
+  metatable __index chains; Phase 8 boundary), KI-023 resolved.
+  Coverage: internal/vm 90.1% (1235/1370), runtime 90.2% (268/297),
+  global raw 91.9% (5279/5742), production-only 94.0% (5279/5618).
+  Full suite (1922 RUN nodes, 0 FAIL), vet, gofmt, race, and the
+  CGO_ENABLED=0 CLI build all green (commit (本提交)).
 - Phase 5: goto/label code generation (`internal/compiler`, CMP-007) —
   `labelStat`/`gotoStat` implement the official gotostat/labelstat
   (lparser.c:1417-1437/1459-1467) on the existing label machinery

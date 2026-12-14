@@ -1,8 +1,8 @@
 // Package harness is the shared support package for the end-to-end Lua
 // program tests (VM-005): a test _ENV whose natives mirror the official
-// builtins the corpus needs (print/type/error/pcall/xpcall), and a
-// compile+execute helper that runs a program through the REAL compiler and
-// VM end-to-end inside a protection boundary.
+// builtins the corpus needs (print/type/error/pcall/xpcall/setmetatable),
+// and a compile+execute helper that runs a program through the REAL compiler
+// and VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -18,6 +18,11 @@
 //   - No stdlib beyond the harness natives (no pairs/ipairs/next/select,
 //     no string.*/math.*/table.* — those are Phase 8 stdlib territory).
 //     Generic-for programs hand-build their iterator closures.
+//   - setmetatable is a harness FIXTURE (VM-007): metamethod corpus programs
+//     cannot exist without it, and the real base-library setmetatable is
+//     Phase 8. The fixture mirrors the official valid-path semantics
+//     (luaB_setmetatable, lbaselib.c:137-146); invalid arguments fail loudly
+//     as harness errors (test bugs), never silently.
 //   - No string arithmetic (the official string-metatable arithmetic path
 //     is a Phase 8 boundary — KI-020).
 //   - No <close> (Phase 5 — CMP-008/VM-008). goto/label IS supported
@@ -107,7 +112,7 @@ func LuaError(err error) *runtime.Error {
 }
 
 // NewEnv builds a fresh _ENV table with the harness natives registered:
-// print, type, error, pcall, xpcall.
+// print, type, error, pcall, xpcall, setmetatable.
 func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	env := table.New()
 	set := func(name string, f runtime.NativeFunc) error {
@@ -128,7 +133,47 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	if err := set("xpcall", XcallNative); err != nil {
 		return nil, fmt.Errorf("harness: set xpcall: %w", err)
 	}
+	if err := set("setmetatable", SetmetatableNative); err != nil {
+		return nil, fmt.Errorf("harness: set setmetatable: %w", err)
+	}
 	return env, nil
+}
+
+// SetmetatableNative mirrors luaB_setmetatable (lbaselib.c:137-146): a TEST
+// FIXTURE (see the package doc — the real base library is Phase 8). Valid
+// path: arg 1 must be a table, arg 2 a table (install) or nil (remove,
+// lua_setmetatable with nil), and the table itself is returned. Invalid
+// arguments raise harness-level errors (test bugs surface loudly, like
+// PrintNative's refusal). The __metatable-protection check (lbaselib.c:
+// 141-142, "cannot change a protected metatable") is unreachable for corpus
+// programs — no corpus program protects a metatable — and is a documented
+// simplification (the same pattern as XcallNative's handler check).
+func SetmetatableNative(L *runtime.State) (int, error) {
+	funcIdx := L.Ci().Func
+	if L.Top() <= funcIdx+2 {
+		return 0, fmt.Errorf("harness setmetatable: missing arg 2 (corpus constraint)")
+	}
+	obj := L.Get(funcIdx + 1)
+	mtv := L.Get(funcIdx + 2)
+	tbl, ok := table.AsTable(obj)
+	if !ok {
+		return 0, fmt.Errorf("harness setmetatable: arg 1 is %s, want table (corpus constraint)",
+			obj.TypeName())
+	}
+	if mtv.IsNil() {
+		tbl.SetMetatable(nil) // removal (lua_setmetatable(L, 1) with nil)
+	} else {
+		mt, ok := table.AsTable(mtv)
+		if !ok {
+			return 0, fmt.Errorf("harness setmetatable: arg 2 is %s, want nil or table (corpus constraint)",
+				mtv.TypeName())
+		}
+		tbl.SetMetatable(mt)
+	}
+	if err := L.Push(obj); err != nil { // return 1: the table itself
+		return 0, err
+	}
+	return 1, nil
 }
 
 // PrintNative mirrors print (lbaselib.c luaB_print): each argument rendered

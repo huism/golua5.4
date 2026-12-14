@@ -40,9 +40,10 @@ package vm
 //   - callerror event naming (funcnamefromcode, ldebug.c:620-680): the
 //     metamethod name comes from the CURRENT INSTRUCTION, not from the
 //     lookup that found the metamethod — probe-verified: LE falling back
-//     to __lt reports "(metamethod 'le')". The tmUnimpl boundary label
-//     instead names the metamethod that Phase 5 would execute (the
-//     compare tests pin "__lt" for the LE fallback).
+//     to __lt reports "(metamethod 'le')". VM-007: every dead end (the
+//     metamethod value itself being called through any opcode) now flows
+//     through runtime.callError + this namer, so the instruction-event
+//     naming is the only naming path left.
 //
 // Probe-verified callerror goldens: __add=5 -> "(metamethod 'add')",
 // __len="s" -> "attempt to call a string value (metamethod 'len')",
@@ -276,14 +277,15 @@ func TestExecVarinfoE2E(t *testing.T) {
 }
 
 func TestExecTmNonFunction(t *testing.T) {
-	// The callbinTM family's non-function metamethod policy: the official
+	// The callbinTM family's metamethod-call policy (VM-007): the official
 	// callTMres feeds the metamethod value into the call machinery, which
-	// follows tryfuncTM (ldo.c): a function is called (Phase 5 boundary
-	// here); a non-function without __call raises
-	// "attempt to call a X value (metamethod 'Y')" (luaG_callerror via
-	// funcnamefromcode); a non-function WITH __call chains onto it.
-	// The callerror event names the CURRENT INSTRUCTION (probe: the LE
-	// fallback reports 'le', not 'lt').
+	// follows tryfuncTM (ldo.c): a function is EXECUTED; a non-function
+	// without __call raises "attempt to call a X value (metamethod 'Y')"
+	// (runtime.callError named by the funcnamefromcode mirror); a
+	// non-function WITH __call chains onto it (the original value becomes
+	// the metamethod's first argument, probe p09). The callerror event
+	// names the CURRENT INSTRUCTION (probe: the LE fallback reports 'le',
+	// not 'lt').
 	addCase := func(t *testing.T, addVal value.Value) error {
 		t.Helper()
 		tv, tbl := newTable()
@@ -310,12 +312,36 @@ func TestExecTmNonFunction(t *testing.T) {
 			"attempt to call a widget value (metamethod 'add')")
 	})
 
-	t.Run("__call function is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("__call function chains onto the metamethod call (ldo.c:438)", func(t *testing.T) {
+		// The non-function __add value is itself the thing being called: the
+		// retry chain finds its __call and hands it the ORIGINAL value as the
+		// first argument — __call(f, p1, p2) = (addVal, tv, 1) (probe p09).
+		// The chain's result becomes the metamethod result: R0 = 42.
+		var gotF, gotP1, gotP2 value.Value
 		addVal, addTbl := newTable()
 		setMTFn(t, addTbl, "__call", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotF, gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2), L.Get(fIdx+3)
+			L.Push(value.Int(42))
 			return 1, nil
 		})
-		wantUnimpl(t, addCase(t, addVal), "__call")
+		tv, tbl := newTable()
+		setMT(t, tbl, "__add", addVal)
+		k := []value.Value{}
+		i0 := loadK(&k, 0, tv)
+		i1 := loadK(&k, 1, value.Int(1))
+		p := execProtoK(4, k, i0, i1,
+			bytecode.NewABC(bytecode.OpAdd, 2, 0, 1, 0), // fails: tv + 1
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0),
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0)) // R2 = the TM result
+		L := runtime.NewState()
+		idx := runExec(t, L, p, nil, 1)
+		wantInt(t, L, idx, 42)
+		if !value.Equal(gotF, addVal) || !value.Equal(gotP1, tv) ||
+			!value.Equal(gotP2, value.Int(1)) {
+			t.Errorf("__call received (%v, %v, %v), want (f, p1, p2) (probe p09)",
+				gotF, gotP1, gotP2)
+		}
 	})
 
 	t.Run("__call non-function chains onto callerror", func(t *testing.T) {
@@ -325,12 +351,12 @@ func TestExecTmNonFunction(t *testing.T) {
 			"attempt to call a number value (metamethod 'add')")
 	})
 
-	t.Run("cyclic __call hits MAXTAGLOOP", func(t *testing.T) {
-		// tmExec simulates the official tryfuncTM chain; a cyclic __call
-		// (pointing at itself) would hang the official call machinery, so
-		// golua54 caps the walk at maxTagLoop and reports (documented
-		// divergence, tmmeta.go). newTable returns the same table as value
-		// + concrete pointer, so __call = addVal closes the cycle.
+	t.Run("cyclic __call hits the chain cap (runtime.maxCallChain)", func(t *testing.T) {
+		// The official call machinery hangs on a cyclic __call (probes
+		// p11/p11b: the official binary timed out — exit 124); golua54's
+		// ResolveCallChain caps the walk at maxCallChain (call.go, KI-019)
+		// and reports. newTable returns the same table as value + concrete
+		// pointer, so __call = addVal closes the cycle.
 		addVal, addTbl := newTable()
 		setMT(t, addTbl, "__call", addVal)
 		wantLuaErr(t, addCase(t, addVal),
@@ -369,13 +395,23 @@ func TestExecTmNonFunction(t *testing.T) {
 			"attempt to call a number value (metamethod 'eq')")
 	})
 
-	t.Run("EQ function __eq is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("EQ function __eq executes (equalobj, lvm.c:609-624)", func(t *testing.T) {
+		// The metamethod receives (t1, t2) in lookup order; the condition is
+		// !isfalse(result) (probe p05). k=1: docondjump's normal polarity
+		// (taken <=> equalobj true, lvm.c:1107).
+		var gotT1, gotT2 value.Value
 		a1, at1 := newTable()
 		setMTFn(t, at1, "__eq", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotT1, gotT2 = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Bool(true))
 			return 1, nil
 		})
 		a2, _ := newTable()
-		wantUnimpl(t, runPreloadCondErr(t, eqCond(0, 1, 0), a1, a2), "__eq")
+		runPreloadCond(t, eqCond(0, 1, 1), a1, a2, true)
+		if !value.Equal(gotT1, a1) || !value.Equal(gotT2, a2) {
+			t.Errorf("__eq received (%v, %v), want (t1, t2) (probe p05)", gotT1, gotT2)
+		}
 	})
 
 	t.Run("LT non-function __lt (probe-verified)", func(t *testing.T) {
@@ -389,12 +425,78 @@ func TestExecTmNonFunction(t *testing.T) {
 	t.Run("LE fallback to __lt names the instruction event (probe-verified)", func(t *testing.T) {
 		// funcnamefromcode reads the CURRENT instruction (LE -> TM_LE),
 		// so the fallback reports 'le' even though the metamethod found
-		// is __lt. (The tmUnimpl boundary label names the metamethod
-		// instead — the compare tests pin "__lt" there.)
+		// is __lt (VM-007: this is the only naming path — runtime.callError
+		// + the SavedPc namer).
 		a1, at1 := newTable()
 		setMT(t, at1, "__lt", value.Int(5))
 		a2, _ := newTable()
 		wantLuaErr(t, runPreloadCondErr(t, orderCond(bytecode.OpLe, 0, 1, 0), a1, a2),
 			"attempt to call a number value (metamethod 'le')")
 	})
+}
+
+// TestCallExtraNamerMetamethodArms pins the funcnamefromcode mirror
+// (callerr.go) DIRECTLY: a hand-built Lua frame whose SavedPc points at a
+// crafted metamethod-site instruction. Every arm except the out-of-range
+// MMBIN fall-through is also pinned end-to-end in this file; the direct
+// call is the only way to observe the defensive branch — the exec handlers
+// reject an out-of-range event as an illegal instruction before any
+// metamethod call can run (exec_arith.go), so it is unreachable from
+// bytecode. Goldens: the official suffix format " (kind 'name')"
+// (formatvarinfo, ldebug.c) and the event's short name (getshrstr(tmname)
+// + 2, ldebug.c:656).
+func TestCallExtraNamerMetamethodArms(t *testing.T) {
+	cases := []struct {
+		name  string
+		instr bytecode.Instruction
+		want  string
+	}{
+		{"gettable names index", bytecode.NewABC(bytecode.OpGettable, 0, 0, 0, 0),
+			" (metamethod 'index')"},
+		{"self names index", bytecode.NewABC(bytecode.OpSelf, 0, 0, 0, 0),
+			" (metamethod 'index')"},
+		{"settable names newindex", bytecode.NewABC(bytecode.OpSettable, 0, 0, 0, 0),
+			" (metamethod 'newindex')"},
+		{"setfield names newindex", bytecode.NewABC(bytecode.OpSetfield, 0, 0, 0, 0),
+			" (metamethod 'newindex')"},
+		{"mmbin names the C event", bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsSub, 0),
+			" (metamethod 'sub')"},
+		{"mmbini names the C event", bytecode.NewABC(bytecode.OpMmBinI, 0, 0, tmsMul, 0),
+			" (metamethod 'mul')"},
+		{"mmbink names the C event", bytecode.NewABC(bytecode.OpMmBinK, 0, 1, tmsMod, 0),
+			" (metamethod 'mod')"},
+		{"unm", bytecode.NewABC(bytecode.OpUnm, 0, 0, 0, 0), " (metamethod 'unm')"},
+		{"bnot", bytecode.NewABC(bytecode.OpBnot, 0, 0, 0, 0), " (metamethod 'bnot')"},
+		{"len", bytecode.NewABC(bytecode.OpLen, 0, 0, 0, 0), " (metamethod 'len')"},
+		{"concat", bytecode.NewABC(bytecode.OpConcat, 0, 2, 0, 0), " (metamethod 'concat')"},
+		{"eq", bytecode.NewABC(bytecode.OpEq, 0, 1, 0, 1), " (metamethod 'eq')"},
+		{"lti names lt", bytecode.NewABC(bytecode.OpLti, 0, 1, 0, 0), " (metamethod 'lt')"},
+		{"lei names le", bytecode.NewABC(bytecode.OpLei, 0, 1, 0, 0), " (metamethod 'le')"},
+		{"close", bytecode.NewABC(bytecode.OpClose, 0, 1, 0, 0), " (metamethod 'close')"},
+		{"return names close", bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0),
+			" (metamethod 'close')"},
+		// Defensive divergence: an out-of-range event (hand-built only —
+		// the official would index tmname[] out of bounds, UB) falls
+		// through to the varinfo fallback, which resolves nothing for a
+		// value no slot holds: the bare message.
+		{"out-of-range mmbin falls through to varinfo",
+			bytecode.NewABC(bytecode.OpMmBin, 0, 1, 300, 0), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			k := []value.Value{}
+			i0 := loadK(&k, 0, value.Int(1)) // pc0: R0 = 1 (no slot holds 7)
+			p := execProtoK(2, k, i0, c.instr)
+			L := runtime.NewState()
+			idx := pushClosureWith(t, L, p, nil)
+			ci, err := PrecallLua(L, idx, 1)
+			if err != nil {
+				t.Fatalf("PrecallLua: %v", err)
+			}
+			ci.SavedPc = 1 // stamp the metamethod-site instruction
+			if got := callExtraNamer(L, ci, value.Int(7)); got != c.want {
+				t.Errorf("namer = %q, want %q", got, c.want)
+			}
+		})
+	}
 }

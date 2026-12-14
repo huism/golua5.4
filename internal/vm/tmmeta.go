@@ -1,15 +1,17 @@
 package vm
 
 // VM-002 metamethod dispatch layer (official ltm.c) and error family
-// (official ldebug.c).
+// (official ldebug.c). VM-007 turns the Phase 4 boundary into execution: a
+// found metamethod value is invoked through the official push protocol
+// (luaT_callTMres / luaT_callTM, ltm.c:103-134), and a non-function
+// metamethod value follows the official tryfuncTM retry chain inside
+// runtime.ResolveCallChain (ldo.c:438-450) — the same machinery OP_CALL
+// reaches directly (KI-023 removed; KI-019's cap now lives there).
 //
-// Phase 4 covers tables only: string metatables are installed by the string
-// library (lstrlib.c:277-294, Phase 8), userdata metatables arrive with the
-// userdata library (Phase 5), and the official per-type default table
-// G(L)->mt[] is empty in the bare core — so getTMByObj finds metamethods on
-// tables only. Function metamethods are the Phase 5 call boundary
-// (tmCallBoundary); a non-function metamethod follows the official
-// tryfuncTM chain simulation and ends in luaG_callerror.
+// Lookup covers tables only (getTMByObj): string metatables are installed
+// by the string library (lstrlib.c:277-294, Phase 8 — KI-020), userdata
+// metatables arrive with the userdata library, and the official per-type
+// default table G(L)->mt[] is empty in the bare core.
 
 import (
 	"golua54/internal/bytecode"
@@ -45,43 +47,92 @@ func isFunctionValue(v value.Value) bool {
 	return ok
 }
 
-// tmCallBoundary is the Phase 5 boundary: the official callTMres/callTM hands
-// the metamethod to the call machinery (luaD_call, ldo.c), which first runs
-// tryfuncTM (ldo.c:438-457). VM-002 cannot call yet; the boundary names the
-// metamethod Phase 5 would execute (the lookup event).
-func (x *execCtx) tmCallBoundary(event int) error {
-	return &runtime.ErrUnimplemented{
-		What: "metamethod " + bytecode.EventName(event) + " execution",
-	}
+// savestate is the official savestate (lvm.c:1120): 'savepc(L), L->top.p =
+// ci->top.p'. The Protect wrapper (lvm.c:1127) runs it before every code
+// path that can invoke a metamethod, so the TM's f/p1/p2 pushes land above
+// the whole frame window instead of clobbering live registers (the loop top
+// between instructions is otherwise meaningless — the official invalidates
+// it for non-IT instructions, lvm.c:1188). golua54 stamps ci.SavedPc on
+// every fetch (vm.go package doc), so the savepc half is already done; the
+// top half is what remains. Sites whose official counterpart uses ProtectNT
+// (OP_CONCAT: top = ra+n is set by the opcode itself, lvm.c:1591) do NOT
+// savestate — see tryConcatTM/exec_concat.go.
+func (x *execCtx) savestate() error {
+	return x.L.SetTopUnfilled(x.ci.Top)
 }
 
-// tmExec simulates the tryfuncTM chain (luaD_tryfuncTM, ldo.c:438-457) for a
-// metamethod value: a function is the Phase 5 call boundary (named by the
-// lookup event); a non-function chains to its __call metamethod (capped at
-// maxTagLoop); a dead end raises luaG_callerror naming the instruction's
-// event (funcnamefromcode reads the current instruction — probe-verified: LE
-// falling back to __lt reports 'le').
+// callTMres is luaT_callTMres (ltm.c:119-134): push the metamethod and its
+// two operands at top, call with ONE result, move the result to res.
 //
-// Documented divergence: the official __call chain of non-functions ends in a
-// hang (the call machinery retries the same dead end); golua54 caps the walk
-// at maxTagLoop and reports "'__call' chain too long; possible loop".
-func (x *execCtx) tmExec(tm value.Value, lookupEvent, instrEvent int) error {
-	event := lookupEvent // the metamethod that led to 'tm' (its event)
-	for loop := 0; loop < maxTagLoop; loop++ {
-		if isFunctionValue(tm) {
-			// Phase 5 would call 'tm'; the boundary names the metamethod we
-			// reached it through — its own event when 'tm' is the looked-up
-			// metamethod, __call once the chain followed __call.
-			return x.tmCallBoundary(event)
-		}
-		next, found := x.getTMByObj(tm, tmCall)
-		if !found {
-			return x.callError(tm, instrEvent) // dead end: name the instruction
-		}
-		tm = next      // chain to __call (official tryfuncTM)
-		event = tmCall // 'tm' is now the __call metamethod
+//	official                                     golua54
+//	func = L->top (EXTRA_STACK assumed)           L.Push x3 (bound-checked
+//	                                             growth absorbs the margin —
+//	                                             state.go ExtraStack doc)
+//	luaD_call(func, 1) / callnoyield (isLuacode) L.Call(funcIdx, 1) — the
+//	                                             isLuacode branch picks the
+//	                                             no-yield call info (ldo.c:
+//	                                             672-679): Phase 6 (coroutine
+//	                                             yield inside a metamethod);
+//	                                             Phase 5 has no coroutines,
+//	                                             so every TM call is the
+//	                                             luaD_call form
+//	res = restorestack(...); setobjs2s(res,      result sits at funcIdx after
+//	  --L->top.p)                                 poscall (moveresults wanted=1,
+//	                                             ldo.c:466-471); top ends at
+//	                                             funcIdx (the official '--top')
+//
+// The pushes land above top (after the caller's savestate, above the whole
+// frame window); the transient slots are garbage after the move — the
+// official leaves them too. The nCCalls budget is consumed exactly like the
+// official luaD_call -> ccall (probe p12: a self-recursive __add dies with
+// "C stack overflow"; the error leaks the count to the boundary per the
+// Call contract). A non-function 'tm' is not special-cased here: the pushed
+// value goes through runtime.Precall's tryfuncTM retry chain (the official
+// callTMres likewise hands ANY found metamethod value to luaD_call).
+func (x *execCtx) callTMres(tm, p1, p2 value.Value, res int) error {
+	funcIdx := x.L.Top()
+	if err := x.L.Push(tm); err != nil { // setobj2s(L, func, f)
+		return err
 	}
-	return x.raiseRunError("'__call' chain too long; possible loop")
+	if err := x.L.Push(p1); err != nil { // 1st argument
+		return err
+	}
+	if err := x.L.Push(p2); err != nil { // 2nd argument
+		return err
+	}
+	if err := x.L.Call(funcIdx, 1); err != nil { // luaD_call(func, 1)
+		return err
+	}
+	// After the call the single result sits at funcIdx and top = funcIdx+1;
+	// the official '--L->top.p' reads it and leaves top = funcIdx.
+	result := x.L.Get(funcIdx)
+	if err := x.L.SetTopUnfilled(funcIdx); err != nil {
+		return err
+	}
+	x.L.Set(res, result)
+	return nil
+}
+
+// callTM is luaT_callTM (ltm.c:103-116): the __newindex form — four slots
+// (f and three operands), called with ZERO results: the metamethod's return
+// value is ignored (probe p04: "returned" vanished, no error). top ends at
+// funcIdx by itself — moveresults wanted=0 sets 'L->top.p = res' (ldo.c:
+// 463-465), so no top adjustment is needed here.
+func (x *execCtx) callTM(tm, p1, p2, p3 value.Value) error {
+	funcIdx := x.L.Top()
+	if err := x.L.Push(tm); err != nil { // setobj2s(L, func, f)
+		return err
+	}
+	if err := x.L.Push(p1); err != nil { // 1st argument
+		return err
+	}
+	if err := x.L.Push(p2); err != nil { // 2nd argument
+		return err
+	}
+	if err := x.L.Push(p3); err != nil { // 3rd argument
+		return err
+	}
+	return x.L.Call(funcIdx, 0) // luaD_call(func, 0)
 }
 
 // findBinTM is callbinTM (ltm.c:137-145): try the first operand's
@@ -93,14 +144,20 @@ func (x *execCtx) findBinTM(p1, p2 value.Value, event int) (value.Value, bool) {
 	return x.getTMByObj(p2, event)
 }
 
-// tryBinTM is luaT_trybinTM (ltm.c:148-164): callbinTM, or the official error
-// fallback — bitwise events blame a tointerror when both operands are numbers,
-// opinterror otherwise; arithmetic events blame opinterror. The third parameter
-// is Phase 5's result register (callTMres would write there); Phase 4's tmExec
-// always aborts, so it is unused.
-func (x *execCtx) tryBinTM(p1, p2 value.Value, _ int, event int) error {
+// tryBinTM is luaT_trybinTM (ltm.c:148-164): callbinTM — the first
+// operand's metamethod, else the second's (ltm.c:137-145) — invoked with
+// res (the ABSOLUTE result slot, the official StkId res: callers pass
+// base+RA(i)), or the official error fallback: bitwise events blame a
+// tointerror when both operands are numbers, opinterror otherwise;
+// arithmetic events blame opinterror. Every official callbinTM site wraps
+// the call in Protect (lvm.c:1524/1536/1545/1560/1571) — the savestate runs
+// here so the TM's f/p1/p2 pushes land above the whole frame window.
+func (x *execCtx) tryBinTM(p1, p2 value.Value, res int, event int) error {
+	if err := x.savestate(); err != nil {
+		return err
+	}
 	if tm, found := x.findBinTM(p1, p2, event); found {
-		return x.tmExec(tm, event, event)
+		return x.callTMres(tm, p1, p2, res)
 	}
 	switch event {
 	case tmBand, tmBor, tmBxor, tmShl, tmShr, tmBnot:
@@ -114,47 +171,70 @@ func (x *execCtx) tryBinTM(p1, p2 value.Value, _ int, event int) error {
 }
 
 // tryBinAssocTM is luaT_trybinassocTM (ltm.c:175-181): flip swaps the operand
-// order (the commutative form "1 + x", lcode.c codecommutative).
-func (x *execCtx) tryBinAssocTM(p1, p2 value.Value, flip bool, resReg int, event int) error {
+// order (the commutative form "1 + x", lcode.c codecommutative). res is the
+// absolute result slot (see tryBinTM).
+func (x *execCtx) tryBinAssocTM(p1, p2 value.Value, flip bool, res int, event int) error {
 	if flip {
-		return x.tryBinTM(p2, p1, resReg, event)
+		return x.tryBinTM(p2, p1, res, event)
 	}
-	return x.tryBinTM(p1, p2, resReg, event)
+	return x.tryBinTM(p1, p2, res, event)
 }
 
 // tryBinITM is luaT_trybiniTM (ltm.c:184-189): the immediate form wraps the
-// integer in a value and delegates to trybinassocTM.
-func (x *execCtx) tryBinITM(p1 value.Value, im int64, flip bool, resReg int, event int) error {
-	return x.tryBinAssocTM(p1, value.Int(im), flip, resReg, event)
+// integer in a value and delegates to trybinassocTM. res is absolute.
+func (x *execCtx) tryBinITM(p1 value.Value, im int64, flip bool, res int, event int) error {
+	return x.tryBinAssocTM(p1, value.Int(im), flip, res, event)
 }
 
-// tryConcatTM is luaT_tryconcatTM (ltm.c:167-172): callbinTM(TM_CONCAT), or
-// concaterror. The third parameter is Phase 5's result register (top-2, where
-// callTMres would write); Phase 4's tmExec always aborts, so it is unused.
-func (x *execCtx) tryConcatTM(p1, p2 value.Value, _ int) error {
+// tryConcatTM is luaT_tryconcatTM (ltm.c:167-172): callbinTM(TM_CONCAT) with
+// res (absolute — the caller passes top-2, so the result replaces the FIRST
+// operand slot), or concaterror. The official OP_CONCAT site (lvm.c:1592)
+// uses ProtectNT — savepc only, NO savestate: the opcode itself sets
+// top = ra+n before the call (lvm.c:1591), and the pushes must land above
+// the whole operand block, not at the frame window.
+func (x *execCtx) tryConcatTM(p1, p2 value.Value, res int) error {
 	if tm, found := x.findBinTM(p1, p2, tmConcat); found {
-		return x.tmExec(tm, tmConcat, tmConcat)
+		return x.callTMres(tm, p1, p2, res)
 	}
 	return x.concatError(p1, p2)
 }
 
-// callOrderTM is luaT_callorderTM (ltm.c:201-218): callbinTM(event), or for
-// TM_LE the LUA_COMPAT_LT_LE fallback '!(p2 < p1)' via __lt, or ordererror.
-// The CIST_LEQ mark (yield continuation) is skipped — Phase 4 has no yields.
-// Phase 4 always aborts via tmExec or orderError; the bool is the Phase 5
-// placeholder (callTMres result: !isfalse for the event, isfalse — negated —
-// for the LE fallback).
+// callOrderTM is luaT_callorderTM (ltm.c:201-218): callbinTM(event) with the
+// result at top (resIdx = top BEFORE the call — after poscall the single
+// result sits exactly there), returning !isfalse(result); or for TM_LE the
+// LUA_COMPAT_LT_LE fallback '!(p2 < p1)' via __lt — the negated form,
+// probe-verified (p08: onlylt <= other with a truthy __lt(other, onlylt)
+// returns FALSE); or ordererror. The official sites wrap the whole thing in
+// Protect (lvm.c:1104/1117) — savestate runs here. The CIST_LEQ mark
+// (lvm.c:212-213, yield continuation for a coroutine suspended inside the
+// fallback comparison) is Phase 6 — Phase 5 has no yields inside a TM.
+//
+// There is NO function check on the found metamethod: ANY non-nil value goes
+// through callTMres, and a non-function one dead-ends in runtime.Precall's
+// tryfuncTM chain — the official luaD_call -> tryfuncTM path (ldo.c:438).
+// The dead end names the INSTRUCTION event (le for the fallback), which the
+// VM namer reconstructs from the current instruction (funcnamefromcode,
+// ldebug.c:617-660 — probe p10: __lt dead end under OP_LE reports
+// 'le', not 'lt').
 func (x *execCtx) callOrderTM(p1, p2 value.Value, event int) (bool, error) {
+	if err := x.savestate(); err != nil {
+		return false, err
+	}
 	if tm, found := x.findBinTM(p1, p2, event); found {
-		// Phase 5: return !isfalse(callTMres result).
-		return false, x.tmExec(tm, event, event)
+		resIdx := x.L.Top() // res = L->top.p evaluated BEFORE callbinTM (ltm.c:203)
+		if err := x.callTMres(tm, p1, p2, resIdx); err != nil {
+			return false, err
+		}
+		return !x.L.Get(resIdx).IsFalse(), nil
 	}
 	if event == tmLe {
 		if tm, found := x.findBinTM(p2, p1, tmLt); found {
-			// 'p1 <= p2' is the negation of 'p2 < p1' (ltm.c:211). The
-			// callerror names the INSTRUCTION event (le), not the metamethod
-			// (lt) — funcnamefromcode reads the current instruction.
-			return false, x.tmExec(tm, tmLt, tmLe)
+			// 'p1 <= p2' is the negation of 'p2 < p1' (ltm.c:211).
+			resIdx := x.L.Top()
+			if err := x.callTMres(tm, p2, p1, resIdx); err != nil {
+				return false, err
+			}
+			return x.L.Get(resIdx).IsFalse(), nil // '!(b < a)'
 		}
 	}
 	return false, x.orderError(p1, p2)
@@ -176,7 +256,8 @@ func (x *execCtx) callOrderITM(p1 value.Value, im int64, flip, isfloat bool, eve
 }
 
 // tmShortName is the metamethod name without the "__" prefix (official
-// funcnamefromcode: getshrstr(tmname[tm]) + 2, ldebug.c:656).
+// funcnamefromcode: getshrstr(tmname[tm]) + 2, ldebug.c:656). The VM namer
+// (callerr.go) builds the " (metamethod 'X')" suffix with it.
 func tmShortName(event int) string {
 	name := bytecode.EventName(event)
 	if len(name) > 2 && name[:2] == "__" {
@@ -186,6 +267,11 @@ func tmShortName(event int) string {
 }
 
 // --- the official error family (ldebug.c) -----------------------------------
+//
+// luaG_callerror (ldebug.c:772-778) has no VM counterpart any more: every
+// dead-end call error is raised by runtime.callError (ResolveCallChain), and
+// its " (metamethod 'X')" / " (kind 'name')" suffix comes from the registered
+// VM namer (callerr.go) reading the frame's SavedPc instruction.
 
 // typeError is the official typeerror (ldebug.c:751-755): "attempt to %s a
 // %s value%s" (op, objtypename, extra).
@@ -197,18 +283,6 @@ func (x *execCtx) typeError(o value.Value, op, extra string) error {
 // object's varinfo suffix.
 func (x *execCtx) luaTypeError(o value.Value, op string) error {
 	return x.typeError(o, op, x.varInfo(o))
-}
-
-// callError is luaG_callerror (ldebug.c:772-778): "attempt to call a X value"
-// with the " (metamethod 'Y')" suffix when the call came from a metamethod
-// site. The named event is the instruction's (funcnamefromcode reads the
-// current instruction — probe-verified). Phase 4 always has a valid event;
-// the invalid-event fallback (varInfo only) is reserved for VM-003 CALL sites.
-func (x *execCtx) callError(o value.Value, instrEvent int) error {
-	if instrEvent >= 0 && instrEvent < numTMEvents {
-		return x.typeError(o, "call", " (metamethod '"+tmShortName(instrEvent)+"')")
-	}
-	return x.luaTypeError(o, "call")
 }
 
 // opIntError is luaG_opinterror (ldebug.c:793-798): p1 is blamed unless it is
@@ -250,20 +324,9 @@ func (x *execCtx) concatError(p1, p2 value.Value) error {
 	return x.luaTypeError(p1, "concatenate")
 }
 
-// objTypeName is luaT_objtypename (ltm.c:91-100): a table/userdata with a
-// metatable reports its __name string metafield; everything else gets the
-// official type name. Phase 4: only tables can be renamed (userdata
-// metatables arrive with Phase 5).
+// objTypeName is luaT_objtypename (ltm.c:91-100) — runtime.ObjTypeName owns
+// the __name lookup (the runtime call error needs it too, ldebug.c:753);
+// the VM error family (typeError/luaTypeError) shares the one implementation.
 func (x *execCtx) objTypeName(o value.Value) string {
-	if o.Kind() == value.KindTable {
-		if tbl, ok := table.AsTable(o); ok {
-			if mt := tbl.Metatable(); mt != nil {
-				if name := mt.Get(value.Str("__name")); name.IsString() {
-					return name.Str()
-				}
-			}
-		}
-	}
-	// Userdata __name: Phase 5 (no userdata library yet).
-	return value.TypeName(o.Kind())
+	return runtime.ObjTypeName(o)
 }

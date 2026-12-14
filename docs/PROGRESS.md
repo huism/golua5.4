@@ -5,80 +5,92 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 5 进行中——CMP-007（goto/label codegen）完成；
-               剩余任务：VM-007（元方法执行 tmExec）、CMP-008（<close>
-               codegen）、VM-008（<close> 执行）、VM-009（error 对象细化）
-Current Task: Phase 5 下一任务——VM-007（元方法执行 tmExec 完整：
-               __call/tryfuncTM ldo.c:438-450、__eq 结果语义、__index/
-               __newindex finishget/finishset 函数分支、__len/__concat/
-               __unm/__lt/__le、tryBinTM 算术族；字符串强制转换维持
-               Phase 8 KI-020；KI-019 链封顶政策复核）
-Last Completed Task: CMP-007（goto/label codegen）：labelStat（checkrepeated
-               backstop「label '%s' already defined on line %d」+ createLabel
-               携 parse-time blockFollow）/ gotoStat（前向 pending goto →
-               createlabel 解析；后向立即 patch + 离开变量作用域先发 CLOSE
-               ——gotostat lparser.c:1417-1437 逐字镜像）；ast.LabelStmt 增
-               Last 字段（parser blockFollow 单一事实源，semantic/compiler
-               共用同一值）；单元 golden 5 例（u1/u3/u4/u5+g01——先由官方
-               源码人工推导再经 luac -l -l 实测复核）+ 机制 backstop 4 例；
-               差分 20 例全数一次通过（8 单行逐字节 goto1-8 + 12 多行指令
-               形状级 mlgoto1-12，含 5 个函数 proto）；e2e 语料 p19-p30
-               （12 执行程序，corpus.go 再生，harness 约束文本更新）；
-               parser_diff sem_goto_nested.lua（官方 ':5: no visible label
-               'inner' for <goto> at line 4'——golua54 语义层已一致）；
-               KI-008 第三边界实测登记（块尾连续 label/`;` → last 标志 →
-               nactvar → 守卫分歧）；覆盖率 compiler 92.0%（1396/1517
-               ≥90%）、parser 96.7%（552/571 ≥95%）、ast 100%（312/312）、
-               全局 raw 92.8%（5227/5634）、生产代码 94.5%（5227/5529）。
-               此前 VM-006（Phase 4 验收签核，c3bdea2）
-Last Commit: 89c0f72 feat(compiler): implement goto/label code generation (CMP-007)
-Working Tree Status: clean（CMP-007 已提交 89c0f72；hash 回填随本文档提交完成）
-Files Changed: internal/ast/ast.go（LabelStmt.Last 字段）、internal/parser/
-               stat.go（labelStat 传递 Last）、internal/compiler/statement.go
-               （labelStat/gotoStat 实现）、internal/compiler/gotolabel_test.go
-               （新：golden 5 + 机制 4）、internal/compiler/compiler_test.go
-               （边界迁移 boundaries[] → implemented[]）、tests/differential/
-               compiler_diff_test.go（goto1-8 + mlgoto1-12）、testdata/scripts/
-               parser_diff/sem_goto_nested.lua（新）、tests/harness/corpus.go
-               （再生 p19-p30）、tests/harness/harness.go（约束文本）、
-               docs/TASKS.md（CMP-007 → DONE + 完成证据）、docs/PROGRESS.md、
-               docs/KNOWN_ISSUES.md（KI-008 第三边界 + TD-003 矩阵同步债
-               登记）、docs/ROADMAP.md（Phase 5 → 进行中）、docs/
-               compatibility/language.md（goto/label 行 → ✅）、docs/
-               specifications/opcodes.md（3 处边界文本）、CHANGELOG.md
-               （Phase 5 首条）
-Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l .
-               （清洁）；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
-               go test ./... 全绿（exit 0，模块级 1886 RUN 节点 0 FAIL）；
+Current Phase: Phase 5 进行中——VM-007（元方法执行 tmExec 完整）完成；
+               剩余任务：CMP-008（<close> codegen）、VM-008（<close> 执行）、
+               VM-009（error 对象细化）
+Current Task: Phase 5 下一任务——CMP-008（<close> codegen：toclose
+               bookkeeping（localstat 重复检查 + checktoclose 的 TBC 发射，
+               lparser.c:1719-1725/1767 族）、forlist <close>（lparser.c:
+               1615 族，R[A+3] tbc 槽）、块退出 __close 调用序列 + RETURN
+               k=1 tbc close、OP_TBC（#55）发射）
+Last Completed Task: VM-007（元方法执行 tmExec 完整）：函数元方法真实
+               调用全接线——tmmeta callTMres/callTM（savestate + Push×3/×4
+               + Call，lvm.c:1064-1080 协议）、arithReg 镜像 op_arithf_aux
+               双非数值操作数落入 paired MMBIN（lvm.c:932-937）、equalobj
+               身份→t1→t2（!isfalse，lvm.c:609-624）、callOrderTM + LE→LT
+               回退 '!(p2<p1)'（ltm.c:211）、__concat 结果替换第一操作数槽
+               + fall-through（lvm.c:651-692）、finishget/finishset 函数
+               分支 + 非函数链随 t=tm + MAXTAGLOOP=2000（lvm.c:289-375）、
+               runtime.ResolveCallChain 共享 __call 链封顶 maxCallChain=
+               2000（KI-019 复核：官方 cyclic __call 挂起 timeout exit 124，
+               __index/__newindex 环官方封顶干净报错）、OP_CALL/OP_TAILCALL/
+               TFORCALL 非函数 __call 链（ldo.c:438-450/596-601/672）、
+               callerr.go namer 全臂（funcnamefromcode 镜像 ldebug.c:620-
+               658）；20 边界 pin 迁移（错误 pin → 结果 pin，MMBIN 结果槽 =
+               paired 指令 A、docondjump k=1 正常极性两处经测试捕获修正）
+               + 4 机制测试（OP_CALL/OP_TAILCALL/TFORCALL __call 链——单值
+               迭代器表达式 nil-control 事实经官方 p35 捕获）+ 17 例 namer
+               直测；harness setmetatable fixture（镜像 luaB_setmetatable
+               lbaselib.c:137-146 有效路径，非法参数响亮失败）；e2e 语料
+               p31-p38（算术族/__len·__eq·ordering/__concat/__index·
+               __newindex/__call 链/死端命名/链环/未捕获装饰）+ 差分 38/38
+               对官方 5.4.9 全 PASS；覆盖率 internal/vm 90.1%（1235/1370）、
+               runtime 90.2%（268/297）、compiler 92.0%、全局 raw 91.9%
+               （5279/5742）、生产代码 94.0%（5279/5618）。此前 CMP-007
+               （goto/label codegen，89c0f72）
+Last Commit: （本提交） feat(vm): implement metamethod execution (VM-007)
+Working Tree Status: （本提交）已提交；hash 回填待后续 docs 提交
+Files Changed: internal/runtime/call.go（ResolveCallChain 共享 __call 链
+               封顶）、internal/vm/{tmmeta,exec_arith,exec_compare,exec_concat,
+               exec_table,exec_call,callerr,exec,vm,exec_table 相关}.go（函数
+               元方法调用全接线）、internal/vm/{exec_arith,exec_compare,
+               exec_concat,exec_table,exec_table_set,exec_varinfo,exec_call,
+               exec_for}_test.go（20 pin 迁移 + 4 机制测试 + 17 例 namer 直测）、
+               tests/harness/harness.go（SetmetatableNative fixture + 约束
+               文本）、tests/harness/corpus.go（再生 38 程序）、
+               docs/TASKS.md（VM-007 → DONE + 完成证据）、docs/PROGRESS.md、
+               docs/KNOWN_ISSUES.md（KI-019 复核/KI-020 字符串元表链补充/
+               KI-023 → 已解决）、docs/ROADMAP.md（Phase 5 行更新）、docs/
+               compatibility/language.md（Metatable 行 → 🚧）、docs/
+               specifications/opcodes.md（约 20 行元方法注释转执行 + EQK
+               raw 更正）、CHANGELOG.md（Phase 5 VM-007 条目）
+Tests Executed: 2026-12-14 实测：go build ./...；go vet ./...；gofmt -l
+               （清洁，无输出）；CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac；
+               go test ./... 全绿（exit 0，模块级 1922 RUN 节点 0 FAIL）；
                go test -race ./... 全绿（RACE-EXIT=0）；go test -coverprofile
-               实测：internal/compiler 92.0%（1396/1517）、internal/parser
-               96.7%（552/571）、internal/ast 100.0%（312/312）、全局 raw
-               92.8%（5227/5634）、生产代码 94.5%（5227/5529）；差分
-               tests/differential 224 RUN 节点（VM-006 签核的 191 + 33：
-               compiler 语料 20 + parser_diff 1 + e2e 语料 12）0 FAIL
-Actual Test Results: 全部通过（2026-12-14 实测）：差分 20 新例全数一次
-               通过（8 单行逐字节 + 12 多行形状级——golden 纪律：先由官方
-               源码人工推导再实测；5 个函数 proto identity header
-               <name:l1,l2> 归一化对照通过）；e2e 语料 p19-p30 全过
-               （golua54 vs 官方 stdout golden 逐字节）；KI-008 第三边界
-               实测：g15/g15semi 官方 "ok" vs golua54 jumpscope 错误（预期
-               内——已登记）；g07 错误位置一致（第 3 行）、'defined on
-               line' 行号不同（官方 2 vs golua54 1——已登记）
+               实测：internal/vm 90.1%（1235/1370）、internal/runtime 90.2%
+               （268/297）、internal/compiler 92.0%（1396/1517）、internal/
+               value 96.4%、internal/table 99.6%、internal/bytecode 100.0%、
+               全局 raw 91.9%（5279/5742）、生产代码 94.0%（5279/5618）；
+               tests/differential 232 RUN 节点（CMP-007 的 224 + e2e 语料
+               p31-p38 8）0 FAIL；tests/integration 39 节点（TestE2EPrograms
+               1 父 + 38 子）；internal/vm 515 RUN 节点（VM-006 签核的
+               495 + 20）0 FAIL
+Actual Test Results: 全部通过（2026-12-14 实测）：差分 38/38（含 p31-p38
+               实时对官方 5.4.9——exit 0 → stdout 逐字节、未捕获 → 首行
+               stderr + exit 类）；e2e 固定 golden 38/38；golden 纪律经
+               两次官方捕获验证——p35 首版失败（官方 "attempt to compare
+               nil with number"：单值迭代器表达式 adjust_assign nil 补齐
+               state 与 control，首次调用 control=nil）按官方事实修正
+               程序后重捕获；MMBIN 结果槽（paired 指令 A）与 docondjump
+               k 位极性（k=1 正常极性）两处迁移 pin 缺陷经测试捕获按官方
+               源码裁定修正，实现未迁就测试
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..003；无新增
-               KI 编号——KI-008 扩展第三边界（块尾连续 label/`;` → last
-               标志分歧，2026-12-14 实测验证）；新增 TD-003（compatibility/
-               language.md 矩阵未与 Phase 3/4 完成态同步——goto/label 行
-               已随本任务更新，其余行登记待批量同步）；KI-019..026 仍为
-               登记的 Phase 5+ 边界）
+               KI 编号——KI-019 复核并迁移至 runtime.maxCallChain（2000，
+               全调用点共享）、KI-020 补充 p18/p19 观察（非函数 __index
+               字符串链经字符串元表 → 官方 nil vs golua54 报错，同 Phase 8
+               边界，语料规避该形态）、KI-023 → 已解决（VM-007）；TD-003
+               矩阵批量同步债仍登记）
 Blocking Issues: 无
-Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：VM-007
-               （P0，元方法执行 tmExec 完整——__call/tryfuncTM、__eq/
-               __index/__newindex 函数分支、__len/__concat/__unm/__lt/__le、
-               tryBinTM 算术族；字符串强制转换维持 Phase 8 KI-020；KI-019
-               链封顶政策复核），随后按依赖顺序 CMP-008（<close> codegen）
-               → VM-008（<close> 执行）→ VM-009（error 对象细化）。协程
-               错误传播属 Phase 6（COR-*）。Phase 4 已签核（VM-006，
-               c3bdea2）；CMP-007 完成（89c0f72）。
+Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）：CMP-008
+               （<close> codegen——toclose bookkeeping、forlist <close>、
+               块退出 __close 调用序列 + RETURN k=1 tbc close、OP_TBC 发射），
+               随后 VM-008（<close> 执行——OP_TBC 执行、to-be-closed
+               upvalue 创建 luaF_newtbcupval、luaF_close tbc 部分 __close
+               链、错误路径关闭）→ VM-009（error 对象细化——level 完整
+               语义/traceback，KI-026）。协程错误传播属 Phase 6（COR-*）。
+               Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
+               VM-007 完成（（本提交））。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -93,6 +105,51 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
+- Phase 5 VM-007 元方法执行 tmExec 完整（（本提交））：
+  **实现**：函数元方法真实调用全接线——tmmeta.go callTMres/callTM
+  （savestate SetTopUnfilled(ci.Top) + Push×3/×4 + Call(funcIdx,1/0) +
+  结果写 res 槽，官方 lvm.c:1064-1080 协议）、findBinTM/tryBinTM/
+  tryBinAssocTM/tryBinITM/tryConcatTM（ProtectNT 无 savestate）/
+  callOrderTM（LE→LT 回退 '!(p2<p1)'，ltm.c:211）/callOrderITM；
+  exec_arith arithReg 镜像 op_arithf_aux——双非数值操作数不推进 pc，
+  落入 paired MMBIN（lvm.c:932-937；tonumberns 官方强制字符串数值，
+  golua54 不强制——KI-020 语料约束「无字符串算术」）；exec_compare
+  equalobj（身份→t1 元方法→t2 元方法，!isfalse，lvm.c:609-624）+
+  docondjump k 位极性（lvm.c:1107 `cond != GETARG_k(i)`）；exec_concat
+  结果替换第一操作数槽 + fall-through 记账（lvm.c:651-692；probe p17：
+  TM 轮为最终轮时 NUMBER 结果不经强制直通）；exec_table finishget/
+  finishset 函数分支（savestate + callTMres/callTM，lvm.c:354-360）——
+  既有链算法（非函数 TM 链随 t=tm 永不调用、MAXTAGLOOP=2000 封顶、
+  luaV_fastget slot=NULL 非表分支）经官方源码逐句核验一致，仅补函数
+  分支；runtime.ResolveCallChain（call.go）共享 __call 链封顶
+  maxCallChain=2000（OP_CALL/OP_TAILCALL/TFORCALL 与全部元方法调用点；
+  KI-019 复核：官方 p11/p11b cyclic __call 挂起 timeout exit 124，
+  __index/__newindex 环官方封顶干净报错——corpus p37 收录）；
+  OP_CALL/OP_TAILCALL/TFORCALL 非函数链（ldo.c:438-450/596-601/672）；
+  callerr.go namer 全臂（funcnamefromcode 镜像 ldebug.c:620-658：
+  元方法 opcode → 事件名 "(metamethod 'add')"、OP_CALL → getobjname
+  被调操作数 "(local 'bad')"、index/newindex 族 → 'index'/'newindex'、
+  varinfo fallback）。**测试**：20 边界 pin 迁移（5 算术 + 3 比较 +
+  1 concat + 4 GET 族 + 5 SET 族 + 2 varinfo——错误 pin 转结果 pin；
+  两处迁移缺陷经测试捕获按官方源码修正：MMBIN 结果槽 = paired 指令
+  A 字段（x.base+pi.A()，lvm.c:1518-1526）而非 MMBIN 自身 A、
+  docondjump k=1 正常极性——结果 pin 必须 k=1，错误 pin 极性无关）；
+  4 机制测试（TestCallCallChain——fn 收 (f, 1, 2) probe p09、
+  TestTailcallCallChain、TestForGenericCallChainIterator——单值迭代器
+  表达式 nil 补齐 state 与 control 首调 control=nil 经官方 p35 捕获、
+  TestCallExtraNamerMetamethodArms 17 例直测含越界 C 防御分支）；
+  官方探针 p17-p19（/tmp/vm007：concat TM 轮次/死端命名 per opcode/
+  链环封顶消息）+ corpus p31-p38（官方 golden 捕获，裸文件名 chunk 名
+  对齐）；harness SetmetatableNative fixture（镜像 luaB_setmetatable
+  lbaselib.c:137-146 有效路径——checktype/checkexpected/lua_setmetatable/
+  return 1；非法参数大声失败为测试错误；__metatable 保护检查为文档化
+  简化，语料不触发）。**结果**：e2e 38/38 + 差分 38/38（含 p31-p38
+  实时对官方）全 PASS；internal/vm 90.1%（1235/1370）、runtime 90.2%
+  （268/297）、全局 raw 91.9%/生产 94.0% 达标；门禁 build/vet/gofmt/
+  CGO_ENABLED=0 CLI/race 全绿。**文档**：KNOWN_ISSUES（KI-019 复核/
+  KI-020 补充/KI-023 → 已解决）、opcodes.md（约 20 行元方法注释转执行
+  + EQK raw 更正——luaV_rawequalobj 无元方法，ldebug.c:649 funcnamefromcode
+  亦无 EQK 臂）、language.md Metatable → 🚧。
 - Phase 5 CMP-007 goto/label codegen（89c0f72）：
   **实现**：labelStat（checkrepeated backstop「label '%s' already defined
   on line %d」+ createLabel 携 parse-time blockFollow）/ gotoStat（前向
@@ -579,6 +636,61 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 5（VM-007 元方法执行，2026-12-14）：
+
+- 覆盖率（go test -count=1 -coverprofile ./... 实测）：全局 raw
+  **91.9%**（5279/5742 ≥85% 达标）、生产代码全局 **94.0%**（5279/5618
+  ——tests/ 测试支持代码除外）；per-package：internal/vm **90.1%**
+  （1235/1370 ≥90% 达标——VM-006 签核的 90.9%（1203/1324）→ +32 覆盖/
+  +46 总语句）、internal/runtime **90.2%**（268/297 ≥90% 达标——
+  ResolveCallChain/tmmeta 新实现使分母 254→297）、internal/compiler
+  92.0%（1396/1517）、internal/value 96.4%（398/413）、internal/table
+  99.6%（237/238）、internal/bytecode 100.0%（272/272）、internal/
+  lexer 98.6%、internal/parser 96.7%、internal/ast 100.0%。
+  tests/harness per-package 0%（0/124）为测量口径伪象（测试支持包无
+  自身 _test.go，与 VM-005/006 签核记录一致）。
+- 门禁：`go build ./...`、`go vet ./...` 通过；`gofmt -l`（仓库根
+  绝对路径）无输出；`CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac`
+  通过；`go test ./...` 全绿（exit 0，模块级 **1922 RUN 节点 0 FAIL**
+  ——CMP-007 的 1886 + 36：namer 直测 17 例 + 机制测试 4 + 迁移 pin
+  子测试重构净增）；`go test -race ./...` 全绿（RACE-EXIT=0——语料/
+  harness 变更后复跑）。
+- 测试节点：tests/differential **232 RUN 节点** 0 FAIL（CMP-007 的
+  224 + e2e 语料 p31-p38 8——TestVMProgramDifferential 实时对照：
+  exit 0 → stdout 逐字节、未捕获 → 首行 stderr（剥前缀）+ exit 类，
+  p38 未捕获装饰 "p38-uncaught-deadend.lua:5: attempt to call a number
+  value (metamethod 'add')" exit 1 一致）；tests/integration **39 节点**
+  （TestE2EPrograms 1 父 + 38 子，固定官方 golden 自包含）；internal/vm
+  **515 RUN 节点**（VM-006 签核的 495 + 20）全过。
+- 官方探针/源码核实（2026-12-14）：docondjump 极性（lvm.c:1107
+  `cond != GETARG_k(i)` → pc++，k=1 正常极性）；op_arith → op_arith_aux
+  → op_arithf_aux 双非数值操作数不推进 pc 落入 paired MMBIN
+  （lvm.c:932-937）+ tonumberns 官方强制字符串数值（golua54 不强制——
+  KI-020）；MMBIN 结果槽 = paired 指令 A（lvm.c:1518-1526
+  `Instruction pi = *(pc - 2)`，result = x.base + pi.A()）；
+  finishget/finishset 链算法逐句核验（lvm.c:289-375：无 TM 表 → nil/
+  raw store、非表无 TM → luaG_typeerror "index"、函数 TM → callTMres/
+  callTM、非函数 TM → t=tm 链随永不调用、luaV_fastget 非表 slot=NULL
+  （lvm.h:85-90）、MAXTAGLOOP=2000（lvm.c:49）封顶消息）；__index="s"
+  链 trace（probe p18 case 3 → 官方 "true nil"：字符串元表 lstrlib.c:
+  257-299 → 字符串库表 → 无元表 → setnilvalue；golua54 无字符串元表
+  链止于 "s" 报错——KI-020 补充，语料规避）；死端命名 per opcode
+  （probe p18：MMBIN → "(metamethod 'add')"、CONCAT → 'concat'、EQ →
+  'eq'、LT → 'lt'、OP_CALL __call=9 → "(local 'bad')" getobjname）；
+  链环 corpus 安全（probe p19：cyclic __index/__newindex 官方封顶干净
+  报错 vs cyclic __call 挂起 timeout exit 124——p11/p11b 复确认）；
+  通用 for 单值迭代器表达式 adjust_assign nil 补齐 state 与 control
+  （官方 p35 失败 "attempt to compare nil with number" 钉死）+
+  TFORLOOP 首结果写控制变量（lvm.c:1848-1850）；luaB_setmetatable
+  （lbaselib.c:137-146）。
+- golden 纪律：corpus p31-p38 全部官方 5.4.9 实测捕获（/tmp/vm005/cap，
+  裸文件名 chunk 名对齐）；p35 首版官方失败（nil control）按官方事实
+  修正程序后重捕获——实现未迁就测试；两处迁移 pin 缺陷（MMBIN 结果槽/
+  docondjump 极性）经测试捕获按官方源码裁定修正。
+- 语料约束扩展（harness 包文档）：setmetatable 为 VM-007 fixture
+  （真实 base 库 setmetatable 属 Phase 8）；「无字符串算术」（KI-020）
+  「无 <close>」（CMP-008/VM-008）约束维持；print 仅标量维持。
 
 Phase 5（CMP-007 goto/label codegen，2026-12-14）：
 

@@ -22,8 +22,8 @@ package vm
 //     k=0 reads R[C] (the compiler only emits SELF with a constant string
 //     key; golua54 requires a string in the register form too).
 //
-// PHASE-4 BOUNDARY: see exec_table_test.go (function metamethods are
-// ErrUnimplemented until Phase 5).
+// VM-007: function metamethods EXECUTE (callTM/callTMres under savestate);
+// the execution pins live alongside the raw-dispatch pins below.
 
 import (
 	"math"
@@ -119,12 +119,28 @@ func TestExecSetTable(t *testing.T) {
 			"attempt to index a number value")
 	})
 
-	t.Run("function __newindex is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __newindex executes (finishset, lvm.c:354-360)", func(t *testing.T) {
+		// The TM receives (t, key, val) with t the chain-position object
+		// (probe p04: same-t=true); its return value is IGNORED (callTM
+		// wants zero results — luaT_callTM, ltm.c:103-116) and the raw
+		// store does NOT happen: the TM owns the write.
+		var gotT, gotKey, gotVal value.Value
 		tv, tbl := newTable()
 		setMTFn(t, tbl, "__newindex", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func // the metamethod's arguments sit above it
+			gotT, gotKey, gotVal = L.Get(fIdx+1), L.Get(fIdx+2), L.Get(fIdx+3)
 			return 0, nil
 		})
-		wantUnimpl(t, setRunErr(t, tv, value.Str("x"), value.Int(7), std), "__newindex")
+		idx, L := setRun(t, tv, value.Str("x"), value.Int(7), std)
+		wantTable(t, L, idx) // R0 still holds the table
+		if !value.Equal(gotT, tv) || !value.Equal(gotKey, value.Str("x")) ||
+			!value.Equal(gotVal, value.Int(7)) {
+			t.Errorf("__newindex received (%v, %v, %v), want (t, key, val) (probe p04)",
+				gotT, gotKey, gotVal)
+		}
+		if got := tbl.Get(value.Str("x")); !got.IsNil() {
+			t.Errorf("table[\"x\"] = %v, want nil (the TM owns the write)", got)
+		}
 	})
 
 	t.Run("non-function __newindex chains (probe: __newindex=7)", func(t *testing.T) {
@@ -242,13 +258,22 @@ func TestExecSetI(t *testing.T) {
 		wantTbl(t, tbl, value.Int(1), value.Str("new"))
 	})
 
-	t.Run("function __newindex is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __newindex executes (raw integer key)", func(t *testing.T) {
+		// SETI synthesizes the raw key (setivalue(&key, c), lvm.c:1351).
+		var gotKey, gotVal value.Value
 		tv, tbl := newTable()
 		setMTFn(t, tbl, "__newindex", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotKey, gotVal = L.Get(fIdx+2), L.Get(fIdx+3)
 			return 0, nil
 		})
-		wantUnimpl(t, setRunErr(t, tv, value.Int(7),
-			bytecode.NewABC(bytecode.OpSeti, 0, 9, 1, 0)), "__newindex")
+		setRun(t, tv, value.Int(7), bytecode.NewABC(bytecode.OpSeti, 0, 9, 1, 0))
+		if !value.Equal(gotKey, value.Int(9)) || !value.Equal(gotVal, value.Int(7)) {
+			t.Errorf("__newindex received key=%v val=%v, want (9, 7)", gotKey, gotVal)
+		}
+		if got := tbl.Get(value.Int(9)); !got.IsNil() {
+			t.Errorf("table[9] = %v, want nil (the TM owns the write)", got)
+		}
 	})
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
@@ -327,13 +352,21 @@ func TestExecSetField(t *testing.T) {
 		wantTbl(t, tbl, value.Str("x"), value.Str("z"))
 	})
 
-	t.Run("function __newindex is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __newindex executes (constant string key)", func(t *testing.T) {
+		var gotKey, gotVal value.Value
 		tv, tbl := newTable()
 		setMTFn(t, tbl, "__newindex", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotKey, gotVal = L.Get(fIdx+2), L.Get(fIdx+3)
 			return 0, nil
 		})
-		wantUnimpl(t, setRunErr(t, tv, value.Int(7), []value.Value{value.Str("x")},
-			bytecode.NewABC(bytecode.OpSetfield, 0, 0, 1, 0)), "__newindex")
+		setRun(t, tv, value.Int(7), []value.Value{value.Str("x")}, 0)
+		if !value.Equal(gotKey, value.Str("x")) || !value.Equal(gotVal, value.Int(7)) {
+			t.Errorf("__newindex received key=%v val=%v, want (\"x\", 7)", gotKey, gotVal)
+		}
+		if got := tbl.Get(value.Str("x")); !got.IsNil() {
+			t.Errorf("table[\"x\"] = %v, want nil (the TM owns the write)", got)
+		}
 	})
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
@@ -417,14 +450,25 @@ func TestExecSetTabup(t *testing.T) {
 		wantTbl(t, tbl, value.Str("x"), value.Str("z"))
 	})
 
-	t.Run("function __newindex is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __newindex executes (upvalue object)", func(t *testing.T) {
+		var gotT, gotKey, gotVal value.Value
 		tv, tbl := newTable()
 		setMTFn(t, tbl, "__newindex", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotT, gotKey, gotVal = L.Get(fIdx+1), L.Get(fIdx+2), L.Get(fIdx+3)
 			return 0, nil
 		})
 		k := []value.Value{value.Str("x")}
 		loadK(&k, 1, value.Int(7))
-		wantUnimpl(t, runUpErr(t, tv, pWith(t, k, std, ret)), "__newindex")
+		runUp(t, tv, pWith(t, k, std, ret))
+		if !value.Equal(gotT, tv) || !value.Equal(gotKey, value.Str("x")) ||
+			!value.Equal(gotVal, value.Int(7)) {
+			t.Errorf("__newindex received (%v, %v, %v), want (t, \"x\", 7)",
+				gotT, gotKey, gotVal)
+		}
+		if got := tbl.Get(value.Str("x")); !got.IsNil() {
+			t.Errorf("table[\"x\"] = %v, want nil (the TM owns the write)", got)
+		}
 	})
 
 	t.Run("non-table upvalue raises the index typeerror with the upvalue name", func(t *testing.T) {
@@ -503,12 +547,25 @@ func TestExecSelf(t *testing.T) {
 		}
 	})
 
-	t.Run("function __index is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __index executes (self copy intact)", func(t *testing.T) {
+		// SELF copies R[B] into R[A+1] BEFORE the lookup (lvm.c:1394); the
+		// TM receives the object and the raw key, its result lands in R[A].
+		var gotT, gotKey value.Value
 		tv, tbl := tblXY(t)
 		setMTFn(t, tbl, "__index", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotT, gotKey = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Str("method"))
 			return 1, nil
 		})
-		wantUnimpl(t, selfRunErr(t, tv, value.Str("z"), std), "__index")
+		idx, L := selfRun(t, tv, value.Str("z"), std)
+		wantStr(t, L, idx, "method")
+		if !value.Equal(gotT, tv) || !value.Equal(gotKey, value.Str("z")) {
+			t.Errorf("__index received (%v, %v), want (t, key) (probe p03)", gotT, gotKey)
+		}
+		if got := wantTable(t, L, baseOf(idx)+1); got != tbl {
+			t.Fatal("self copy R[A+1] is not the same table object")
+		}
 	})
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {

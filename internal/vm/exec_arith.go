@@ -244,7 +244,9 @@ func (x *execCtx) execArith(op bytecode.OpCode, i bytecode.Instruction) error {
 			return x.illegal("metamethod event " + strconv.Itoa(event) +
 				" outside [0," + strconv.Itoa(numTMEvents) + "]")
 		}
-		return x.tryBinTM(x.L.Get(aIdx), x.L.Get(bIdx), pi.A(), event)
+		// result = RA(pi) as an ABSOLUTE stack index (the official StkId
+		// res): pi already ran (fall-through) and validated its A field.
+		return x.tryBinTM(x.L.Get(aIdx), x.L.Get(bIdx), x.base+pi.A(), event)
 
 	case bytecode.OpMmBinI:
 		// lvm.c:1528-1537: ra=RA(i) (operand), imm=GETARG_sB, flip=GETARG_k,
@@ -262,7 +264,7 @@ func (x *execCtx) execArith(op bytecode.OpCode, i bytecode.Instruction) error {
 				" outside [0," + strconv.Itoa(numTMEvents) + "]")
 		}
 		pi := x.code[x.pc-1]
-		return x.tryBinITM(x.L.Get(aIdx), int64(i.SB()), i.K() != 0, pi.A(), event)
+		return x.tryBinITM(x.L.Get(aIdx), int64(i.SB()), i.K() != 0, x.base+pi.A(), event)
 
 	case bytecode.OpMmBinK:
 		// lvm.c:1538-1546: ra=RA(i) (operand), imm=KB(i) (K at raw B index),
@@ -284,7 +286,7 @@ func (x *execCtx) execArith(op bytecode.OpCode, i bytecode.Instruction) error {
 				" outside [0," + strconv.Itoa(numTMEvents) + "]")
 		}
 		pi := x.code[x.pc-1]
-		return x.tryBinAssocTM(x.L.Get(aIdx), imm, i.K() != 0, pi.A(), event)
+		return x.tryBinAssocTM(x.L.Get(aIdx), imm, i.K() != 0, x.base+pi.A(), event)
 
 	// --- unary: UNM / BNOT / NOT / LEN (no MMBIN pairing; inline TM) ---
 	case bytecode.OpUnm:
@@ -302,7 +304,7 @@ func (x *execCtx) execArith(op bytecode.OpCode, i bytecode.Instruction) error {
 			x.L.Set(aIdx, value.Unm(rb))
 			return nil
 		}
-		return x.tryBinTM(rb, rb, i.A(), tmUnm)
+		return x.tryBinTM(rb, rb, aIdx, tmUnm) // res = RA(i), absolute
 
 	case bytecode.OpBnot:
 		// lvm.c:1563-1572: tointegerns(rb) -> ~ib, else trybinTM(rb,rb).
@@ -321,7 +323,7 @@ func (x *execCtx) execArith(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.tryBinTM(rb, rb, i.A(), tmBnot)
+		return x.tryBinTM(rb, rb, aIdx, tmBnot) // res = RA(i), absolute
 
 	case bytecode.OpNot:
 		// lvm.c:1574-1582: if (l_isfalse(rb)) setbtvalue(ra) else setbfvalue

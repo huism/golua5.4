@@ -27,9 +27,13 @@ package vm
 //     unreachable in Go — the allocator fails first.
 //   - B=0 is a hand-built-only shape (the official do-while would read below
 //     R[A]); golua54 rejects it as an illegal instruction.
-//   - the tryconcatTM success path (Phase 5) "may invalidate 'top'": the
-//     official re-reads L->top each pass; the port does the same (the
-//     continue below is unreachable in Phase 4 — tmExec always aborts).
+//
+// The tryconcatTM branch FALLS THROUGH to the per-pass bookkeeping (the
+// official "may invalidate 'top'" comment, lvm.c:659): the TM result replaces
+// the FIRST operand slot (res = top-2) and becomes the second operand of the
+// next pass — concat with __concat is RIGHT-TO-LEFT (probe p16:
+// "pre" .. tm .. "post" -> "preAL"). callTMres leaves top at func (the top
+// at call time), so the local 'top' stays valid for the bookkeeping.
 
 import (
 	"strings"
@@ -65,14 +69,16 @@ func (x *execCtx) execConcat(i bytecode.Instruction) error {
 
 // luaVConcat is luaV_concat (lvm.c:651-692): concatenate the 'total' values
 // in [L.Top()-total, L.Top()) into one string, in place, top shrinking by
-// n-1 per pass until a single result remains at L.Top()-1.
+// n-1 per pass until a single result remains at L.Top()-1. Top is RE-READ
+// at every pass start (lvm.c:655) — the tryconcatTM call may move it (the
+// official comment "may invalidate 'top'", lvm.c:659).
 func (x *execCtx) luaVConcat(total int) error {
 	if total == 1 {
 		return nil // "all" values already concatenated (lvm.c:652-653)
 	}
 	for {
-		top := x.L.Top()
-		n := 2 // elements handled in this pass (at least 2)
+		top := x.L.Top() // re-read each pass (lvm.c:655)
+		n := 2           // elements handled in this pass (at least 2)
 		p1 := x.L.Get(top - 2)
 		p1ok := p1.IsString() || p1.IsNumber() // cvt2str is exactly IsNumber
 		p2ok := false
@@ -80,35 +86,42 @@ func (x *execCtx) luaVConcat(total int) error {
 			p2ok = x.tostring(top - 1) // short-circuit: only when p1 is usable
 		}
 		if !p1ok || !p2ok {
-			// luaT_tryconcatTM (ltm.c:167-172) may invalidate 'top' in
-			// Phase 5 (callTM); Phase 4 always aborts here.
-			return x.tryConcatTM(p1, x.L.Get(top-1), top-2)
-		}
-		p2 := x.L.Get(top - 1)
-		if p2.IsString() && len(p2.Str()) == 0 {
-			// isemptystr(top-1): the result is the first operand (coerced).
-			x.tostring(top - 2)
-		} else if p1.IsString() && len(p1.Str()) == 0 {
-			// isemptystr(top-2): the result is the second operand.
-			x.L.Set(top-2, p2) // setobjs2s
+			// luaT_tryconcatTM (ltm.c:167-172): res = top-2 — the TM result
+			// replaces the FIRST operand slot; the official then FALLS
+			// THROUGH to the bookkeeping below (no early return). The TM
+			// result becomes the second operand of the next pass, so concat
+			// with __concat runs RIGHT-TO-LEFT (probe p16). callTMres leaves
+			// top at func — the top at call time — so 'top' stays valid.
+			if err := x.tryConcatTM(p1, x.L.Get(top-1), top-2); err != nil {
+				return err
+			}
 		} else {
-			// At least two non-empty strings: collect as many consecutive
-			// tostring-able values as possible (right to left).
-			parts := []string{p2.Str()}
-			for nn := 1; nn < total; nn++ {
-				idx := top - nn - 1
-				if !x.tostring(idx) {
-					break
+			p2 := x.L.Get(top - 1)
+			if p2.IsString() && len(p2.Str()) == 0 {
+				// isemptystr(top-1): the result is the first operand (coerced).
+				x.tostring(top - 2)
+			} else if p1.IsString() && len(p1.Str()) == 0 {
+				// isemptystr(top-2): the result is the second operand.
+				x.L.Set(top-2, p2) // setobjs2s
+			} else {
+				// At least two non-empty strings: collect as many consecutive
+				// tostring-able values as possible (right to left).
+				parts := []string{p2.Str()}
+				for nn := 1; nn < total; nn++ {
+					idx := top - nn - 1
+					if !x.tostring(idx) {
+						break
+					}
+					parts = append(parts, x.L.Get(idx).Str())
 				}
-				parts = append(parts, x.L.Get(idx).Str())
+				// copy2buff (lvm.c:636-644) runs top-n .. top-1 left to right;
+				// the collection ran right to left, so reverse.
+				for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {
+					parts[l], parts[r] = parts[r], parts[l]
+				}
+				x.L.Set(top-len(parts), value.Str(strings.Join(parts, "")))
+				n = len(parts)
 			}
-			// copy2buff (lvm.c:636-644) runs top-n .. top-1 left to right;
-			// the collection ran right to left, so reverse.
-			for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {
-				parts[l], parts[r] = parts[r], parts[l]
-			}
-			x.L.Set(top-len(parts), value.Str(strings.Join(parts, "")))
-			n = len(parts)
 		}
 		// "string length overflow" (lvm.c:672-675): unreachable in Go
 		// (the allocator fails first — documented divergence).

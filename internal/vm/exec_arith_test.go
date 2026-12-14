@@ -855,11 +855,15 @@ func TestExecUnaryNotLen(t *testing.T) {
 		}
 	})
 
-	t.Run("len with __len metamethod is the Phase 5 boundary", func(t *testing.T) {
-		// objlen table case (lvm.c:700-706): fasttm TM_LEN found ->
-		// callTMres (Phase 5). Phase 4 reports the boundary (CLAUDE.md §6).
+	t.Run("len with __len executes it (objlen, lvm.c:704-706)", func(t *testing.T) {
+		// VM-007: the found __len runs through callTMres(tm, rb, rb, ra) —
+		// the SAME object passed twice (probe p06) — under a savestate
+		// (the official OP_LEN Protect site, lvm.c:1583-1596).
+		var p1, p2 value.Value
 		tblVal, tbl := newTable()
 		setMTFn(t, tbl, "__len", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func // the metamethod's arguments sit above it
+			p1, p2 = L.Get(fIdx+1), L.Get(fIdx+2)
 			L.Push(value.Int(99))
 			return 1, nil
 		})
@@ -875,8 +879,15 @@ func TestExecUnaryNotLen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = Execute(L, ci)
-		wantUnimpl(t, err, "__len")
+		if err := Execute(L, ci); err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		wantInt(t, L, idx, 99) // the single result lands at the function slot
+		if p1.Kind() != value.KindTable || p2.Kind() != value.KindTable ||
+			p1.Object() != tblVal.Object() || p2.Object() != tblVal.Object() {
+			t.Errorf("__len received (%v, %v), want the same table twice (probe p06)",
+				p1.Kind(), p2.Kind())
+		}
 	})
 
 	t.Run("len of a function", func(t *testing.T) {
@@ -915,12 +926,17 @@ func TestExecMmBinFamily(t *testing.T) {
 		return tblVal
 	}
 
-	runMm := func(t *testing.T, left, right value.Value, mm bytecode.Instruction, fsize int) error {
+	// runMm assembles the MMBIN observation harness: ADD R2 = R0 + R1 (the
+	// fast path fails when an operand is a table), the MMBIN* instruction mm
+	// (p1 = R0, p2 = R1, result = RA(pi) = R2), then RETURN R2. It returns
+	// the state, the function slot (the single result lands there after
+	// poscall) and the execution error.
+	runMm := func(t *testing.T, left, right value.Value, mm bytecode.Instruction, fsize int) (*runtime.State, int, error) {
 		t.Helper()
 		p := execProtoK(fsize, nil,
 			bytecode.NewABC(bytecode.OpAdd, 2, 0, 1, 0), // fast path fails below
 			mm,
-			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0),
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0),
 		)
 		L := runtime.NewState()
 		idx := pushClosureWith(t, L, p, nil)
@@ -930,26 +946,55 @@ func TestExecMmBinFamily(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return Execute(L, ci)
+		return L, idx, Execute(L, ci)
 	}
 
-	t.Run("MMBIN tries p1 then p2 for the metamethod", func(t *testing.T) {
-		// callbinTM (ltm.c:137-145): gettmbyobj(p1) first; notm -> p2.
-		// __add on p1 (the table): found -> Phase 5 boundary.
-		err := runMm(t, preloadTable(t, true), value.Int(1),
+	t.Run("MMBIN executes the found metamethod (trybinTM, ltm.c:148-164)", func(t *testing.T) {
+		// callbinTM (ltm.c:137-145): gettmbyobj(p1) first; notm -> p2. The
+		// found metamethod is invoked with the RAW operands (probe p01:
+		// 7 + seen -> TM(7, seen)) and its single result lands in RA(pi).
+		var gotP1, gotP2 value.Value
+		mmVal, mmTbl := newTable()
+		setMTFn(t, mmTbl, "__add", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func // the metamethod's arguments sit above it
+			gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Int(99))
+			return 1, nil
+		})
+		L, idx, err := runMm(t, mmVal, value.Int(1),
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), 4)
-		wantUnimpl(t, err, "__add")
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		wantInt(t, L, idx, 99)
+		if gotP1.Kind() != value.KindTable || gotP1.Object() != mmVal.Object() {
+			t.Errorf("__add p1 = %v (%v), want the table", gotP1, gotP1.Kind())
+		}
+		if !gotP2.IsNumber() || gotP2.Int() != 1 {
+			t.Errorf("__add p2 = %v (%v), want int 1", gotP2, gotP2.Kind())
+		}
+		// savestate discipline: the transient f/p1/p2 slots sat ABOVE the
+		// frame window — the operand registers survive the TM call intact.
+		if v := L.Get(baseOf(idx)); v.Kind() != value.KindTable {
+			t.Errorf("R0 after the TM call = %v (%v), want the table intact", v, v.Kind())
+		}
+		if v := L.Get(baseOf(idx) + 1); !v.IsNumber() || v.Int() != 1 {
+			t.Errorf("R1 after the TM call = %v, want int 1 intact", v)
+		}
 
-		// __add on p2 only: still found (second lookup) -> boundary.
-		err = runMm(t, preloadTable(t, false), preloadTable(t, true),
+		// __add on p2 only: still found (second lookup) and executed.
+		L2, idx2, err2 := runMm(t, preloadTable(t, false), preloadTable(t, true),
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), 4)
-		wantUnimpl(t, err, "__add")
+		if err2 != nil {
+			t.Fatalf("Execute: %v", err2)
+		}
+		wantInt(t, L2, idx2, 99)
 
 		// both plain: notm -> opinterror -> "arithmetic on a table value"
 		// (p1 blamed; NEWTABLE-less preloaded register -> no suffix).
-		err = runMm(t, preloadTable(t, false), preloadTable(t, false),
+		_, _, err3 := runMm(t, preloadTable(t, false), preloadTable(t, false),
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), 4)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err3, "attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("MMBIN fast path success skips the fallback", func(t *testing.T) {
@@ -991,13 +1036,13 @@ func TestExecMmBinFamily(t *testing.T) {
 
 		// left operand register out of window (tables force the fast path
 		// to fail so MMBIN actually runs).
-		err3 := runMm(t, preloadTable(t, false), value.Int(1),
+		_, _, err3 := runMm(t, preloadTable(t, false), value.Int(1),
 			bytecode.NewABC(bytecode.OpMmBin, 0, 9, tmsAdd, 0), 4)
 		wantIllegal(t, err3, 1, "register B=9 outside frame window [0,4)")
 
 		// right operand (result comes from RA(pi), checked by the paired
 		// arithmetic instruction itself); event out of TMS range.
-		err4 := runMm(t, preloadTable(t, false), value.Int(1),
+		_, _, err4 := runMm(t, preloadTable(t, false), value.Int(1),
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, 25, 0), 4)
 		wantIllegal(t, err4, 1, "metamethod event 25 outside [0,25]")
 	})
@@ -1005,43 +1050,60 @@ func TestExecMmBinFamily(t *testing.T) {
 	t.Run("MMBINI immediate form", func(t *testing.T) {
 		// MMBINI (lvm.c:1528-1537): A = left-operand register, sB =
 		// immediate, k = flip, C = event; result = RA(pi). The official
-		// asserts nothing about pi's opcode here (unlike MMBIN).
-		tblVal := preloadTable(t, true)
-		p := execProtoK(4, nil,
-			bytecode.NewABC(bytecode.OpAddi, 2, 0, encSC(1), 0), // fast path fails (table)
-			bytecode.NewABC(bytecode.OpMmBinI, 0, encSB(1), tmsAdd, 0),
-			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0),
-		)
-		L := runtime.NewState()
-		idx := pushClosureWith(t, L, p, nil)
-		L.Set(baseOf(idx), tblVal)
-		L.Set(baseOf(idx)+1, value.Int(1))
-		ci, err := PrecallLua(L, idx, 1)
-		if err != nil {
-			t.Fatal(err)
+		// asserts nothing about pi's opcode here (unlike MMBIN). The
+		// recording metamethod pins the operand order both ways.
+		var gotP1, gotP2 value.Value
+		tblVal, tbl := newTable()
+		setMTFn(t, tbl, "__add", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Int(99))
+			return 1, nil
+		})
+		runMmi := func(t *testing.T, kbit int) (*runtime.State, int, error) {
+			t.Helper()
+			p := execProtoK(4, nil,
+				bytecode.NewABC(bytecode.OpAddi, 2, 0, encSC(1), 0), // fast path fails (table)
+				bytecode.NewABC(bytecode.OpMmBinI, 0, encSB(1), tmsAdd, kbit),
+				bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0),
+			)
+			L := runtime.NewState()
+			idx := pushClosureWith(t, L, p, nil)
+			L.Set(baseOf(idx), tblVal)
+			L.Set(baseOf(idx)+1, value.Int(1))
+			ci, err := PrecallLua(L, idx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return L, idx, Execute(L, ci)
 		}
-		err = Execute(L, ci)
-		wantUnimpl(t, err, "__add")
+		// k=0: trybiniTM keeps the order — the TM receives (table, im).
+		L, idx, err := runMmi(t, 0)
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		wantInt(t, L, idx, 99)
+		if gotP1.Kind() != value.KindTable || gotP1.Object() != tblVal.Object() {
+			t.Errorf("flip=0: __add p1 = %v (%v), want the table", gotP1, gotP1.Kind())
+		}
+		if !gotP2.IsNumber() || gotP2.Int() != 1 {
+			t.Errorf("flip=0: __add p2 = %v (%v), want int 1", gotP2, gotP2.Kind())
+		}
 
 		// flip=1 (the "1 + x" commuted form, lcode.c codecommutative):
-		// trybinassocTM swaps the lookup order. Phase 4 cannot observe the
-		// swap through messages (the immediate side is a bare number with
-		// no metatable); the boundary fires either way — Phase 5 pins the
-		// order when TM execution lands.
-		p2 := execProtoK(4, nil,
-			bytecode.NewABC(bytecode.OpAddi, 2, 0, encSC(1), 0),
-			bytecode.NewABC(bytecode.OpMmBinI, 0, encSB(1), tmsAdd, 1), // k=1
-			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0),
-		)
-		L2 := runtime.NewState()
-		idx2 := pushClosureWith(t, L2, p2, nil)
-		L2.Set(baseOf(idx2), tblVal)
-		ci2, err := PrecallLua(L2, idx2, 1)
-		if err != nil {
-			t.Fatal(err)
+		// trybiniTM (ltm.c:184-189) swaps the operands — the TM now
+		// receives (im, table); the observable order pins the swap.
+		L2, idx2, err2 := runMmi(t, 1)
+		if err2 != nil {
+			t.Fatalf("Execute: %v", err2)
 		}
-		err = Execute(L2, ci2)
-		wantUnimpl(t, err, "__add")
+		wantInt(t, L2, idx2, 99)
+		if !gotP1.IsNumber() || gotP1.Int() != 1 {
+			t.Errorf("flip=1: __add p1 = %v (%v), want int 1", gotP1, gotP1.Kind())
+		}
+		if gotP2.Kind() != value.KindTable || gotP2.Object() != tblVal.Object() {
+			t.Errorf("flip=1: __add p2 = %v (%v), want the table", gotP2, gotP2.Kind())
+		}
 
 		// sB decoding: the immediate must come out biased (GETARG_sB,
 		// lopcodes.h:129). A wrong decode would still find __add on the
@@ -1082,17 +1144,21 @@ func TestExecMmBinFamily(t *testing.T) {
 		err := runExecErr(t, L, p, nil, 1)
 		wantLuaErr(t, err, "number has no integer representation")
 
-		// table & K[3]: trybinTM(table, 3, TM_BAND) with __band on the
-		// table -> Phase 5 boundary.
+		// table & K[0]: trybinTM(table, K, TM_BAND) with __band on the
+		// table -> executed (VM-007): the TM receives (table, immediate)
+		// and the single result lands in RA(pi) = R2.
+		var gotP1, gotP2 value.Value
 		tblVal, tbl := newTable()
 		setMTFn(t, tbl, "__band", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
 			L.Push(value.Int(7))
 			return 1, nil
 		})
 		p2 := execProtoK(4, k,
 			bytecode.NewABC(bytecode.OpBandk, 2, 0, 0, 0), // R0 must be a table: preload
 			bytecode.NewABC(bytecode.OpMmBinK, 0, 0, tmsBand, 0),
-			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0),
+			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0),
 		)
 		L2 := runtime.NewState()
 		idx2 := pushClosureWith(t, L2, p2, nil)
@@ -1101,8 +1167,16 @@ func TestExecMmBinFamily(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = Execute(L2, ci2)
-		wantUnimpl(t, err, "__band")
+		if err := Execute(L2, ci2); err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		wantInt(t, L2, idx2, 7)
+		if gotP1.Kind() != value.KindTable || gotP1.Object() != tblVal.Object() {
+			t.Errorf("__band p1 = %v (%v), want the table", gotP1, gotP1.Kind())
+		}
+		if !gotP2.IsNumber() || gotP2.Int() != 3 {
+			t.Errorf("__band p2 = %v (%v), want int 3 (K[0])", gotP2, gotP2.Kind())
+		}
 
 		// K index out of range.
 		p3 := execProtoK(4, k,
@@ -1115,10 +1189,14 @@ func TestExecMmBinFamily(t *testing.T) {
 		wantIllegal(t, err3, 1, "constant index 9 outside constant pool [0,3)")
 	})
 
-	t.Run("unm with __unm is the Phase 5 boundary", func(t *testing.T) {
-		// UNM (lvm.c:1548-1562): non-number -> trybinTM(rb, rb, ra, TM_UNM).
+	t.Run("unm with __unm executes it (lvm.c:1548-1562)", func(t *testing.T) {
+		// UNM: non-number -> trybinTM(rb, rb, ra, TM_UNM) — the SAME object
+		// passed twice (probe p02: unm:true/bnot:true).
+		var p1, p2 value.Value
 		tblVal, tbl := newTable()
 		setMTFn(t, tbl, "__unm", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			p1, p2 = L.Get(fIdx+1), L.Get(fIdx+2)
 			L.Push(value.Int(-1))
 			return 1, nil
 		})
@@ -1133,7 +1211,14 @@ func TestExecMmBinFamily(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = Execute(L, ci)
-		wantUnimpl(t, err, "__unm")
+		if err := Execute(L, ci); err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		wantInt(t, L, idx, -1)
+		if p1.Kind() != value.KindTable || p2.Kind() != value.KindTable ||
+			p1.Object() != tblVal.Object() || p2.Object() != tblVal.Object() {
+			t.Errorf("__unm received (%v, %v), want the same table twice (probe p02)",
+				p1.Kind(), p2.Kind())
+		}
 	})
 }

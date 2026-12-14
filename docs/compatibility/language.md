@@ -17,7 +17,7 @@
 | 数值 for / 泛型 for（含隐式关闭值） | ⬜ | — | PAR-005 + Phase 5 |
 | 整数/浮点运算语义（回绕/整除/模/位运算/移位） | ⬜ | — | VAL + Phase 3/5 |
 | Table 语义（键归一/next/长度/弱表/Ephemeron） | ⬜ | — | TBL + ADR-0003 |
-| Metatable 全元方法（§10 清单） | ⬜ | — | Phase 5 |
+| Metatable 全元方法（§10 清单） | 🚧 | 表对象元方法执行 VM-007（2026-12-14）：callbinTM 算术族（含 UNM/BNOT 同对象双操作数，lvm.c:1560/1571）、__len（objlen 同对象双次）、__eq（equalobj 身份→t1→t2，!isfalse）、__lt/__le（callOrderTM + LE→LT 回退 '!(p2<p1)'，ltm.c:211）、__concat（结果替换第一操作数槽 + fall-through）、__index/__newindex（finishget/finishset 函数分支 + 非函数链随 t=tm + MAXTAGLOOP=2000 封顶，lvm.c:289-375）、__call 链（tryfuncTM，OP_CALL/OP_TAILCALL/TFORCALL 迭代器槽，ldo.c:438-450）；死端错误经 callerr.go 镜像 funcnamefromcode（元方法事件名/操作数名）；单元 20 边界 pin 迁移 + 4 机制测试 + 17 例 namer 直测、e2e 语料 p31-p38、差分 38/38 对官方 5.4.9 全 PASS | 剩余：字符串元表 Phase 8（KI-020）、__gc Phase 7、__close VM-008、元方法内 yield Phase 6 |
 | Closure/Upvalue（共享/关闭/_ENV 捕获） | ⬜ | — | Phase 5 |
 | 尾调用 | ⬜ | — | Phase 5 |
 | Coroutine 全 API（create/resume/yield/status/running/wrap/isyieldable/close） | ⬜ | — | Phase 6 |

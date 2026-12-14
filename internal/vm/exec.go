@@ -41,8 +41,11 @@ type execCtx struct {
 	done bool // frame returned (official 'goto ret')
 }
 
-// maxTagLoop caps metamethod chains (official MAXTAGLOOP, lvm.h). Exceeding
-// it means a cycle ('__index'/'__newindex'/'__call' pointing at themselves).
+// maxTagLoop caps the __index/__newindex chain walks (official MAXTAGLOOP,
+// lvm.h:49). Exceeding it means a cycle ('__index'/'__newindex' pointing at
+// themselves). The '__call' cap is separate: runtime.maxCallChain (call.go)
+// — the official tryfuncTM retry runs in the call machinery (ldo.c), not in
+// the VM loop.
 const maxTagLoop = 2000
 
 // Metamethod event numbers — the official TMS enum (lobject.h), matching the

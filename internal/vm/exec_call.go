@@ -21,10 +21,12 @@ package vm
 // — OP_CALL routes through runtime.Precall (frame preparation only, no
 // budget), OP_TAILCALL's C branch through runtime.PrecallC (precallC, no
 // budget), matching the official link edges exactly. Only C-entry calls
-// (TFORCALL's luaD_call, the host API) go through runtime.Call and consume
-// the LUAI_MAXCCALLS budget. Deep Lua recursion is bounded by the stack
-// budget instead: PrecallLua's CheckStack(fsize) raises "stack overflow" at
-// the same point the official luaD_growstack does (ldo.c:289-294).
+// (TFORCALL's luaD_call, the host API, and VM-007's metamethod invocations —
+// callTMres/callTM route through runtime.Call exactly like the official
+// luaD_call, ldo.c:672; probe p12: a self-recursive __add dies with "C stack
+// overflow") consume the LUAI_MAXCCALLS budget. Deep Lua recursion is bounded
+// by the stack budget instead: PrecallLua's CheckStack(fsize) raises "stack
+// overflow" at the same point the official luaD_growstack does (ldo.c:289-294).
 
 import (
 	"golua54/internal/bytecode"
@@ -67,8 +69,9 @@ func (x *execCtx) execCallInstr(i bytecode.Instruction) error {
 	// exactly the arguments (lvm.c:1687 comment).
 	ci, err := x.L.Precall(ra, nresults)
 	if err != nil {
-		// Non-function value: the official tryfuncTM (__call) is Phase 5;
-		// runtime.Precall raises the official call error for now.
+		// Non-function value: runtime.Precall runs the official tryfuncTM
+		// retry chain (ldo.c:640-642) and raises the call error on a dead
+		// end (or the KI-019 chain cap on a cycle).
 		return err
 	}
 	if ci != nil {
@@ -124,12 +127,19 @@ func (x *execCtx) execTailcall(i bytecode.Instruction) error {
 	v := x.L.Get(ra)
 	f, ok := runtime.AsFunction(v)
 	if !ok {
-		// Not a function: the official default branch tries __call
-		// (tryfuncTM, ldo.c:597-601) and retries — Phase 5. Without the
-		// metamethod the outcome is the official call error, which
-		// runtime.Precall raises for non-function values (callError).
-		_, perr := x.L.Precall(ra, runtime.MultRet)
-		return perr
+		// Official default branch (luaD_pretailcall, ldo.c:596-601):
+		// 'func = tryfuncTM(L, func); narg1++; goto retry' — the __call
+		// chain walk. ResolveCallChain installs each metamethod AT ra (shifting
+		// [ra, top) up one slot per hop — probe p09: each hop's value becomes
+		// a leading argument), so the terminal function's argument count is
+		// re-derived from top: the official narg1++ per hop is equivalent to
+		// top-ra after the shifts.
+		v, _, err := x.L.ResolveCallChain(ra)
+		if err != nil {
+			return err // dead end: the official call error; cycle: KI-019 cap
+		}
+		f, _ = runtime.AsFunction(v) // ResolveCallChain contract: function on success
+		b = x.L.Top() - ra           // narg1 after the chain shift (ldo.c:599)
 	}
 	switch {
 	case f.Closure != nil:

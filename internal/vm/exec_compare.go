@@ -220,10 +220,14 @@ func (x *execCtx) opOrderImm(i bytecode.Instruction, rel relOp, inv bool, event 
 }
 
 // equalObj is luaV_equalobj (lvm.c:577-626) for the OP_EQ site: distinct
-// table/userdata references consult __eq (t1's metatable, then t2's);
-// everything else (including same-object references) is raw equality. The
-// official checks object identity BEFORE __eq; golua54 mirrors that. Phase 4
-// tmExec always aborts on a found __eq, so the bool is the Phase 5 placeholder.
+// table/userdata references consult __eq (t1's metatable FIRST, then t2's —
+// the official fasttm(t1->mt, TM_EQ) / fasttm(t2->mt, TM_EQ) order, probe
+// p05); everything else (including same-object references) is raw equality.
+// The official checks object identity BEFORE __eq; golua54 mirrors that.
+// __eq is consulted only within one tag (table/userdata) — never across
+// kinds (lvm.c:598). A found __eq of ANY type is executed (the official
+// equalobj does not function-check it either: a non-function value dead-ends
+// in runtime.Precall's tryfuncTM chain — probe p10 names it 'eq').
 func (x *execCtx) equalObj(a, b value.Value) (bool, error) {
 	if a.Kind() == b.Kind() &&
 		(a.Kind() == value.KindTable || a.Kind() == value.KindUserdata) {
@@ -231,14 +235,31 @@ func (x *execCtx) equalObj(a, b value.Value) (bool, error) {
 			return true, nil // same object (official hvalue(t1)==hvalue(t2))
 		}
 		if tm, found := x.getTMByObj(a, tmEq); found {
-			return false, x.tmExec(tm, tmEq, tmEq) // Phase 5: !isfalse(result)
+			return x.callEqTM(tm, a, b)
 		}
 		if tm, found := x.getTMByObj(b, tmEq); found {
-			return false, x.tmExec(tm, tmEq, tmEq)
+			return x.callEqTM(tm, a, b)
 		}
 		return false, nil // no __eq: objects are different
 	}
 	return value.Equal(a, b), nil
+}
+
+// callEqTM is the official __eq invocation (lvm.c:617-621): res = L->top.p
+// is evaluated BEFORE callTMres pushes anything, so res aliases the func slot
+// after poscall (the result move is a self-assignment; probe p05 confirms the
+// truthiness semantics). The official OP_EQ site wraps equalobj in Protect
+// (lvm.c:1607-1616) — savestate runs here so the pushes land above the frame
+// window. The result is tested with !isfalse.
+func (x *execCtx) callEqTM(tm, a, b value.Value) (bool, error) {
+	if err := x.savestate(); err != nil {
+		return false, err
+	}
+	resIdx := x.L.Top() // res = L->top.p, before the pushes (lvm.c:620)
+	if err := x.callTMres(tm, a, b, resIdx); err != nil {
+		return false, err
+	}
+	return !x.L.Get(resIdx).IsFalse(), nil
 }
 
 // doCondJump is docondjump (lvm.c:1107): taken <=> cond == k. Not taken ->

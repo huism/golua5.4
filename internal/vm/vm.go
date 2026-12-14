@@ -11,7 +11,11 @@
 // exec_table/exec_concat, with the metamethod layer in tmmeta.go and the
 // error-name resolution in objname.go). VM-003 adds the call and upvalue
 // families plus the runtime wiring; error decoration with VM-004; the
-// end-to-end harness with VM-005.
+// end-to-end harness with VM-005. VM-007 turns the metamethod boundary into
+// execution: the lookup/invocation layer (tmmeta.go, official ltm.c) calls
+// found metamethods through the callTMres/callTM push protocol, the
+// tryfuncTM retry chain lives in runtime.ResolveCallChain (official ldo.c),
+// and call-error naming mirrors funcnamefromcode (callerr.go, ldebug.c).
 //
 // Official structure mapping (line numbers against the 5.4.9 reference):
 //
@@ -26,6 +30,10 @@
 //	checkstackGCp (ldo.c:629)       runtime.CheckStack      frame window reservation
 //	L->top.p = ra+n (lvm.c:1741)    runtime.SetTopUnfilled  raw top set (no nil-fill)
 //	getcurrentline (ldebug.c:101)   Proto.LineAt(SavedPc)   error decoration (VM-004)
+//	savestate (lvm.c:1120)          savestate (tmmeta.go)   top = ci->top before a TM call
+//	luaT_callTMres (ltm.c:119)      callTMres (tmmeta.go)   metamethod invocation (VM-007)
+//	luaD_tryfuncTM (ldo.c:438)      runtime.ResolveCallChain  __call retry chain (VM-007)
+//	funcnamefromcode (ldebug.c:620) callExtraNamer (callerr.go)  call-error naming
 //
 // SavedPc policy: golua54 advances ci.SavedPc to the index of the current
 // instruction on every fetch. The official savedpc points one past the
@@ -41,9 +49,12 @@
 // nothing here, lua_assert only). Opcodes without execution report
 // runtime.ErrUnimplemented naming the opcode (CLAUDE.md §6: unimplemented
 // features fail loudly). Hooks/trap (the 'ret:' label tail, lvm.c; Phase
-// 5/8), __call metamethod dispatch (luaD_tryfuncTM, ldo.c:438; Phase 5),
-// and the nCcalls accounting (runtime.Call's job — the official luaV_execute
-// never touches it; VM-003 wiring) are outside the loop's scope.
+// 5/8) and the nCcalls accounting (runtime.Call's job — the official
+// luaV_execute never touches it; VM-003 wiring) are outside the loop's
+// scope. Metamethod dispatch IS in the loop's scope since VM-007: lookups
+// and invocations run through tmmeta.go, the __call retry chain through
+// runtime.ResolveCallChain (luaD_tryfuncTM, ldo.c:438-450), and dead-end
+// call errors name themselves through the namer (funcnamefromcode mirror).
 package vm
 
 import (

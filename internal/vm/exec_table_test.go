@@ -27,13 +27,12 @@ package vm
 //     table package grows on demand — documented capacity-hint
 //     approximation); the EXTRAARG word is still consumed and validated.
 //
-// PHASE-4 BOUNDARY (metamethod policy): a FUNCTION metamethod is the
-// Phase 5 execution boundary — ErrUnimplemented "metamethod __index
-// execution". finishget/finishset CHAIN-FOLLOW non-function metamethods
-// (they are never called there). The callbinTM family (tryBinTM/
-// tryConcatTM/callOrderTM) instead follows the official tryfuncTM chain
-// and ends in "attempt to call a X value (metamethod 'Y')" — pinned in
-// exec_varinfo_test.go.
+// METAMETHOD POLICY (VM-007): a FUNCTION metamethod EXECUTES — finishget
+// runs callTMres(tm, t, key, res) under savestate, finishset runs
+// callTM(tm, t, key, val) (its return value ignored). Non-function
+// metamethod values chain through runtime.ResolveCallChain's tryfuncTM
+// retry (ldo.c:438) and end in "attempt to call a X value (metamethod
+// 'Y')" — pinned in exec_varinfo_test.go.
 //
 // PHASE-4 BOUNDARY (strings): golua54 has no string metatable yet (the
 // string library installs it — Phase 8), so indexing a string reports
@@ -220,12 +219,35 @@ func TestExecGetTable(t *testing.T) {
 		wantStr(t, L, idx, "y")
 	})
 
-	t.Run("function __index is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __index executes (finishget, lvm.c:300-308)", func(t *testing.T) {
+		// The TM receives the chain-position object t and the RAW key (probe
+		// p03: same-as-base=true on every hop, raw keys incl. non-strings);
+		// its single result lands in R[A] under a savestate (the official
+		// Protect site, lvm.c:1282).
+		var gotT, gotKey value.Value
 		tv, tbl := tblXY(t)
 		setMTFn(t, tbl, "__index", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func // the metamethod's arguments sit above it
+			gotT, gotKey = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Str("from-tm"))
 			return 1, nil
 		})
-		wantUnimpl(t, getErr(t, tv, value.Str("z"), std), "__index")
+		idx, L := get(t, tv, value.Str("z"), std)
+		wantStr(t, L, idx, "from-tm")
+		if !value.Equal(gotT, tv) || !value.Equal(gotKey, value.Str("z")) {
+			t.Errorf("__index received (%v, %v), want (t, key) (probe p03)", gotT, gotKey)
+		}
+
+		// Multiple results collapse to one (moveresults wanted=1, ldo.c:
+		// 466-471; probe p03: the second result is dropped).
+		tv2, tbl2 := newTable()
+		setMTFn(t, tbl2, "__index", func(L *runtime.State) (int, error) {
+			L.Push(value.Str("first"))
+			L.Push(value.Str("second"))
+			return 2, nil
+		})
+		idx2, L2 := get(t, tv2, value.Str("z"), std)
+		wantStr(t, L2, idx2, "first")
 	})
 
 	t.Run("non-function __index chains (probe: __index=5)", func(t *testing.T) {
@@ -327,12 +349,21 @@ func TestExecGetI(t *testing.T) {
 		wantNilValue(t, L, idx)
 	})
 
-	t.Run("function __index is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __index executes (raw integer key)", func(t *testing.T) {
+		// GETI synthesizes the raw integer key (setivalue(&key, c), lvm.c:
+		// 1295) — the TM receives that exact Int (probe p03: raw keys).
+		var gotKey value.Value
 		tv, tbl := tblXY(t)
 		setMTFn(t, tbl, "__index", func(L *runtime.State) (int, error) {
+			gotKey = L.Get(L.Ci().Func + 2)
+			L.Push(value.Int(99))
 			return 1, nil
 		})
-		wantUnimpl(t, getErr(t, tv, bytecode.NewABC(bytecode.OpGeti, 0, 1, 9, 0)), "__index")
+		idx, L := get(t, tv, bytecode.NewABC(bytecode.OpGeti, 0, 1, 9, 0))
+		wantInt(t, L, idx, 99)
+		if !value.Equal(gotKey, value.Int(9)) {
+			t.Errorf("__index key = %v (%v), want the raw integer 9", gotKey, gotKey.Kind())
+		}
 	})
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
@@ -395,12 +426,20 @@ func TestExecGetField(t *testing.T) {
 		wantNilValue(t, L, idx)
 	})
 
-	t.Run("function __index is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __index executes (string constant key)", func(t *testing.T) {
+		var gotT, gotKey value.Value
 		tv, tbl := tblXY(t)
 		setMTFn(t, tbl, "__index", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotT, gotKey = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Str("from-tm"))
 			return 1, nil
 		})
-		wantUnimpl(t, runFieldErr(t, field(t, tv, []value.Value{value.Str("z")}, 0)), "__index")
+		idx, L := runField(t, field(t, tv, []value.Value{value.Str("z")}, 0))
+		wantStr(t, L, idx, "from-tm")
+		if !value.Equal(gotT, tv) || !value.Equal(gotKey, value.Str("z")) {
+			t.Errorf("__index received (%v, %v), want (t, key) (probe p03)", gotT, gotKey)
+		}
 	})
 
 	t.Run("constant index outside the pool", func(t *testing.T) {
@@ -494,13 +533,22 @@ func TestExecGetTabup(t *testing.T) {
 		wantNilValue(t, L, idx)
 	})
 
-	t.Run("function __index is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __index executes (upvalue object)", func(t *testing.T) {
+		// GETTABUP operates directly on the upvalue object; finishget
+		// passes it as t (probe p15: _ENV-metatable forms work the same).
+		var gotT value.Value
 		tv, tbl := tblXY(t)
 		setMTFn(t, tbl, "__index", func(L *runtime.State) (int, error) {
+			gotT = L.Get(L.Ci().Func + 1)
+			L.Push(value.Str("from-tm"))
 			return 1, nil
 		})
 		k := []value.Value{value.Str("z")}
-		wantUnimpl(t, runUpErr(t, tv, pWith(t, k, std, ret)), "__index")
+		idx, L := runUp(t, tv, pWith(t, k, std, ret))
+		wantStr(t, L, idx, "from-tm")
+		if !value.Equal(gotT, tv) {
+			t.Errorf("__index t = %v (%v), want the upvalue table", gotT, gotT.Kind())
+		}
 	})
 
 	t.Run("non-table upvalue raises the index typeerror with the upvalue name", func(t *testing.T) {

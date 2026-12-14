@@ -24,17 +24,19 @@ package vm
 //     "attempt to concatenate a X value" + varinfo (bare here: LOADK of
 //     non-string constants names nothing).
 //   - metamethod path (luaT_tryconcatTM -> callbinTM(p1, p2, res=p1,
-//     TM_CONCAT)): a function metamethod is the Phase 5 boundary; a
-//     non-function one follows the official tryfuncTM chain simulation
-//     and ends in "attempt to call a X value (metamethod 'concat')"
-//     (probe-verified for the 'add' family — exec_varinfo_test.go).
+//     TM_CONCAT)): a function metamethod EXECUTES (VM-007 — probe p17:
+//     the result replaces the FIRST operand slot and, when the TM pass is
+//     the final one, flows through uncoerced); a non-function one follows
+//     the official tryfuncTM chain and ends in "attempt to call a X value
+//     (metamethod 'concat')" (probe-verified for the 'add' family —
+//     exec_varinfo_test.go).
 //   - B=0 is a hand-built-only shape (the official do-while would read
 //     below R[A]); golua54 rejects it as an illegal instruction. The
 //     official "string length overflow" guard (MAX_SIZE headroom) is
 //     unreachable before the Go allocator fails (documented divergence).
 //
-// PHASE-4 BOUNDARY: see exec_table_test.go (function metamethods are
-// ErrUnimplemented until Phase 5).
+// VM-007: function metamethods execute — see the pins below and
+// exec_table_test.go for the shared policy.
 
 import (
 	"testing"
@@ -163,13 +165,58 @@ func TestExecConcat(t *testing.T) {
 			"attempt to concatenate a table value")
 	})
 
-	t.Run("function __concat is the Phase 5 boundary", func(t *testing.T) {
+	t.Run("function __concat executes (tryconcatTM, ltm.c:167-172)", func(t *testing.T) {
+		// The TM receives the failing pair (temp1, temp2) = the two RIGHT-
+		// MOST operands; its single result REPLACES temp1 (res = top-2) and
+		// the fall-through bookkeeping continues the loop (lvm.c:659 "may
+		// invalidate 'top'"). For a 2-operand concat the result is the TM's
+		// return value ALONE — the left operand is an argument, not a prefix
+		// (probe p17: "a" .. tm returning "Z" is "Z"; returning 42 is the
+		// NUMBER 42 — the official applies no final string coercion).
+		var gotP1, gotP2 value.Value
 		tv, tbl := newTable()
 		setMTFn(t, tbl, "__concat", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func // the metamethod's arguments sit above it
+			gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Str("Z"))
 			return 1, nil
 		})
-		wantUnimpl(t, concatRunErr(t,
-			[]value.Value{value.Str("a"), tv}, two), "__concat")
+		idx, L := concatRun(t, []value.Value{value.Str("a"), tv}, two)
+		wantStr(t, L, idx, "Z")
+		if !value.Equal(gotP1, value.Str("a")) || !value.Equal(gotP2, tv) {
+			t.Errorf("__concat received (%v, %v), want the failing pair (left, right)",
+				gotP1, gotP2)
+		}
+
+		// A NUMBER return keeps its type through the 2-operand shape.
+		tvN, tblN := newTable()
+		setMTFn(t, tblN, "__concat", func(L *runtime.State) (int, error) {
+			L.Push(value.Int(42))
+			return 1, nil
+		})
+		idxN, LN := concatRun(t, []value.Value{value.Str("a"), tvN}, two)
+		if v := LN.Get(idxN); !v.IsNumber() || v.Int() != 42 {
+			t.Errorf("result = %v (%v), want the number 42 (no coercion)", v, v.Kind())
+		}
+
+		// 3 operands, RIGHT-TO-LEFT: the TM consumes the rightmost pair
+		// (tm, "post"); its number result becomes pass 2's second operand,
+		// coerced in place -> "pre42" (probe p17).
+		var recSeen string
+		tvR, tblR := newTable()
+		setMTFn(t, tblR, "__concat", func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			recSeen = value.TypeName(L.Get(fIdx + 1).Kind())
+			L.Push(value.Int(42))
+			return 1, nil
+		})
+		idxR, LR := concatRun(t,
+			[]value.Value{value.Str("pre"), tvR, value.Str("post")},
+			bytecode.NewABC(bytecode.OpConcat, 0, 3, 0, 0))
+		wantStr(t, LR, idxR, "pre42")
+		if recSeen != "table" {
+			t.Errorf("__concat p1 = %v, want the table (rightmost failing pair)", recSeen)
+		}
 	})
 
 	t.Run("non-function __concat follows tryfuncTM (callerror)", func(t *testing.T) {

@@ -15,12 +15,19 @@ import (
 )
 
 // callExtraNamer resolves the operand description for a call error raised
-// through the runtime seam (Precall's non-function branch). The official
+// through the runtime seam (ResolveCallChain's dead end). The official
 // luaG_callerror (ldebug.c:772-778) asks funcnamefromcall for a kind/name
 // pair from the CALLING frame's current instruction and falls back to
-// varinfo when no name resolves.
+// varinfo when no name resolves:
 //
-// Phase 4 scope (documented boundaries):
+//	extra = kind ? formatvarinfo(L, kind, name) : varinfo(L, o)  (ldebug.c:776)
+//
+// VM-007 completed the funcnamefromcode mirror: the metamethod opcodes
+// (ldebug.c:632-657) name a dead end "(metamethod 'X')" from the SavedPc
+// instruction — the official reads currentpc, golua54 stamps SavedPc on
+// every fetch (vm.go package doc), observationally equivalent here.
+//
+// Documented boundaries:
 //   - C frames: funcnamefromcall returns NULL for non-Lua frames
 //     (ldebug.c:676-677), and the official varinfo fallback resolves
 //     nothing without a prototype — the message stays bare (probes p39/
@@ -28,10 +35,6 @@ import (
 //   - CIST_HOOKED ("hook 'name'", Phase 5/8 hook frames) and CIST_FIN
 //     ("metamethod '__gc'", Phase 7 finalizers) frame kinds do not exist
 //     in golua54's CallInfo yet; they arrive with their phases.
-//   - The metamethod opcodes of funcnamefromcode (MMBIN/comparison/concat
-//     naming "(metamethod 'Y')") belong to the metamethod-execution path
-//     (Phase 5 tmExec); in Phase 4 the VM's own tmmeta callError already
-//     carries that suffix (VM-002, exec_varinfo_test.go).
 func callExtraNamer(L *runtime.State, ci *runtime.CallInfo, v value.Value) string {
 	if !ci.IsLua() {
 		return ""
@@ -65,10 +68,55 @@ func callExtraNamer(L *runtime.State, ci *runtime.CallInfo, v value.Value) strin
 		// getobjname resolved nothing: the official falls back to varinfo
 		// (ldebug.c:776), handled below.
 	case bytecode.OpTforcall:
-		// funcnamefromcode OP_TFORCALL (ldebug.c:628-630): the iterator is
+		// funcnamefromcode OP_TFORCALL (ldebug.c:628-631): the iterator is
 		// never named — the official hard-codes "for iterator" (probe p52c).
 		return formatVarInfo("for iterator", "for iterator")
+
+	// --- the metamethod opcodes of funcnamefromcode (ldebug.c:632-657) ---
+	// VM-007: a dead end inside a metamethod invocation (tryfuncTM finds no
+	// __call, or a chain hop dies) raises luaG_callerror from the frame that
+	// ran the metamethod — its SavedPc is the metamethod-site instruction,
+	// so the official names it "(metamethod 'X')" with the event's short name
+	// (ldebug.c:656: getshrstr(tmname[tm]) + 2). Probe p10 pins the family:
+	// __lt dead end under OP_LE reports 'le' (the INSTRUCTION event, not the
+	// metamethod that led there); __add dead end under OP_MMBIN reports 'add'.
+	case bytecode.OpSelf, bytecode.OpGettabup, bytecode.OpGettable,
+		bytecode.OpGeti, bytecode.OpGetfield:
+		return formatVarInfo("metamethod", tmShortName(tmIndex)) // ldebug.c:633-636
+	case bytecode.OpSettabup, bytecode.OpSettable, bytecode.OpSeti,
+		bytecode.OpSetfield:
+		return formatVarInfo("metamethod", tmShortName(tmNewindex)) // ldebug.c:637-639
+	case bytecode.OpMmBin, bytecode.OpMmBinI, bytecode.OpMmBinK:
+		// ldebug.c:640-643: tm = GETARG_C(i). An out-of-range event is a
+		// hand-built shape: the official would index tmname[] out of bounds
+		// (UB); golua54 falls through to the varinfo fallback instead
+		// (documented defensive divergence — the exec handlers reject the
+		// same shape as an illegal instruction, exec_arith.go).
+		if event := proto.Code[pc].C(); event >= 0 && event < numTMEvents {
+			return formatVarInfo("metamethod", tmShortName(event))
+		}
+	case bytecode.OpUnm:
+		return formatVarInfo("metamethod", tmShortName(tmUnm)) // ldebug.c:644
+	case bytecode.OpBnot:
+		return formatVarInfo("metamethod", tmShortName(tmBnot)) // ldebug.c:645
+	case bytecode.OpLen:
+		return formatVarInfo("metamethod", tmShortName(tmLen)) // ldebug.c:646
+	case bytecode.OpConcat:
+		return formatVarInfo("metamethod", tmShortName(tmConcat)) // ldebug.c:647
+	case bytecode.OpEq:
+		return formatVarInfo("metamethod", tmShortName(tmEq)) // ldebug.c:648
+		// (no OP_EQI/OP_EQK cases: they never call metamethods, ldebug.c:649)
+	case bytecode.OpLt, bytecode.OpLti, bytecode.OpGti:
+		return formatVarInfo("metamethod", tmShortName(tmLt)) // ldebug.c:650
+	case bytecode.OpLe, bytecode.OpLei, bytecode.OpGei:
+		return formatVarInfo("metamethod", tmShortName(tmLe)) // ldebug.c:651
+	case bytecode.OpClose, bytecode.OpReturn:
+		// ldebug.c:652: __close calls at frame teardown (VM-008) — the arm
+		// exists now so hand-built protos and the future tbc path name it.
+		return formatVarInfo("metamethod", tmShortName(tmClose))
 	}
+	// default (ldebug.c:653-654): no reasonable name — the official returns
+	// NULL and luaG_callerror falls back to varinfo, handled below.
 	// varinfo fallback (ldebug.c:776): resolve the blamed value itself —
 	// upvalue cell first, then register scan + getobjname(currentpc) — the
 	// same machinery the VM's own error family uses (objname.go, VM-002).

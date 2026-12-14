@@ -477,3 +477,69 @@ func TestTailcallTwoMillion(t *testing.T) {
 		t.Errorf("OpenUpvalues = %d, want 1 (self upvalue on the live caller slot stays open)", got)
 	}
 }
+
+func TestCallCallChain(t *testing.T) {
+	// runtime.Precall's non-function branch chains through __call
+	// (tryfuncTM, ldo.c:438-450): the metamethod value replaces the call
+	// target and receives the ORIGINAL value as its first argument —
+	// __call(f, arg1, arg2) (probe p09: fn receives (f, 1, 2)). The chain's
+	// result is the call's result; the shift happens inside the same
+	// Precall, so no extra frame is created.
+	var gotF, gotA1, gotA2 value.Value
+	itFn := func(L *runtime.State) (int, error) {
+		fIdx := L.Ci().Func
+		gotF, gotA1, gotA2 = L.Get(fIdx+1), L.Get(fIdx+2), L.Get(fIdx+3)
+		L.Push(value.Int(99))
+		return 1, nil
+	}
+	tv, tbl := newTable()
+	setMTFn(t, tbl, "__call", itFn)
+	k := []value.Value{}
+	i0 := loadK(&k, 0, tv)
+	i1 := bytecode.NewAsBx(bytecode.OpLoadi, 1, 1)
+	i2 := bytecode.NewAsBx(bytecode.OpLoadi, 2, 2)
+	proto := execProtoK(3, k, i0, i1, i2,
+		bytecode.NewABC(bytecode.OpCall, 0, 3, 2, 0),   // t(1, 2), 1 result
+		bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0), // return the chain result
+	)
+	L := runtime.NewState()
+	idx := runExec(t, L, proto, nil, 1)
+	wantInt(t, L, idx, 99)
+	if !value.Equal(gotF, tv) || !value.Equal(gotA1, value.Int(1)) ||
+		!value.Equal(gotA2, value.Int(2)) {
+		t.Errorf("__call received (%v, %v, %v), want (f, 1, 2) (probe p09)",
+			gotF, gotA1, gotA2)
+	}
+}
+
+func TestTailcallCallChain(t *testing.T) {
+	// OP_TAILCALL's non-function branch (ldo.c:596-601): the chain runs
+	// through ResolveCallChain and the argument count is RE-DERIVED from
+	// top after the shift (b = L->top - ra) — the metamethod receives the
+	// original value as its first argument (probe p09 chain args). The
+	// frame count stays 1: the tail rewrite does not grow frames.
+	var gotF, gotA1 value.Value
+	itFn := func(L *runtime.State) (int, error) {
+		fIdx := L.Ci().Func
+		gotF, gotA1 = L.Get(fIdx+1), L.Get(fIdx+2)
+		L.Push(value.Int(99))
+		return 1, nil
+	}
+	tv, tbl := newTable()
+	setMTFn(t, tbl, "__call", itFn)
+	k := []value.Value{}
+	i0 := loadK(&k, 0, tv)
+	i1 := bytecode.NewAsBx(bytecode.OpLoadi, 1, 1)
+	proto := execProtoK(2, k, i0, i1,
+		bytecode.NewABC(bytecode.OpTailcall, 0, 2, 0, 0), // tail-call t(1)
+	)
+	L := runtime.NewState()
+	idx := runExec(t, L, proto, nil, 1)
+	wantInt(t, L, idx, 99)
+	if !value.Equal(gotF, tv) || !value.Equal(gotA1, value.Int(1)) {
+		t.Errorf("__call received (%v, %v), want (f, 1) (probe p09)", gotF, gotA1)
+	}
+	if got := L.FrameCount(); got != 1 {
+		t.Errorf("FrameCount = %d, want 1 (no frame growth for the chain)", got)
+	}
+}

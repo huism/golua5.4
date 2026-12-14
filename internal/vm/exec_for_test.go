@@ -408,3 +408,35 @@ func TestForGenericWindowViolation(t *testing.T) {
 	err := runExecErr(t, L, proto, []*runtime.Upvalue{runtime.NewClosedUpvalue(it)}, 1)
 	wantIllegal(t, err, 7, "exceed frame window")
 }
+
+func TestForGenericCallChainIterator(t *testing.T) {
+	// TFORCALL invokes the iterator through runtime.Call (the official
+	// Protect(luaD_call), ldo.c:672) — a non-function iterator with __call
+	// chains exactly like OP_CALL (tryfuncTM, ldo.c:438): the metamethod
+	// receives the iterator value as its FIRST argument, then (state,
+	// control). The loop runs two steps (sum 1+2 = 3); the third call
+	// yields nothing — the nil control variable ends the loop (lvm.c:1845).
+	var gotF, gotState, gotCtrl value.Value
+	steps := int64(0)
+	itFn := func(L *runtime.State) (int, error) {
+		fIdx := L.Ci().Func
+		gotF, gotState, gotCtrl = L.Get(fIdx+1), L.Get(fIdx+2), L.Get(fIdx+3)
+		if steps < 2 {
+			steps++
+			L.Push(value.Int(steps))
+			return 1, nil
+		}
+		return 0, nil // no results -> nil control -> loop ends
+	}
+	tblIt, mtIt := newTable()
+	setMTFn(t, mtIt, "__call", itFn)
+	L := runtime.NewState()
+	idx := runExec(t, L, genForStream(nil, 6, 1),
+		[]*runtime.Upvalue{runtime.NewClosedUpvalue(tblIt)}, 1)
+	wantInt(t, L, idx, 3) // 1 + 2
+	if !value.Equal(gotF, tblIt) || !gotState.IsNil() ||
+		!value.Equal(gotCtrl, value.Int(2)) {
+		t.Errorf("__call received (%v, %v, %v), want (iterator, nil state, control 2)",
+			gotF, gotState, gotCtrl)
+	}
+}

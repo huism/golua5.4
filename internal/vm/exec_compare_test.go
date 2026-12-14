@@ -69,33 +69,54 @@ func TestExecCompareEq(t *testing.T) {
 		runPreloadCond(t, cond, other, other, true)
 	})
 
-	t.Run("EQ with __eq is the Phase 5 boundary", func(t *testing.T) {
-		// equalobj: fasttm(t1->mt, TM_EQ) first, then t2's (lvm.c:613-620);
-		// found -> callTMres (Phase 5). Phase 4 reports the boundary.
-		_, tblA := newTable()
-		setMTFn(t, tblA, "__eq", func(L *runtime.State) (int, error) { return 1, nil })
-		_, tblB := newTable()
-		setMTFn(t, tblB, "__eq", func(L *runtime.State) (int, error) { return 1, nil })
-		a, b := tblA.Wrap(), tblB.Wrap()
-		cond := eqCond(0, 1, 1)
-		for _, c := range []struct {
-			name string
-			a, b value.Value
-		}{
-			{"__eq on p1", a, b},
-			{"__eq on p2", b, a},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				err := runPreloadCondErr(t, cond, c.a, c.b)
-				wantUnimpl(t, err, "__eq")
-			})
+	t.Run("EQ executes __eq (equalobj, lvm.c:609-624)", func(t *testing.T) {
+		// equalobj: identity first, then fasttm(t1->mt, TM_EQ), then t2's
+		// (lvm.c:609-615); found -> callTMres(tm, t1, t2, L->top.p) and
+		// !isfalse(result) — res aliases the func slot after poscall (probe
+		// p05: arguments (t1, t2), truthiness semantics).
+		var gotP1, gotP2 value.Value
+		eqTM := func(v value.Value) func(L *runtime.State) (int, error) {
+			return func(L *runtime.State) (int, error) {
+				fIdx := L.Ci().Func // the metamethod's arguments sit above it
+				gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
+				L.Push(v)
+				return 1, nil
+			}
 		}
+		tblA, mtA := newTable()
+		setMTFn(t, mtA, "__eq", eqTM(value.Bool(true)))
+		tblB, mtB := newTable()
+		setMTFn(t, mtB, "__eq", eqTM(value.Bool(false)))
+		a, b := tblA, tblB      // newTable returns (value, handle)
+		cond := eqCond(0, 1, 1) // taken <=> equalObj true
+		// t1's __eq wins the lookup order; the result is truthiness-tested.
+		runPreloadCond(t, cond, a, b, true)
+		if gotP1.Kind() != value.KindTable || gotP1.Object() != a.Object() ||
+			gotP2.Kind() != value.KindTable || gotP2.Object() != b.Object() {
+			t.Errorf("__eq received (%v, %v), want (t1, t2) (probe p05)",
+				gotP1.Kind(), gotP2.Kind())
+		}
+		// t1 without a metatable -> the second lookup finds t2's __eq.
+		c, _ := newTable()
+		runPreloadCond(t, cond, c, b, false) // b's __eq pushes false
+		if gotP1.Kind() != value.KindTable || gotP1.Object() != c.Object() ||
+			gotP2.Kind() != value.KindTable || gotP2.Object() != b.Object() {
+			t.Errorf("__eq received (%v, %v), want (t1=plain, t2)",
+				gotP1.Kind(), gotP2.Kind())
+		}
+		// Truthiness: only nil and false are false (p05) — a __eq pushing
+		// nil makes distinct tables unequal even though a metamethod ran.
+		d, mtD := newTable()
+		setMTFn(t, mtD, "__eq", eqTM(value.Nil()))
+		runPreloadCond(t, cond, d, c, false)
 		// Identical tables short-circuit BEFORE the __eq lookup (lvm.c:609-
 		// 615: the pointer-equality check returns 1 first) — even when the
 		// table carries __eq. Pins the lookup order the other way round.
-		t.Run("identical tables short-circuit before __eq", func(t *testing.T) {
-			runPreloadCond(t, cond, a, a, true)
-		})
+		gotP1, gotP2 = value.Nil(), value.Nil()
+		runPreloadCond(t, cond, a, a, true)
+		if !gotP1.IsNil() || !gotP2.IsNil() {
+			t.Error("__eq ran for identical tables; the identity check must come first")
+		}
 	})
 
 	t.Run("EQK is raw — no __eq", func(t *testing.T) {
@@ -287,32 +308,62 @@ func TestExecOrder(t *testing.T) {
 		}
 	})
 
-	t.Run("order metamethods are the Phase 5 boundary", func(t *testing.T) {
-		// callbinTM lookup order (ltm.c:137-145): p1 first, then p2.
-		_, withLT := newTable()
-		setMTFn(t, withLT, "__lt", func(L *runtime.State) (int, error) { return 1, nil })
-		_, withLE := newTable()
-		setMTFn(t, withLE, "__le", func(L *runtime.State) (int, error) { return 1, nil })
+	t.Run("order metamethods execute (callorderTM, ltm.c:201-218)", func(t *testing.T) {
+		// callbinTM lookup order (ltm.c:137-145): p1 first, then p2. The
+		// result is !isfalse for the event; the LUA_COMPAT_LT_LE fallback
+		// 'p1 <= p2' = '!(p2 < p1)' returns the NEGATION — isfalse(result)
+		// (ltm.c:206-214; probe p08: a truthy __lt(other, onlylt) makes
+		// onlylt <= other false, and the fallback's __lt receives (p2, p1)).
+		var gotP1, gotP2 value.Value
+		ordTM := func(v value.Value) func(L *runtime.State) (int, error) {
+			return func(L *runtime.State) (int, error) {
+				fIdx := L.Ci().Func // the metamethod's arguments sit above it
+				gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
+				L.Push(v)
+				return 1, nil
+			}
+		}
+		mkTbl := func(ev string, v value.Value) value.Value {
+			val, tbl := newTable()
+			setMTFn(t, tbl, ev, ordTM(v))
+			return val
+		}
+		withLT := mkTbl("__lt", value.Bool(true))
+		withLTf := mkTbl("__lt", value.Bool(false))
+		withLE := mkTbl("__le", value.Bool(true))
+		one := value.Int(1)
 		condLt := orderCond(bytecode.OpLt, 0, 1, 1)
 		condLe := orderCond(bytecode.OpLe, 0, 1, 1)
 		for _, c := range []struct {
-			name string
-			cond bytecode.Instruction
-			a, b value.Value
-			want string
+			name  string
+			cond  bytecode.Instruction
+			a, b  value.Value
+			taken bool
+			swap  bool // the LE fallback calls callbinTM(p2, p1, TM_LT)
 		}{
-			{"__lt on p1", condLt, withLT.Wrap(), value.Int(1), "__lt"},
-			{"__lt on p2", condLt, value.Int(1), withLT.Wrap(), "__lt"},
-			{"__le on p1", condLe, withLE.Wrap(), value.Int(1), "__le"},
-			{"__le on p2", condLe, value.Int(1), withLE.Wrap(), "__le"},
+			{"__lt on p1", condLt, withLT, one, true, false},
+			{"__lt on p2", condLt, one, withLT, true, false},
+			{"__le on p1", condLe, withLE, one, true, false},
+			{"__le on p2", condLe, one, withLE, true, false},
+			// falsy __lt under OP_LT: !isfalse(false) -> not taken.
+			{"__lt false serves OP_LT", condLt, withLTf, one, false, false},
 			// LUA_COMPAT_LT_LE (ltm.c:205-214): TM_LE with no __le falls
-			// back to '!(p2 < p1)' via TM_LT — the boundary names __lt.
-			{"__lt only serves __le from p1", condLe, withLT.Wrap(), value.Int(1), "__lt"},
-			{"__lt only serves __le from p2", condLe, value.Int(1), withLT.Wrap(), "__lt"},
+			// back to '!(p2 < p1)' via TM_LT — truthy __lt -> false.
+			{"__lt only serves __le from p1", condLe, withLT, one, false, true},
+			{"__lt only serves __le from p2", condLe, one, withLT, false, true},
+			// falsy __lt under the fallback: !(false) -> taken.
+			{"__lt false serves __le", condLe, withLTf, one, true, true},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				err := runPreloadCondErr(t, c.cond, c.a, c.b)
-				wantUnimpl(t, err, c.want)
+				runPreloadCond(t, c.cond, c.a, c.b, c.taken)
+				wantP1, wantP2 := c.a, c.b
+				if c.swap {
+					wantP1, wantP2 = c.b, c.a
+				}
+				if !value.Equal(gotP1, wantP1) || !value.Equal(gotP2, wantP2) {
+					t.Errorf("metamethod received (%v, %v), want (%v, %v)",
+						gotP1, gotP2, wantP1, wantP2)
+				}
 			})
 		}
 	})
@@ -373,29 +424,50 @@ func TestExecOrder(t *testing.T) {
 			})
 		}
 
-		// I-form metamethod boundaries: callorderiTM builds aux then
-		// callorderTM — GTI/GEI (flip=1) look up R[A]'s TM second; the
-		// LE-compat fallback names __lt when only __lt exists.
-		_, withLT := newTable()
-		setMTFn(t, withLT, "__lt", func(L *runtime.State) (int, error) { return 1, nil })
-		_, withLE := newTable()
-		setMTFn(t, withLE, "__le", func(L *runtime.State) (int, error) { return 1, nil })
+		// I-form metamethod execution: callorderiTM (ltm.c:221-235) builds
+		// the aux immediate then callorderTM — flip=1 (GTI/GEI) puts aux
+		// FIRST (p1 = aux, p2 = R[A], so R[A]'s TM is found on the second
+		// lookup); the LE-compat fallback calls callbinTM(p2, p1, TM_LT)
+		// and negates the result (probe p08).
+		var gotP1, gotP2 value.Value
+		ordTM := func(L *runtime.State) (int, error) {
+			fIdx := L.Ci().Func
+			gotP1, gotP2 = L.Get(fIdx+1), L.Get(fIdx+2)
+			L.Push(value.Bool(true))
+			return 1, nil
+		}
+		mkTbl := func(ev string) value.Value {
+			val, tbl := newTable()
+			setMTFn(t, tbl, ev, ordTM)
+			return val
+		}
+		withLT, withLE := mkTbl("__lt"), mkTbl("__le")
+		one := value.Int(1) // im=1, isf=0 -> Int aux
 		for _, c := range []struct {
-			name string
-			op   bytecode.OpCode
-			a    value.Value
-			want string
+			name           string
+			op             bytecode.OpCode
+			a              value.Value
+			taken          bool
+			wantP1, wantP2 value.Value
 		}{
-			{"lti __lt on R[A]", bytecode.OpLti, withLT.Wrap(), "__lt"},
-			{"gti __lt on R[A]", bytecode.OpGti, withLT.Wrap(), "__lt"},
-			{"lei __le on R[A]", bytecode.OpLei, withLE.Wrap(), "__le"},
-			{"gei __le on R[A]", bytecode.OpGei, withLE.Wrap(), "__le"},
-			{"lei __lt-only falls back to __lt", bytecode.OpLei, withLT.Wrap(), "__lt"},
-			{"gei __lt-only falls back to __lt", bytecode.OpGei, withLT.Wrap(), "__lt"},
+			// LTI/LEI: p1 = R[A] (the table), p2 = aux.
+			{"lti __lt on R[A]", bytecode.OpLti, withLT, true, withLT, one},
+			{"lei __le on R[A]", bytecode.OpLei, withLE, true, withLE, one},
+			// GTI/GEI: flip=1 -> p1 = aux, p2 = R[A].
+			{"gti __lt on R[A]", bytecode.OpGti, withLT, true, one, withLT},
+			{"gei __le on R[A]", bytecode.OpGei, withLE, true, one, withLE},
+			// LE-compat fallback: callbinTM(p2, p1, TM_LT), negated.
+			// LEI: p2 = aux, p1 = table -> __lt(aux, table).
+			{"lei __lt-only falls back to __lt", bytecode.OpLei, withLT, false, one, withLT},
+			// GEI: p1 = aux, p2 = table -> __lt(table, aux).
+			{"gei __lt-only falls back to __lt", bytecode.OpGei, withLT, false, withLT, one},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				err := runPreloadCondErr(t, iFormHarness(c.op), c.a, value.Nil())
-				wantUnimpl(t, err, c.want)
+				runPreloadCond(t, iFormHarness(c.op), c.a, value.Nil(), c.taken)
+				if !value.Equal(gotP1, c.wantP1) || !value.Equal(gotP2, c.wantP2) {
+					t.Errorf("metamethod received (%v, %v), want (%v, %v)",
+						gotP1, gotP2, c.wantP1, c.wantP2)
+				}
 			})
 		}
 	})
