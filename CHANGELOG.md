@@ -118,7 +118,7 @@ Project versioning is independent from the Lua language version targeted
   classification → COR-004; defensive SetTopUnfilled/structural
   boundary returns registered; lua_callk/lua_toclose/the k producer →
   Phase 10 C API; Go-level failures travel Resume's error channel (the
-  official has no Go errors). COR-003 complete ((this commit)).
+  official has no Go errors). COR-003 complete (commit a76d842).
 
 - Phase 6: coroutine state model and thread object (`internal/runtime`,
   COR-001) — the foundation every coroutine task stands on. New

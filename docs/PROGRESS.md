@@ -48,9 +48,9 @@ Last Completed Task: COR-003（unroll + C continuation——yield 穿透保护
                生产者）；防御分支（cont.go:102-104/183-185、resumeop.go 8
                处、tmmeta.go:107 CallNoYield C-context 臂）显式登记。此前
                COR-002（127f13d）/COR-001（cb63e08）
-Last Commit: （本提交，hash 随文档回填提交记录）
-Working Tree Status: COR-003 实现+测试+文档待提交（feat 提交后随 hash
-               回填提交转 clean）
+Last Commit: a76d842
+Working Tree Status: clean（COR-003 实现+测试+文档已提交 a76d842；
+               hash 回填随文档提交完成）
 Files Changed: internal/runtime/cont.go（新，~305 行——COR-003 核心：
                PcallK/finishpcallk/finishCcall/findpcall/precover/
                adjustresults）、internal/runtime/cont_test.go（新，16 RUN）、
