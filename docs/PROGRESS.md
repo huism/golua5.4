@@ -38,8 +38,8 @@ Last Completed Task: VM-007（元方法执行 tmExec 完整）：函数元方法
                runtime 90.2%（268/297）、compiler 92.0%、全局 raw 91.9%
                （5279/5742）、生产代码 94.0%（5279/5618）。此前 CMP-007
                （goto/label codegen，89c0f72）
-Last Commit: （本提交） feat(vm): implement metamethod execution (VM-007)
-Working Tree Status: （本提交）已提交；hash 回填待后续 docs 提交
+Last Commit: 6a4d511 feat(vm): implement metamethod execution (VM-007)
+Working Tree Status: clean（VM-007 已提交 6a4d511；hash 回填随本文档提交完成）
 Files Changed: internal/runtime/call.go（ResolveCallChain 共享 __call 链
                封顶）、internal/vm/{tmmeta,exec_arith,exec_compare,exec_concat,
                exec_table,exec_call,callerr,exec,vm,exec_table 相关}.go（函数
@@ -90,7 +90,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
                链、错误路径关闭）→ VM-009（error 对象细化——level 完整
                语义/traceback，KI-026）。协程错误传播属 Phase 6（COR-*）。
                Phase 4 已签核（VM-006，c3bdea2）；CMP-007 完成（89c0f72）；
-               VM-007 完成（（本提交））。
+               VM-007 完成（6a4d511）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -105,7 +105,7 @@ Next Action: Phase 5 继续（完整核心语言剩余，ROADMAP 第 15 行）�
 
 ## 最近完成
 
-- Phase 5 VM-007 元方法执行 tmExec 完整（（本提交））：
+- Phase 5 VM-007 元方法执行 tmExec 完整（6a4d511）：
   **实现**：函数元方法真实调用全接线——tmmeta.go callTMres/callTM
   （savestate SetTopUnfilled(ci.Top) + Push×3/×4 + Call(funcIdx,1/0) +
   结果写 res 槽，官方 lvm.c:1064-1080 协议）、findBinTM/tryBinTM/

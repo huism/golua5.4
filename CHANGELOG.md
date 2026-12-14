@@ -45,7 +45,7 @@ Project versioning is independent from the Lua language version targeted
   Coverage: internal/vm 90.1% (1235/1370), runtime 90.2% (268/297),
   global raw 91.9% (5279/5742), production-only 94.0% (5279/5618).
   Full suite (1922 RUN nodes, 0 FAIL), vet, gofmt, race, and the
-  CGO_ENABLED=0 CLI build all green (commit (本提交)).
+  CGO_ENABLED=0 CLI build all green (commit 6a4d511).
 - Phase 5: goto/label code generation (`internal/compiler`, CMP-007) —
   `labelStat`/`gotoStat` implement the official gotostat/labelstat
   (lparser.c:1417-1437/1459-1467) on the existing label machinery
