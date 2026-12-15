@@ -60,7 +60,7 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   generational/incremental 返回**切换前**模式名（pushmode，lbaselib.c:
   184-191；LUA_GCGEN=10/LUA_GCINC=11，lua.h:339-340）；step 临时清
   gcstp（停止期间仍可 step）且仅当 cycle 结束（gcstate==GCSpause）返回
-  true；GCSTPGC 内部停止时 lua_gc 全选项返回 -1（→ pushfail）。
+  true；GCSTPGC 内部停止时 lua_gc 全选项返回 -1（→ pushfail）。**GC-003 落地（d00c235，2026-12-15）**：internal/runtime/gcapi.go（lua_gc 逐字镜像）+ internal/stdlib/base/collectgarbage.go（luaB_collectgarbage 逐字镜像，base 库首包）；lu_byte 参数字段（lstate.h:267-275）÷4 存储且**无范围校验**——静默截断即官方行为（探针：setpause(5000) 回读 904、setpause(-100) 回读 924、setpause(4294967596) 经 (int) 32 位截断存 300）；GCGEN 臂 = ErrUnimplemented 响亮边界（→GC-004），门优先序钉死。
   **默认模式双事实（探针对 C 探针双重核实）**：库嵌入默认 = KGC_INC
   （lstate.c:395，C 探针 lua_gc(GCGEN) 首调返回 11=GCINC 钉死）；
   官方 CLI 在 pmain 中显式 `lua_gc(L, LUA_GCRESTART); lua_gc(L,
@@ -70,6 +70,10 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   对齐嵌入默认上下文。
 - **内存统计**：`collectgarbage("count")` 报告 Lua 管理内存（KB），
   与官方算法（对象字节估算）对齐并记录差异；不是 Go 进程 RSS。
+  **GC-003 探针（2026-12-15）**：官方 cg06 绝对值 21.47KB 为对象字节
+  估算口径，golua54 为结构估算（TD-005(7)）——m03 钉可移植形状 golden
+  （分配增长 / collect 保持可达堆 / type=number；gettotalbytes 在 setdebt
+  下守恒 → count 跨周期不变）。
 
 ## Alternatives
 
@@ -94,7 +98,7 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 - finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
   变量与 `__gc` 的关闭顺序，§16）。
 - collectgarbage 全选项行为差分（vs 官方 5.4.9）。
-  **待验证 → GC-003**：s01-s13 官方探针 goldens 已先于实现捕获（/tmp/gc002，2026-12-15——incremental 模式/停止-重启/节奏/churn 归零/count 基线），库面落地是 harness 级差分的前提。
+  **已验证（GC-003，d00c235，2026-12-15）**：lua_gc/luaB_collectgarbage 双镜像落地——/tmp/gc003 cg01-cg09 + /tmp/gc003m m01-m03 探针 goldens 先于实现捕获，语料 p93-p100 八条**差分全 PASS vs 官方 5.4.9**（控制族/isrunning/参数编排含 lu_byte 截断/step 信号/模式名/消息词表/强制/count 形状）；s01-s13 节奏 goldens（GC-002）自此有库面可骑。登记边界：GCGEN → GC-004（响亮 ErrUnimplemented）；未捕获 C 帧装饰 → Phase 10 CLI msghandler（KI-026 族）；count 绝对值 → TD-005(7)；CLI 分代启动 → Phase 10。
 - 挂起协程中对象不被回收；State Close 后无泄漏（Go pprof 对比）。
   **部分验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（挂起协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+ TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被 collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue 臂内容标记）；State Close 无泄漏 → GC-007。**增量路径复证（GC-002，2026-12-15）**：TestGCGrayAgainThreadRewalk（traversethread propagate 支 linkGray grayagain——线程无屏障设计支点 lgc.c:636-637：两次遍历之间的栈写被第二次遍历标记）+ TestGCReachableSuspendedCoroutineSurvives 经 FullGC 路径复证。
 - 统计差异记录：KNOWN_ISSUES / compatibility 文档。

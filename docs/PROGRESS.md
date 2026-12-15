@@ -6,146 +6,95 @@
 
 ```text
 Current Phase: Phase 7 进行中 — GC（2026-12-15：GC-001 基础引擎 +
-               GC-002 增量引擎完成——GCS 九态状态机/incstep/singlestep/
-               debt 簿记/双向写屏障/grayagain 重遍历/step 站点 top 纪律
-               落地；GC-003..007 登记于 TASKS «Phase 7»）
-Current Task: GC-003（collectgarbage 库面：luaB_collectgarbage +
-               lua_gc 镜像全 10 选项 + GCSTP 三停位——s01-s13 节奏
-               差分依赖本任务库面落地）
-Last Completed Task: GC-002（增量引擎：GCS 九态状态机 + incstep/singlestep +
-               debt 簿记 + 双向写屏障 + grayagain 重遍历 + step 站点 top
-               纪律，完整证据见 TASKS «Phase 7» GC-002 行）：runtime/gc.go
-               引擎重写——singlestep 九态（lgc.c:1589-1650 逐字镜像：
-               restart/propagate 每步一个 gray pop/enteratomic 含原子相/
-               三 sweep 遍/swpend/callfin/pause；GCSatomic 外部不可见 =
-               enteratomic 步内部）+ incstep（lgc.c:1672-1688：debt 换算
-               WORK2MEM=gcValueSize 32 + stepsize 帽 + 循环 singlestep）+
-               Step gcrunning 守卫（!running → SetDebt(-2000) = luaC_step
-               lgc.c:1695-1705 逐字）+ setPause 三分支（lgc.c:1063-1074：
-               正常 estimate×pause/PAUSEADJ / 正 debt 钳 0 / MaxLMEM 截断）
-               + fullInc（lgc.c:1715-1727：keepinvariant→enterSweep 前奏 +
-               assert 口径 GCestimate==total lgc.c:1724 构造性成立）+
-               restartCollection（lgc.c:403-409）+ propagatemark/
-               propagateAll（lgc.c:664-685：pop→SetBlack→unlink 先于
-               traverse）+ atomicPhase（lgc.c:1529-1568：grayagain
-               save/clear + markobject(running L) + 双 propagateall + 白
-               翻转）+ traversethread propagate 支 linkGray grayagain
-               （lgc.c:636-637——线程无屏障设计支点：遍历过的线程重灰
-               排队，atomic drain 重遍历覆盖栈写）+ upvalue 遍历骑 Gray
-               链（设计 #4，吸收 remarkupvals）。写屏障双向：
-               barrierForward（luaC_barrier_ lgc.c:208-223：keepinvariant
-               →reallymarkobject 即 mark / sweep+pause 期→makewhite 降级 =
-               release 口径）接线 SetUpvalue/closeupval/pushclosure；
-               barrierBackward（luaC_barrierback_ lgc.c:230-240：黑父+白
-               子→set2gray+grayagain 头插）由 table.Set/SetList/setHash
-               直接触发。step 站点 top 纪律三处（lvm.c:1139-1142 checkGC
-               宏 `L->top.p = (c)` + 1380 NEWTABLE 无条件 + 1591 CONCAT
-               后 top + 1881 CLOSURE）：OP_NEWTABLE/OP_CONCAT/OP_CLOSURE
-               均 SetTopUnfilled(ra+1) 后 CheckGC——首跑缺陷 #2 根因修复
-               （编译次序不变量经 luac 反汇编证明：构造器先锚定、临时量
-               后写 → ra+1 = 活边界）。gc 包增量扩展：Header.Gray 统一灰
-               链 + SweepList 逐字（resume-slot 返回）+ BarrierBackward +
-               NewGroup 默认（lstate.c:380-411）+ SetDebt MaxLMEM 钳制 +
-               Get/SetPause/StepMul ÷4 口径（lgc.h:135-136）+ 状态谓词。
-               测试 +25 RUN 节点（2344→2369，0 FAIL）：gc 包 9（set2black
-               回归/sweeplist 逐字 ×3/barrierback 门/新组默认/setdebt 钳/
-               参数往返/状态谓词）+ runtime 引擎 11（九态序列/回收+停放+
-               estimate==total/gcrunning 门 s02/setPause 三分支/屏障前两
-               分支/屏障后 s03/SETUPVAL s11/closeupval 颜色纪律/grayagain
-               线程重遍历/FullGC 中断恢复）+ vm step 站点 e2e 3 子测 +
-               exec_concat coercion 双口径重做 + upvalue_test 栈纪律修复。
-               结果：race 清洁；gofmt/vet 全绿；覆盖率 cross-union
-               6218/6558 = 94.8%；internal/gc 100.0%/runtime 96.9/vm 90.3/
-               table 98.5/value 97.3——§7 门达标（GC≥90 ✓ VM≥90 ✓
-               Value/Table/GC≥90 ✓）。首跑缺陷 3 处诚实诊断修复（SetBlack
-               白位清除/exec_closure top raise/测试栈纪律——见 Actual Test
-               Results）；coercion-GC 交互语义发现（双口径钉死）；登记
-               偏差 2 项 → TD-005(8)(9)（初始 debt 1544 vs 官方 0 /
-               exec_closure 无条件 top raise——均 pacing/保守向）
-Last Commit: 58895d7（feat(gc): GC-002 incremental mark/sweep engine；此前 7de8212）
-Files Changed: internal/gc/gc.go（增量扩展：Header.Gray 统一灰链 +
-               SweepList 逐字 + BarrierBackward + NewGroup 默认 + SetDebt
-               钳制 + 参数口径 + 状态谓词）+ gc002_test.go（新 9 测）、
-               internal/runtime/gc.go（引擎重写：singlestep 九态/incstep/
-               Step 门/setPause/fullInc/restartCollection/propagatemark/
-               atomicPhase/traverseThread propagate 支/barrierForward/
-               markObject 白门 lazy net）、internal/runtime/
-               gc002_engine_test.go（新 11 测）、internal/runtime/state.go
-               （SetTopUnfilled 原始 set + growStack CheckGC）、
-               internal/runtime/upvalue.go（SetUpvalue 屏障接线）、
-               internal/runtime/upvalue_test.go（栈纪律修复）、
-               internal/runtime/coro.go（NewThread CheckGC）、
-               internal/table/table.go（Set/SetList/setHash barrierback
-               触发）、internal/vm/exec_closure.go（top raise 修复）、
-               internal/vm/exec_concat.go（top 纪律）、internal/vm/
-               exec_table.go（NEWTABLE step 站点 CheckGC）、
-               internal/vm/exec_concat_test.go（coercion 双口径重做）、
-               internal/vm/gc002_stepsites_test.go（新 e2e 3 子测）、
-               docs/TASKS.md（GC-002 → DONE + 证据）、docs/PROGRESS.md、
-               docs/ROADMAP.md（Phase 7 行）、CHANGELOG.md、
-               docs/KNOWN_ISSUES.md（TD-005 项(5)更正 + 项(8)(9)）、
-               docs/adr/ADR-0004（验证更新）
+               GC-002 增量引擎 + GC-003 collectgarbage 库面完成——
+               lua_gc/luaB_collectgarbage 双镜像 + lu_byte 参数口径核实
+               + GCGEN 边界登记；GC-004..007 登记于 TASKS «Phase 7»）
+Current Task: GC-004（分代引擎 + 写屏障：entergen/enterinc/changemode +
+               genminormul/genmajormul + age 位消费 + genstep——gcapi.go
+               的 GCGEN 臂当前返回 ErrUnimplemented、gcInc 的 enterinc
+               臂同为此前死码，本任务落地该边界）
+Last Completed Task: GC-003（collectgarbage 库面：lua_gc 镜像
+               （lapi.c:1134-1229 逐字：GCSTPGC 门 / 全 10 选项臂 / step
+               debt 算术 / GCINC 参数公式）+ luaB_collectgarbage 镜像
+               （lbaselib.c:199-256 逐字：checkoption 零基索引 / intererror
+               消息臂 / checkvalres·pushmode / count KB 拆分），完整证据见
+               TASKS «Phase 7» GC-003 行）：internal/runtime/gcapi.go +
+               internal/stdlib/base/collectgarbage.go（base 库首包）+
+               harness NewEnv 注册 + 语料 p93-p100（差分全 PASS vs 官方）。
+               lu_byte 参数字段核实逐字（lstate.h:267-275 + lgc.h:131-136：
+               ÷4 存储、无任何范围校验——静默截断即官方行为；5000→904 /
+               -100→924 / 4294967596→300 三 golden 钉死）；GCGEN = 登记
+               边界（ErrUnimplemented 响亮错误·无副作用·门优先序钉死 →
+               GC-004）；未捕获 C 帧错误装饰 = Phase 10 CLI msghandler
+               （KI-026 族——语料/集成一律 pcall 捕获裸对象比较，cg09
+               钉死）。
+Last Commit: d00c235（feat(stdlib,gc): GC-003 collectgarbage library
+             surface；此前 b7d7bc5）
+Files Changed: internal/runtime/gcapi.go（新：LUA_GC 常量 + State.GC +
+               gcStep/gcInc/gcDataAt）、internal/runtime/gcapi_test.go
+               （新 11 测）、internal/stdlib/base/collectgarbage.go（新：
+               CollectgarbageNative + 消息链助手）、internal/stdlib/base/
+               collectgarbage_test.go（新 13 测）、internal/gc/gc.go
+               （SetPause/SetStepMul 注释更正——旧「GC-003 validates the
+               range」为预登记措辞）、tests/harness/harness.go（NewEnv
+               注册 collectgarbage + 包文档/语料约束更新）、tests/harness/
+               corpus.go（p93-p100 八条 + GC-003 批次注）、tests/integration/
+               gc003_collectgarbage_test.go（新：九子测电池 + generational
+               边界）、docs/TASKS.md（GC-003 → DONE + 证据）、
+               docs/PROGRESS.md、docs/ROADMAP.md（Phase 7 行）、
+               CHANGELOG.md、docs/KNOWN_ISSUES.md（TD-005(7) GC-003 增补 +
+               KI-026 复核注）、docs/adr/ADR-0004（验证更新）
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
-               ./...；gofmt -l（清洁）；go test ./... 全绿（**2369 RUN
-               节点 0 FAIL**，17 包；+25 = gc 9 + runtime 11 + vm 4（e2e
-               父 1+子 3）+ concat 子测 1）；go test -race ./... exit 0
-               （0 DATA RACE）；覆盖率（TD-004 纪律：-count=1 +
-               cover-union.py）：cross-union **6218/6558 = 94.8%** ≥85%；
-               per-package：internal/gc **100.0%**（88/88）/runtime 96.9/
-               vm 90.3/table 98.5/value 97.3/compiler 93.5/lexer 98.6/
-               parser 96.8/bytecode 100.0——§7 全达标（GC≥90 ✓ VM≥90 ✓
-               Value/Table/GC≥90 ✓）；stdlib/coroutine union 80.3% < 85%
-               ——COR-008 登记维持（P3，自然归宿 SEC-001）
-Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：s01-s13
-               官方探针 goldens 先于实现捕获（/tmp/gc002，官方 5.4.9
-               二进制）→ Go 级引擎镜像断言 + vm step 站点 e2e。**首跑
-               缺陷 3（诚实诊断）**：(1) SetBlack 未清白位——官方
-               set2black（lgc.c:79-80）`(marked & ~WHITEBITS) | BLACKBIT`；
-               字符串叶捷径（reallymarkobject lgc.c:301）从白直接黑化而
-               保留旧白位 → 原子翻转后该位即 otherwhite → isdeadm
-               （lgc.h:95）误判死 → 已标记字符串全部被 sweep（runtime GC
-               首跑全量 RED 根因——栈槽/表项/proto 字面量/元表/复活/挂起
-               协程持值同根因）→ SetBlack 按官方逐字修复 +
-               TestSetBlackClearsWhiteBits 回归；(2) exec_closure 缺
-               checkGC 前钩 top raise（lvm.c:1140 `L->top.p = (c)`，
-               c=ra+1——pushclosure 自身不设 top）→ top 停留调用者边界 →
-               traverseThread 死栈片 [top, len) nil 清除抹掉活帧寄存器
-               → 闭包测试 "result = nil" + 差分协程 "local 'fact' is
-               nil" + TestCloseOpcode panic → SetTopUnfilled(ra+1) 修复 +
-               TestVMStepSitesIncrementalE2E 回归；(3)
-               TestUpvalueCrossThreadOwnerDeref 构造在 top 上方裸写（死槽
-               口径——官方 API 入口均抬 top）→ SetTopUnfilled(4) 显式化
-               （断言不变——非放宽）。**语义发现（coercion-GC 交互）**：
-               官方保证就地 coercion（lvm.c:628-630 tostring 宏）但不保证
-               死槽残留保留——fresh state（debt>0）step 站点完成 cycle →
-               死片 nil 清除抹掉强制槽；parked steady state（debt≤0 →
-               luaC_condGC inert）→ 槽存活；双口径全钉死（concatRunParked
-               + fresh-state 子测）。
+               ./...；gofmt -l（清洁）；go test ./... 全绿（**2420 RUN
+               节点 0 FAIL**，18 包含测试；+51 = runtime 11 + base 13 +
+               集成 11（父 1+子 9+边界 1）+ 差分八子测 + e2e 语料八子测）；
+               go test -race ./... exit 0（0 DATA RACE）；覆盖率（TD-004
+               纪律：-count=1 + cover-union.py）：cross-union **6377/6724
+               = 94.8%** ≥85%；per-file：gcapi.go **98.2%**（56/57——余 1 =
+               nil-group 防御分支构造不可达）/ collectgarbage.go **93.6%**
+               （102/109——余 7 = 防御性 err 分支：L.GC 对非 GCGen 选项
+               永不返回 error，Go 错误处理结构需要；「generational」模式名
+               分支已合成覆盖）/ gc·gc.go **100.0%** / runtime·gc.go 94.0%
+               ——§7 全达标（GC≥90 ✓ stdlib≥85 ✓ 全局≥85 ✓）；stdlib/
+               coroutine union 80.3% < 85%——COR-008 登记维持（P3，自然
+               归宿 SEC-001）
+Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc003
+               cg01-cg09 + /tmp/gc003m m01-m03 官方探针 goldens 先于实现
+               捕获（官方 5.4.9 二进制）→ 单元/集成/语料三层断言；语料
+               p93-p100 差分全 PASS vs 官方（同源两侧运行——incremental
+               前缀对齐嵌入默认与 CLI 分代启动）。**首跑 RED 3 处（全部
+               测试构造错误，实现零缺陷——修正后二跑全绿）**：(1) 门测试
+               误用 GcStpCls(4) 而非 GcStpGc(2)——官方门 = gcstp &
+               GCSTPGC（lapi.c:1140），实现自始正确；(2) sweep 测试
+               JoinTable 后未调 Wrap()——Join 只链已 Wrap 的表
+               （table.go:179-184 + Wrap 链入），账本未增长，改 GC-002
+               既有模式（New+Join+Wrap）；(3) value.Int(i) 类型错误
+               （int→int64）。**语义发现**：gettotalbytes 在 setdebt 下
+               守恒（lstate.c:89-95 totalbytes=tb-debt 重平衡）→ count 跨
+               周期不变（m03 c2==c3 golden 机制）；incremental 语境 step
+               真值确定（小 heap + parked debt « data×1024 阈值——cg04/
+               m02 golden）；死表内字符串永不计数（lazy net 首见 MARK 链入
+               ——不可达垃圾从不经历，记账模型测试构造要点）。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
-               **GC-002 登记偏差 2 项 → TD-005(8)(9)**：初始 debt 1544 vs
-               官方 0（threadObj 急切链簿记——仅 pacing 分歧，无可观测输出
-               差异）/exec_closure 无条件 top raise（官方前钩仅 debt>0 时
-               抬——保守向，后续指令自会重设 top，无可观测差异）；
-               **TD-005 项(5)按官方逐字更正（GC-002）**：luaC_fix
-               （lgc.c:243-251）专用于内部字符串（llex.c:73/76 + ltm.c:51
-               + lstring.c:132——set2gray+G_OLD 永久 + fixedgc 链），
-               mainthread 不在其内；主线程豁免 = 恒 root 即官方机制本身
-               （restartcollection traversepush + atomic markobject +
-               freeallobjects deletelist(allgc, mainthread) lgc.c:1522
-               显式豁免）——golua54 恒 root 镜像正确；**COR-008 登记
-               维持**：stdlib/coroutine union 80.3% < 85%（自然归宿
-               SEC-001）；TD-003 language.md 同步债仍登记；KI-026
-               traceback 归 Phase 8/10）
+               **GC-003 登记**：count 绝对值口径 → TD-005(7)（结构估算非
+               测量——collectgarbage("count") 使其脚本可观察：cg06 官方
+               21.47 vs golua54 自有值，m03 形状 golden 为可移植口径）；
+               未捕获 C 帧错误装饰 → Phase 10 CLI msghandler（KI-026 族
+               复核注记）；GCGEN → GC-004 边界；CLI 分代启动（lua.c:
+               645-646）→ Phase 10；luaopen_base 接线 + __name 臂 →
+               Phase 8；**COR-008 登记维持**：stdlib/coroutine union
+               80.3% < 85%（自然归宿 SEC-001）；TD-003 language.md 同步债
+               仍登记）
 Blocking Issues: 无
-Next Action: GC-003（collectgarbage 库面——任务循环第一步 = 官方行为
-               核实：luaB_collectgarbage（lbaselib.c:199-251 逐字）+
-               lua_gc 镜像（lapi.c:1130-1230：全 10 选项 + GCSTP 三停位
-               + GCRUNNING/GCStop/GCRestart/GCGENERATION/GCSINGLESTEP/
-               GCSTEPGEN...）+ collectgarbage("count") 口径（GC-001
-               TD-005 登记）+ s01-s13 节奏 harness 级差分（goldens 已先
-               于实现捕获，依赖本任务库面落地）。COR-008（P3）随 SEC-001
-               解决。Phase 6 已签核（2026-12-15）；Phase 5 已签核
-               （2026-12-14）。
+Next Action: GC-004（分代引擎 + 写屏障——任务循环第一步 = 官方行为核实：
+               entergen/enterinc/changemode（lgc.c:1332-1373）+
+               genstep/fullgen/setminordebt + age 位消费（G_NEW..
+               G_TOUCHED2）+ sweepgen/sweep2old + grayagain 线程臂；
+               gcapi.go 的 GCGEN 边界（ErrUnimplemented）与 gcInc 的
+               enterinc 死臂为本任务落地对象；genminormul=20/genmajormul=
+               100÷4；屏障站点矩阵增量/分代双口径差分 + 压力测试。
+               COR-008（P3）随 SEC-001 解决。Phase 6 已签核（2026-12-15）；
+               Phase 5 已签核（2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -160,6 +109,25 @@ Next Action: GC-003（collectgarbage 库面——任务循环第一步 = 官方�
 
 ## 最近完成
 
+- Phase 7 GC-003 collectgarbage 库面完成（d00c235，2026-12-15）：
+  lua_gc 镜像（lapi.c:1134-1229 逐字——GCSTPGC 入口门先于全选项 / 全
+  10 选项臂 / step debt=1 信号+gcstp 临时清·恢复 / count·countb KB 拆分 /
+  GCINC 前模式公式+参数仅非零+changemode 尾 lastatomic=0 / GCGEN =
+  ErrUnimplemented 响亮边界·无副作用 / gcDataAt 32 位 va_arg int 截断）+
+  luaB_collectgarbage 镜像（lbaselib.c:199-256 逐字——checkoption 零基
+  索引+opts·optsnum 表 / optstring 数字强制先于扫描 / optinteger 链+
+  intererror 消息臂（Str2Num 强制+F2Ieq 递归）/ checkvalres·pushmode
+  （模式名=切换前，-1→nil）/ count = k+b/1024.0 KB 浮点）。base 库首包
+  （internal/stdlib/base——Phase 8 luaopen_base 接线点登记）。lu_byte
+  参数口径核实逐字（lstate.h:267-275 + lgc.h:131-136：÷4 存储、无范围
+  校验——静默截断即官方行为；5000→904 / -100→924 / 4294967596→300 三
+  golden；gc.go 旧注释更正）。探针 cg01-cg09 + m01-m03 goldens 先于实现
+  捕获；三层测试 +51 RUN 节点（2369→2420，0 FAIL——runtime 11 + base 13
+  + 集成 11 + 差分 8 + e2e 8）；语料 p93-p100 八条**差分全 PASS vs 官方
+  5.4.9**；race 清洁 / gofmt·vet 清洁；覆盖率 cross-union 6377/6724 =
+  94.8%（gcapi.go 98.2% / collectgarbage.go 93.6%——§7 门达标）。登记
+  边界：GCGEN→GC-004、未捕获 C 帧装饰→Phase 10（KI-026 族）、count
+  绝对值→TD-005(7)、CLI 分代启动→Phase 10。
 - Phase 7 GC-002 增量引擎完成（58895d7，2026-12-15）：GCS 九态状态机
   （singlestep lgc.c:1589-1650 逐字：restart/propagate 每步一个 gray
   pop/enteratomic 含原子相/三 sweep 遍/swpend/callfin/pause；GCSatomic
@@ -909,6 +877,68 @@ Next Action: GC-003（collectgarbage 库面——任务循环第一步 = 官方�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-003 collectgarbage 库面：lua_gc 镜像 + luaB_collectgarbage
+镜像，2026-12-15）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + /tmp/gc003 探针电池 cg01-cg09 +
+  /tmp/gc003m 增补 m01-m03，官方二进制 /tmp/cor001/build/lua，goldens
+  先于实现捕获）：
+  1. lua_gc（lapi.c:1134-1229 逐字）：GCSTPGC 入口门先于全选项（含
+     GCGEN——lapi.c:1140-1141）/ STOP gcstp=GCSTPUSR / RESTART
+     luaE_setdebt(0)+gcstp=0 / COLLECT luaC_fullgc 无 gcrunning 门
+     （cg01：collect 停止期可运行）/ COUNT cast_int(total>>10) / COUNTB
+     &0x3ff / STEP debt=1 信号+gcstp 临时清+恢复+仅 debt>0 且 GCSpause
+     返 1 / SETPAUSE·SETSTEPMUL getgcparam 旧值+setgcparam / ISRUNNING
+     gcrunning / GCGEN 前模式+genminormul raw+genmajormul÷4 / GCINC 前
+     模式+三参仅非零+gcstepsize raw lu_byte / default -1。
+  2. luaB_collectgarbage（lbaselib.c:199-256 逐字）：checkoption 零基
+     索引（lauxlib.c:363-374）/ opts·optsnum 表 / GCCOUNT k+b/1024.0 /
+     SETPAUSE+SETSTEPMUL 共享一 case——无参 = optinteger 默认 0 = 设 0
+     返旧值（cg03 编排 golden 九步）/ GCGEN 先读 minormul+majormul
+     （参数错误先于模式操作）/ GCINC 三参 / default 臂 pushinteger(res) /
+     checkvalres → luaL_pushfail = lua_pushnil（lauxlib.h:166）。
+  3. pushmode（lbaselib.c:184-192）：-1→nil / LUA_GCINC→"incremental" /
+     else→"generational"；模式名 = 切换前模式（lapi.c:1203/1215
+     isdecGCmodegen 调用时求值——cg05/cg05b goldens；CLI 分代启动
+     lua.c:645-646 = Phase 10 登记，差分探针一律 incremental 前缀）。
+  4. lu_byte 参数字段（lstate.h:267-275：gckind/genminormul/genmajormul/
+     gcstp/gcpause/gcstepmul/gcstepsize 全 lu_byte；lgc.h:131-136 "some
+     gc parameters are stored divided by 4 to allow a maximum value up
+     to 1023 in a 'lu_byte'" + getgcparam/setgcparam ×4/÷4 宏）：
+     **无任何范围校验**——静默截断即官方行为（cg03 三 golden：
+     5000→904、-100→924、4294967596→300 (int) 32 位截断）。golua54 的
+     byte ÷4 存储逐字忠实——gc.go 预登记注释「GC-003 validates the
+     range」作废，已更正。
+  5. 参数链（lauxlib.c:412-420 optlstring / 436-442 intererror 两臂：
+     lua_isnumber→"number has no integer representation"，else tag_error
+     →"number expected, got X" / 445-458 checkinteger·optinteger /
+     lvm.h:35-36 LUA_FLOORN2I=F2Ieq（整值精确，无向下取整）/ lvm.c
+     luaV_tointeger l_strton 字符串强制）；optstring 数字强制先于扫描
+     （cg07b：collectgarbage(42)→"invalid option '42'"）；cg07 族钉八
+     消息臂 + m01 pcall 词表 + m02 强制成功三形（incremental 语境）。
+  6. cg09：pcall 捕获错误对象为 BARE——官方未捕获输出 "file:line: "
+     装饰来自 CLI msghandler（lua.c:135）= Phase 10 登记（KI-026 族）；
+     语料/集成一律比较捕获裸对象。
+- 实现：internal/runtime/gcapi.go（State.GC = lua_gc 逐字镜像 + gcStep/
+  gcInc/gcDataAt；GCGEN = ErrUnimplemented 边界·无副作用·门优先序钉死）+
+  internal/stdlib/base/collectgarbage.go（base 库首包；CollectgarbageNative
+  全臂 + checkOption/optString/optInteger/toInteger/interError/pushFail/
+  pushMode 消息链）。
+- 测试三层 +51 RUN 节点（2369→2420，0 FAIL）：runtime 11（门全选项失效/
+  count 拆分/step 机制四态/cg03 编排/GCInc 公式/边界/无效选项）+ base 13
+  （形状/编排/nil 参数三臂/消息词表/强制成功/GCSTPGC 全十选项 nil/合成
+  generational 模式名）+ 集成 11（cg01-cg05·cg09·m01-m03 官方 golden
+  精确一致九子测 + generational 边界登记分歧）+ 语料 p93-p100 八条
+  （**差分全 PASS vs 官方 5.4.9**）+ e2e 八子测。race 清洁；覆盖率
+  cross-union 6377/6724 = 94.8%（gcapi.go 98.2% / collectgarbage.go
+  93.6% / gc·gc.go 100.0%——§7 门达标）。
+- 首跑 RED 3 处全部测试构造错误（实现零缺陷，修正后二跑全绿）：门测试
+  误用 GcStpCls 而非 GcStpGc（官方门 = gcstp & GCSTPGC）；sweep 测试
+  JoinTable 后漏 Wrap()（Join 只链已 Wrap 表——账本不增长）；value.Int
+  类型错误。语义发现：gettotalbytes 在 setdebt 下守恒（count 跨周期
+  不变——m03 机制）；incremental 语境 step 真值确定（cg04/m02）；死表
+  内字符串永不计数（lazy net 首见 MARK 链入）。
 
 Phase 7（GC-002 增量引擎：GCS 九态 + incstep/singlestep + debt 簿记 +
 写屏障 + grayagain 重遍历，2026-12-15）：

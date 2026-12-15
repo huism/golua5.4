@@ -10,6 +10,39 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: the collectgarbage library surface (GC-003) — the lua_gc
+  mirror (internal/runtime/gcapi.go, lapi.c:1134-1229 verbatim: the
+  GCSTPGC entry gate invalidates every option including GCGen; the
+  stop/restart/collect family; the count KB + countb remainder split;
+  the step debt=1 signal with the temporary gcstp clear-and-restore and
+  the cycle-end return; gcInc's previous-mode formula, non-zero-only
+  parameter application and changemode's lastatomic=0 tail; the 32-bit
+  va_arg int truncation at the datum boundary) and the
+  luaB_collectgarbage mirror (internal/stdlib/base/collectgarbage.go —
+  the first base-library package, lbaselib.c:199-256 verbatim: the
+  verbatim option table with checkoption's zero-based index, the
+  optstring number coercion before the scan, the optinteger chain with
+  intererror's message arms (string coercion via the official str2num
+  grammar + exact-integral floats), checkvalres/pushmode's nil and
+  mode-name arms, and the count k+b/1024.0 KB float). The generational
+  switch is a registered boundary: GCGen fails loudly (ErrUnimplemented
+  converted to a script-visible Lua error, no side effects) until
+  GC-004 lands the generational engine. The lu_byte parameter caliber
+  verified verbatim (lstate.h:267-275 + lgc.h:131-136: stored ÷4, NO
+  range validation — silent truncation IS the official behavior;
+  setpause(5000) reads back 904, setpause(-100) reads back 924,
+  setpause(4294967596) truncates to 300 through the (int) cast). Probe
+  goldens captured before the implementation (/tmp/gc003 cg01-cg09 +
+  /tmp/gc003m m01-m03, official 5.4.9); tests: 11 runtime + 13 base
+  unit tests, the 11-node integration battery (exact official goldens +
+  the registered generational divergence), and 8 corpus entries
+  p93-p100 whose differential runs PASS against the official
+  interpreter (the incremental prefix aligns the embedded default with
+  the CLI's generational startup, lua.c:645-646 — a Phase 10
+  registration). Suite 2369→2420 RUN nodes, 0 FAIL; race clean;
+  coverage cross-union 6377/6724 = 94.8% (gcapi.go 98.2%,
+  collectgarbage.go 93.6%, gc/gc.go 100%).
+
 - Phase 7: the incremental GC engine (GC-002) — the GCS nine-state state
   machine (singlestep, lgc.c:1589-1650 verbatim: restart → propagate one
   gray-pop per step → enteratomic with the atomic phase INSIDE the step →
