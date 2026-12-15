@@ -762,3 +762,35 @@ func (g *Group) Unlink(h *Header) {
 		p = &(*p).Next
 	}
 }
+
+// DeleteList frees every chained object up to — but NOT including — limit:
+// the state-close teardown of the official deletelist (lgc.c:1502-1508),
+// read 2026-12-15. The official walk saves the successor, runs freeobj (the
+// per-type carrier destructor, lgc.c:776-808 — for a thread that is
+// luaE_freethread's luaF_closeupval, lstate.c:320-327) and steps to the
+// successor WITHOUT splicing the list (the allgc head is left dangling —
+// harmless because close_state tears the whole state down right after).
+//
+// golua54 has no manual free (ADR-0004: physical reclamation is the Go GC's
+// job), so each object must instead be SPLICED out, de-accounted and
+// reference-dropped — otherwise the chain head and the ledger would dangle
+// over freed memory and the closed State would pin every freed object's Go
+// carrier through its stale chain links. The observable end state therefore
+// matches the official (everything before limit gone, the ledger back to its
+// baseline) while the chain itself stays clean: after the call g.AllGC ==
+// limit (limit == nil frees the whole chain). onDead is the freeobj carrier
+// destructor hook (the runtime passes sweepOnDead — a dead thread closes its
+// open upvalues before going away), invoked BEFORE the splice exactly like
+// the official runs freeobj before stepping to the successor.
+func (g *Group) DeleteList(limit *Header, onDead func(h *Header)) {
+	p := &g.AllGC
+	for *p != nil && *p != limit {
+		curr := *p
+		if onDead != nil {
+			onDead(curr) // freeobj's carrier destructor (lgc.c:1505)
+		}
+		g.UnlinkAt(p, curr) // splice out + de-account + drop the carrier ref
+		// UnlinkAt set *p = curr.Next, so p now addresses the successor
+		// slot and the loop re-reads it — the official's `p = next` step.
+	}
+}
