@@ -10,6 +10,45 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: string.format / STD-002 commit C (IN_PROGRESS) — str_format
+  (lstrlib.c:1255-1384) ported with the exact per-conversion check
+  ordering ('c' validates flags before the integer; d/i/u/o/x/X check
+  the integer first; a/A check the format first; f/e/E/g/G check the
+  number first; 'q' rejects modifiers before any parsing; 's' converts
+  through luaL_tolstring first — a bare "%s" skips the zero check; 'p'
+  renders lua_topointer with "(null)" for nil/bool/number).
+  getformat/checkformat mirror the C helpers (L_FMTFLAGSF flag sets,
+  two-digit width/precision caps, the 22-character length error, '0'
+  excluded from the C flag set — %05c invalid). Platform discovery: on
+  Linux/glibc lua_number2strx is the plain snprintf macro (luaconf.h:
+  628), so %a/%A is glibc hexfloat semantics exactly — num2straux/
+  adddigit are dead code here; renderHex encodes the probed behaviour
+  (non-finite words with signbit-driven sign, spaces-only width
+  padding, precision 0-13 ties-to-even rounding with carry-out at
+  unchanged exponent, zero padding beyond 13 nibbles, default shortest
+  form, zero/subnormal arms). Two bugs caught by the official battery
+  and fixed: a bare '.' means precision 0 (%+.a -> "+0x2p+0"), and %g's
+  F-style trailing-zero trim applies to the fractional portion only
+  (C99: %.10g 1234567890 stays "1234567890"). Integer rendering: uint64
+  reinterpretation (%u MinInt64 -> 9223372036854775808), precision =
+  minimum-digit zero padding, the '0' flag ignored when a precision is
+  present (%05.2d -> "   42"), '#' prefix only for nonzero; float f/e/E
+  via Go strconv verified glibc-equivalent (half-even ties, %e 5e-324 ->
+  4.940656e-324). %q ports addquoted/quotefloat/addliteral verbatim; %s
+  ports luaL_tolstring (__name read from the metatable, lauxlib.c:911-
+  941); the int/float MinInt64 literal split (-9223372036854775808 is a
+  float literal rendering "-0x1p+63", the expression -9223372036854775807
+  - 1 is the integer rendering "0x8000000000000000") is pinned by the
+  t02 golden. Tests: expectations encoded from official probes captured
+  BEFORE the implementation (297-line pfmt10 battery + pfmt11 + pa1/pa2
+  %a edges); unit battery format_test.go (t02 24 conversion + 12 error
+  subtests, eight probe sections); e2e s02.lua (t02 adaptation)
+  byte-identical to the 1200-byte golden through the real compiler+VM+
+  harness. go test ./... 0 FAIL (20 packages); race clean; gofmt/vet
+  clean; string package coverage 91.7% (>=85%), global 90.9%; table/vm
+  pass under the COR-008 union convention (99.0% / 90.3%). Remaining
+  STD-002 commits: D pack/packsize/unpack, E docs + differential +
+  coverage.
 - Phase 8: string metatable / STD-002 commit B (IN_PROGRESS, closes
   KI-020) — the string type's default metatable, mirrored verbatim from
   createmetatable (lstrlib.c:1851-1863) and stringmetamethods[]
