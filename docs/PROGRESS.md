@@ -62,8 +62,7 @@ Last Completed Task: GC-002（增量引擎：GCS 九态状态机 + incstep/singl
                Results）；coercion-GC 交互语义发现（双口径钉死）；登记
                偏差 2 项 → TD-005(8)(9)（初始 debt 1544 vs 官方 0 /
                exec_closure 无条件 top raise——均 pacing/保守向）
-Last Commit: （待提交——feat(gc): GC-002 incremental mark/sweep engine；
-               hash 由后续 docs 提交回填；此前 7de8212）
+Last Commit: 58895d7（feat(gc): GC-002 incremental mark/sweep engine；此前 7de8212）
 Files Changed: internal/gc/gc.go（增量扩展：Header.Gray 统一灰链 +
                SweepList 逐字 + BarrierBackward + NewGroup 默认 + SetDebt
                钳制 + 参数口径 + 状态谓词）+ gc002_test.go（新 9 测）、
@@ -161,7 +160,7 @@ Next Action: GC-003（collectgarbage 库面——任务循环第一步 = 官方�
 
 ## 最近完成
 
-- Phase 7 GC-002 增量引擎完成（hash 待回填，2026-12-15）：GCS 九态状态机
+- Phase 7 GC-002 增量引擎完成（58895d7，2026-12-15）：GCS 九态状态机
   （singlestep lgc.c:1589-1650 逐字：restart/propagate 每步一个 gray
   pop/enteratomic 含原子相/三 sweep 遍/swpend/callfin/pause；GCSatomic
   外部不可见）+ incstep debt 算术（lgc.c:1672-1688，WORK2MEM=32）+
