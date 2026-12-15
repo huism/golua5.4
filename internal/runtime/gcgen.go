@@ -172,11 +172,23 @@ func (L *State) finishgenCycle() {
 
 // correctGraylists mirrors correctgraylists (lgc.c:1208-1217): correct
 // grayagain and coalesce the weak lists into it. The official splices weak/
-// allweak/ephemeron at the corrected list's tail before walking each; those
-// lists are nil until GC-005, so grayagain alone is the full correction and
-// the splices would be no-ops.
+// allweak/ephemeron at the corrected list's tail before walking each (GC-005):
+// the gray weak tables from the just-finished major cycle are corrected and
+// folded into the grayagain chain so the next cycle re-visits them. Each
+// correctGrayList call returns the slot where the corrected list ends; the next
+// list is spliced there.
 func (L *State) correctGraylists() {
-	L.correctGrayList(&L.gc.Grayagain)
+	g := L.gc
+	list := L.correctGrayList(&g.Grayagain)
+	*list = g.Weak
+	g.Weak = nil
+	list = L.correctGrayList(list)
+	*list = g.AllWeak
+	g.AllWeak = nil
+	list = L.correctGrayList(list)
+	*list = g.Ephemeron
+	g.Ephemeron = nil
+	L.correctGrayList(list)
 }
 
 // correctGrayList mirrors correctgraylist (lgc.c:1170-1203, verbatim): the

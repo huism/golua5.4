@@ -301,6 +301,26 @@ type Group struct {
 	// before the end of the cycle") and every black parent a backward
 	// barrier grayed (luaC_barrierback_, lgc.c:230-240).
 	Grayagain *Header
+	// Weak/AllWeak/Ephemeron are the weak-table lists (g->weak, g->allweak,
+	// g->ephemeron; lgc.h:24-30, GC-005). A weak table traversed during
+	// GCSpropagate/atomic links itself onto one of them according to what
+	// the atomic phase must still do with it (traversetable's dispatch,
+	// lgc.c:542-567):
+	//   - Weak:       weak-VALUE tables that may hold white values —
+	//                 clearbyvalues sweeps their values in atomic.
+	//   - AllWeak:    BOTH-weak ('k'+'v') tables — clearbyvalues AND
+	//                 clearbykeys run on them ("must clear collected
+	//                 entries", lgc.c:560-563).
+	//   - Ephemeron:  weak-KEY tables whose values must be re-propagated
+	//                 ("have to propagate again", lgc.c:508-511); the
+	//                 convergeephemerons fixpoint walks them.
+	// All three are gray lists (they ride Header.Gray) and are coalesced
+	// into grayagain by correctgraylists (lgc.c:1208-1217) after a
+	// generational sweep. Structurally nil until the first weak table is
+	// traversed; cleargraylists (lgc.c:394-397) resets them on restart.
+	Weak      *Header
+	AllWeak   *Header
+	Ephemeron *Header
 	// Finobj/Tobefnz are the finalizer lists (g->finobj, g->tobefnz;
 	// GC-006). Structurally nil until then — their sweep passes and the
 	// GCScallfin state are zero-work shape transitions.

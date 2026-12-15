@@ -64,6 +64,11 @@ func (x *execCtx) rawSet(t value.Value, key, val value.Value) error {
 	if err := tbl.Set(key, val); err != nil {
 		return x.raiseRunError(err.Error())
 	}
+	// GC-005: eagerly chain reference-kind children of a grouped table so
+	// weak-table dead-key detection sees a meaningful color (an unlinked child
+	// reads non-white and would never be cleared). No-op for host-owned tables
+	// and for children already chained at creation.
+	x.L.RegisterTableStore(tbl, key, val)
 	return nil
 }
 

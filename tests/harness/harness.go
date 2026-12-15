@@ -261,6 +261,13 @@ func SetmetatableNative(L *runtime.State) (int, error) {
 				mtv.TypeName())
 		}
 		tbl.SetMetatable(mt)
+		// GC-005: luaC_objbarrier (lapi.c:944) — the forward barrier protects
+		// the new table->metatable reference (a black obj pointing at a white
+		// mt must mark the mt). 5.4.9 has NO OP_SETMETATABLE (setmetatable is
+		// library-only), so this library site is the only metatable barrier.
+		// A freshly created (white) table makes it a no-op, but the seam keeps
+		// the harness faithful to lua_setmetatable.
+		L.ObjBarrier(obj, mtv)
 	}
 	if err := L.Push(obj); err != nil { // return 1: the table itself
 		return 0, err

@@ -232,6 +232,143 @@ func (t *Table) Traverse(f func(k, v value.Value)) {
 	}
 }
 
+// --- GC-005: weak-table traversal + clearing support -------------------------
+//
+// The official weak-table machinery (traverseweakvalue / traverseephemeron /
+// clearbyvalues / clearbykeys, lgc.c:446-766) distinguishes the array part
+// from the hash part and colors keys/values by GC-object liveness — concerns
+// that live in internal/runtime (it owns the Header color model). The table
+// package owns the STORAGE, so it exposes exactly the iteration and mutation
+// the runtime's weak arms need, and nothing more:
+//
+//   - 5.4.9 Tables carry NO weak bits (lobject.h:737-747 — `flags` is the
+//     TM-absence cache, bit 7 is BITRAS); weakness is derived from the
+//     metatable's __mode per traversal (traversetable, lgc.c:542-567). The
+//     `flags` field above therefore stays zero (the GC-005 task row's
+//     "table flags weak 位激活" premise is a 5.1-era carryover — corrected).
+//   - Only REFERENCE-kind keys/values are collectable. Integer/float/bool
+//     keys are never collectable; string keys are content-stored (keyStr —
+//     golua54 has no per-node string object, TD-005(3)), so the runtime's
+//     whiteness predicates see a reference object or nothing.
+
+// ArrayLen returns the array part's slot count. This is the official
+// luaH_realasize caliber (clearbyvalues/traverseephemeron array bound) and
+// serves traverseweakvalue's hasclears hint ("if there is array part, assume
+// it may have white values", lgc.c:451-453 — the official reads h->alimit,
+// golua54 reads the real slice length; both mean "array part present").
+func (t *Table) ArrayLen() int { return len(t.array) }
+
+// HashLen returns the hash part's slot count (live + dead entries). It feeds
+// the runtime's uniform weak-table work estimate (the official traversetable
+// returns `1 + alimit + 2*allocsizenode` regardless of arm, lgc.c:565).
+func (t *Table) HashLen() int { return len(t.hkeys) }
+
+// ForEachGC walks the table's parts for the runtime's weak-table arms,
+// handing it exactly what those arms may see:
+//
+//   - arrayF, when non-nil, is called for every array slot's VALUE (integer
+//     keys are never collectable, so no key is yielded; nil/hole values are
+//     yielded and the caller's whiteness check skips them);
+//   - hashF, when non-nil, is called for every LIVE hash entry. keyObj is the
+//     key's reference object for keyRef keys and nil for non-reference keys
+//     (int/float/bool are never collectable; strings are content-stored —
+//     there is no object to color). val is the entry value.
+//
+// Dead hash entries (nil value) are skipped: the official clearkey release of
+// a dead entry's key (lgc.c:171-175) is a no-op in golua54 — dead entries are
+// never marked, so the key object is swept by the color scheme and physical
+// reclamation stays with the Go GC (ADR-0004).
+func (t *Table) ForEachGC(arrayF func(v value.Value), hashF func(keyObj *value.Object, val value.Value)) {
+	if arrayF != nil {
+		for _, v := range t.array {
+			arrayF(v)
+		}
+	}
+	if hashF != nil {
+		for i := range t.hkeys {
+			if t.hvals[i].IsNil() {
+				continue // dead entry (node-retained)
+			}
+			k := &t.hkeys[i]
+			var ko *value.Object
+			if k.t == keyRef {
+				ko = k.o
+			}
+			hashF(ko, t.hvals[i])
+		}
+	}
+}
+
+// ClearValues mirrors clearbyvalues (lgc.c:748-766): every entry whose VALUE
+// satisfies cleared (the runtime's iscleared predicate) is set empty, in both
+// the array part (luaH_realasize bound) and the hash part. A cleared hash
+// entry keeps its key node-retained (the official clearkey(n) that follows an
+// emptied value releases the key pointer for C-memory free; golua54's dead
+// entries are never marked, so the key object is swept by color and physical
+// reclamation stays with Go — ADR-0004). Live-integer-key bookkeeping (nums)
+// is decremented for each slot that goes dead, matching SetList/setHash.
+// Returns the number of entries cleared.
+func (t *Table) ClearValues(cleared func(value.Value) bool) int {
+	n := 0
+	for i := range t.array {
+		v := t.array[i]
+		if !v.IsNil() && cleared(v) {
+			t.array[i] = value.Nil()
+			if t.countsInt(int64(i) + 1) {
+				t.nums[ceilLog2(int64(i)+1)]-- // slot goes dead
+			}
+			n++
+		}
+	}
+	for i := range t.hkeys {
+		v := t.hvals[i]
+		if v.IsNil() {
+			continue // dead entry
+		}
+		if cleared(v) {
+			t.hvals[i] = value.Nil()
+			if k := &t.hkeys[i]; k.t == keyInt && t.countsInt(k.i) {
+				t.nums[ceilLog2(k.i)]-- // hash integer-key slot goes dead
+			}
+			n++
+		}
+		// clearkey no-op: dead entries retain their key node.
+	}
+	return n
+}
+
+// ClearKeys mirrors clearbykeys (lgc.c:729-740): in the HASH part only (the
+// array is untouched — integer keys are non-collectable), every live entry
+// whose KEY satisfies clearedKey is set empty. Only reference keys can be
+// collectable-dead: integer/float/bool keys are never collectable and string
+// keys are content-stored, so iscleared is 0 for them in the official and the
+// entry is never key-cleared here — skipping them also avoids reconstructing
+// throwaway key objects (TD-005(3) churn). A cleared entry keeps its key
+// node-retained (clearkey no-op, as in ClearValues). Returns the number of
+// entries cleared.
+func (t *Table) ClearKeys(clearedKey func(value.Value) bool) int {
+	n := 0
+	for i := range t.hkeys {
+		if t.hvals[i].IsNil() {
+			continue // dead entry
+		}
+		k := &t.hkeys[i]
+		if k.t == keyRef && clearedKey(value.Ref(k.o)) {
+			t.hvals[i] = value.Nil() // setempty
+			n++
+		}
+		// clearkey no-op: dead entries retain their key node.
+	}
+	return n
+}
+
+// GCGroup returns the GC group this table belongs to, or nil for a host-owned
+// table (not chained — Go GC territory). The runtime's eager child-registration
+// seam (RegisterTableStore/RegisterTableSetList) gates on it: only a grouped
+// table's reference children are chained eagerly so weak-table dead-key
+// detection sees a meaningful color (GC-001's registered deferral).
+func (t *Table) GCGroup() *gc.Group { return t.gc }
+
 // New returns an empty table.
 func New() *Table {
 	return &Table{alimitReal: true} // official: alimit=0 with the real-size flag set

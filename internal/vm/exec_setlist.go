@@ -87,5 +87,8 @@ func (x *execCtx) execSetlist(i bytecode.Instruction) error {
 		// surfaces as a Lua error value (rawSet pattern, exec_table.go).
 		return x.raiseRunError(err.Error())
 	}
+	// GC-005: SETLIST keys are integer array slots (never collectable), so
+	// only the VALUES are eagerly chained for weak-table dead detection.
+	x.L.RegisterTableSetList(h, vals)
 	return nil
 }

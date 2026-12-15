@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"strings"
+
 	"golua54/internal/gc"
 	"golua54/internal/table"
 	"golua54/internal/value"
@@ -292,9 +294,16 @@ func (L *State) singlestep() int {
 // (lgc.c:1538), and atomicPhase mirrors that split.
 func (L *State) restartCollection() {
 	g := L.gc
+	// cleargraylists (lgc.c:394-397): reset every gray list. The weak tables
+	// riding Weak/AllWeak/Ephemeron are gray from the previous cycle's atomic;
+	// unlinking them here is safe because the inter-cycle sweep recolored each
+	// survivor to the current white (SweepList's `(marked &^ maskGCBits)|white`),
+	// so the next cycle's root marking re-grays them (w17 multi-cycle stability).
 	g.Gray = nil
 	g.Grayagain = nil
-	// weak/allweak/ephemeron (cleargraylists, lgc.c:394-397): GC-005.
+	g.Weak = nil
+	g.AllWeak = nil
+	g.Ephemeron = nil
 	L.markObject(L.mainthread.threadObj) // markobject(g, g->mainthread)
 }
 
@@ -328,36 +337,59 @@ func (L *State) propagateAll() int {
 	return tot
 }
 
-// atomicPhase mirrors atomic (lgc.c:1529-1568), reduced to the arms
-// golua54 has: save and clear grayagain, mark the RUNNING thread, drain
-// the gray list, then drain grayagain — objects a backward barrier grayed
-// during propagate plus every thread traversed during GCSpropagate
-// (traversethread's re-visit rule, lgc.c:636-637: "the thread can still be
-// modified before the end of the cycle, and therefore it must be visited
-// again in the atomic phase"). The white flip closes the phase; the
-// official's gray==NULL assert then holds by construction (the drain runs
-// to the fixpoint and no mutator interleaves inside the step).
+// atomicPhase mirrors atomic (lgc.c:1529-1571), reduced to the arms golua54
+// has. The official order (verbatim): save and clear grayagain; mark the
+// RUNNING thread; drain gray; drain grayagain — the re-visit list (threads
+// traversed during propagate, barrier-grayed parents, and every weak table,
+// which links itself onto Weak/AllWeak/Ephemeron during this drain);
+// convergeephemerons to a fixpoint; clearbyvalues on Weak and AllWeak (BEFORE
+// the finalizer arm); the GC-006 resurrection arm (zero work until __gc
+// lands); clearbykeys on Ephemeron and AllWeak (dead keys); clearbyvalues on
+// the saved weak/allweak heads (a no-op until resurrection re-links tables);
+// flip the current white.
 //
-// Reduced arms (all registered): markvalue(&g->l_registry) + markmt (Phase
-// 8 / host-owned), remarkupvals between the two propagatealls — SUBSUMED
-// by design #4 (golua54 upvalues ride the Gray list, so their pop re-reads
-// the content and the gray-upvalue revisit happens through the normal
-// drain), convergeephemerons/clearbyvalues/clearbykeys (GC-005),
-// separatetobefnz/markbeingfnz (GC-006), luaS_clearcache (strings are
-// Go-owned).
+// Reduced arms (all registered): markvalue(&g->l_registry) + markmt (Phase 8 /
+// host-owned), remarkupvals between the two propagatealls — SUBSUMED by design
+// #4 (golua54 upvalues ride the Gray list, so their pop re-reads the content
+// and the gray-upvalue revisit happens through the normal drain), the GC-006
+// resurrection arm (separatetobefnz/markbeingfnz/propagateall/second
+// convergeephemerons — zero work without finalizers), luaS_clearcache (strings
+// are Go-owned).
 func (L *State) atomicPhase() int {
 	g := L.gc
 	work := 0
 	grayagain := g.Grayagain // save original list (lgc.c:1533-1534)
 	g.Grayagain = nil
+	// lua_assert(g->ephemeron == NULL && g->weak == NULL) (lgc.c:1535): holds
+	// structurally — restartCollection's cleargraylists reset them and nothing
+	// links a weak table before the atomic phase.
 	// lua_assert(!iswhite(g->mainthread)): restartCollection marked it and
 	// propagate blackened it (or it sits gray on grayagain) — never white.
 	g.GcState = gc.GCSatomic
 	L.markObject(L.threadObj) // mark running thread (lgc.c:1538)
 	work += L.propagateAll()  // empties 'gray'
 	g.Gray = grayagain
-	work += L.propagateAll()               // traverse 'grayagain' (lgc.c:1546-1547)
-	g.CurWhite = gc.OtherWhite(g.CurWhite) // flip current white (lgc.c:1566)
+	work += L.propagateAll() // traverse 'grayagain' (lgc.c:1546-1547); weak tables link here
+	// At this point all strongly accessible objects are marked.
+	L.convergeEphemerons() // white->white ephemeron fixpoint (lgc.c:1548)
+	// Clear values from weak tables, before checking finalizers (lgc.c:1550-1551).
+	L.clearByValues(&g.Weak, nil)
+	L.clearByValues(&g.AllWeak, nil)
+	origWeak, origAll := g.Weak, g.AllWeak // resurrected heads (lgc.c:1552)
+	// --- GC-006 resurrection arm (zero work without finalizers) ---
+	// separatetobefnz / markbeingfnz / propagateall / convergeephemerons: no
+	// __gc yet, so nothing resurrects and the ephemerons are already converged.
+	// --- remove dead objects from weak tables (lgc.c:1561-1562) ---
+	L.clearByKeys(&g.Ephemeron)
+	L.clearByKeys(&g.AllWeak)
+	// Clear values from resurrected weak tables (lgc.c:1564-1565): a no-op
+	// while the heads are unchanged (no resurrection re-links tables).
+	L.clearByValues(&g.Weak, origWeak)
+	L.clearByValues(&g.AllWeak, origAll)
+	// luaS_clearcache (lgc.c:1566): strings are Go-owned — no hash cache.
+	g.CurWhite = gc.OtherWhite(g.CurWhite) // flip current white (lgc.c:1567)
+	// lua_assert(g->gray == NULL): the drain runs to the fixpoint and no
+	// mutator interleaves inside the step, so it holds by construction.
 	return work
 }
 
@@ -574,18 +606,42 @@ func (L *State) traverseObject(o *value.Object) int {
 			// the object, the lazy net chains it.
 			L.markObject(mt.Wrap().Object())
 		}
-		// Strong arm (traversestrongtable, lgc.c:523-539): every live
-		// entry's key and value. Official work: 1 + alimit +
-		// 2*allocsizenode; golua54 estimate: 1 + 2×(live entries). Weak
-		// modes ('k'/'v', allweak/ephemeron) are GC-005.
-		count := 0
-		t.Traverse(func(k, v value.Value) {
-			L.markValue(k)
-			L.markValue(v)
-			count++
-		})
-		L.genLink(&o.GC) // the official's tail call (lgc.c:538)
-		return 1 + 2*count
+		// Weak-mode dispatch (traversetable, lgc.c:548-566). The mode is read
+		// RAW from the metatable every traversal — 5.4.9 Tables carry no weak
+		// bits and golua54 has no TM cache to invalidate.
+		weakkey, weakvalue, weak := L.weakMode(t)
+		if !weak {
+			// Strong arm (traversestrongtable, lgc.c:523-539): every live
+			// entry's key and value. Official work: 1 + alimit +
+			// 2*allocsizenode; golua54 estimate: 1 + 2×(live entries).
+			count := 0
+			t.Traverse(func(k, v value.Value) {
+				L.markValue(k)
+				L.markValue(v)
+				count++
+			})
+			L.genLink(&o.GC) // the official's tail call (lgc.c:538)
+			return 1 + 2*count
+		}
+		switch {
+		case !weakkey:
+			L.traverseWeakvalue(t, o) // weak VALUE: strong keys, weak values
+		case !weakvalue:
+			L.traverseEphemeron(t, o) // weak KEY: ephemeron
+		default:
+			// all-weak (kv): traversetable links WITHOUT marking entries
+			// (both sides are weak — alive only if reachable otherwise);
+			// "must visit again its metatable" in propagate, "must clear
+			// collected entries" in atomic (lgc.c:559-563).
+			if L.gc.GcState == gc.GCSpropagate {
+				L.linkGray(&o.GC, &L.gc.Grayagain)
+			} else {
+				L.linkGray(&o.GC, &L.gc.AllWeak)
+			}
+		}
+		// Uniform work estimate (traversetable's tail return, lgc.c:565):
+		// 1 + alimit + 2*sizenode, independent of the weak arm taken.
+		return 1 + t.ArrayLen() + 2*t.HashLen()
 	case value.KindFunction:
 		f, ok := o.Payload.(*Function)
 		if !ok || f.Closure == nil {
@@ -680,6 +736,293 @@ func (L *State) genLink(h *gc.Header) {
 	} else if gc.Age(h) == gc.GTouched2 {
 		gc.ChangeAge(h, gc.GTouched2, gc.GOld) // advance age
 	}
+}
+
+// --- weak tables & ephemerons (GC-005) ---------------------------------------
+//
+// 5.4.9 derives a table's weakness from its metatable's __mode on EVERY
+// traversal (traversetable, lgc.c:542-567): a Table carries NO weak bits
+// (lobject.h:737-747 — `flags` is the TM-absence cache, bit 7 is BITRAS), and
+// there is no TM cache to invalidate because golua54 has no gfasttm
+// absence-bit cache — a late-added __mode is automatically visible (the
+// official's invalidateTMcache, ltable.h:23, has no counterpart). Three weak
+// shapes exist, each with its own traversal arm and atomic clearing:
+//
+//	__mode with 'v' only -> weak VALUE:  keys strong (markkey), values weak
+//	                                 (cleared when white)      [traverseweakvalue]
+//	__mode with 'k' only -> weak KEY (ephemeron): keys weak,
+//	                                 values strong while key lives [traverseephemeron]
+//	__mode with both     -> all-weak:    both weak; an entry clears when
+//	                                 either side dies          [link-only + clearby*]
+//
+// The official's three gray lists (g->weak / g->allweak / g->ephemeron) are
+// gc.Group.Weak / AllWeak / Ephemeron. They are consumed inside the atomic
+// phase (clearbyvalues before the finalizer arm, clearbykeys after it) and
+// coalesced into grayagain by correctgraylists after a generational sweep
+// (lgc.c:1208-1217); cleargraylists (lgc.c:394-397) resets them on restart.
+
+// shortModeLen is LUAI_MAXSHORTLEN (luaconf.h:216). traversetable's weak-mode
+// test requires ttisshrstring(mode) (lgc.c:549): a __mode longer than this is
+// a long string and is IGNORED — the table stays strong. golua54 strings are
+// Go slices (no interned short/long distinction), so the caliber is the length
+// itself (probe w10: 39/40 chars weak, 41 chars strong).
+const shortModeLen = 40
+
+// weakMode reports the table's weak dispatch from its metatable's __mode
+// (traversetable, lgc.c:548-556). ok is false when the table is strong: no
+// metatable, __mode is not a string, __mode is a long string (> shortModeLen),
+// or __mode contains neither 'k' nor 'v'. The mode characters use strchr
+// semantics — searched at ANY position, not just a prefix (probe w11:
+// "kx"/"vk"/"xkv" all weak). The mode is read RAW on every traversal (no
+// weak-bit caching, no TM cache).
+func (L *State) weakMode(t *table.Table) (weakkey, weakvalue, ok bool) {
+	mt := t.Metatable()
+	if mt == nil {
+		return false, false, false
+	}
+	mode := mt.Get(value.Str("__mode"))
+	if mode.Kind() != value.KindString {
+		return false, false, false // non-string __mode (e.g. a number) -> strong
+	}
+	s := mode.Str()
+	if len(s) > shortModeLen {
+		return false, false, false // long string: ttisshrstring fails -> strong
+	}
+	weakkey = strings.IndexByte(s, 'k') >= 0
+	weakvalue = strings.IndexByte(s, 'v') >= 0
+	return weakkey, weakvalue, weakkey || weakvalue
+}
+
+// isCleared mirrors iscleared (lgc.c:185-192) for a value or reference key:
+// it reports whether the object is collectable AND currently white (so
+// clearbyvalues/clearbykeys will remove it). Non-collectable values
+// (Object()==nil: int/float/bool/nil) are never cleared. STRINGS ARE VALUES —
+// never weak: they are marked here (the lazy net chains them, exactly like the
+// official's markobject arm) and reported not-cleared (probe w06). Reference
+// objects are cleared exactly when white. An UNCHAINED object reads non-white
+// (Marked == 0) and is therefore never cleared — which is why weak-table
+// reference children are eagerly registered at store time (RegisterTableStore).
+func (L *State) isCleared(v value.Value) bool {
+	o := v.Object()
+	if o == nil {
+		return false // non-collectable
+	}
+	if v.Kind() == value.KindString {
+		L.markObject(o) // iscleared's string arm: markobject + return 0
+		return false
+	}
+	return gc.IsWhite(&o.GC)
+}
+
+// valIsWhite mirrors valiswhite (iscollectable(v) && iswhite(gcvalue(v))): a
+// pure whiteness check with NO marking — traverseephemeron's array/value arms
+// call it before a separate reallymarkobject. Non-collectable values and
+// unlinked objects read non-white.
+func (L *State) valIsWhite(v value.Value) bool {
+	o := v.Object()
+	return o != nil && gc.IsWhite(&o.GC)
+}
+
+// traverseWeakvalue mirrors traverseweakvalue (lgc.c:446-466): a weak-VALUE
+// table marks its (STRONG) keys and detects white values, then links itself for
+// the atomic phase. Keys are marked (markkey — strong, they stay alive while
+// the table lives); values are NOT marked (weak) — a white value sets hasclears.
+// The array part is never traversed here ("it is not worth traversing it now
+// just to check", lgc.c:450-451): an existing array part conservatively sets
+// hasclears (the official reads h->alimit; golua54 reads ArrayLen). Linking:
+// GCSatomic && hasclears -> Weak (clearbyvalues will sweep its values);
+// otherwise -> Grayagain (re-traverse in the atomic phase).
+func (L *State) traverseWeakvalue(t *table.Table, o *value.Object) {
+	g := L.gc
+	hasclears := t.ArrayLen() > 0
+	t.ForEachGC(nil, func(keyObj *value.Object, val value.Value) {
+		if keyObj != nil {
+			L.markObject(keyObj) // markkey: strong keys are marked (white-gated)
+		}
+		// non-reference keys (int/float/bool/string) are never cleared.
+		if !hasclears && L.isCleared(val) {
+			hasclears = true // a white value: the table will have to be cleared
+		}
+	})
+	if g.GcState == gc.GCSatomic && hasclears {
+		L.linkGray(&o.GC, &g.Weak) // has to be cleared later
+	} else {
+		L.linkGray(&o.GC, &g.Grayagain) // must re-traverse it in the atomic phase
+	}
+}
+
+// traverseEphemeron mirrors traverseephemeron (lgc.c:480-519): a weak-KEY
+// (ephemeron) table. Returns true iff any object was marked during this
+// traversal (convergence must continue). ARRAY values that are white are marked
+// (integer keys are non-collectable). HASH entries: a dead (white reference)
+// key sets hasclears — plus hasww when its value is also white; a marked key
+// (or a non-collectable/string key) keeps its STRONG value, so a white value is
+// marked. Linking: GCSpropagate -> Grayagain (re-traverse in atomic);
+// hasww -> Ephemeron (re-propagate: the white key may turn black); hasclears ->
+// AllWeak (may have to clean white keys); otherwise -> genLink (generational
+// watch discipline, lgc.c:518 — the weak genlink site GC-004 registered).
+//
+// The official's 'inv' reverse-order parameter is a convergence SPEEDUP for
+// chains within one table (convergeephemerons flips dir each round); golua54
+// converges in forward order — the fixpoint loop is order-independent.
+func (L *State) traverseEphemeron(t *table.Table, o *value.Object) bool {
+	g := L.gc
+	marked := false
+	hasclears := false
+	hasww := false
+	t.ForEachGC(
+		func(v value.Value) { // array part: mark white values
+			if L.valIsWhite(v) {
+				marked = true
+				L.markValue(v) // reallymarkobject
+			}
+		},
+		func(keyObj *value.Object, val value.Value) { // hash part (live entries)
+			if keyObj != nil && gc.IsWhite(&keyObj.GC) {
+				// iscleared(key): the key is not marked (yet)
+				hasclears = true
+				if L.valIsWhite(val) {
+					hasww = true // white-key -> white-value entry
+				}
+			} else if L.valIsWhite(val) {
+				// key marked (or non-collectable/string); value not marked yet
+				marked = true
+				L.markValue(val) // reallymarkobject
+			}
+			// dead entries (nil value) are skipped by ForEachGC; the
+			// official clearkey(n) for them is a no-op in golua54.
+		},
+	)
+	switch {
+	case g.GcState == gc.GCSpropagate:
+		L.linkGray(&o.GC, &g.Grayagain) // must re-traverse it in the atomic phase
+	case hasww:
+		L.linkGray(&o.GC, &g.Ephemeron) // have to propagate again
+	case hasclears:
+		L.linkGray(&o.GC, &g.AllWeak) // may have to clean white keys
+	default:
+		L.genLink(&o.GC) // check whether the collector still needs to see it
+	}
+	return marked
+}
+
+// convergeEphemerons mirrors convergeephemerons (lgc.c:695-715): ephemeron
+// tables with white->white entries must be re-propagated to a fixpoint — a key
+// that was white in one round may turn black in another (via a different table's
+// marking), which then keeps its value alive. Each round blackens every queued
+// table (nw2black) and re-traverses it; a table that marks anything forces a
+// propagateall and another round. The official flips the traversal direction
+// each round to speed up chain convergence; golua54 converges in forward order.
+func (L *State) convergeEphemerons() {
+	g := L.gc
+	changed := true
+	for changed {
+		changed = false
+		next := g.Ephemeron
+		g.Ephemeron = nil
+		for next != nil {
+			h := next
+			next = h.Gray  // getgclist(h)
+			gc.SetBlack(h) // nw2black
+			if obj, ok := h.Owner.(*value.Object); ok {
+				if tbl, ok := obj.Payload.(*table.Table); ok {
+					if L.traverseEphemeron(tbl, obj) {
+						L.propagateAll()
+						changed = true
+					}
+				}
+			}
+			// defensive: only table carriers ride the ephemeron list
+		}
+	}
+}
+
+// clearByValues mirrors clearbyvalues (lgc.c:748-766): for every table on the
+// weak list rooted at *list (stopping before the sentinel `until`), clear the
+// entries whose VALUE is collectable-white. The official walks `for (; l != f;
+// l = gclist)`; golua54 walks the Header.Gray chain. The list head is NOT
+// cleared here (cleargraylists/correctgraylists own that).
+func (L *State) clearByValues(list **gc.Header, until *gc.Header) {
+	for l := *list; l != nil && l != until; l = l.Gray {
+		if obj, ok := l.Owner.(*value.Object); ok {
+			if tbl, ok := obj.Payload.(*table.Table); ok {
+				tbl.ClearValues(L.isCleared)
+			}
+		}
+	}
+}
+
+// clearByKeys mirrors clearbykeys (lgc.c:729-740): for every table on the weak
+// list, clear the entries whose KEY is collectable-white (hash part only — the
+// array is untouched, integer keys being non-collectable). Walks the whole list
+// (the official clearbykeys has no sentinel).
+func (L *State) clearByKeys(list **gc.Header) {
+	for l := *list; l != nil; l = l.Gray {
+		if obj, ok := l.Owner.(*value.Object); ok {
+			if tbl, ok := obj.Payload.(*table.Table); ok {
+				tbl.ClearKeys(L.isCleared)
+			}
+		}
+	}
+}
+
+// RegisterTableStore eagerly chains the reference-kind children of a grouped
+// table store — GC-001's registered deferral, now REQUIRED: weak-table dead-key
+// detection reads a child's color, and an UNCHAINED object reads non-white
+// (Marked == 0), so isCleared would report it never-cleared and a dead entry
+// would leak. Chaining reference children at store time gives them a meaningful
+// birth color. Host-owned tables (GCGroup() == nil) are Go GC territory and are
+// skipped. Strings are NOT chained here (iscleared's markObject arm nets them;
+// they are never cleared); non-collectables have no object. The Link is
+// idempotent for objects already chained at Wrap (the common VM case).
+func (L *State) RegisterTableStore(t *table.Table, k, v value.Value) {
+	g := t.GCGroup()
+	if g == nil {
+		return // host-owned: Go GC territory
+	}
+	L.registerChildIn(g, k)
+	L.registerChildIn(g, v)
+}
+
+// RegisterTableSetList is RegisterTableStore for OP_SETLIST: the keys are
+// integer array slots (never collectable), so only the VALUES are chained.
+func (L *State) RegisterTableSetList(t *table.Table, vals []value.Value) {
+	g := t.GCGroup()
+	if g == nil {
+		return
+	}
+	for _, v := range vals {
+		L.registerChildIn(g, v)
+	}
+}
+
+// registerChildIn chains one reference-kind child into group g if it is not
+// already chained. Sizing goes through the runtime's sizeOfObject (centralized
+// to avoid a table -> runtime import inversion, GC-001's note).
+func (L *State) registerChildIn(g *gc.Group, v value.Value) {
+	o := v.Object()
+	if o == nil || v.Kind() == value.KindString {
+		return // non-collectable, or a string (lazy net / iscleared handles it)
+	}
+	h := &o.GC
+	if !h.IsLinked() {
+		g.Link(h, sizeOfObject(o), o)
+	}
+}
+
+// ObjBarrier mirrors lua_setmetatable's luaC_objbarrier (lapi.c:944-948): after
+// a table's metatable is stored, the forward barrier protects the new reference
+// (a black obj pointing at a white mt must mark the mt). Exported as the GC
+// seam for the setmetatable library/harness — 5.4.9 has NO OP_SETMETATABLE
+// (setmetatable is library-only), so this is the only barrier site for the
+// metatable link. luaC_checkfinalizer (lapi.c:947) is GC-006. A nil mt (removal)
+// is a no-op (barrierForward's child.Object() == nil gate).
+func (L *State) ObjBarrier(obj, mt value.Value) {
+	o := obj.Object()
+	if o == nil {
+		return
+	}
+	L.barrierForward(&o.GC, mt)
 }
 
 // markProto walks a prototype's markable content (official traverseproto

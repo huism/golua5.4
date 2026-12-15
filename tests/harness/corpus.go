@@ -4,8 +4,9 @@ package harness
 // goto/label batch (p19-p30), the VM-007 metamethod batch (p31-p38)
 // and the VM-008 to-be-closed batch (p39-p63), the VM-009 error-level
 // batch (p64-p76), the COR-007 coroutine battery (p77-p92), the
-// GC-003 collectgarbage battery (p93-p100) and the GC-004 generational
-// battery (p101-p105); DO NOT EDIT BY HAND.
+// GC-003 collectgarbage battery (p93-p100), the GC-004 generational
+// battery (p101-p105) and the GC-005 weak-table battery (p106-p112);
+// DO NOT EDIT BY HAND.
 //
 // Goldens were captured from the official Lua 5.4.9 interpreter on
 // 2026-12-14 (probe batches /tmp/vm005, /tmp/cmp008, /tmp/vm008corpus).
@@ -133,6 +134,20 @@ type Program struct {
 // interpreters — the official CLI starts GENERATIONAL (lua.c:645-646) while
 // golua54 starts incremental. Goldens captured from the official 5.4.9 on
 // 2026-12-15 (/tmp/gc004 raw probes, /tmp/gc004c adapted re-capture).
+//
+// Batch note (GC-005): the weak-table battery (p106-p112) — the
+// script-visible shapes of weak tables & ephemerons observable WITHOUT
+// pairs/next (the base library is Phase 8): weak-value clearing through a
+// rooted key + idempotence (p106), ephemeron survival — a live key keeps its
+// value alive (p107), the strong fallback for an invalid __mode (p108), a
+// rooted weak value surviving (p109), generational-mode weak clearing (p110),
+// a string value never cleared (p111) and all-weak (kv) with both sides rooted
+// (p112). Weak-KEY clearing is deliberately NOT in the corpus: a dead key
+// cannot index the table, so it is not pairs-free observable (it is pinned at
+// the Go level in internal/runtime/gc005_weak_test.go). Every mode-sensitive
+// program carries an explicit collectgarbage mode prefix (the official CLI
+// starts GENERATIONAL, lua.c:645-646, while golua54 starts incremental).
+// Goldens captured from the official 5.4.9 on 2026-12-15 (/tmp/gc005i).
 
 var Corpus = []Program{
 	{
@@ -2080,6 +2095,116 @@ collectgarbage("collect")
 print(collectgarbage("isrunning"))
 `,
 		WantStdout: "true\tnumber\ntrue\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p106-gc-weak-value.lua",
+		Src: `-- GC-005 i01 (p106): weak-value clearing observable via a rooted key.
+-- k is a live local (rooted); v is dropped, so only the weak slot holds it.
+collectgarbage("incremental")
+local t = setmetatable({}, {__mode = "v"})
+local k = {}
+local v = {}
+t[k] = v
+print(t[k] ~= nil)
+v = nil
+collectgarbage("collect")
+print(t[k] == nil)
+collectgarbage("collect")
+print(t[k] == nil)
+`,
+		WantStdout: "true\ntrue\ntrue\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p107-gc-ephemeron.lua",
+		Src: `-- GC-005 i02 (p107): ephemeron survival - a live key keeps its value alive
+-- even after the value's own strong reference (local v) is dropped.
+collectgarbage("incremental")
+local t = setmetatable({}, {__mode = "k"})
+local k = {}
+local v = {}
+t[k] = v
+v = nil
+collectgarbage("collect")
+print(t[k] ~= nil)
+`,
+		WantStdout: "true\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p108-gc-weak-invalid-mode.lua",
+		Src: `-- GC-005 i03 (p108): invalid __mode (a number) is not a string -> the
+-- table is STRONG, so the (otherwise dead) value survives.
+collectgarbage("incremental")
+local t = setmetatable({}, {__mode = 42})
+local k = {}
+local v = {}
+t[k] = v
+v = nil
+collectgarbage("collect")
+print(t[k] ~= nil)
+`,
+		WantStdout: "true\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p109-gc-weak-rooted-value.lua",
+		Src: `-- GC-005 i04 (p109): a rooted weak value survives (the value is still
+-- reachable through its local).
+collectgarbage("incremental")
+local t = setmetatable({}, {__mode = "v"})
+local k = {}
+local v = {}
+t[k] = v
+collectgarbage("collect")
+print(t[k] ~= nil)
+`,
+		WantStdout: "true\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p110-gc-weak-generational.lua",
+		Src: `-- GC-005 i05 (p110): generational mode weak-value clearing (the
+-- minor/major cycles both run the atomic phase's weak wiring).
+collectgarbage("generational")
+local t = setmetatable({}, {__mode = "v"})
+local k = {}
+local v = {}
+t[k] = v
+v = nil
+collectgarbage("collect")
+print(t[k] == nil)
+`,
+		WantStdout: "true\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p111-gc-weak-string-value.lua",
+		Src: `-- GC-005 i06 (p111): a string value is never cleared (strings are values,
+-- not collectable weak references - iscleared's string arm).
+collectgarbage("incremental")
+local t = setmetatable({}, {__mode = "v"})
+local k = {}
+t[k] = "hello"
+collectgarbage("collect")
+print(t[k] ~= nil)
+`,
+		WantStdout: "true\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p112-gc-weak-allweak.lua",
+		Src: `-- GC-005 i07 (p112): all-weak (kv) with both sides rooted survives.
+collectgarbage("incremental")
+local t = setmetatable({}, {__mode = "kv"})
+local k = {}
+local v = {}
+t[k] = v
+collectgarbage("collect")
+print(t[k] ~= nil)
+`,
+		WantStdout: "true\n",
 		WantErr:    "",
 	},
 }
