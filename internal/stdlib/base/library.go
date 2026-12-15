@@ -375,20 +375,27 @@ func errorRaise(L *runtime.State, msgIdx int) (int, error) {
 // ---- luaB_getmetatable / luaB_setmetatable (lbaselib.c:126-146) ----
 
 // GetmetatableNative is the luaB_getmetatable mirror: the object's
-// metatable, or its __metatable field when the metatable protects it. Only
-// tables carry a golua54 metatable today (the string metatable is STD-002;
-// userdata is later) — every other type reports nil, matching lua_getmetatable's
-// NULL arm for types without a metatable.
+// metatable, or its __metatable field when the metatable protects it.
+// lua_getmetatable (lapi.c:903-928) dispatches by type: tables carry
+// per-object metatables; strings read the per-type default slot
+// G(L)->mt[LUA_TSTRING] (the string library's createmetatable, lstrlib.c:
+// 1851-1863 — STD-002 closes KI-020); every other type reports nil, matching
+// the official NULL arm for types without a metatable (userdata arrives with
+// its library).
 func GetmetatableNative(L *runtime.State) (int, error) {
 	if err := checkAny(L, 1, "getmetatable"); err != nil {
 		return 0, err
 	}
 	v, _ := stackArg(L, 1)
-	tbl, ok := table.AsTable(v)
-	if !ok || tbl.Metatable() == nil { // lua_getmetatable -> NULL
+	var mt *table.Table
+	if v.IsString() {
+		mt = L.StringMetatable() // lua_getmetatable default arm (STD-002)
+	} else if tbl, ok := table.AsTable(v); ok {
+		mt = tbl.Metatable()
+	}
+	if mt == nil { // lua_getmetatable -> NULL
 		return 1, L.Push(value.Nil())
 	}
-	mt := tbl.Metatable()
 	prot := mt.Get(value.Str("__metatable")) // luaL_getmetafield "__metatable"
 	if !prot.IsNil() {
 		return 1, L.Push(prot)

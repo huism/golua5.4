@@ -146,7 +146,8 @@ func valueString(v value.Value) string {
 // ---- luaopen_string registration ----
 
 func TestNewLib(t *testing.T) {
-	lib, err := NewLib()
+	L := runtime.NewState()
+	lib, err := NewLib(L)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +169,30 @@ func TestNewLib(t *testing.T) {
 		if v := tbl.Get(value.Str(name)); v.Kind() != value.KindNil {
 			t.Errorf("string.%s = %v, want nil (not yet registered)", name, v)
 		}
+	}
+	// createmetatable (lstrlib.c:1851-1863): the type-default slot carries
+	// the metamethod table, whose __index chains to the library (golden
+	// t08 line 1: type(mt)=table, mt==getmetatable(""), type(mt.__index)=
+	// table; line 2: mt.__index == string).
+	mt := L.StringMetatable()
+	if mt == nil {
+		t.Fatal("StringMetatable = nil, want the createmetatable table")
+	}
+	if idx := mt.Get(value.Str("__index")); idx.Kind() != value.KindTable {
+		t.Errorf("mt.__index = %v (%s), want the string library table", idx, idx.TypeName())
+	} else if tbl2, ok := table.AsTable(idx); !ok || tbl2 != tbl {
+		t.Error("mt.__index is not the library table returned by NewLib")
+	}
+	for _, r := range stringmetamethodsRegs {
+		v := mt.Get(value.Str(r.name))
+		if v.Kind() != value.KindFunction {
+			t.Errorf("mt.%s = %v (%s), want function", r.name, v, v.TypeName())
+		}
+	}
+	// The official's {"__index", NULL} placeholder is overwritten by the
+	// library assignment — no nil residue.
+	if mt.Get(value.Str("__metatable")).Kind() != value.KindNil {
+		t.Error("mt.__metatable set, want nil (unprotected metatable)")
 	}
 }
 

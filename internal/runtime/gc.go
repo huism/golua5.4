@@ -364,11 +364,14 @@ func (L *State) propagateAll() int {
 // clearbykeys on Ephemeron and AllWeak (dead keys); clearbyvalues on the
 // saved weak/allweak heads; flip the current white.
 //
-// Reduced arms (all registered): markvalue(&g->l_registry) + markmt (Phase 8 /
-// host-owned), remarkupvals between the two propagatealls — SUBSUMED by design
-// #4 (golua54 upvalues ride the Gray list, so their pop re-reads the content
-// and the gray-upvalue revisit happens through the normal drain), luaS_clearcache
-// (strings are Go-owned).
+// Reduced arms: markvalue(&g->l_registry) (Phase 8 / host-owned — the
+// registry itself is TD-005(6)), remarkupvals between the two propagatealls
+// — SUBSUMED by design #4 (golua54 upvalues ride the Gray list, so their pop
+// re-reads the content and the gray-upvalue revisit happens through the
+// normal drain), luaS_clearcache (strings are Go-owned). The markmt arm
+// landed with STD-002 (the string type's default metatable slot; tables
+// carry per-object metatables traversed by traverseObject, userdata's slot
+// arrives with its library).
 func (L *State) atomicPhase() int {
 	g := L.gc
 	work := 0
@@ -381,7 +384,17 @@ func (L *State) atomicPhase() int {
 	// propagate blackened it (or it sits gray on grayagain) — never white.
 	g.GcState = gc.GCSatomic
 	L.markObject(L.threadObj) // mark running thread (lgc.c:1538)
-	work += L.propagateAll()  // empties 'gray'
+	// markmt (lgc.c:335-339, called at :1541 — "registry and global
+	// metatables may be changed by API"): the official marks every per-type
+	// default metatable G(L)->mt[]. golua54's populated slot is the string
+	// one (STD-002); markobjectN is the nil-guarded markobject (lgc.h:105),
+	// so the white-gated markObject is the exact mirror. The slot is written
+	// only at library-open time (no barrier needed — the official default
+	// arm of lua_setmetatable has none either).
+	if mt := L.StringMetatable(); mt != nil {
+		L.markObject(mt.Wrap().Object())
+	}
+	work += L.propagateAll() // empties 'gray'
 	g.Gray = grayagain
 	work += L.propagateAll() // traverse 'grayagain' (lgc.c:1546-1547); weak tables link here
 	// At this point all strongly accessible objects are marked.

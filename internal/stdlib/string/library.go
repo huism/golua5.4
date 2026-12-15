@@ -36,9 +36,13 @@
 //
 //   - Method-call arg--: ("abc"):sub(1.5) reports #2 where the official
 //     reports #1 (no namewhat channel; same KI-026 family as above).
-//   - gsub table replacement uses a raw table Get (no __index metamethod
-//     dispatch — the metamethod layer for strings lands in STD-002 commit B;
-//     the table arm stays raw until the VM's gettable path is reachable).
+//   - gsub table replacement uses a raw table Get (the official lua_gettable
+//     would dispatch the replacement table's __index; a metamethod-aware get
+//     is VM/runtime machinery the stdlib layer has no API for yet).
+//   - tonum skips __tostring coercion for non-string operands (the official
+//     lua_tolstring converts only numbers — cvt2str, lapi.c; probed: a table
+//     with __tostring returning "5" still fails tonum, so the deviation is
+//     faithful, not a gap).
 //   - string.dump reports ErrUnimplemented (the bytecode serializer is
 //     BC-001; the official's argument checks run first, so the goldens'
 //     "function expected, got number" shape is preserved).
@@ -250,18 +254,22 @@ var strlibRegs = []struct {
 	{"upper", UpperNative},
 }
 
-// NewLib mirrors luaopen_string (lstrlib.c:1873-1875): luaL_newlib(strlib)
-// builds the library table and registers the functions. The string
-// metatable (createmetatable, lstrlib.c:1851-1871 — the arithmetic natives
-// and __index) lands in STD-002 commit B; this increment returns the plain
-// function table.
-func NewLib() (value.Value, error) {
+// NewLib mirrors luaopen_string (lstrlib.c:1868-1872): luaL_newlib(strlib)
+// builds the library table and registers the functions, then
+// createmetatable installs the string type's metatable (the arithmetic
+// natives + __index = this library — the KI-020 closure). The State carries
+// the type-default metatable slot (G(L)->mt[LUA_TSTRING]); the natives
+// themselves are state-free and read it at call time.
+func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := table.New()
 	for _, r := range strlibRegs {
 		if err := tbl.Set(value.Str(r.name),
 			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
 			return value.Nil(), err
 		}
+	}
+	if _, err := createMetatable(L, tbl); err != nil {
+		return value.Nil(), err
 	}
 	return tbl.Wrap(), nil
 }

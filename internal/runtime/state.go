@@ -60,6 +60,7 @@ package runtime
 
 import (
 	"golua54/internal/gc"
+	"golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -364,6 +365,31 @@ func (L *State) Frame(i int) *CallInfo { return L.frames[i] }
 
 // FrameCount returns the number of frames including the base sentinel.
 func (L *State) FrameCount() int { return len(L.frames) }
+
+// --- type-default metatable accessors (the official G(L)->mt[] array) ---
+
+// StringMetatable returns the string type's default metatable — the official
+// G(L)->mt[LUA_TSTRING] slot (lstate.h:341). Readers mirror the official:
+// lua_getmetatable's default arm (lapi.c:903-928), luaT_gettmbyobj's default
+// arm (ltm.c:71-84) and luaL_getmetafield (lauxlib.c). nil until a library
+// installs it (the string library's createmetatable, lstrlib.c:1851-1863,
+// STD-002); the gc package is a leaf, so the slot rides the group typed
+// `any` and this accessor owns the typed view.
+func (L *State) StringMetatable() *table.Table {
+	t, _ := L.gc.StringMeta.(*table.Table)
+	return t
+}
+
+// SetStringMetatable installs the string type's default metatable — the
+// effect of the official lua_setmetatable default arm on a string object
+// (lapi.c:959-962: G(L)->mt[LUA_TSTRING] = mt). The official createmetatable
+// reaches the slot by setting a dummy string's metatable; golua54 strings
+// carry no per-object metatable, so the mirror writes the slot directly. No
+// GC barrier: the official default arm has none either (the slot is marked
+// by markmt in the atomic phase, lgc.c:1541 — golua54 mirrors that arm in
+// atomicPhase; the install happens at library-open time, before any
+// collection).
+func (L *State) SetStringMetatable(mt *table.Table) { L.gc.StringMeta = mt }
 
 // --- stack growth ---------------------------------------------------------
 

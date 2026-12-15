@@ -86,7 +86,11 @@ func Run(chunkName, src string, out *bytes.Buffer) error {
 	if len(main.Upvalues) != 1 || !main.Upvalues[0].InStack || main.Upvalues[0].Idx != 0 {
 		return fmt.Errorf("harness: main chunk upvalue set = %v, want the single _ENV (instack, idx 0)", main.Upvalues)
 	}
-	env, err := NewEnv(out)
+	// STD-002: the State is created BEFORE the env — the string library's
+	// createmetatable installs the string type's default metatable on it
+	// (NewLib(L), lstrlib.c:1868-1872).
+	L := runtime.NewState()
+	env, err := NewEnv(out, L)
 	if err != nil {
 		return err
 	}
@@ -94,7 +98,6 @@ func Run(chunkName, src string, out *bytes.Buffer) error {
 	fn := runtime.WrapFunction(&runtime.Function{
 		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
 	})
-	L := runtime.NewState()
 	if err := L.Push(fn); err != nil {
 		return fmt.Errorf("harness: push closure: %w", err)
 	}
@@ -128,14 +131,17 @@ func LuaError(err error) *runtime.Error {
 // NewEnv builds a fresh _ENV table: the REAL base library (STD-001 —
 // base.OpenBase registers the luaopen_base globals), then the remaining
 // fixtures (print/tostring/error/pcall/xpcall — the STD-001 deferrals; see
-// the base package doc) and the real coroutine library (COR-006).
+// the base package doc), the real coroutine library (COR-006) and the real
+// string library (STD-002 — strlib.NewLib registers the luaopen_string
+// surface; the State L carries the string type's default metatable slot the
+// createmetatable mirror installs, lstrlib.c:1851-1863).
 //
 // Context note on collectgarbage (GC-003, now registered through OpenBase):
 // the official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
 // while golua54 runs incremental — probe programs that assert mode names
 // need an explicit collectgarbage("incremental") prefix (probe cg05 pinned
 // the CLI-side alternation for the Phase 10 registration).
-func NewEnv(out *bytes.Buffer) (*table.Table, error) {
+func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	env := table.New()
 	// STD-001: the real base library (luaopen_base, lbaselib.c:537-548) —
 	// assert, collectgarbage, getmetatable, next, pairs, rawequal, rawlen,
@@ -177,12 +183,12 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 		return nil, fmt.Errorf("harness: set coroutine: %w", err)
 	}
 	// STD-002: the string library — the REAL internal/stdlib/string mirror
-	// of lstrlib.c (NewLib = the luaopen_string function-table surface). The
-	// string metatable (createmetatable: the arithmetic natives + __index,
-	// lstrlib.c:1851-1871) lands in STD-002 commit B; until then the table
-	// carries the functions only and ("abc"):sub(...) is a VM-level index
-	// error, not library dispatch.
-	slib, err := strlib.NewLib()
+	// of lstrlib.c (NewLib = the luaopen_string surface: the function table
+	// plus createmetatable's string metatable — the arithmetic natives +
+	// __index chain, lstrlib.c:1851-1863; KI-020 closed: method sugar,
+	// numeric-string arithmetic coercion and getmetatable(string) all
+	// dispatch through it).
+	slib, err := strlib.NewLib(L)
 	if err != nil {
 		return nil, fmt.Errorf("harness: string library: %w", err)
 	}
@@ -227,7 +233,14 @@ func NewCoroutine(chunkName, src string, out *bytes.Buffer) (*runtime.State, err
 	if len(main.Upvalues) != 1 || !main.Upvalues[0].InStack || main.Upvalues[0].Idx != 0 {
 		return nil, fmt.Errorf("harness: main chunk upvalue set = %v, want the single _ENV (instack, idx 0)", main.Upvalues)
 	}
-	env, err := NewEnv(out)
+	// STD-002: the parent State owns the env's string metatable slot. The
+	// topology is unchanged from before commit B — the parent is a fresh
+	// state, so the coroutine still gets its own group — but the slot is
+	// now on the SHARED parent group the coroutine inherits (the official
+	// lua_newthread inherits the creator's G, lstate.c:293-317), so string
+	// method sugar and arithmetic coercion work inside coroutines too.
+	parent := runtime.NewState()
+	env, err := NewEnv(out, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +251,7 @@ func NewCoroutine(chunkName, src string, out *bytes.Buffer) (*runtime.State, err
 	fn := runtime.WrapFunction(&runtime.Function{
 		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
 	})
-	co := runtime.NewThread(runtime.NewState())
+	co := runtime.NewThread(parent)
 	if err := co.Push(fn); err != nil {
 		return nil, fmt.Errorf("harness: push body: %w", err)
 	}

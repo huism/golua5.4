@@ -6,14 +6,18 @@ package integration
 // reference build /tmp/std002/e2e/*.out on 2026-12-16, bare file-name
 // invocation so the chunk name matches the "@<name>.lua" decoration).
 //
-// These programs adapt the raw probe battery to CALL form (("abc"):sub(2) ->
-// string.sub("abc", 2)): the string METATABLE (__index dispatch, the
-// arithmetic natives) lands in STD-002 commit B — until then a method call
-// on a string is a VM-level index error, and the call form keeps every
-// golden byte-identical (print output does not depend on the call form; the
-// argument-error indices in s07 match the official because the official's
-// method arg-- adjustment applies to method form only — the registered
-// divergence, docs/KNOWN_ISSUES.md KI-026 family).
+// s01/s04-s07 adapt the raw probe battery to CALL form (("abc"):sub(2) ->
+// string.sub("abc", 2)): they were captured before the string METATABLE
+// existed (commit B), when a method call on a string was a VM-level index
+// error; the call form keeps those goldens byte-identical (print output does
+// not depend on the call form; the argument-error indices in s07 match the
+// official because the official's method arg-- adjustment applies to method
+// form only — the registered divergence, docs/KNOWN_ISSUES.md KI-026
+// family). t08.lua is the EXCEPTION: captured verbatim in METHOD form with
+// its official goldens, it pins the commit-B metatable end to end —
+// getmetatable("") identity and the __index chain, method sugar, numeric-
+// string arithmetic coercion through the arith natives, the trymt messages
+// (with the Lua-caller decoration) and the bitwise-operation absence.
 //
 // What this battery pins beyond the package unit tests (internal/stdlib/
 // string/library_test.go): the harness env wiring (string global), error
@@ -27,7 +31,6 @@ package integration
 // the 0-value iterator print (s06 "print(it2())" -> empty line).
 //
 // Excluded from this increment (registered, not faked):
-//   - method-form dispatch and the string metatable — commit B (KI-020);
 //   - function-value prints (t06:29-32 "function: 0x...") — reference
 //     addresses are not comparable between runs; s06 pins type() and the
 //     iterator-call shapes instead;
@@ -279,6 +282,40 @@ print(pcall(function() return string.gsub("x", 42, "y") end))
 print(string.gsub("abc", "b", ""))
 `,
 		wantStdout: "heLLo\t2\nX X\t2\nhel!l!o\t2\na10b20c30\t3\naonebtwo\t2\na1btwo\t2\na1btwo\t2\nhello\t0\nHello\t1\nHello hello\t1\n-h-e-l-l-o-\t6\nabc\t4\nhe%%o\t2\nhello!\t1\ne hl lo\t2\nehllo\t2\nSPaSPbSP\t3\nheLlo\t1\na,b,c\t0\nhello\t0\n42\t1\n42\t1\n[a\x00b]\t1\nfalse\ts07.lua:28: invalid replacement value (a table)\nfalse\ts07.lua:29: invalid replacement value (a boolean)\nfalse\ts07.lua:30: bad argument #3 to 'gsub' (string/function/table expected, got nil)\nfalse\ts07.lua:31: bad argument #3 to 'gsub' (string/function/table expected, got boolean)\ntrue\tx\t0\nac\t1\n",
+	},
+	{
+		name: "t08.lua",
+		src: `-- STD-002 t08: the string metatable — getmetatable(""), __index = string
+-- library, method sugar, arithmetic coercion via the arith metamethods
+-- (KI-020 closure evidence), trymt messages, string indexing through the
+-- chain, Lua-level setmetatable boundary (C-API only), bitwise absence.
+local mt = getmetatable("")
+print(type(mt), mt == getmetatable(""), type(mt.__index))
+print(mt.__index == string)
+print(("abc"):upper(), ("AbC"):lower(), ("ab"):rep(2, "-"))
+print(("10") + 5, ("2.5") * 4, ("1e2") // 3, ("9") % 4)
+print(-("7"), ("3") ^ 2, ("10") + ("2.5"), ("100") / 4)
+print(("abc")["upper"] == string.upper)
+print(("abc").len == string.len)
+print(("abc")[1])
+print(("abc")["nosuchkey"])
+print(pcall(function() return ("abc") + 1 end))
+print(pcall(function() return ("abc") + 1.5 end))
+print(pcall(function() return ("abc") + ("def") end))
+print(pcall(function() return 1 + ("abc") end))
+print(pcall(function() return ("abc") - 2 end))
+print(pcall(function() return ("abc") * ("abc") end))
+print(#("abc"))
+print(("abc" .. "!"))
+print(("abc") == "abc", ("abc") < ("abd"))
+print(pcall(setmetatable, "", {}))
+print(getmetatable("") == mt)
+print(("xyz").whatever)
+print(pcall(function() return ("7") & 3 end))
+print(pcall(function() return ("7") | 0 end))
+print(pcall(function() return ~("7") end))
+print(pcall(function() return ("abc") // 2 end))`,
+		wantStdout: "table\ttrue\ttable\ntrue\nABC\tabc\tab-ab\n15\t10.0\t33.0\t1\n-7\t9.0\t12.5\t25.0\ntrue\ntrue\nnil\nnil\nfalse\tt08.lua:15: attempt to add a 'string' with a 'number'\nfalse\tt08.lua:16: attempt to add a 'string' with a 'number'\nfalse\tt08.lua:17: attempt to add a 'string' with a 'string'\nfalse\tt08.lua:18: attempt to add a 'number' with a 'string'\nfalse\tt08.lua:19: attempt to sub a 'string' with a 'number'\nfalse\tt08.lua:20: attempt to mul a 'string' with a 'string'\n3\nabc!\ntrue\ttrue\nfalse\tbad argument #1 to 'setmetatable' (table expected, got string)\ntrue\nnil\nfalse\tt08.lua:27: attempt to perform bitwise operation on a string value (constant '7')\nfalse\tt08.lua:28: attempt to perform bitwise operation on a string value (constant '7')\nfalse\tt08.lua:29: attempt to perform bitwise operation on a string value (constant '7')\nfalse\tt08.lua:30: attempt to idiv a 'string' with a 'number'\n",
 	},
 }
 

@@ -436,6 +436,26 @@ type Group struct {
 	Old1        *Header // start of OLD1 objects
 	ReallyOld   *Header // objects old for more than one cycle ("really old")
 	FirstOld1   *Header // first OLD1 object in the list (if any)
+
+	// --- STD-002: the per-type default metatable slot (the official
+	// global_State.mt array, lstate.h:341 "Table *mt[LUA_NUMTAGS]") ---
+	//
+	// StringMeta mirrors G(L)->mt[LUA_TSTRING]: the default metatable for
+	// the string type, installed by the string library's createmetatable
+	// (lstrlib.c:1851-1863) at luaopen_string time through lua_setmetatable's
+	// default arm (lapi.c:959-962: G(L)->mt[ttype(obj)] = mt — strings carry
+	// no per-object metatable, the slot is type-global). Readers: lua_getmetatable
+	// (lapi.c:903-928 default arm), luaT_gettmbyobj (ltm.c:71-84 default arm)
+	// and luaL_getmetafield (lauxlib.c). The atomic phase marks it (markmt,
+	// lgc.c:335-339, called at :1541 — "global metatables may be changed by
+	// API"). The gc package is a LEAF (it imports nothing from the project),
+	// so the slot is typed `any` with the `any`-typed host fields above as
+	// precedent: runtime owns the typed view (State.StringMetatable /
+	// SetStringMetatable, *table.Table) and atomicPhase's markmt arm marks
+	// it. nil until the string library installs the metatable; the official's
+	// table/userdata slots of mt[] arrive with their libraries (tables carry
+	// per-object metatables traversed by traversetable; userdata is ahead).
+	StringMeta any
 }
 
 // NewGroup returns a group with the official newstate initial values

@@ -8,10 +8,12 @@ package vm
 // runtime.ResolveCallChain (ldo.c:438-450) — the same machinery OP_CALL
 // reaches directly (KI-023 removed; KI-019's cap now lives there).
 //
-// Lookup covers tables only (getTMByObj): string metatables are installed
-// by the string library (lstrlib.c:277-294, Phase 8 — KI-020), userdata
-// metatables arrive with the userdata library, and the official per-type
-// default table G(L)->mt[] is empty in the bare core.
+// Lookup covers tables and strings (getTMByObj): the string library's
+// createmetatable (lstrlib.c:1851-1863, STD-002) installs the string type's
+// default metatable (the arithmetic natives + __index = the library), read
+// through the official default arm G(L)->mt[LUA_TSTRING] (ltm.c:71-84);
+// userdata metatables arrive with the userdata library, and the official's
+// remaining per-type mt[] slots are empty in the bare core.
 
 import (
 	"golua54/internal/bytecode"
@@ -24,11 +26,16 @@ import (
 // luaT_gettmbyobj, ltm.c:71-84). The official returns nilvalue when absent;
 // golua54 reports found=false (the official notm() test is ttisnil).
 func (x *execCtx) getTMByObj(o value.Value, event int) (value.Value, bool) {
-	tbl, ok := table.AsTable(o)
-	if !ok {
-		return value.Nil(), false // Phase 4: tables only (see file doc)
+	var mt *table.Table
+	if o.IsString() {
+		// Official default arm (ltm.c:80-82): G(L)->mt[LUA_TSTRING] — the
+		// string type's default metatable (createmetatable, lstrlib.c:
+		// 1851-1863; the slot is type-global, strings carry no per-object
+		// metatable). nil until the string library installs it.
+		mt = x.L.StringMetatable()
+	} else if tbl, ok := table.AsTable(o); ok {
+		mt = tbl.Metatable()
 	}
-	mt := tbl.Metatable()
 	if mt == nil {
 		return value.Nil(), false
 	}
