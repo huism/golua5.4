@@ -5,22 +5,38 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 7 进行中 — GC（2026-12-15：GC-001 基础引擎 +
+Current Phase: Phase 7 完成 — GC 全阶段（2026-12-15：GC-001 基础引擎 +
                GC-002 增量引擎 + GC-003 collectgarbage 库面 +
                GC-004 分代引擎+写屏障 + GC-005 弱表+Ephemeron +
-               GC-006 Finalizer（__gc）完成——finalizer 全引擎（finobj/tobefnz
-               链 + luaC_checkfinalizer 注册 + separatetobefnz/markbeingfnz/
-               udata2finalize + GCTM 保护调用 + GCScallfin/finishgenCycle 批次
-               + 五部警告通道 + atomic 复活臂 + 分代 finobj 遍）；
-               GC-007（State close）登记于 TASKS «Phase 7»）
-Current Task: GC-007（State close + 验证矩阵收尾：luaC_freeallobjects 镜像
-               （lgc.c:1520-1540：GCSTPCLS → changemode(KGC_INC) →
-               separatetobefnz(1) → callallpendingfinalizers → deletelist）+
-               close_state 路径整合 + 无泄漏验证（ADR Validation pprof 测法
-               登记）+ ADR-0004 Validation 清单全量收尾 + count 统计口径差异
-               文档化；GC-006 登记顺延 separateToBeFnz(all=true) + GCSTPCLS
-               setter + count 口径随本任务落地）
-Last Completed Task: GC-006（Finalizer __gc：gcfin.go 新引擎——CheckFinalizer
+               GC-006 Finalizer（__gc）+ GC-007 State close
+               （lua_close→close_state→luaC_freeallobjects 拆毁引擎）
+               全部 DONE——ADR-0004 Validation 清单全量收尾）
+Current Task: Phase 8（标准库——luaopen_base 接线 + string/table/math/
+               io/os 等库面；GC-006 登记顺延项随到：warnf 协议
+               （warnfoff/warnfon/warnfcont + lua_setwarnf + warn 库 +
+               CLI -W）、f08 harness setmetatable 真库消息、
+               funcnamefromcall CIST_FIN 消费、KI-020 字符串元表）
+Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引擎
+               ——CloseState（lua_close lstate.c:424-428 重定向镜像：
+               L = G(L)->mainthread）/ closeState（close_state 完全构建
+               分支镜像：ci=0 + errfunc=slotNone + CloseProtected(1,nil)
+               （官方丢弃返回值）+ top=1 + freeAllObjects + 死引用清除
+               frames[:1]/openupvals/tbcList/stack=nil（freestack 镜像））
+               / freeAllObjects（luaC_freeallobjects lgc.c:1515-1526 逐字：
+               GCSTPCLS → changeMode(KGCInc) → separateToBeFnz(true)（GC-006
+               登记顺延 all=true 落地）→ callallpendingfinalizers →
+               DeleteList(allgc, mainthread)）+ gc.Group.DeleteList
+               （deletelist lgc.c:1502-1508 Go 化：splice+去簿记+放引用 vs
+               官方 freeobj+悬挂头）。**关键发现**：(1) freeAllObjects 释放
+               全部对象无论可达性（deletelist 无 mark）；(2) GCSTPCLS setter
+               为 GC-006 登记门唯一消费者 → finobj==NULL 不变量构造性成立；
+               (3) mainthread 首链+头插 = 恒居链尾 → stop-at-limit 正确；
+               (4) 协程经组共享 → close 主状态即拆全组；(5) udata2finalize
+               回插 allgc 头 → 复活对象亦经 DeleteList 释放。**无泄漏验证**：
+               ledger 归基线钉死 ×11 + pprof 测法登记 ADR-0004；**count 口径
+               文档化**：docs/compatibility/gc-memory.md 新文件。完整证据见
+               TASKS «Phase 7» GC-007 行。
+               （前一任务 GC-006：gcfin.go finalizer 全引擎——CheckFinalizer
                注册（finobj 头插 + FINALIZEDBIT + sweep 期 makewhite/sweepgc
                重座 或 correctPointers + 线性 allgc 搜索）+ separateToBeFnz/
                markBeingFnz/udata2finalize + GCTM（gcstp|=GCSTPGC 冻结 +
@@ -35,9 +51,20 @@ Last Completed Task: GC-006（Finalizer __gc：gcfin.go 新引擎——CheckFina
                (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留；
                (4) 弱键于 clearbykeys 时为黑 → 条目未清。完整证据见 TASKS
                «Phase 7» GC-006 行。
-Last Commit: 433f51d（feat(gc): GC-006 __gc finalizers；此前 1e32be2
-             docs GC-005）
-Files Changed: 433f51d（9 文件，+1841/-51）：internal/runtime/gcfin.go
+Last Commit: fb94a1d（feat(gc): GC-007 state close；此前 0e8d6e4
+             docs GC-006）
+Files Changed: fb94a1d（3 文件，+547）：internal/runtime/gclos.go（新：
+               CloseState/closeState/freeAllObjects + 官方镜像映射头注 +
+               Go 化登记）、internal/gc/gc.go（Group.DeleteList +32 行——
+               deletelist 镜像，gc.go 现 100.0%）、internal/runtime/
+               gc007_close_test.go（新：11 测试函数）；
+               docs 批（本提交）：docs/TASKS.md（GC-007 → DONE + 证据）、
+               docs/PROGRESS.md、docs/ROADMAP.md（Phase 7 → 完成）、
+               docs/adr/ADR-0004（Validation 全量收尾 + pprof 测法 +
+               count 口径）、docs/adr/ADR-0005（COR-007 联动）、
+               docs/KNOWN_ISSUES.md（TD-005 GC-007 增补）、
+               docs/compatibility/gc-memory.md（新）、CHANGELOG.md
+               （前一提交 433f51d 变更清单：internal/runtime/gcfin.go
                （新 ~415 行：finalizer 引擎——hasGC/CheckFinalizer/
                correctPointers/checkPointer/findLast/separateToBeFnz/
                markBeingFnz/udata2finalize/GCTM/runAfewFinalizers/
@@ -55,70 +82,66 @@ Files Changed: 433f51d（9 文件，+1841/-51）：internal/runtime/gcfin.go
                （新：电池 f01-f17 去 f08/f15 = 15 探针）、
                tests/harness/corpus.go（p113-p127 十五条）、
                tests/harness/harness.go（CheckFinalizer 接缝 +4 行）；
-               docs 批（本提交）：docs/TASKS.md（GC-006 → DONE + 证据）、
-               docs/PROGRESS.md、docs/ROADMAP.md（Phase 7 行）、
-               docs/adr/ADR-0004（finalizer 验证更新）、
-               docs/KNOWN_ISSUES.md、CHANGELOG.md
+               其 docs 批 = 0e8d6e4）
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
                ./...；gofmt -l（清洁）；CGO_ENABLED=0 go build ./cmd/lua
                ./cmd/luac（纯 Go CLI）；go test ./... 全绿（**0 FAIL**，18 包
-               含测试；**+67 RUN 节点（2528→2595，实测 -v 计数）**：runtime
-               单元 21（gc006_finalizer_test.go 18 测试 + 3 子测）+ 集成 16
-               （电池 1 + f01-f17 去 f08/f15 探针 15）+ 语料 30（e2e 15 +
-               差分 15，p113-p127））；go test -race ./... exit 0
-               （0 DATA RACE）；覆盖率（TD-004 纪律 + go clean -testcache
-               后复测——决定性数字）：cross-union **6857/7225 = 94.9%**
-               ≥85%；per-file：gc·gc.go **100.0%**（129/129）/
-               runtime·gc.go **95.4%**（349/366）/ gcapi.go **98.5%**（66/67）
-               / gcgen.go **96.8%**（151/156）/ gcfin.go **87.9%**（102/116）
-               / value·value.go **100.0%**（39/39）/ table·table.go
-               **99.0%**（289/292）——GC 引擎 union **95.6%**（797/834）
-               ——§7 达标（Value/Table/GC≥90 ✓ 全局≥85 ✓）；gcfin.go
-               per-file 87.9% 为唯一缺口 → 14 语句分类登记顺延（防御性死码
-               ×3 / 难构造 ×3 / 结构性死逐字镜像 ×2 / 栈耗尽边缘 ×6——
-               详见 TASKS «Phase 7» GC-006 行）
-Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc006
-               GOLDENS.txt f01-f17 + g01-g03 官方探针 goldens **先于实现
-               捕获**（官方 5.4.9 二进制 /tmp/cor001/build/lua）→ 单元 21
-               RUN 节点（gc006_finalizer_test.go 18 测试 + 3 子测，引擎机制
-               Go 级镜像）+ 集成 16（电池 1 + f01-f17 去 f08/f15 探针 15，
-               官方 golden 精确一致；f08 排除=harness setmetatable 消息差异
-               →Phase 8 TD-005；f15 排除=VM-009 error level  territory）+
-               语料 30（e2e 15 + 差分 15，p113-p127，**差分全 PASS vs 官方
-               5.4.9**——SKIP=0 证明真实比对）。官方 CLI 起始分代（lua.c:
-               645-646）而 golua54 起始增量 → 每探针带显式 collectgarbage
-               模式前缀，同源双跑一致。f06 钉 __close 帧退出先于 __gc 收集
-               （ADR-0004 Validation §16）。f14 适配（harness 无 table 库 →
-               table.concat 改拼接 print，golden "b,a" 不变）。
+               含测试；**+11 RUN 节点（2595→2606，实测 -v 计数）**：
+               gc007_close_test.go 11 测试函数，**11 测试首跑全绿**——无实现
+               缺陷；无集成/语料新增：lua_close 非脚本可观察（官方无 Lua
+               函数关闭状态），GC-001 g01-g03 先例 Go 级钉死）；SKIP=0 证明
+               差分真实运行 vs 官方；go test -race ./... exit 0（0 DATA
+               RACE）；覆盖率（TD-004 纪律 + go clean -testcache 后复测 +
+               self-mode 一致性核对通过——gclos.go 三函数 self 100% ==
+               union 100%，无 profile 污染）：cross-union **6879/7247 =
+               94.9%** ≥85%；per-file：gclos.go **100.0%**（16/16）/
+               gc·gc.go **100.0%**（135/135）/ runtime·gc.go **95.4%**
+               （349/366）/ gcgen.go **96.8%**（151/156）/ gcapi.go
+               **98.5%**（66/67）/ gcfin.go **87.9%**（102/116，GC-006
+               登记维持）/ value·value.go **100.0%**（39/39）/
+               table·table.go **99.0%**（289/292）——**GC 引擎 union
+               95.7%**（819/856）——§7 全门达标（GC≥90 ✓ Value/Table≥90 ✓
+               VM≥90 ✓ stdlib 聚合 85.7%（215/251）≥85 ✓ 全局≥85 ✓；
+               per-package：lexer 98.6 / parser 96.8 / compiler 93.6 /
+               vm 90.3 / value 97.3 / table 99.0 / runtime 96.4 /
+               stdlib-base 92.7 / stdlib-coroutine 80.3（COR-008 维持））
+Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc007
+               GOLDENS.txt c01-c05 官方 C 探针 goldens **先于实现捕获**
+               （官方 liblua.a 静态链接；probe = luaL_newstate+openlibs+
+               dofile+lua_close）→ gc007_close_test.go 11 测试 Go 级钉死：
+               c01 未收集对象 close 触发 finalizer / c02 注册反序 [c b a] /
+               c05 复活仅一次 / f17 错误隔离贯穿 close / 可达+不可达均释放 /
+               GCSTPCLS 置位存活 / COR-007 挂起协程回归（Collect 存活 →
+               CloseState 释放）/ 协程句柄重定向主线程 / 栈展开 / 双重
+               close no-op / 多轮 cycle 归基线。全部 11 测试经
+               gc007AssertCleanTeardown 钉双终态不变量（ledger==基线 +
+               链上仅余主线程）——gettotalbytes==sizeof(LG) 镜像。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
-               **GC-006 登记顺延**：gcfin.go per-file 覆盖率 87.9% 缺口
-               14 语句已分类（防御性死码 ×3——harness 接缝校验 table 非 nil /
-               仅对象乘 finobj；难构造 ×3——sweepgc 重座/gen 边界/checkPointer
-               true 臂需特定代际对齐；结构性死逐字镜像 ×2——udata2finalize
-               sweep 臂 + GOld1 臂，GCTM 不在 sweep 中途运行；栈耗尽边缘 ×6
-               ——Push 失败 + warnFinalizerFailure，需 MaxStack=1000000 槽栈）；
-               separateToBeFnz(all=true) + GCSTPCLS setter + count 口径 →
-               GC-007；allowhook=0（GCTM）→ debug hooks 阶段；warnf 协议
-               （warnfoff/warnfon/warnfcont + lua_setwarnf + warn 库 + CLI -W）
-               → Phase 8/10；f08 harness setmetatable 消息差异 → Phase 8
-               （TD-005）；funcnamefromcall CIST_FIN 消费 → Phase 8/10；
-               checkMinStack Go 化（仅 C 调用深度臂，官方 reserve
-               BASIC_STACK_SIZE + 整批顺延 vs golua54 保留 C 深度臂）→
-               TD-005 文档差异；**COR-008 登记维持**：stdlib/coroutine union
-               < 85%（自然归宿 SEC-001）；TD-005(7) count 口径维持（GC-007
-               文档化责任）；TD-003 language.md 同步债仍登记）
+               **GC-007 登记顺延（TD-005 增补）**：close_state partial-state
+               分支（completestate）无对应（newState 无中途失败态——Go 分配
+               成功或 panic）；DeleteList Go 化（官方 freeobj+悬挂链表头 vs
+               golua54 splice+去簿记+放引用——可观终态一致且链清洁）；
+               fixedgc deletelist（lgc.c:1524）+ strt.nuse==0 断言（:1525）
+               无对应（无 interned 固定字符串、无字符串表——TD-005(5) 既有
+               登记）；主块 frealloc = Go GC 职责；luai_userstateclose 用户宏
+               无对应；双重 lua_close 官方未定义 vs golua54 安全 no-op。
+               **count 口径已文档化**：docs/compatibility/gc-memory.md
+               （TD-005 各项汇总 + close 后口径；GC-006 顺延的 separateToBeFnz
+               (all=true) + GCSTPCLS setter 已落地）。GC-006 登记维持：
+               allowhook=0（GCTM）→ debug hooks 阶段；warnf 协议 → Phase 8/10；
+               f08 harness setmetatable 消息 → Phase 8；funcnamefromcall
+               CIST_FIN 消费 → Phase 8/10；gcfin.go 87.9% 14 语句分类维持；
+               **COR-008 登记维持**：stdlib/coroutine union 80.3% < 85%
+               （自然归宿 SEC-001）；TD-003 language.md 同步债仍登记）
 Blocking Issues: 无
-Next Action: GC-007（State close + 验证矩阵收尾——任务循环第一步 = 官方行为
-               核实：luaC_freeallobjects（lgc.c:1512-1526：GCSTPCLS →
-               changemode(KGC_INC) → separatetobefnz(1) →
-               callallpendingfinalizers → deletelist）+ close_state 路径
-               （lstate.c）整合 + GC-006 登记顺延 separateToBeFnz(all=true) +
-               GCSTPCLS setter 随本任务落地 + ADR-0004 Validation 清单全量
-               收尾（循环引用/弱表/Ephemeron/finalizer/collectgarbage 全选项
-               差分/挂起协程/Host Root/State Close）+ count 统计口径差异
-               文档化（KNOWN_ISSUES + docs/compatibility/）。COR-007 遗留
-               「挂起协程持有对象 GC 存活（验证项 5）」随本任务联合测试回归。
-               COR-008（P3）随 SEC-001 解决。Phase 6 已签核（2026-12-15）；
+Next Action: Phase 8（标准库——ROADMAP «Phase 8» 展开。任务循环第一步 =
+               官方行为核实：luaopen_base 接线（GC-003 登记：base_funcs
+               注册序 lbaselib.c:506+ + __name 元方法臂 lbaselib.c:533+）+
+               warnf 协议（warnfoff/warnfon/warnfcont + lua_setwarnf +
+               warn 库 + CLI -W，GC-006 登记顺延）+ f08 真库 setmetatable
+               消息 + KI-020 字符串元表对齐（lstrlib.c:257-299）+
+               string/table/math 库面。COR-008（P3）随 SEC-001。
+               Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
                Phase 5 已签核（2026-12-14）。
 ```
 
@@ -134,6 +157,42 @@ Next Action: GC-007（State close + 验证矩阵收尾——任务循环第一�
 
 ## 最近完成
 
+- Phase 7 GC-007 State close 完成（fb94a1d，2026-12-15）——**Phase 7 收尾**
+  （GC-001..007 全 DONE）：官方逐字镜像——lua_close（lstate.c:424-428：
+  `L = G(L)->mainthread`「only the main thread can be closed」重定向）/
+  close_state（完全构建分支：ci=base_ci + errfunc=0 + luaD_closeprotected
+  (L,1,LUA_OK) + top=stack+1 + luaC_freeallobjects + userstateclose；
+  freearray + freestack + gettotalbytes==sizeof(LG) 断言 + frealloc 主块）
+  / completestate（ttisnil(&g->nilvalue)——partial 分支无 golua54 对应，
+  TD-005 登记）/ luaC_freeallobjects（lgc.c:1515-1526 逐字全序：GCSTPCLS →
+  changemode(KGC_INC) → separatetobefnz(g,1) → assert finobj==NULL →
+  callallpendingfinalizers → deletelist(allgc, mainthread) → assert →
+  deletelist(fixedgc,NULL) → assert strt.nuse==0）/ deletelist（:1502-1508
+  无 splice——悬挂头无害）/ freeobj（:776-808 按类型析构）/
+  luaD_closeprotected（ldo.c:954-968 yy=0 重试环——tbc.go CloseProtected
+  既有镜像复用）。**关键发现**：(1) freeAllObjects 释放全部对象无论可达性
+  （deletelist 无 mark——栈上 rooted 对象亦释放，与 Collect 相反）；
+  (2) GCSTPCLS setter（GC-006 登记顺延唯一消费者）→ finalizer 运行期间
+  无法注册 → finobj==NULL 构造性成立；(3) changemode(KGCInc) 经 enterinc
+  nil 化分代 finobj 边界 → separateToBeFnz(true) 行走全链；(4) mainthread
+  首链（newstate:380）+ Link 头插 = 恒居链尾 → stop-at-limit 正确；
+  (5) 协程组共享 → close 主状态即拆全组；(6) udata2finalize 回插 allgc 头
+  → 复活对象亦经 DeleteList 释放（c05 仅一次）。实现：gclos.go 新
+  （CloseState/closeState/freeAllObjects——命名裁定：tbc Close（luaF_close
+  镜像）占用 Close → state close 取 CloseState）+ gc.Group.DeleteList
+  （deletelist Go 化：splice+去簿记+放引用，链清洁 g.AllGC==limit）+
+  死引用清除（frames[:1]/openupvals/tbcList/stack=nil——freestack 镜像，
+  防 closed State 钉住已释放 Go 载体）。探针 c01-c05 goldens **先于实现
+  捕获**（官方 liblua.a，C 级 probe）；测试 **+11 RUN 节点（2595→2606
+  实测）**：gc007_close_test.go 11 测试函数**首跑全绿**（无实现缺陷）；
+  lua_close 非脚本可观察 → 无集成/语料新增（GC-001 g01-g03 先例）。
+  覆盖率 union 6879/7247 = 94.9%；gclos.go 100.0%（16/16）；GC 引擎
+  union 95.7%（819/856）——§7 全门达标（含 stdlib 聚合 85.7% ≥85）。
+  race 0 DATA RACE；TD-004 self-mode 一致性核对通过。无泄漏验证：ledger
+  归基线钉死 ×11（gettotalbytes==sizeof(LG) 镜像）+ pprof 测法登记
+  ADR-0004。count 口径文档化：docs/compatibility/gc-memory.md 新文件。
+  ADR-0004 Validation 清单全量收尾 + ADR-0005 COR-007 联动（挂起协程
+  验证项 5 联合回归）。
 - Phase 7 GC-006 Finalizer（__gc）完成（433f51d，2026-12-15）：官方逐字
   镜像——luaC_checkfinalizer（lgc.c:1023-1045：tofinalize/gfasttm(TM_GC)/
   GCSTPCLS 三门 + sweep 期 makewhite+sweepgc 重座 vs correctPointers +
@@ -987,6 +1046,95 @@ Next Action: GC-007（State close + 验证矩阵收尾——任务循环第一�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-007 State close：lua_close→close_state→luaC_freeallobjects
+拆毁引擎 + 验证矩阵收尾，2026-12-15）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + /tmp/gc007 C 探针电池 c01-c05，
+  官方 liblua.a 静态链接——probe = luaL_newstate+openlibs+dofile+lua_close，
+  goldens **先于实现捕获**）：
+  1. lua_close（lstate.c:424-428 逐字）：`L = G(L)->mainthread`「only the
+     main thread can be closed」重定向 + close_state(L)。协程句柄上调用
+     同样重定向主线程（重定向测试钉死）。
+  2. close_state（lstate.c 逐字）双分支：`!completestate(g)` → 仅
+     luaC_freeallobjects（f_luaopen 中途分配失败的部分构建态）；else →
+     `L->ci = &L->base_ci` + `L->errfunc = 0` + luaD_closeprotected(L,1,
+     LUA_OK)（**返回值丢弃**）+ `L->top.p = L->stack.p + 1` +
+     luaC_freeallobjects + luai_userstateclose；随后 freearray(strt.hash) +
+     freestack(L) + `lua_assert(gettotalbytes(g) == sizeof(LG))` +
+     frealloc 主块。completestate（lstate.h）= ttisnil(&g->nilvalue)
+     ——newstate:408 setivalue(nilvalue,0)「signal that state is not yet
+     built」。golua54 newState 无中途失败态 → partial 分支无对应
+     （TD-005 登记）。
+  3. luaC_freeallobjects（lgc.c:1515-1526 逐字全序）：`g->gcstp =
+     GCSTPCLS`「no extra finalizers after here」→ `luaC_changemode(L,
+     KGC_INC)` → `separatetobefnz(g, 1)`（all=true——GC-006 登记顺延的
+     唯一生产者）→ `lua_assert(g->finobj == NULL)` → callallpendingfinalizers
+     → `deletelist(L, g->allgc, obj2gco(g->mainthread))` → assert finobj==
+     NULL「no new finalizers」→ `deletelist(L, g->fixedgc, NULL)` →
+     `lua_assert(g->strt.nuse == 0)`。golua54：fixedgc/strt 无对应
+     （TD-005(5)）；断言 = 文档化不变量（gc.go:377 惯例，非 panic——
+     ADR-0008）。
+  4. deletelist（lgc.c:1502-1508）：`while (p != limit) { next = p->next;
+     freeobj(L, p); p = next; }`——**无 splice**：allgc 头悬挂，因
+     close_state 随即拆毁状态故无害。golua54 Group.DeleteList Go 化：
+     splice+去簿记+放载体引用——可观终态一致（limit 前全释放+ledger 归
+     基线）且链清洁（调用后 g.AllGC == limit）。
+  5. freeobj（lgc.c:776-808）：按类型析构分派；LUA_VTHREAD →
+     luaE_freethread（luaF_closeupval 全闭 + freestack）——golua54
+     sweepOnDead 载体析构钩复用（thread → CloseUpvalues(0)）。
+  6. luaD_closeprotected（ldo.c:954-968）：for(;;) 重试环——closepaux
+     调 luaF_close(L, level, status, **yy=0**)（closepaux :946），错误时
+     恢复 ci+allowhook 重试；golua54 tbc.go CloseProtected 既有镜像复用
+     （yy 区分 COR-005 已钉）。
+  7. mainthread 链尾性质：newstate:380 `g->allgc = obj2gco(L)` 首链 +
+     Link 头插（lgc.c:264-265）→ mainthread 恒居 allgc 链尾 →
+     deletelist(allgc, mainthread) 释放其前全部对象、止于 mainthread。
+  8. **探针 goldens**：c01「before-close n=0 / gc-fired」（未经历正常 GC
+     的对象 close 时触发 finalizer）/ c02「done / c / b / a」（序 = 注册
+     反序：finobj 头插 c→b→a，separatetobefnz 尾插，callall 弹头）/ c03
+     「done」（错误隔离贯穿 close——GCTM 每 finalizer 独立保护边界，
+     warnf 细节 Phase 8/10）/ c04「clean」/ c05「pre」（复活对象 close
+     仅执行一次，不重复终结）。**lua_close 非脚本可观察**（官方无 Lua
+     函数可关闭状态——官方测试套件仅经 C API 演练）→ Go 级单元钉死
+     （GC-001 g01-g03 先例），无集成/语料新增。
+- 实现验证：go build ./... 清洁；go vet 清洁；gofmt -l 清洁；
+  CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac（纯 Go CLI）清洁；
+  go test ./... 全绿 0 FAIL（18 包，**2606 RUN 节点实测 -v 计数**，
+  2595→2606 = +11：gc007_close_test.go 11 测试函数，**11 测试首跑全绿**
+  ——goldens 先于实现捕获，无实现缺陷）；go test -race ./... exit 0
+  （0 DATA RACE）；SKIP=0 证明差分真实运行。
+- 覆盖率（TD-004 纪律：go clean -testcache + cover-union.py，-count=1；
+  self-mode 一致性核对通过——gclos.go CloseState/closeState/freeAllObjects
+  三函数 self 模式 100% == union 100%，无 profile 污染）：全局
+  **6879/7247 = 94.9%** ≥85%；per-file：gclos.go **100.0%**（16/16）/
+  gc·gc.go **100.0%**（135/135，+DeleteList）/ runtime·gc.go **95.4%**
+  （349/366）/ gcgen.go **96.8%**（151/156）/ gcapi.go **98.5%**（66/67）/
+  gcfin.go **87.9%**（102/116，GC-006 登记维持）/ value.go **100.0%**
+  （39/39）/ table.go **99.0%**（289/292）——**GC 引擎 union 95.7%**
+  （819/856）。per-package：lexer 98.6 / parser 96.8 / compiler 93.6 /
+  vm 90.3 / value 97.3 / table 99.0 / runtime 96.4 / stdlib-base 92.7 /
+  stdlib-coroutine 80.3（COR-008 维持）/ **stdlib 聚合 85.7%（215/251）
+  ≥85 ✓**——§7 全门达标。
+- 测试矩阵（gc007_close_test.go 11 测试）：c01 TestCloseStateRunsPending
+  Finalizer / c02 TestCloseStateFinalizerOrderReverse（log=[c b a]）/
+  c05 TestCloseStateResurrectionRunsOnce / TestCloseStateErrorInFinalizer
+  Continues（f17 贯穿 close）/ TestCloseStateFreesReachableAndUnreachable
+  （栈 root + 未 root 均释放）/ TestCloseStateSetsGCSTPCLS /
+  **TestCloseStateFreesSuspendedCoroutine（COR-007 验证项 5 联合回归：
+  Collect 后协程+持值存活 → CloseState 后均释放）** /
+  TestCloseStateOnCoroutineRedirectsToMain / TestCloseStateUnwindsStack
+  （ci/errfunc/top/frames 复位）/ TestCloseStateTwiceIsSafe /
+  TestCloseStateAfterManyCycles（5×200 表+收集+50 未收集批 → 精确归基线）。
+  全部经 gc007AssertCleanTeardown 钉双终态不变量：ledger==NewState 基线 +
+  AllGC==mainthread 头 + main 无后继 + main 仍 linked（gettotalbytes==
+  sizeof(LG) 镜像）。
+- 无泄漏验证：官方 gettotalbytes==sizeof(LG) 的 golua54 镜像 =
+  freeAllObjects 后 ledger 归基线（11 测试钉死）；物理回收 = Go GC——
+  close 后 host 丢弃 State 引用 → L↔Group 循环不可达 → Go 回收。
+  **pprof 测法登记 ADR-0004 Validation**（heap profile close 前后存活
+  对象数应归零——嵌入方验收测法，非本任务自动化项：Go runtime pprof
+  测试环境无稳定符号名基线）。
 
 Phase 7（GC-006 Finalizer：luaC_checkfinalizer 注册 + finobj/tobefnz 链 +
 separatetobefnz/markbeingfnz/udata2finalize + GCTM 保护调用 + 警告通道 +

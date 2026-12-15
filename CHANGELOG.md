@@ -10,6 +10,99 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: state close / `lua_close` (GC-007) — the teardown engine,
+  mirrored verbatim from the 5.4.9 reference, CLOSING PHASE 7 (GC-001
+  through GC-007 all DONE; the ADR-0004 validation checklist is fully
+  closed): lua_close (lstate.c:424-428 — `L = G(L)->mainthread`, "only
+  the main thread can be closed", then close_state) / close_state (the
+  fully-built branch: `L->ci = &L->base_ci` + `L->errfunc = 0` +
+  luaD_closeprotected(L, 1, LUA_OK) with the return value DISCARDED +
+  `L->top.p = L->stack.p + 1` + luaC_freeallobjects +
+  luai_userstateclose; then freearray(strt.hash) + freestack + the
+  `gettotalbytes(g) == sizeof(LG)` assert + the frealloc of the main
+  block; completestate = ttisnil(&g->nilvalue) — the partial-state
+  branch has NO golua54 counterpart because newState never fails
+  partway, registered TD-005) / luaC_freeallobjects (lgc.c:1515-1526
+  verbatim full order: `g->gcstp = GCSTPCLS` "no extra finalizers after
+  here" → changemode(KGC_INC) → separatetobefnz(g, 1) — the all=true
+  argument GC-006 registered as deferred — → assert finobj == NULL →
+  callallpendingfinalizers → deletelist(allgc, mainthread) → assert →
+  deletelist(fixedgc, NULL) → assert strt.nuse == 0; the fixedgc list
+  and string-table assert have no counterpart (no interned fixed
+  strings, no string table — TD-005(5)); the asserts are documented
+  invariants, not panicked, per the gc.go convention) / deletelist
+  (:1502-1508 — frees each object and steps to the saved successor
+  WITHOUT splicing; the dangling allgc head is harmless because
+  close_state tears the state down right after) / freeobj (:776-808 —
+  per-type destructors, thread → luaE_freethread closing every open
+  upvalue; golua54 reuses the sweepOnDead carrier hook) /
+  luaD_closeprotected (ldo.c:954-968 — the retry loop with yy=0; the
+  existing tbc.go CloseProtected mirror is reused) / the main-thread
+  chain-TAIL property (newstate:380 chains the main thread FIRST and
+  Link is head-insert, so the main thread always sits at the chain tail
+  — deletelist's stop-at-limit walk frees everything before it).
+  **Key findings**: (1) freeAllObjects frees EVERY object regardless of
+  reachability (deletelist does no marking — even stack-rooted objects
+  are freed at close, the opposite of Collect); (2) the GCSTPCLS setter
+  is the only consumer of the gate GC-006 registered — no finalizer can
+  register during the run, so the finobj == NULL invariant holds
+  constructively; (3) changemode(KGC_INC) nils the generational finobj
+  boundaries (enterinc) so separateToBeFnz(true) walks the whole list;
+  (4) coroutines share the creator's group — closing the main state
+  tears down every coroutine; (5) udata2finalize returns each finalized
+  object to the allgc HEAD, so even resurrected objects are freed by
+  the deletelist (c05: finalized exactly once). Implementation:
+  internal/runtime/gclos.go (new — CloseState = the lua_close redirect
+  mirror / closeState = the close_state mirror, including the dead-
+  reference drop frames[:1]/openupvals/tbcList/stack=nil, the freestack
+  mirror that keeps a still-held closed State from pinning freed Go
+  carriers / freeAllObjects = the luaC_freeallobjects mirror) +
+  gc.Group.DeleteList (the deletelist Go-ization: splice + de-account +
+  drop the carrier reference — the observable end state matches while
+  the chain stays clean, g.AllGC == limit; registered TD-005). Naming:
+  the runtime's existing tbc Close (the luaF_close mirror) occupies
+  `Close`, so the state close is `CloseState`; the Phase 10 public lua/
+  package will wrap it as the lua_close equivalent. Goldens: the /tmp/
+  gc007 C probe battery c01-c05 (official liblua.a, static link)
+  captured BEFORE the implementation — a finalizer fires at close even
+  for an object never collected during normal GC (c01), in REVERSE
+  registration order (c02), error isolation carries through (c03), a
+  close with no finalizers is clean (c04), resurrection runs once (c05).
+  lua_close is NOT script-observable in the official either (no Lua
+  function closes the state — the official suite exercises it only
+  through the C API), so the tests are Go-level units exactly as GC-001
+  pinned g01-g03; no integration/corpus additions. Tests +11 RUN nodes
+  (2595→2606 measured, 0 FAIL — all 11 test functions FIRST-RUN GREEN,
+  no implementation defects): c01/c02/c05/f17-error-isolation/
+  reachable+unreachable both freed/GCSTPCLS set/**the COR-007 joint
+  regression — a suspended coroutine holding a value SURVIVES a
+  collection (verification item 5) and is freed at close**/the coroutine
+  handle redirecting to the main thread/the stack unwind
+  (ci/errfunc/top/frames reset)/double close as a safe no-op/many
+  cycles then close landing exactly on the baseline. Every test pins
+  the two end-state invariants (gc007AssertCleanTeardown): the ledger
+  back to its NewState baseline and the allgc chain holding only the
+  main thread — the gettotalbytes == sizeof(LG) mirror. Leak-freedom:
+  the pprof measurement method is registered in ADR-0004 Validation
+  (after close the host drops the State, the L ↔ Group cycle becomes
+  unreachable, the Go GC reclaims it). The count-caliber differences
+  are now documented in docs/compatibility/gc-memory.md (new file,
+  cross-referenced from KNOWN_ISSUES TD-005). Results: go test ./...
+  all green (18 packages, 2606 RUN, SKIP=0 proving the differential
+  really ran); go test -race ./... 0 DATA RACE; gofmt/vet/
+  CGO_ENABLED=0 CLI clean; coverage (TD-004 discipline + clean test
+  cache + the self-mode consistency check passed): cross-union
+  **6879/7247 = 94.9%**; per-file gclos.go **100.0%** (16/16) /
+  gc·gc.go **100.0%** (135/135) / runtime·gc.go 95.4% / gcgen.go 96.8%
+  / gcapi.go 98.5% / gcfin.go 87.9% (GC-006 registration maintained) /
+  value.go 100.0% / table.go 99.0% — the GC engine union **95.7%**
+  (819/856); every §7 gate met (GC ≥ 90, Value/Table ≥ 90, VM ≥ 90,
+  stdlib aggregate 85.7% ≥ 85, global ≥ 85). Registered deferrals
+  (TD-005 additions): the partial-state close branch / the DeleteList
+  Go-ization / fixedgc + strt.nuse / the main-block frealloc = the Go
+  GC / luai_userstateclose / double lua_close undefined vs the safe
+  no-op.
+
 - Phase 7: finalizers / `__gc` (GC-006) — the complete finalization
   engine, mirrored verbatim from the 5.4.9 reference lgc.c:
   luaC_checkfinalizer registration (:1023-1045 — the tofinalize /

@@ -54,8 +54,10 @@ close；状态 running/suspended/normal/dead；验证嵌套、多次切换、参
 - **isyieldable/wrap**：`coroutine.isyieldable()` 报告当前是否处于
   可 yield 位置（resume 内、非 C 边界）；`coroutine.wrap` 返回函数式
   包装，错误处理语义按官方（wrap 内 error 传播为 resume 调用错误）。
-- **关闭语义**：State Close 时未结束的协程标记 dead；挂起协程的
-  对象由 GC（ADR-0004）处理，不泄漏 Go 资源。
+- **关闭语义**：State Close（官方 lua_close，GC-007 已落地）重定向主
+  线程后拆毁全组——挂起协程的对象随 deletelist(allgc, mainthread) 一并
+  释放（协程经 creator 的 Group 共享同一 allgc 链），不泄漏 Go 资源；
+  物理回收 = Go GC（ADR-0004）。
 
 ## Alternatives
 
@@ -96,6 +98,15 @@ close；状态 running/suspended/normal/dead；验证嵌套、多次切换、参
   TestDeadMarkingRaiseSiteCopySurvivesXmove）。**
 - 挂起协程持有对象在 GC cycle 中存活（与 ADR-0004 联合测试）。
   **已验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（可达挂起协程栈 + openupval 链跨 cycle 存活——traversethread 栈臂 + openupvals 链臂，lgc.c:633-661）+ TestGCOpenUpvalueResurrection（g03 golden 镜像：逃逸闭包在 owner 协程被 collect 后仍读 "secret-value"——sweep onDead = luaE_freethread closeupval 镜像 + upvalue 臂内容标记）；与 ADR-0004 的 root 联合测试闭环。
+  **GC-007 联合回归闭合（fb94a1d，2026-12-15）**：COR-007 遗留「挂起
+  协程持有对象 GC 存活（验证项 5）」的另一半——**State Close 拆毁**：
+  TestCloseStateFreesSuspendedCoroutine（协程持值经主栈 root，Collect
+  后存活【验证项 5 本体复证】→ CloseState 后协程与持值均释放——组共享
+  拆毁：协程经 creator 的 Group 链入同一 allgc，deletelist(allgc,
+  mainthread) 一并释放）+ TestCloseStateOnCoroutineRedirectsToMain
+  （协程句柄上 CloseState 重定向主线程，lua_close lstate.c:424-428
+  镜像）；ADR-0004 Validation「挂起协程」项与「State Close」项自此
+  联合闭合。
 - 差分测试：官方 coroutine.lua 测试 + 自写边界脚本。
   **部分完成（2026-12-15，COR-007）：自写边界脚本电池 = 16 探针
   （n01-n15/n10b）+ corpus p77-p92 官方 golden 差分全 PASS；官方

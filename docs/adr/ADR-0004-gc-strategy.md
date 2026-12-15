@@ -3,6 +3,13 @@
 - **Status**: Accepted（分阶段实现：基础 mark/sweep = Phase 7 GC-001，
   增量 = GC-002、collectgarbage 面 = GC-003、分代+写屏障 = GC-004、
   弱表/Ephemeron = GC-005、finalizer = GC-006、State close = GC-007。
+  **GC-007 完成（fb94a1d，2026-12-15）——Phase 7 签核**：State close
+  拆毁引擎（gclos.go：CloseState/closeState/freeAllObjects 逐字镜像
+  lua_close/close_state/luaC_freeallobjects）+ Group.DeleteList 落地；
+  **Validation 清单全量收尾**（循环引用/弱表/ephemeron/finalizer/
+  collectgarbage 全选项差分/挂起协程/Host Root/State Close——逐项
+  验证任务见 Validation 节）；count 口径文档化 = docs/compatibility/
+  gc-memory.md；关键发现与 Go 化登记记录于 TASKS «Phase 7» GC-007 证据。
   **GC-006 完成（433f51d，2026-12-15）**：finalizer 全引擎落地——
   验证状态见 Validation 节；关键发现与 Go 化登记记录于 TASKS
   «Phase 7» GC-006 证据。
@@ -93,7 +100,14 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   BASIC_STACK_SIZE + 整批顺延 vs golua54 Go 栈按需增长——栈耗尽边缘
   文档差异）；allowhook=0（无 debug hooks）；错误对象骑 *Error 而非
   栈槽。separateToBeFnz(all=true) + GCSTPCLS setter → GC-007
-  （luaC_freeallobjects）。
+  （luaC_freeallobjects）。**GC-007 落地（fb94a1d，2026-12-15）**：
+  两者均已实现——freeAllObjects（gclos.go）逐字镜像
+  luaC_freeallobjects（lgc.c:1515-1526：GCSTPCLS → changemode(KGC_INC)
+  → separatetobefnz(g,1) → assert finobj==NULL → callallpendingfinalizers
+  → deletelist(allgc, mainthread) → assert → deletelist(fixedgc,NULL) →
+  assert strt.nuse==0）；GCSTPCLS setter 为 CheckFinalizer 门的唯一
+  消费者 → finalizer 运行期间无法注册新 finalizer → finobj==NULL
+  不变量构造性成立（文档化，非 panic——gc.go:377 惯例）。
 - **弱表/Ephemeron**：标记阶段特殊处理弱键/弱值；Ephemeron
   （弱键 + userdata/thread 值）Phase 7。
   **GC-005 落地（7794ba8，2026-12-15）**：三弱灰链（Weak/AllWeak/
@@ -226,6 +240,48 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   臂 + correctgraylists weak 合并 + genlink weak 站点 :518）；
   finobj/tobefnz 分代遍 → GC-006；genlink traverseudata 站点 → userdata API。
 - 挂起协程中对象不被回收；State Close 后无泄漏（Go pprof 对比）。
-  **部分验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（挂起协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+ TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被 collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue 臂内容标记）；State Close 无泄漏 → GC-007。**增量路径复证（GC-002，2026-12-15）**：TestGCGrayAgainThreadRewalk（traversethread propagate 支 linkGray grayagain——线程无屏障设计支点 lgc.c:636-637：两次遍历之间的栈写被第二次遍历标记）+ TestGCReachableSuspendedCoroutineSurvives 经 FullGC 路径复证。
+  **已验证（GC-001 + GC-007 联合，2026-12-15）**：
+  **挂起协程存活**——TestGCReachableSuspendedCoroutineSurvives（挂起
+  协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+
+  TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被
+  collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue
+  臂内容标记）；增量路径复证（GC-002）TestGCGrayAgainThreadRewalk +
+  FullGC 路径复证。**COR-007 验证项 5 联合回归（GC-007，fb94a1d）**：
+  TestCloseStateFreesSuspendedCoroutine——挂起协程持值经主栈 root
+  （traversethread 遍历协程栈）在 Collect 后存活，CloseState 后协程与
+  持值均释放（组共享拆毁）。**State Close 无泄漏**——官方
+  gettotalbytes(g)==sizeof(LG) 断言（lstate.c close_state）的 golua54
+  镜像 = freeAllObjects 后 ledger 归 NewState 基线（gc007_
+  AssertCleanTeardown 钉死 ×11 测试：ledger==基线 + AllGC==mainthread 头
+  + main 无后继 + main 仍 linked）。**pprof 测法登记（本任务验收要求）**：
+  物理回收 = Go GC——close 后 host 丢弃 State 引用 → L↔Group 循环引用
+  不可达 → Go 回收（ADR 决策「Go GC 负责物理回收」的兑现路径）。
+  嵌入方验收测法：`runtime.ReadMemStats`/pprof heap profile 对比
+  close 前后存活对象数应归零；登记为嵌入方测法而非 CI 自动化项
+  （Go runtime pprof 在测试环境无稳定符号名基线，自动化断言脆弱）。
+  **增量路径复证**：TestCloseStateAfterManyCycles（5×200 表跨 cycle
+  累积 + 收集 + 50 未收集批 → close 精确归基线——无漂移无泄漏）。
 - 统计差异记录：KNOWN_ISSUES / compatibility 文档。
-  **已登记（GC-001，2026-12-15；GC-002 增补，2026-12-15）**：7+2 项口径偏差 → TD-005（GC-007 文档化责任；proto 不簿记/未链对象不可见/字符串键内容口径/栈增长不重簿记/主线程恒 root/registry+全局元表缺席/size 估算 + 项(5)按官方逐字更正：luaC_fix = 内部字符串专用 lgc.c:243-251、主线程豁免 = 恒 root 即官方机制本身 + 项(8)初始 debt 1544 vs 官方 0 仅 pacing + 项(9)exec_closure 无条件 top raise 保守向）。
+  **已文档化（GC-007，fb94a1d，2026-12-15）**：docs/compatibility/
+  **gc-memory.md** 新文件——TD-005 各项口径偏差汇总（proto 不簿记/
+  未链对象不可见/字符串键内容口径/栈增长不重簿记/主线程恒 root/
+  registry+全局元表缺席/size 估算/初始 debt/count 可观察化）+ close 后
+  口径（ledger 归基线 = gettotalbytes==sizeof(LG) 镜像；fixedgc/strt
+  无对应）；与 KNOWN_ISSUES TD-005 交叉引用。**登记沿革（GC-001，
+  2026-12-15；GC-002 增补）**：7+2 项口径偏差 → TD-005（GC-007
+  文档化责任已完成）。
+
+### Validation 清单全量收尾（GC-007，2026-12-15）
+
+| 验证项 | 验证任务 | 钉死测试/证据 |
+|---|---|---|
+| 循环引用回收 | GC-001（9572fa6） | TestGCCollectsUnreachableCyclicTables/CyclicClosures（g01/g02 goldens）+ GC-002 FullGC 复证 |
+| 弱表/ephemeron 清除 | GC-005（7794ba8） | w00a-w17 + i01-i07 goldens；单元 47 + 集成 8 + 语料 14（差分全 PASS） |
+| finalizer（次数/顺序/错误/复活/__close） | GC-006（433f51d） | f01-f17 + g01-g03 goldens；单元 21 + 集成 16 + 语料 30（差分全 PASS）；f06 钉 §16 关闭顺序 |
+| collectgarbage 全选项差分 | GC-003（d00c235）+ GC-004 GCGEN 臂 | cg01-cg09 + m01-m03 goldens；语料 p93-p105（差分全 PASS vs 官方 5.4.9） |
+| 挂起协程对象存活 | GC-001 + GC-007 联合 | TestGCReachableSuspendedCoroutineSurvives + TestCloseStateFreesSuspendedCoroutine（COR-007 验证项 5） |
+| Host Root | GC-001（9572fa6） | Root 覆盖矩阵 6 子测（栈槽/表条目/upvalue/字面量/元表/闭 upvalue）+ Go root 并入语义（本 ADR Decision） |
+| State Close 无泄漏 | GC-007（fb94a1d） | c01-c05 goldens；gc007_close_test.go 11 测试（ledger 归基线 ×11 + pprof 测法登记） |
+
+Phase 7 全部验证项闭合；COR-008（stdlib/coroutine 覆盖率 80.3% < 85%）
+P3 登记维持，自然归宿 SEC-001。
