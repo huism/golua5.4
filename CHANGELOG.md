@@ -10,6 +10,43 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: string metatable / STD-002 commit B (IN_PROGRESS, closes
+  KI-020) — the string type's default metatable, mirrored verbatim from
+  createmetatable (lstrlib.c:1851-1863) and stringmetamethods[]
+  (:337-345): the eight arithmetic natives __add..__idiv and __unm run
+  tonum on both operands (a number copies through; a string converts
+  through the full-consumption lua_stringtonumber grammar — " 10 ",
+  "0x10", "10\n" coerce, "10abc" fails; no __tostring coercion — the
+  official lua_tolstring converts only numbers), then the value engine;
+  a zero divisor raises the bare luaG_runerror message (isLua(ci) is
+  false from a C frame), float operands yield inf/NaN instead. Failures
+  delegate to trymt: a string second operand errors directly, otherwise
+  luaL_getmetafield (RAW get — the metatable's own __index never
+  dispatches) finds the field, lua_insert reorders and lua_call runs it
+  (callnoyield, TD-002; a non-function field fails as "attempt to call
+  a boolean value" and friends); absent, "attempt to <op> a '<t1>' with
+  a '<t2>'" keeps the operand type order. __unm receives its operand
+  twice, mirroring the VM's trybinTM(rb, rb) (lvm.c:1560, probed).
+  Installation mirrors the lua_setmetatable default arm (lapi.c:959-962,
+  no barrier) through a new gc.Group.StringMeta slot (the official
+  global_State.mt array; gc stays a leaf package, so runtime owns the
+  typed view State.StringMetatable/SetStringMetatable); the atomic phase
+  now marks the slot (markmt, lgc.c:335-339 at :1541) and the metamethod
+  lookup (vm) plus getmetatable (base) gained the string arm
+  (ltm.c:80-82 / lapi.c:903-928). __index chains to the string library,
+  so ("abc").upper resolves and ("abc")[1] stays nil through the chain.
+  The harness creates the State before the environment (the metatable
+  slot is installed first); NewCoroutine keeps its fresh-group topology
+  with the parent owning the slot. Tests: bare-state metamethod battery
+  (all eight arith natives, trymt delegation, zero-divisor messages,
+  coercion table) + a markmt GC regression pin — survivors end a full
+  cycle RE-WHITENED (SweepList's recolor), so liveness is chain
+  membership, not the black bit; t08.lua runs VERBATIM end-to-end
+  (byte-identical against the official golden, captured by relative
+  invocation so the "t08.lua:N:" decorations match). go test ./...
+  0 FAIL (20 packages); race clean; gofmt/vet clean; coverage 87.8%.
+  Remaining STD-002 commits: C format, D pack/packsize/unpack, E docs +
+  differential + coverage.
 - Phase 8: string library core / STD-002 commit A (IN_PROGRESS) — the
   lstrlib.c core, mirrored from the 5.4.9 reference with NO Go regexp
   anywhere (the standalone pattern engine landed earlier as f80c2ad):

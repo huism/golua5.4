@@ -6,15 +6,16 @@
 
 ```text
 Current Phase: Phase 8（标准库）进行中 — STD-002 pattern 引擎 + string
-               库核心落地（2026-12-16，f80c2ad + ca5ce2a）；STD-001 Base
-               核心子集（b3ec4a7）；剩余 string 元表/format/pack（STD-002
-               提交 B..E）+ table/math/utf8/package/io/os/debug →
-               STD-003..009
+               库核心 + 字符串元表落地（2026-12-16，f80c2ad + ca5ce2a +
+               33f978b，KI-020 闭合）；STD-001 Base 核心子集（b3ec4a7）；
+               剩余 string format/pack（STD-002 提交 C..E）+
+               table/math/utf8/package/io/os/debug → STD-003..009
 Current Task: STD-002 String 库 + 独立 Lua Pattern 引擎（IN_PROGRESS —
-               pattern 引擎 f80c2ad + string 核心提交 A ca5ce2a 落地，
-               包覆盖 87.8% ≥85%；剩余提交 B 字符串元表（stringmetamethods
-               lstrlib.c:257-299——KI-020 闭合）/C format/D pack·
-               packsize·unpack/E 文档+差分+覆盖收尾）
+               pattern 引擎 f80c2ad + 核心提交 A ca5ce2a + 元表提交 B
+               33f978b 落地（KI-020 闭合：getmetatable(string)/method 糖/
+               算术强制/__index 链/t08 逐字 e2e），包覆盖 87.8% ≥85%；
+               剩余提交 C format/D pack·packsize·unpack/E 文档+差分+覆盖
+               收尾）
 Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引擎
                ——CloseState（lua_close lstate.c:424-428 重定向镜像：
                L = G(L)->mainthread）/ closeState（close_state 完全构建
@@ -50,11 +51,31 @@ Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引
                (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留；
                (4) 弱键于 clearbykeys 时为黑 → 条目未清。完整证据见 TASKS
                «Phase 7» GC-006 行。
-Last Commit: ca5ce2a（feat(stdlib): STD-002 string library core +
-             pattern drivers；此前 f80c2ad feat(pattern): implement Lua
-             5.4 pattern matching engine、cb57f36 docs batch、b3ec4a7
-             STD-001 base library core）
-Files Changed: ca5ce2a（8 文件，+2191）：internal/stdlib/string/
+Last Commit: 33f978b（feat(stdlib): STD-002 string metatable (commit B,
+             closes KI-020)；此前 0e76339 docs batch、ca5ce2a string
+             library core、f80c2ad pattern engine、b3ec4a7 STD-001）
+Files Changed: 33f978b（11 文件，+721/-52）：internal/gc/gc.go（Group
+               StringMeta 槽——官方 G(L)->mt[LUA_TSTRING]，leaf 包 → any
+               承载 + 文档）、internal/runtime/state.go（StringMetatable/
+               SetStringMetatable 类型化视图 + table import）、
+               internal/runtime/gc.go（atomicPhase markmt 臂——lgc.c:
+               335-339 at :1541；Reduced arms 注释更新：markmt string 槽
+               落地，registry 维持顺延）、internal/vm/tmmeta.go（getTMByObj
+               string 臂 ltm.c:80-82 + 文件文档）、internal/stdlib/base/
+               library.go（GetmetatableNative string 臂 lapi.c:903-928 +
+               文档）、internal/stdlib/string/metamethods.go（新：tonum/
+               trymt/getMetaField/arith 八 natives/arithUnm 双操作数臂/
+               stringmetamethodsRegs 官方序/createMetatable）、
+               metamethods_test.go（新：裸态电池 + markmt GC 回归钉）、
+               library.go（NewLib(L) = luaopen_string 全口径）、
+               library_test.go（TestNewLib 扩展元表断言）、tests/harness/
+               harness.go（Run：State 先于 NewEnv；NewEnv(out, L) 签名；
+               NewCoroutine parent 持槽协程组继承）、tests/integration/
+               std002_string_test.go（t08.lua 逐字 e2e + 头注更新）；
+               docs 批（本提交）：docs/TASKS.md（STD-002 提交 B 证据 +
+               KI-020 闭合）、docs/PROGRESS.md、docs/KNOWN_ISSUES.md
+               （KI-020 → 已解决）、CHANGELOG.md
+               （前一提交 ca5ce2a，8 文件，+2191）：internal/stdlib/string/
                library.go（新：包文档 + libError/funcName/argError/
                typeError/checkString（数字强制 + 槽位替换）/optString/
                checkInteger/optInteger/toBoolean/posrelatI/getendpos +
@@ -97,20 +118,24 @@ Files Changed: ca5ce2a（8 文件，+2191）：internal/stdlib/string/
                增量证据）、docs/compatibility/language.md（标准库 ⬜→🚧）、
                docs/PROGRESS.md、docs/KNOWN_ISSUES.md（KI-020 增补）、
                CHANGELOG.md
-Tests Executed: 2026-12-16 实测（全部 -count=1）：go build ./...；go vet
-               ./...；gofmt -l（清洁）；go test ./... 全绿（**0 FAIL**）；
-               go test -race ./internal/stdlib/string ./tests/integration
-               exit 0（0 DATA RACE）；覆盖率：internal/stdlib/string
-               **87.8%** ≥85%（§7 stdlib 门；余量 = dump ErrUnimplemented
-               尾臂 + CheckStack 失败臂 + gsub 内部不变量臂，提交 E 复核）；
-               官方 goldens t01-t07（/tmp/std002）**先于实现捕获**（官方
-               5.4.9 参考实现在位，真实运行）+ 函数名形状探针 t11/t12 +
-               MULTRET 字节码核实（luac -l probe_print）+ gmatch 耗尽
-               语义探针（select("#",it)=0）+ gsub 边界探针（int 强制/
-               raw type NONE≠nil）；e2e s01/s04-s07（/tmp/std002/e2e）
-               call-form 适配脚本经官方重捕 goldens 全 exit 0，实现后
-               经 harness.Run 逐条比对全一致。差分语料（t01-t07 脚本
-               子集）与官方输出一致——登记分歧除外（见 Known Issues）
+Tests Executed: 2026-12-16 实测（全部 -count=1，提交 A+B 后全门重跑）：
+               go build ./...；go vet ./...；gofmt -l（清洁）；go test
+               ./... 全绿（**0 FAIL**，20 包）；go test -race string/vm/
+               runtime/integration/harness exit 0（0 DATA RACE）；覆盖率：
+               internal/stdlib/string **87.8%** ≥85%（§7 stdlib 门；余量 =
+               dump ErrUnimplemented 尾臂 + CheckStack 失败臂 + gsub 内部
+               不变量臂 + funcName 66.7% 裸态形状，提交 E 复核）；官方
+               goldens t01-t08（/tmp/std002）**先于实现捕获**（官方 5.4.9
+               参考实现在位，真实运行；t08 以裸文件名调用捕获 → chunk
+               装饰 "t08.lua:N:" 与 harness "@t08.lua" 一致）+ 函数名形状
+               探针 t11/t12 + MULTRET 字节码核实（luac -l probe_print）+
+               gmatch 耗尽语义探针（select("#",it)=0）+ gsub 边界探针 +
+               提交 B 元表探针（__unm nargs=2、tonum __tostring 无强制、
+               trymt 非函数元方法 "attempt to call a X value"、零除数裸
+               消息、inf/nan 字符串拒绝、" 10 "/"0x10"/"10\n" 强制表）；
+               e2e s01/s04-s07（call-form 适配）+ t08（逐字 method-form）
+               经 harness.Run 与官方 goldens 字节一致。差分语料（t01-t07
+               脚本子集）与官方输出一致——登记分歧除外（见 Known Issues）
 Actual Test Results: 全部通过（2026-12-16 实测）。golden 纪律：官方
                t01-t07 探针输出**先于实现捕获**再核对。**探针捕获一处
                真缺陷并修复**：gmatch 捕获泄漏——golua54 初版把
@@ -132,7 +157,21 @@ Actual Test Results: 全部通过（2026-12-16 实测）。golden 纪律：官�
                Where(1)!="" → 裸注册名（Lua 调用帧）；否则 "string."+
                注册名（C/无帧，package.loaded 扫描回退）。函数值打印
                （"function: 0x..."）地址不可差分 → e2e 以 type()/迭代
-               调用形状替代（登记）。
+               调用形状替代（登记）。**提交 B 全部通过（2026-12-16 实测，
+               无返工）**：t08 逐字 e2e 与官方 goldens 字节一致（裸文件名
+               调用捕获 → "t08.lua:N:" 装饰匹配）；**关键发现 1（GC 颜色
+               模型）**：幸存对象经完整循环后以 WHITE 收尾（SweepList
+               re-whitens：`Marked = (marked &^ maskGCBits) | white`，
+               lgc.c sweep 路径）→ GC 回归测试的存活性信号是**链成员
+               （IsLinked）而非黑位**——TestMetatableSurvivesFullGC 按
+               此定稿（首循环前 IsLinked()==false 前提——设计 D lazy net：
+               对象入链仅经首次 markObject）；**关键发现 2（golden 纪律
+               实例）**：给 golden 钉死的脚本加注释头会移动行号 → t08
+               初稿装饰 "s08.lua:22" vs 官方 "t08.lua:15" → 改为逐字
+               t08.lua + 相对调用捕获的 t08h.out goldens（禁止改变
+               golden 钉死脚本的行布局）；初版测试三处先错后纠（born-
+               white 前提、want-black 断言、metamethod 字段 vs 元表
+               载体——luaL_getmetafield 读的是元表的字段非对象字段）。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                **STD-002 提交 A 登记（2026-12-16）**：(1) method-call
                arg--（官方 "calling 'sub' on bad self" 臂）与 from-Lua
@@ -143,7 +182,12 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                argError 保持裸装饰（无 "string." 前缀消费者场景）；
                (4) string.dump = ErrUnimplemented（BC-001 字节码互操作）；
                (5) 函数值打印地址不可差分 → e2e 排除（type() 形状替代）。
-               KI-020（getmetatable(string)）维持开放，随提交 B 闭合。
+               **KI-020 已闭合（提交 B，33f978b）**：字符串元表全口径
+               （getmetatable(string)/method 糖/算术强制/__index 链/
+               trymt 消息/t08 逐字 e2e）。提交 B 新增登记：tonum 无
+               __tostring 强制（官方 lua_tolstring 仅转换数字——探针
+               核实，忠实非缺口）；gsub 表替换 raw Get 偏差维持（元表
+               感知的 get 属 VM/runtime API，stdlib 层暂无入口）。
                **STD-001 登记（2026-12-15）**：getmetatable(字符串) 官方
                非 nil 字符串元表 vs golua54 nil——KI-020 增补，随 STD-002
                字符串元表闭合；顺延项登记依赖机制：registry（TD-005(6)
@@ -160,23 +204,19 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                gcfin.go 87.9% 维持。**COR-008 登记维持**：stdlib/coroutine
                80.3% < 85%（SEC-001）；TD-003 同步债仍登记）
 Blocking Issues: 无
-Next Action: STD-002 提交 B——字符串元表（stringmetamethods
-               lstrlib.c:257-299：createmetatable 等价 + tonum/trymt +
-               8 个算术 natives __add/__sub/__mul/__mod/__pow/__div/
-               __idiv/__unm + __index 字符串库链——KI-020 闭合 +
-               getmetatable(string) 保真）。实现要点：gc.Group StringMeta
-               槽 + atomicPhase mark（官方 markmt lgc.c:338 位置：
-               markObject(L->threadObj) 之后）+ vm getTMByObj string 臂
-               （tmmeta.go:26-40，官方 ltm.c:71-84 default→G(L)->mt[ttype]）
-               + base GetmetatableNative string 臂（library.go:382）+
-               NewLib 签名收 group + harness NewEnv 重排（State 先于
-               env）。验证 = 官方 t08 goldens 先捕获 + method-form e2e
-               （commit A 排除项回归）。随后提交 C format（t02 全读 +
-               C-printf 语义 + %a/%g/%q）/提交 D pack·packsize·unpack
-               （t03）/提交 E 文档+差分+覆盖收尾。STD-001 顺延项
-               （registry/tostring/print/warn/ipairs）随各自依赖机制落地。
-               COR-008（P3）随 SEC-001。Phase 7 已签核（2026-12-15）；
-               Phase 6 已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
+Next Action: STD-002 提交 C——string.format（先全读 t02.lua 官方脚本 +
+               lstrlib.c str_format/checkformat 逐字；C-printf 语义端口：
+               %d/%i/%u/%o/%x/%X（luaL_argcheck 整数强制）、%f/%e/%g/%a
+               （%a 经 lua_number2strx C-sprintf 语义；%g 显式 6 位精度
+               核实）、%q（quotefloat + 转义规则）、%s/%c（%c 整数→字符）、
+               %%；错误词表 "invalid option" 等）。验证 = 官方 t02 goldens
+               先捕获 + 裸态单元 + e2e。随后提交 D pack·packsize·unpack
+               （t03；X 消耗下一选项/i0·i17 错误/s2·s 长度前缀/对齐/
+               端序）/提交 E 文档+差分+覆盖收尾（STD-002 → DONE 评估）。
+               STD-001 顺延项（registry/tostring/print/warn/ipairs）随各自
+               依赖机制落地。COR-008（P3）随 SEC-001。Phase 7 已签核
+               （2026-12-15）；Phase 6 已签核（2026-12-15）；Phase 5 已签核
+               （2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -191,6 +231,27 @@ Next Action: STD-002 提交 B——字符串元表（stringmetamethods
 
 ## 最近完成
 
+- Phase 8 STD-002 string 元表（33f978b，2026-12-16，提交 B，**KI-020
+  闭合**）：官方逐字镜像——createmetatable（lstrlib.c:1851-1863）+
+  stringmetamethods[] 8 natives 官方序 + lua_setmetatable default 臂
+  （lapi.c:959-962 无 barrier → G(L)->mt[LUA_TSTRING]，golua54 以
+  gc.Group.StringMeta any 槽镜像——gc leaf 包约束，runtime 持类型化
+  视图 StringMetatable/SetStringMetatable）+ getTMByObj string 臂
+  （ltm.c:80-82）+ getmetatable string 臂（lapi.c:903-928）+ tonum
+  （无 __tostring 强制——lua_tolstring 仅转换数字，探针核实）+ trymt
+  （settop(2) 弃部分推 + op2 string 直错 + luaL_getmetafield RAW +
+  lua_insert 重排 + CallNoYield + "attempt to %s a '%s' with a '%s'"
+  操作数序保持）+ arith 家族（tonum×2 短路 → value 引擎 → 零除数
+  RaiseRunError 裸消息）+ arithUnm（VM 双推操作数 lvm.c:1560 镜像）+
+  atomicPhase markmt 臂（lgc.c:335-339 at :1541——GC 回归钉）。
+  harness：Run State 先于 NewEnv（元表槽安装先行）+ NewCoroutine
+  parent 持槽。t08.lua 逐字 e2e 字节一致（裸文件名捕获 → chunk 装饰
+  匹配）；官方探针 6 轮先捕获（unm nargs=2/tostring/非函数元方法调用
+  裸错/零除数/inf·nan 拒绝/强制表）。测试：裸态元表电池（算术全家族 +
+  trymt 委托 + markmt GC 钉）+ TestNewLib 扩展；go test ./... 0 FAIL
+  20 包、race 清洁、覆盖 87.8%。**发现**：幸存对象循环后 re-whitened →
+  存活性信号 = IsLinked 非黑位；golden 钉死脚本禁改行布局。证据：
+  TASKS «Phase 8» STD-002 提交 B 行。
 - Phase 8 STD-002 pattern 引擎 + string 库核心（f80c2ad + ca5ce2a，
   2026-12-16，IN_PROGRESS）：(1) **pattern 引擎 f80c2ad**——internal/
   pattern 独立 Lua 5.4 match 语义（主提示词 §17：不用 Go regexp 冒充）：
