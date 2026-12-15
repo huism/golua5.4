@@ -1,0 +1,234 @@
+package string
+
+// str_gsub and its helpers (add_s, add_value), ported from lstrlib.c:869-1000.
+// The replacement may be a string (with %n/%0/%% references), a number
+// (stringified), a function (called with all captures, lua_call = callnoyield)
+// or a table (indexed by the first capture — raw Get, registered deviation).
+// The subject advances character by character past non-matches; the e !=
+// lastmatch rule keeps empty matches from spinning.
+
+import (
+	"strconv"
+	"strings"
+
+	"golua54/internal/pattern"
+	"golua54/internal/runtime"
+	"golua54/internal/table"
+	"golua54/internal/value"
+)
+
+// GsubNative mirrors str_gsub (lstrlib.c:941-1000).
+func GsubNative(L *runtime.State) (int, error) {
+	const fname = "gsub"
+	src, err := checkString(L, 1, fname)
+	if err != nil {
+		return 0, err
+	}
+	p, err := checkString(L, 2, fname)
+	if err != nil {
+		return 0, err
+	}
+	// tr = lua_type(L, 3): the replacement's type, read RAW (a missing
+	// argument is LUA_TNONE — "no value" — distinct from an explicit nil).
+	hasRepl := L.GetTop() >= 3
+	var repl value.Value
+	if hasRepl {
+		repl = L.Get(L.Ci().Func + 3)
+	}
+	// luaL_argexpected (lauxlib.h:136): the replacement must be a
+	// string/function/table (numbers are allowed too — lua_type LUA_TNUMBER
+	// is in the official's accepted set).
+	switch repl.Kind() {
+	case value.KindInt, value.KindFloat, value.KindString, value.KindFunction, value.KindTable:
+		// accepted
+	default:
+		got := "no value"
+		if hasRepl {
+			got = repl.TypeName()
+		}
+		return 0, argError(L, 3, fname, "string/function/table expected, got "+got)
+	}
+	maxS, err := optInteger(L, 4, int64(len(src))+1, fname)
+	if err != nil {
+		return 0, err
+	}
+	anchor := len(p) > 0 && p[0] == '^'
+	if anchor {
+		p = p[1:] // skip anchor character
+	}
+	var ms pattern.MatchState
+	ms.PrepState([]byte(src), []byte(p))
+	lastmatch := -1 // C: const char *lastmatch = NULL
+	var b strings.Builder
+	var n int64      // replacement count
+	changed := false // change flag
+	si := 0          // current position in src (C: the src pointer)
+	srcEnd := len(src)
+	for n < maxS {
+		ms.ReprepState() // (re)prepare state for new match
+		e := ms.Match(si, 0)
+		if ms.Err != "" {
+			return 0, libError(L, "%s", ms.Err)
+		}
+		if e >= 0 && e != lastmatch { // match?
+			n++
+			c, err := addValue(L, &b, &ms, src, si, e, repl)
+			if err != nil {
+				return 0, err
+			}
+			changed = c || changed
+			si = e // C: src = lastmatch = e
+			lastmatch = e
+		} else if si < srcEnd { // otherwise, skip one character
+			b.WriteByte(src[si])
+			si++
+		} else { // end of subject
+			break
+		}
+		if anchor {
+			break
+		}
+	}
+	if !changed { // no changes? return the original (post-coercion) argument
+		if err := L.Push(L.Get(L.Ci().Func + 1)); err != nil {
+			return 0, err
+		}
+	} else { // something changed: buffer + remaining tail
+		b.WriteString(src[si:])
+		if err := L.Push(value.Str(b.String())); err != nil {
+			return 0, err
+		}
+	}
+	// lua_pushinteger(L, n): the number of substitutions.
+	if err := L.Push(value.Int(n)); err != nil {
+		return 0, err
+	}
+	return 2, nil
+}
+
+// addValue mirrors add_value (lstrlib.c:903-938): it appends the replacement
+// for the match src[s:e] to b and reports whether the subject changed. The
+// function and table arms fall through the official's shared epilogue: a
+// false/nil result keeps the original text (no change), a non-string result
+// (after lua_isstring — numbers stringify) is "invalid replacement value
+// (a %s)", a string result is appended (luaL_addvalue).
+func addValue(L *runtime.State, b *strings.Builder, ms *pattern.MatchState,
+	src string, s, e int, repl value.Value) (bool, error) {
+	switch repl.Kind() {
+	case value.KindFunction:
+		// lua_pushvalue(L, 3) + push_captures(ms, s, e) + lua_call(L, n, 1).
+		funcIdx := L.Top()
+		if err := L.Push(repl); err != nil {
+			return false, err
+		}
+		if _, err := pushCaptures(L, ms, s, e, true); err != nil {
+			return false, err
+		}
+		// The official lua_call is callnoyield (lapi.c:1020 — TD-002): the
+		// replacement cannot yield.
+		if err := L.CallNoYield(funcIdx, 1); err != nil {
+			return false, err
+		}
+		// After the call the single result sits at funcIdx (callTMres
+		// geometry); both epilogue arms pop it.
+		res := L.Get(funcIdx)
+		if err := L.SetTopUnfilled(funcIdx); err != nil {
+			return false, err
+		}
+		return addResult(L, b, src, s, e, res)
+	case value.KindTable:
+		// push_onecapture(ms, 0, s, e) + lua_gettable(L, 3). Raw Get: the
+		// __index dispatch of the official lua_gettable is a registered
+		// deviation (package doc).
+		tbl, ok := table.AsTable(repl)
+		if !ok {
+			return false, libError(L, "gsub: internal: table value lost its payload")
+		}
+		init, length, isPosition, err := ms.GetOneCapture(0, s, e)
+		if err != "" {
+			return false, libError(L, "%s", err)
+		}
+		var key value.Value
+		if isPosition {
+			key = value.Int(int64(init))
+		} else {
+			key = value.Str(src[init : init+length])
+		}
+		return addResult(L, b, src, s, e, tbl.Get(key))
+	default: // LUA_TNUMBER or LUA_TSTRING: add_s, something changed
+		var news string
+		if repl.Kind() == value.KindString {
+			news = repl.Str()
+		} else {
+			news = value.NumberToString(repl) // lua_tolstring(L, 3)
+		}
+		if err := addS(L, b, ms, src, s, e, news); err != nil {
+			return false, err
+		}
+		return true, nil // something changed
+	}
+}
+
+// addResult is the shared epilogue of the function/table arms (lstrlib.c:
+// 926-937): false/nil keeps the original text unchanged, a non-string/non-
+// number result is an error, a string result (numbers stringify through
+// luaL_addvalue's lua_tolstring) is appended.
+func addResult(L *runtime.State, b *strings.Builder, src string, s, e int, res value.Value) (bool, error) {
+	if !res.IsTrue() { // nil or false? keep original text
+		b.WriteString(src[s:e])
+		return false, nil // no changes
+	}
+	if !res.IsString() && !res.IsNumber() {
+		return false, libError(L, "invalid replacement value (a %s)", res.TypeName())
+	}
+	if res.IsString() {
+		b.WriteString(res.Str())
+	} else {
+		b.WriteString(value.NumberToString(res)) // luaL_addvalue stringifies
+	}
+	return true, nil // something changed
+}
+
+// addS mirrors add_s (lstrlib.c:869-898): scan news for the escape '%' and
+// expand '%%' -> '%', '%0' -> the whole match, '%n' -> capture n (position
+// captures stringify their 1-based value — get_onecapture pushes it and
+// luaL_addvalue consumes it, netting the same append). Anything else after
+// the escape — including the NUL terminator at the string's end — is
+// "invalid use of '%' in replacement string" (the official always prints
+// L_ESC, lstrlib.c:892).
+func addS(L *runtime.State, b *strings.Builder, ms *pattern.MatchState,
+	src string, s, e int, news string) error {
+	start := 0
+	for i := 0; i < len(news); i++ {
+		if news[i] != '%' {
+			continue
+		}
+		b.WriteString(news[start:i])
+		if i+1 >= len(news) { // C reads the NUL terminator past the escape
+			return libError(L, "invalid use of '%%' in replacement string")
+		}
+		c := news[i+1]
+		switch {
+		case c == '%': // '%%'
+			b.WriteByte('%')
+		case c == '0': // '%0': the whole match
+			b.WriteString(src[s:e])
+		case c >= '1' && c <= '9': // '%n': capture n
+			init, length, isPosition, err := ms.GetOneCapture(int(c-'1'), s, e)
+			if err != "" {
+				return libError(L, "%s", err)
+			}
+			if isPosition {
+				b.WriteString(strconv.FormatInt(int64(init), 10))
+			} else {
+				b.WriteString(src[init : init+length])
+			}
+		default:
+			return libError(L, "invalid use of '%%' in replacement string")
+		}
+		start = i + 2 // C: news = p + 1 resumes after the referenced character
+		i++           // (the loop's i++ lands on start)
+	}
+	b.WriteString(news[start:])
+	return nil
+}

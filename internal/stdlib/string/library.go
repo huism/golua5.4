@@ -1,0 +1,267 @@
+// Package string implements the Lua 5.4 string library (lstrlib.c) as a
+// function-by-function port: len, sub, reverse, lower, upper, rep, byte,
+// char, dump, find, match, gmatch, gsub (this increment), then format and
+// pack/packsize/unpack (STD-002 follow-up commits; TASKS.md).
+//
+// Pattern matching goes through internal/pattern — the verbatim port of the
+// lstrlib.c pattern core. The Go regexp package is deliberately NOT used:
+// Lua patterns are a different language and the observable behavior
+// (captures, position captures, %b/%f, backreferences, the exact error
+// vocabulary) must match the official engine (主提示词 §17: no Go-regexp
+// stand-ins).
+//
+// Error decoration follows the official two-channel rule (ADR-0008):
+//
+//   - libError mirrors luaL_error (lauxlib.c): luaL_where(L, 1) + message +
+//     lua_error. The "file:line: " prefix comes from the IMMEDIATE CALLER
+//     frame; a C caller (e.g. pcall-direct) yields the bare message. L.Where
+//     replicates the lua_getstack geometry exactly, so the goldens'
+//     decorated/bare split (t04 "t04.lua:27: ..." vs t01 "bad argument #1 to
+//     'string.char' ...") falls out of the same frame walk.
+//   - argError mirrors luaL_argerror (lauxlib.c:176-191): "bad argument #N
+//     to 'name' (extra)" through libError. The official reads the name from
+//     lua_getinfo "n" (instruction tracing, funcnamefromcode) with a
+//     package.loaded scan fallback (pushglobalfuncname) and a method
+//     arg-- adjustment. golua54 has no name channel on CallInfo yet, so
+//     funcName derives it from the caller frame: a Lua caller yields the
+//     bare registered name ("sub" — what the instruction trace produces for
+//     field/global access), any other caller yields "string."+registered
+//     (the loaded-scan fallback). Probed shapes (t11/t12): from-Lua calls
+//     and methods match; pcall-direct matches; from-Lua LOCAL aliases and
+//     the method arg-- index do NOT (registered deviations,
+//     docs/KNOWN_ISSUES.md KI-026 family; funcnamefromcode lands with the
+//     Phase 10 debug library).
+//
+// Registered deviations of this increment (docs/KNOWN_ISSUES.md):
+//
+//   - Method-call arg--: ("abc"):sub(1.5) reports #2 where the official
+//     reports #1 (no namewhat channel; same KI-026 family as above).
+//   - gsub table replacement uses a raw table Get (no __index metamethod
+//     dispatch — the metamethod layer for strings lands in STD-002 commit B;
+//     the table arm stays raw until the VM's gettable path is reachable).
+//   - string.dump reports ErrUnimplemented (the bytecode serializer is
+//     BC-001; the official's argument checks run first, so the goldens'
+//     "function expected, got number" shape is preserved).
+//   - The base library's argError stays bare (registered in the base
+//     package doc); this package is faithful. The two policies differ
+//     because the base goldens (b01-b09) were pinned bare — reconciling
+//     them needs its own golden re-validation pass, out of STD-002 scope.
+package string
+
+import (
+	"fmt"
+
+	"golua54/internal/runtime"
+	"golua54/internal/table"
+	"golua54/internal/value"
+)
+
+// ---- lauxlib.c mirrors (error construction) ----
+
+// libError mirrors luaL_error (lauxlib.c:139-146): the where(1) "file:line: "
+// prefix from the immediate caller frame plus the message, raised as the Lua
+// error value. A C or absent caller frame yields the bare message (the
+// goldens' pcall-direct shapes).
+func libError(L *runtime.State, format string, args ...any) error {
+	msg := fmt.Sprintf(format, args...)
+	return L.Raise(value.Str(L.Where(1) + msg))
+}
+
+// funcName derives the official ar.name for argument errors from the caller
+// frame (see the package doc): a Lua caller frame traces to the bare
+// registered name; anything else (C frame, pcall boundary, bare state) takes
+// the package.loaded-scan fallback shape "string.<name>".
+func funcName(L *runtime.State, registered string) string {
+	if L.Where(1) != "" {
+		return registered
+	}
+	return "string." + registered
+}
+
+// argError mirrors luaL_argerror's message construction (lauxlib.c:176-191)
+// for the non-method case: "bad argument #N to 'name' (extra)" through
+// libError (the official's where(1) decoration). The method arg-- and the
+// "calling 'x' on bad self" arm have no golua54 counterpart yet (registered
+// deviation; KI-026 family).
+func argError(L *runtime.State, arg int, fname, extra string) error {
+	return libError(L, "bad argument #%d to '%s' (%s)", arg, funcName(L, fname), extra)
+}
+
+// typeError mirrors luaL_typeerror (lauxlib.c:194-205): the "%s expected,
+// got %s" body inside the argerror shape. A missing argument reads "no
+// value" (lua_typename(LUA_TNONE)).
+func typeError(L *runtime.State, arg int, fname, want, got string) error {
+	return argError(L, arg, fname, want+" expected, got "+got)
+}
+
+// stackArg reads argument #arg (1-based, frame-relative) and reports whether
+// it exists. A missing argument is the official LUA_TNONE: callers render it
+// as "no value" rather than reading a stale slot.
+func stackArg(L *runtime.State, arg int) (value.Value, bool) {
+	if arg > L.GetTop() {
+		return value.Nil(), false
+	}
+	return L.Get(L.Ci().Func + arg), true
+}
+
+// ---- lauxlib.c mirrors (argument checks) ----
+
+// checkString mirrors luaL_checklstring (lauxlib.c:493-498 -> lua_tolstring
+// + tag_error LUA_TSTRING): strings pass; numbers convert through
+// value.NumberToString and REPLACE the stack slot (the official lua_tolstring
+// pollutes the number into a string — unobservable from Lua, ported for
+// fidelity); anything else is "string expected, got X".
+func checkString(L *runtime.State, arg int, fname string) (string, error) {
+	v, ok := stackArg(L, arg)
+	if !ok {
+		return "", typeError(L, arg, fname, "string", "no value")
+	}
+	switch v.Kind() {
+	case value.KindString:
+		return v.Str(), nil
+	case value.KindInt, value.KindFloat:
+		s := value.NumberToString(v)
+		L.Set(L.Ci().Func+arg, value.Str(s)) // lua_tolstring slot replacement
+		return s, nil
+	default:
+		return "", typeError(L, arg, fname, "string", v.TypeName())
+	}
+}
+
+// optString mirrors luaL_optlstring (lauxlib.c:499-506): a missing or nil
+// argument takes the default; otherwise checkString.
+func optString(L *runtime.State, arg int, def, fname string) (string, error) {
+	v, ok := stackArg(L, arg)
+	if !ok || v.IsNil() {
+		return def, nil
+	}
+	return checkString(L, arg, fname)
+}
+
+// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-451 -> interror):
+// integers pass, floats need an exact integral value ("number has no integer
+// representation"), numeric strings coerce through the full-consumption
+// Str2Num (probed: string.sub("abc", "2") -> "bc"), anything else is
+// "number expected, got X".
+func checkInteger(L *runtime.State, arg int, fname string) (int64, error) {
+	v, ok := stackArg(L, arg)
+	if !ok {
+		return 0, typeError(L, arg, fname, "number", "no value")
+	}
+	return checkIntegerVal(L, arg, fname, v)
+}
+
+func checkIntegerVal(L *runtime.State, arg int, fname string, v value.Value) (int64, error) {
+	switch v.Kind() {
+	case value.KindInt:
+		return v.Int(), nil
+	case value.KindFloat:
+		if i, ok := v.ToInt(value.F2Ieq); ok {
+			return i, nil
+		}
+		return 0, argError(L, arg, fname, "number has no integer representation")
+	case value.KindString:
+		nv, ok := value.Str2Num(v.Str())
+		if !ok {
+			return 0, typeError(L, arg, fname, "number", "string")
+		}
+		return checkIntegerVal(L, arg, fname, nv)
+	default:
+		return 0, typeError(L, arg, fname, "number", v.TypeName())
+	}
+}
+
+// optInteger mirrors luaL_optinteger (lauxlib.c:452-456): a missing or nil
+// argument takes the default; otherwise checkInteger.
+func optInteger(L *runtime.State, arg int, def int64, fname string) (int64, error) {
+	v, ok := stackArg(L, arg)
+	if !ok || v.IsNil() {
+		return def, nil
+	}
+	return checkInteger(L, arg, fname)
+}
+
+// toBoolean mirrors lua_toboolean for a stack argument: false for a missing
+// argument (LUA_TNONE) or a false/nil value, true otherwise (find's plain
+// flag, dump's strip flag).
+func toBoolean(L *runtime.State, arg int) bool {
+	v, ok := stackArg(L, arg)
+	return ok && v.IsTrue()
+}
+
+// ---- lstrlib.c position helpers ----
+
+// posrelatI mirrors lstrlib.c's posrelatI (the "translate a relative initial
+// string position" helper): positive passes through, zero means 1, anything
+// below -len clips to 1, otherwise len+pos+1 (the inverted comparison avoids
+// the '-pos' overflow the C comment calls out). 1-based result.
+func posrelatI(pos int64, length int) int {
+	if pos > 0 {
+		return int(pos)
+	} else if pos == 0 {
+		return 1
+	} else if pos < -int64(length) {
+		return 1 // clip to 1
+	}
+	return length + int(pos) + 1
+}
+
+// getendpos mirrors lstrlib.c's getendpos: the optional ending position with
+// default def, clipped to [0, length] for negatives ("Negative means back
+// from end: clip result to [0, len]"). The argument is read through
+// optInteger, exactly as the C helper does.
+func getendpos(L *runtime.State, arg int, def int64, length int, fname string) (int, error) {
+	pos, err := optInteger(L, arg, def, fname)
+	if err != nil {
+		return 0, err
+	}
+	if pos > int64(length) {
+		return length, nil
+	} else if pos >= 0 {
+		return int(pos), nil
+	} else if pos < -int64(length) {
+		return 0, nil
+	}
+	return length + int(pos) + 1, nil
+}
+
+// ---- luaopen_string (lstrlib.c:1873-1875) ----
+
+// strlibRegs is the implemented subset of the official strlib[] registration
+// table (lstrlib.c:1826-1846) in official order. format (commit C) and
+// pack/packsize/unpack (commit D) join the list in their STD-002 follow-up
+// commits; until then they are not registered (TASKS.md STD-002).
+var strlibRegs = []struct {
+	name string
+	fn   runtime.NativeFunc
+}{
+	{"byte", ByteNative},
+	{"char", CharNative},
+	{"dump", DumpNative},
+	{"find", FindNative},
+	{"gmatch", GmatchNative},
+	{"gsub", GsubNative},
+	{"len", LenNative},
+	{"lower", LowerNative},
+	{"match", MatchNative},
+	{"rep", RepNative},
+	{"reverse", ReverseNative},
+	{"sub", SubNative},
+	{"upper", UpperNative},
+}
+
+// NewLib mirrors luaopen_string (lstrlib.c:1873-1875): luaL_newlib(strlib)
+// builds the library table and registers the functions. The string
+// metatable (createmetatable, lstrlib.c:1851-1871 — the arithmetic natives
+// and __index) lands in STD-002 commit B; this increment returns the plain
+// function table.
+func NewLib() (value.Value, error) {
+	tbl := table.New()
+	for _, r := range strlibRegs {
+		if err := tbl.Set(value.Str(r.name),
+			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
+			return value.Nil(), err
+		}
+	}
+	return tbl.Wrap(), nil
+}

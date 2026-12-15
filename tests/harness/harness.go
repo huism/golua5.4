@@ -55,6 +55,7 @@ import (
 	"golua54/internal/runtime"
 	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
+	strlib "golua54/internal/stdlib/string"
 	"golua54/internal/table"
 	"golua54/internal/token"
 	"golua54/internal/value"
@@ -174,6 +175,19 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("coroutine"), lib); err != nil {
 		return nil, fmt.Errorf("harness: set coroutine: %w", err)
+	}
+	// STD-002: the string library — the REAL internal/stdlib/string mirror
+	// of lstrlib.c (NewLib = the luaopen_string function-table surface). The
+	// string metatable (createmetatable: the arithmetic natives + __index,
+	// lstrlib.c:1851-1871) lands in STD-002 commit B; until then the table
+	// carries the functions only and ("abc"):sub(...) is a VM-level index
+	// error, not library dispatch.
+	slib, err := strlib.NewLib()
+	if err != nil {
+		return nil, fmt.Errorf("harness: string library: %w", err)
+	}
+	if err := env.Set(value.Str("string"), slib); err != nil {
+		return nil, fmt.Errorf("harness: set string: %w", err)
 	}
 	return env, nil
 }

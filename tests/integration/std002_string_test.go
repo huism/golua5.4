@@ -1,0 +1,300 @@
+package integration
+
+// STD-002 — the string library end-to-end through the REAL compiler + VM +
+// harness: the call-form observable shapes of the official string battery
+// (t01/t04/t05/t06/t07, goldens captured FIRST from the official Lua 5.4.9
+// reference build /tmp/std002/e2e/*.out on 2026-12-16, bare file-name
+// invocation so the chunk name matches the "@<name>.lua" decoration).
+//
+// These programs adapt the raw probe battery to CALL form (("abc"):sub(2) ->
+// string.sub("abc", 2)): the string METATABLE (__index dispatch, the
+// arithmetic natives) lands in STD-002 commit B — until then a method call
+// on a string is a VM-level index error, and the call form keeps every
+// golden byte-identical (print output does not depend on the call form; the
+// argument-error indices in s07 match the official because the official's
+// method arg-- adjustment applies to method form only — the registered
+// divergence, docs/KNOWN_ISSUES.md KI-026 family).
+//
+// What this battery pins beyond the package unit tests (internal/stdlib/
+// string/library_test.go): the harness env wiring (string global), error
+// decoration geometry through real Lua caller frames (s04 "s04.lua:25: ...",
+// s07 "s07.lua:28: ..."), the generic-for iterator protocol (s05/s06 loops),
+// MULTRET transparency in argument position (s06 "print(it(), it(), it())"
+// -> "x\ty": the exhausted iterator returns 0 values and the outer call's
+// "all in" range stops before the empty result region — bytecode-verified),
+// the bare error through a pcall-invoked iterator (s06 "pcall(bad)": the
+// C frame yields no decoration, exactly as the official lua_pcall path), and
+// the 0-value iterator print (s06 "print(it2())" -> empty line).
+//
+// Excluded from this increment (registered, not faked):
+//   - method-form dispatch and the string metatable — commit B (KI-020);
+//   - function-value prints (t06:29-32 "function: 0x...") — reference
+//     addresses are not comparable between runs; s06 pins type() and the
+//     iterator-call shapes instead;
+//   - string.format/pack/packsize/unpack — commits C/D (TASKS.md STD-002);
+//   - string.dump — BC-001 (ErrUnimplemented until the bytecode serializer).
+//
+// Golden discipline (CLAUDE.md §6): every expectation below was captured
+// from the official reference build BEFORE the implementation ran, and the
+// implementation was never bent to fit them.
+
+import (
+	"bytes"
+	"testing"
+
+	"golua54/tests/harness"
+)
+
+// stringProgram is one STD-002 end-to-end entry: a Lua program run through
+// harness.Run with the official-captured stdout golden. All programs end
+// with exit 0 (their error shapes are caught by pcall and printed), so no
+// WantErr field is needed.
+type stringProgram struct {
+	name       string
+	src        string
+	wantStdout string
+}
+
+var stringPrograms = []stringProgram{
+	{
+		name: "s01.lua",
+		src: `-- STD-002 s01: string basics, call form (t01 adaptation: method-call lines
+-- rewritten as library calls; goldens recaptured from the official).
+print(#"hello", #"", #("a\0b"))
+print(string.sub("abcde", 2), string.sub("abcde", 2, 4), string.sub("abcde", -3))
+print(string.sub("abcde", 0), string.sub("abcde", 3, 2), string.sub("abcde", 100))
+print(string.sub("abcde", -100, -2))
+print(string.lower("aBcDeF123_"), string.upper("aBcDeF123_"))
+print(string.lower("A\230b"), string.upper("a\230b"))
+print(string.rep("ab", 3), string.rep("ab", 3, "-"), string.rep("ab", 0), string.rep("ab", 1, ","))
+print(string.rep("x", 2, ""), string.reverse("abcde"), string.reverse(""))
+print(string.byte("abc"), string.byte("abc", 2), string.byte("abc", -1))
+print(string.byte("abcdef", 2, 4), string.byte("abc", 3, 1))
+print(string.byte("hello", -3), string.byte("abc", 2, 2))
+print(string.char(72, 101), "|" .. string.char(0) .. "|", string.char(65, 66, 7))
+print(string.char())
+print(string.char(233))
+print(pcall(string.char, 256))
+print(pcall(string.char, -1))
+print(pcall(string.sub, 42))
+print(pcall(string.byte, 42))
+print(pcall(string.rep, "a", "x"))
+print(pcall(string.lower, 42))
+print(pcall(string.reverse, true))
+print(pcall(string.sub, "abc", 1.5))
+`,
+		wantStdout: "5\t0\t3\nbcde\tbcd\tcde\nabcde\t\t\nabcd\nabcdef123_\tABCDEF123_\na\xe6b\tA\xe6B\nababab\tab-ab-ab\t\tab\nxx\tedcba\t\n97\t98\t99\n98\n108\t98\nHe\t|\x00|\tAB\a\n\n\xe9\nfalse\tbad argument #1 to 'string.char' (value out of range)\nfalse\tbad argument #1 to 'string.char' (value out of range)\nfalse\tbad argument #2 to 'string.sub' (number expected, got no value)\ntrue\t52\nfalse\tbad argument #2 to 'string.rep' (number expected, got string)\ntrue\t42\nfalse\tbad argument #1 to 'string.reverse' (string expected, got boolean)\nfalse\tbad argument #2 to 'string.sub' (number has no integer representation)\n",
+	},
+	{
+		name: "s04.lua",
+		src: `-- STD-002 s04: string.find — plain vs pattern, init positions, anchors,
+-- captures, nil, and the pattern-error vocabulary (t04 adaptation).
+print(string.find("hello world", "world"))
+print(string.find("hello world", "o"))
+print(string.find("hello world", "o", 5))
+print(string.find("hello world", "lo", -4))
+print(string.find("hello world", "world", 1, true))
+print(string.find("hello world", "(world)", 1, true))
+print(string.find("hello world", "(world)", 1, false))
+print(string.find("hello world", "h%w+o"))
+print(string.find("hello world", "^h"))
+print(string.find("hello world", "^ello"))
+print(string.find("hello world", "world$"))
+print(string.find("hello world", "l+l"))
+print(string.find("hello world", "[aeiou]+"))
+print(string.find("hello world", "%s(%S+)"))
+print(string.find("from=1, to=20", "(%w+)=(%d+)"))
+print(string.find("  trimmed  ", "^%s*(.-)%s*$"))
+print(string.find("x", ""))
+print(string.find("abc", "c$"))
+print(string.find("abc", "b", 4))
+print(string.find("abcabc", "cab"))
+print(string.find("a.c", "a.c"))
+print(string.find("a.c", "a.c", 1, true))
+print(pcall(function() return string.find("abc", "[") end))
+print(pcall(function() return string.find("abc", "a)(") end))
+print(pcall(function() return string.find("abc", ")") end))
+print(pcall(function() return string.find("abc", "%") end))
+print(pcall(function() return string.find("abc", "%b") end))
+print(pcall(function() return string.find("abc", "%f") end))
+print(pcall(function() return string.find("abc", "%f[") end))
+print(pcall(function() return string.find("abc", "%f[abc") end))
+print(pcall(function() return string.find("abc", "(a") end))
+print(pcall(function() return string.find("abc", "(.)x%2") end))
+print(pcall(string.find, 42, "x"))
+print(pcall(string.find, "abc", 42))
+print(string.find("hello world", "lo", -9))
+print(string.find("abc", "a", 4))
+print(string.find("abc", "", 4))
+print(string.find("abc", "(b)", 1, true))
+`,
+		wantStdout: "7\t11\n5\t5\n5\t5\nnil\n7\t11\nnil\n7\t11\tworld\n1\t5\n1\t1\nnil\n7\t11\n3\t4\n2\t2\n6\t11\tworld\n1\t6\tfrom\t1\n1\t11\ttrimmed\n1\t0\n3\t3\nnil\n3\t5\n1\t3\n1\t3\nfalse\ts04.lua:25: malformed pattern (missing ']')\nfalse\ts04.lua:26: invalid pattern capture\ntrue\tnil\nfalse\ts04.lua:28: malformed pattern (ends with '%')\nfalse\ts04.lua:29: malformed pattern (missing arguments to '%b')\nfalse\ts04.lua:30: missing '[' after '%f' in pattern\nfalse\ts04.lua:31: malformed pattern (missing ']')\nfalse\ts04.lua:32: malformed pattern (missing ']')\nfalse\ts04.lua:33: unfinished capture\ntrue\tnil\ntrue\tnil\ntrue\tnil\n4\t5\nnil\n4\t3\nnil\n",
+	},
+	{
+		name: "s05.lua",
+		src: `-- STD-002 s05: string.match — captures, classes, %b/%f, backrefs, error
+-- vocabulary (t05 adaptation: method form -> library calls).
+print(string.match("hello #42 end", "(%w+) #(%d+)"))
+print(string.match("from=1, to=20", "(%w+)=(%d+), (%w+)=(%d+)"))
+print(string.match("hello", "(h)(el)(lo)"))
+print(string.match("hello", "()l"))
+print(string.match("hello", "(.)()"))
+print(string.match("aaaa", "(a*)"))
+print(string.match("The quick\nbrown", "(.-)\n"))
+print(string.match("'quoted'", "'(.-)'"))
+print(string.match("(nested (parens))", "%b()"))
+print(string.match("The (first span) of text", "%b()"))
+print(string.match("{a}b{c}", "%b{}"))
+print(string.match("{a}b{c}", "%b<>"))
+print(string.match("check123", "%a(%d+)"))
+print(string.match("a1b2c3", "(%a)(%d)(%a)(%d)"))
+print(string.match("hello world", "hello (#d+)"))
+print(string.match("hello world", "world"))
+print(string.match("hello world", "^hello"))
+print(string.match("hello world", "world$"))
+print(string.match("PRINT", "%l+"))
+print(string.match("Word 123", "(%u%l+)"))
+print(string.match("x", "^.$"))
+print(string.match("abcabc", "(a+)b%1"))
+print(string.match("xxz", "(.)%1"))
+print(string.match("xyz", "(.)%1"))
+print(string.match("THE error (THE 3rd one)", "%f[%u]%a+"))
+local n = 0
+for w in string.gmatch("THE error (THE 3rd one)", "%f[%u]%a+") do n = n + 1 end
+print(n)
+print(string.match("abc", "[^abc]+"))
+print(string.match("abc123", "%D+"))
+print(string.match("aZ9_", "%w"))
+print(string.match("a b", "%s"))
+print(string.match("a\tb", "%c"))
+print(string.match("a,b", "%p"))
+print(string.match("Aa1 ", "[Aa1 ]"))
+print(string.match("hello", "[l-l]+"))
+print(string.match("hello", "[a-cx-z]+"))
+print(string.match("\233\233", "^.\233"))
+print(string.match("\233", "%a"))
+print(string.match("\233", "[\200-\250]"))
+print(string.match("a\0b", "(.)\0(.)"))
+print(string.find("a\0b", "%z"))
+print(string.find("abc", "%z"))
+print(string.match("abc", "(a)"))
+print(string.match("aaab", "(a+)+b"))
+print(pcall(function() return string.match("a)b", "(%)") end))
+print(pcall(function() return string.match("a)b", "(a%)b") end))
+print(string.match("abc", "(%)"))
+print(string.match("a\0b", "a\0b"))
+print(string.match("hello", "[^l]+"))
+print(pcall(function() return string.match("abc", "%") end))
+print(pcall(function() return string.match("abc", "[abc") end))
+print(pcall(function() return string.match("abc", "%9") end))
+print(pcall(function() return string.match("abc", "(a") end))
+print(pcall(function() return string.match("abc", string.rep("(.)", 33)) end))
+print(pcall(function() return string.match(string.rep("a", 40), string.rep("(.)", 33)) end))
+print(pcall(function() return string.match(string.rep("a", 250), string.rep("a?", 250)) end))
+print(pcall(function() return string.match("abc", "%b") end))
+print(pcall(function() return string.match("abc", "%f") end))
+print(pcall(function() return string.match("abc", "%f[") end))
+print(pcall(string.match, 42, "x"))
+print(pcall(function() return string.match("xyz", string.rep("a*", 250) .. "z") end))
+print(pcall(function() return string.match(string.rep("a", 250), string.rep("a*", 250) .. "z") end))
+`,
+		wantStdout: "hello\t42\nfrom\t1\tto\t20\nh\tel\tlo\n3\nh\t2\naaaa\nThe quick\nquoted\n(nested (parens))\n(first span)\n{a}\nnil\n123\na\t1\tb\t2\nnil\nworld\nhello\nworld\nnil\nWord\nx\nnil\nx\nnil\nTHE\n2\nnil\nabc\na\n \n\t\n,\nA\nll\nnil\n\xe9\xe9\nnil\n\xe9\na\tb\n2\t2\nnil\na\nnil\nfalse\ts05.lua:48: unfinished capture\nfalse\ts05.lua:49: unfinished capture\nnil\na\x00b\nhe\nfalse\ts05.lua:53: malformed pattern (ends with '%')\nfalse\ts05.lua:54: malformed pattern (missing ']')\nfalse\ts05.lua:55: invalid capture index %9\nfalse\ts05.lua:56: unfinished capture\ntrue\tnil\nfalse\ts05.lua:58: too many captures\nfalse\ts05.lua:59: pattern too complex\nfalse\ts05.lua:60: malformed pattern (missing arguments to '%b')\nfalse\ts05.lua:61: missing '[' after '%f' in pattern\nfalse\ts05.lua:62: malformed pattern (missing ']')\ntrue\tnil\ntrue\tz\nfalse\ts05.lua:65: pattern too complex\n",
+	},
+	{
+		name: "s06.lua",
+		src: `-- STD-002 s06: string.gmatch — iteration, captures, position captures,
+-- empty-match termination, iterator shape (t06 adaptation; function-value
+-- prints replaced by stable observables — reference addresses are not
+-- comparable between runs).
+local out = ""
+for w in string.gmatch("The quick brown fox", "%w+") do out = out .. w .. "|" end
+print(out)
+local caps = ""
+for a, b in string.gmatch("k1=v1 k2=v2", "(%w+)=(%w+)") do caps = caps .. a .. ":" .. b .. " " end
+print(caps)
+local cnt = 0
+for pos in string.gmatch("abc", "()") do cnt = cnt + 1 end
+print(cnt)
+local cnt2 = 0
+for _ in string.gmatch("abc", "%d*") do cnt2 = cnt2 + 1 end
+print(cnt2)
+local cnt3 = 0
+for _ in string.gmatch("", "x*") do cnt3 = cnt3 + 1 end
+print(cnt3)
+local s = ""
+for w in string.gmatch("a,b,,c", "[^,]+") do s = s .. w .. ";" end
+print(s)
+local n = 0
+for _ in string.gmatch("aaa", "()a") do n = n + 1 end
+print(n)
+local all = ""
+for ch in string.gmatch("hello", ".") do all = all .. ch end
+print(all)
+local it = string.gmatch("x y", "%a+")
+print(it(), it(), it())
+print(type(it))
+local ok, bad = pcall(string.gmatch, "x", "[")
+print(ok)
+print(pcall(bad))
+local ok2, it2 = pcall(string.gmatch, 42, "x")
+print(ok2)
+print(it2())
+`,
+		wantStdout: "The|quick|brown|fox|\nk1:v1 k2:v2 \n4\n4\n1\na;b;c;\n3\nhello\nx\ty\nfunction\ntrue\nfalse\tmalformed pattern (missing ']')\ntrue\n\n",
+	},
+	{
+		name: "s07.lua",
+		src: `-- STD-002 s07: string.gsub — string/function/table replacements, counts,
+-- anchor, empty-pattern iteration, %n references, error vocabulary
+-- (t07 adaptation: method form -> library calls).
+print(string.gsub("hello", "l", "L"))
+print(string.gsub("hello world", "%w+", "X"))
+print(string.gsub("hello", "l", function(c) return c .. "!" end))
+print(string.gsub("a1b2c3", "%d", function(c) return tonumber(c) * 10 end))
+print(string.gsub("a1b2", "%d", { ["1"] = "one", ["2"] = "two" }))
+print(string.gsub("a1b2", "%d", { ["1"] = false, ["2"] = "two" }))
+print(string.gsub("a1b2", "%d", { ["1"] = nil, ["2"] = "two" }))
+print(string.gsub("hello", "x", "Y"))
+print(string.gsub("hello", "^h", "H"))
+print(string.gsub("hello hello", "^h", "H"))
+print(string.gsub("hello", "", "-"))
+print(string.gsub("abc", "", ""))
+print(string.gsub("hello", "l", "%%"))
+print(string.gsub("hello", "%w+", "%0!"))
+print(string.gsub("hello", "(%w)(%w)", "%2 %1"))
+print(string.gsub("hello", "(%w)(%w)", function(a, b) return b .. a end))
+print(string.gsub("  a  b  ", "%s+", function(c) return #c > 1 and "SP" or "S" end))
+print(string.gsub("hello", "l", "L", 1))
+print(string.gsub("a,b,c", ",", ";", 0))
+print(string.gsub("hello", "l", "l", 0))
+print(string.gsub("x", "x", 42))
+print(string.gsub("x", "x", function() return 42 end))
+local r, n = string.gsub("x", "x", function() return "a\0b" end)
+print("[" .. r .. "]", n)
+print(pcall(function() return string.gsub("x", "x", function() return {} end) end))
+print(pcall(function() return string.gsub("x", "x", function() return true end) end))
+print(pcall(function() return string.gsub("x", "x", nil) end))
+print(pcall(function() return string.gsub("x", "x", true) end))
+print(pcall(function() return string.gsub("x", 42, "y") end))
+print(string.gsub("abc", "b", ""))
+`,
+		wantStdout: "heLLo\t2\nX X\t2\nhel!l!o\t2\na10b20c30\t3\naonebtwo\t2\na1btwo\t2\na1btwo\t2\nhello\t0\nHello\t1\nHello hello\t1\n-h-e-l-l-o-\t6\nabc\t4\nhe%%o\t2\nhello!\t1\ne hl lo\t2\nehllo\t2\nSPaSPbSP\t3\nheLlo\t1\na,b,c\t0\nhello\t0\n42\t1\n42\t1\n[a\x00b]\t1\nfalse\ts07.lua:28: invalid replacement value (a table)\nfalse\ts07.lua:29: invalid replacement value (a boolean)\nfalse\ts07.lua:30: bad argument #3 to 'gsub' (string/function/table expected, got nil)\nfalse\ts07.lua:31: bad argument #3 to 'gsub' (string/function/table expected, got boolean)\ntrue\tx\t0\nac\t1\n",
+	},
+}
+
+func TestStringLibraryPrograms(t *testing.T) {
+	for _, p := range stringPrograms {
+		t.Run(p.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := harness.Run(p.name, p.src, &out)
+			// All programs complete (exit 0); any error is a harness or
+			// Lua-level failure the golden does not contain.
+			if err != nil {
+				t.Fatalf("harness error: %v", err)
+			}
+			if got := out.String(); got != p.wantStdout {
+				t.Errorf("stdout = %q,\nwant %q", got, p.wantStdout)
+			}
+		})
+	}
+}
