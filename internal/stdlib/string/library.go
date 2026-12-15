@@ -1,7 +1,7 @@
 // Package string implements the Lua 5.4 string library (lstrlib.c) as a
 // function-by-function port: len, sub, reverse, lower, upper, rep, byte,
-// char, dump, find, match, gmatch, gsub (this increment), then format and
-// pack/packsize/unpack (STD-002 follow-up commits; TASKS.md).
+// char, dump, find, match, gmatch, gsub, format (STD-002 commits A-C), then
+// pack/packsize/unpack (commit D; TASKS.md).
 //
 // Pattern matching goes through internal/pattern — the verbatim port of the
 // lstrlib.c pattern core. The Go regexp package is deliberately NOT used:
@@ -232,9 +232,9 @@ func getendpos(L *runtime.State, arg int, def int64, length int, fname string) (
 // ---- luaopen_string (lstrlib.c:1873-1875) ----
 
 // strlibRegs is the implemented subset of the official strlib[] registration
-// table (lstrlib.c:1826-1846) in official order. format (commit C) and
-// pack/packsize/unpack (commit D) join the list in their STD-002 follow-up
-// commits; until then they are not registered (TASKS.md STD-002).
+// table (lstrlib.c:1826-1846) in official order. pack/packsize/unpack join
+// the list in STD-002 commit D; until then they are not registered
+// (TASKS.md STD-002).
 var strlibRegs = []struct {
 	name string
 	fn   runtime.NativeFunc
@@ -243,6 +243,7 @@ var strlibRegs = []struct {
 	{"char", CharNative},
 	{"dump", DumpNative},
 	{"find", FindNative},
+	{"format", FormatNative},
 	{"gmatch", GmatchNative},
 	{"gsub", GsubNative},
 	{"len", LenNative},

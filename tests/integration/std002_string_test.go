@@ -2,11 +2,11 @@ package integration
 
 // STD-002 — the string library end-to-end through the REAL compiler + VM +
 // harness: the call-form observable shapes of the official string battery
-// (t01/t04/t05/t06/t07, goldens captured FIRST from the official Lua 5.4.9
-// reference build /tmp/std002/e2e/*.out on 2026-12-16, bare file-name
+// (t01/t02/t04/t05/t06/t07, goldens captured FIRST from the official Lua
+// 5.4.9 reference build /tmp/std002/e2e/*.out on 2026-12-16, bare file-name
 // invocation so the chunk name matches the "@<name>.lua" decoration).
 //
-// s01/s04-s07 adapt the raw probe battery to CALL form (("abc"):sub(2) ->
+// s01/s02/s04-s07 adapt the raw probe battery to CALL form (("abc"):sub(2) ->
 // string.sub("abc", 2)): they were captured before the string METATABLE
 // existed (commit B), when a method call on a string was a VM-level index
 // error; the call form keeps those goldens byte-identical (print output does
@@ -18,6 +18,16 @@ package integration
 // getmetatable("") identity and the __index chain, method sugar, numeric-
 // string arithmetic coercion through the arith natives, the trymt messages
 // (with the Lua-caller decoration) and the bitwise-operation absence.
+//
+// s02.lua is the string.format battery (t02 adaptation, commit C): the
+// 1200-byte golden (md5 8c215a23671808aef16c360b30eb7529) is byte-identical
+// to the official output. Its line-31 adaptation ("local mi =
+// -9223372036854775807 - 1") pins the int/float MinInt64 split: the literal
+// -9223372036854775808 is a FLOAT in Lua (2^63 overflows int64, so the
+// lexer stores a float), rendering "%q" as "-0x1p+63", while the arithmetic
+// expression yields the INTEGER MinInt64, rendering "0x8000000000000000".
+// All error shapes are pcall-direct (C caller -> bare libError/argerror
+// messages, no "file:line: " decoration).
 //
 // What this battery pins beyond the package unit tests (internal/stdlib/
 // string/library_test.go): the harness env wiring (string global), error
@@ -34,7 +44,8 @@ package integration
 //   - function-value prints (t06:29-32 "function: 0x...") — reference
 //     addresses are not comparable between runs; s06 pins type() and the
 //     iterator-call shapes instead;
-//   - string.format/pack/packsize/unpack — commits C/D (TASKS.md STD-002);
+//   - pack/packsize/unpack — STD-002 commit D (TASKS.md); string.format is
+//     covered by s02;
 //   - string.dump — BC-001 (ErrUnimplemented until the bytecode serializer).
 //
 // Golden discipline (CLAUDE.md §6): every expectation below was captured
@@ -87,6 +98,49 @@ print(pcall(string.reverse, true))
 print(pcall(string.sub, "abc", 1.5))
 `,
 		wantStdout: "5\t0\t3\nbcde\tbcd\tcde\nabcde\t\t\nabcd\nabcdef123_\tABCDEF123_\na\xe6b\tA\xe6B\nababab\tab-ab-ab\t\tab\nxx\tedcba\t\n97\t98\t99\n98\n108\t98\nHe\t|\x00|\tAB\a\n\n\xe9\nfalse\tbad argument #1 to 'string.char' (value out of range)\nfalse\tbad argument #1 to 'string.char' (value out of range)\nfalse\tbad argument #2 to 'string.sub' (number expected, got no value)\ntrue\t52\nfalse\tbad argument #2 to 'string.rep' (number expected, got string)\ntrue\t42\nfalse\tbad argument #1 to 'string.reverse' (string expected, got boolean)\nfalse\tbad argument #2 to 'string.sub' (number has no integer representation)\n",
+	},
+	{
+		name: "s02.lua",
+		src: `-- STD-002 t02: string.format — conversion coverage, %q literals, and the
+-- error vocabulary (arg errors bare via luaL_argerror; format-spec errors
+-- decorated via luaL_error + luaL_where(L, 1)).
+print(string.format("%d|%5d|%-5d|%05d|", 42, 42, 42, 42))
+print(string.format("%s|%10.3s|%-10.3s|%.2s|", "abc", "abcdefgh", "abcdefgh", "abcdefgh"))
+print(string.format("%s|%s|%s", 42, nil, true))
+print(string.format("%.3s", 12345))
+print(string.format("%x|%X|%o|%#x|%#o", 255, 255, 8, 255, 8))
+print(string.format("%f|%e|%g|%.2f|%10.3f|%E", 3.14, 3.14, 3.14, 3.14159, 3.14159, 0.0001))
+print(string.format("%a|%A", 3.14, 1.0))
+print(string.format("%%|%d%%", 50))
+print(string.format("%q", "he\"llo\nw\65rld\0end"))
+print(string.format("%q", 3.0))
+print(string.format("%q", -9223372036854775808))
+print(string.format("%q", 1e400))
+print(string.format("%q", 0/0))
+print(string.format("%q", -0.0))
+print(string.format("%c|%c|%5c|", 65, 97, 66))
+print(string.format("%p", nil))
+print(pcall(string.format, "%d"))
+print(pcall(string.format, "%"))
+print(pcall(string.format, "%q%d", 1))
+print(pcall(string.format, "%z", 1))
+print(pcall(string.format, "%ld", 5))
+print(pcall(string.format, "%q", {}))
+print(pcall(string.format, "%d", "x"))
+print(pcall(string.format, "%d", 1.5))
+print(pcall(string.format, "%s"))
+print(pcall(string.format, "%5.5d", "ab"))
+print(string.format("%q", 42), string.format("%q", -5))
+local mi = -9223372036854775807 - 1
+print(string.format("%q", mi))
+print(string.format("%+d|% d|%#x|%08x|%+10d|", 42, 42, 255, 255, 42))
+print(string.format("%.3g|%g|%.2f", 3.14159, 1234.5678, -0.0))
+print(string.format("%p", 42))
+print(string.format("%s", string.rep("x", 150)))
+print(pcall(string.format, "%5.2a", 1.5))
+print(pcall(string.format, "%.3s", "a\0b"))
+print(pcall(string.format, "%+s", "x"))`,
+		wantStdout: "42|   42|42   |00042|\nabc|       abc|abc       |ab|\n42|nil|true\n123\nff|FF|10|0xff|010\n3.140000|3.140000e+00|3.14|3.14|     3.142|1.000000E-04\n0x1.91eb851eb851fp+1|0X1P+0\n%|50%\n\"he\\\"llo\\\nwArld\\0end\"\n0x1.8p+1\n-0x1p+63\n1e9999\n(0/0)\n-0x0p+0\nA|a|    B|\n(null)\nfalse\tbad argument #2 to 'string.format' (no value)\nfalse\tbad argument #2 to 'string.format' (no value)\nfalse\tbad argument #3 to 'string.format' (no value)\nfalse\tinvalid conversion '%z' to 'format'\nfalse\tinvalid conversion '%l' to 'format'\nfalse\tbad argument #2 to 'string.format' (value has no literal form)\nfalse\tbad argument #2 to 'string.format' (number expected, got string)\nfalse\tbad argument #2 to 'string.format' (number has no integer representation)\nfalse\tbad argument #2 to 'string.format' (no value)\nfalse\tbad argument #2 to 'string.format' (number expected, got string)\n42\t-5\n0x8000000000000000\n+42| 42|0xff|000000ff|       +42|\n3.14|1234.57|-0.00\n(null)\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ntrue\t0x1.80p+0\nfalse\tbad argument #2 to 'string.format' (string contains zeros)\nfalse\tinvalid conversion specification: '%+s'\n",
 	},
 	{
 		name: "s04.lua",

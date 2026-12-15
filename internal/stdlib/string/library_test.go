@@ -162,10 +162,10 @@ func TestNewLib(t *testing.T) {
 			t.Errorf("string.%s = %v (%s), want function", r.name, v, v.TypeName())
 		}
 	}
-	// Not yet registered (STD-002 commits C/D): format, pack, packsize,
-	// unpack. The official table carries them; until they land they must be
-	// ABSENT, not faked (CLAUDE.md §6).
-	for _, name := range []string{"format", "pack", "packsize", "unpack"} {
+	// Not yet registered (STD-002 commit D): pack, packsize, unpack. The
+	// official table carries them; until they land they must be ABSENT, not
+	// faked (CLAUDE.md §6).
+	for _, name := range []string{"pack", "packsize", "unpack"} {
 		if v := tbl.Get(value.Str(name)); v.Kind() != value.KindNil {
 			t.Errorf("string.%s = %v, want nil (not yet registered)", name, v)
 		}
