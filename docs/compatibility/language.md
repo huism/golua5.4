@@ -22,7 +22,7 @@
 | 尾调用 | ⬜ | — | Phase 5 |
 | Coroutine 全 API（create/resume/yield/status/running/wrap/isyieldable/close） | ⬜ | — | Phase 6 |
 | GC（增量/分代/collectgarbage/finalizer/复活） | ✅ | Phase 7 GC-001..007 全 DONE（9572fa6/58895d7/d00c235/a769b05/7794ba8/433f51d/fb94a1d）：internal/gc leaf 包 + runtime 引擎——停止世界原子 mark/sweep（GC-001）+ GCS 九态增量（GC-002）+ lua_gc/luaB_collectgarbage 全 10 选项（GC-003，语料 p93-p100 差分全 PASS）+ 分代+双向写屏障（GC-004，p101-p105 差分全 PASS）+ 弱表/Ephemeron（GC-005，p106-p112 差分全 PASS）+ __gc finalizer 全引擎（GC-006，p113-p127 差分全 PASS）+ State close 拆毁（GC-007，gclos.go 逐字镜像 lua_close/close_state/luaC_freeallobjects，ledger 归基线钉死 ×11）；ADR-0004 Validation 清单全量收尾 | 内存统计口径偏差 → docs/compatibility/gc-memory.md + KNOWN_ISSUES TD-005；registry root → Phase 8 |
-| 标准库 10 模块 | ⬜ | — | Phase 8，逐函数矩阵另立 |
+| 标准库 10 模块 | 🚧 | STD-001 Base 库核心（b3ec4a7，2026-12-15）：type/tonumber（标准+base）/assert/select/getmetatable/setmetatable（f08 消息闭合）/rawequal/rawlen/rawget/rawset/next/pairs + OpenBase（base_funcs 注册序、_G、_VERSION）——官方探针 b01-b09 + harness 电池 s01-s05（含 __pairs L.Call）+ 裸态单元 90.1% 包覆盖，差分 vs 5.4.9 全一致（getmetatable(string) → KI-020/STD-002 顺延）；coroutine 已 Phase 6 落地。剩余 string/table/math/utf8/package/io/os/debug → STD-002..009；registry/tostring/print/warn/ipairs 顺延（登记依赖见 TASKS） | Phase 8，逐函数矩阵另立 |
 | 字节码互操作（双向） | ⬜ | — | Phase 9 |
 | CLI（lua/luac 全选项）/REPL | ⬜ | — | Phase 10 |
 | Go 嵌入 API | ⬜ | — | Phase 10 |

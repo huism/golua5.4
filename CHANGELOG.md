@@ -10,6 +10,31 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: base library core / STD-001 (IN_PROGRESS) — the luaopen_base
+  surface, mirrored from lbaselib.c: type, tonumber (standard + base
+  arms; bStr2Int verbatim from :60-78), assert (the luaB_assert tail-call
+  frame geometry), select, getmetatable/setmetatable (with __metatable
+  protection), rawequal/rawlen/rawget/rawset, next (the invalid-key error
+  crosses into the Lua error channel via RaiseRunError, mirroring the
+  official luaG_runerror), pairs (the default next wrapper + the __pairs
+  metamethod L.Call arm), plus OpenBase registering the base_funcs in the
+  official order with _G and _VERSION = "Lua 5.4". The test harness now
+  registers the real library via base.OpenBase (the superseded
+  TypeNative/SetmetatableNative fixtures are deleted; print/tostring/
+  error/pcall/xpcall fixtures remain until their dependency mechanisms
+  land); the corpus uses no base globals, so there is zero corpus
+  regression. Two probe-caught defects fixed: the tonumber already-a-
+  number arm dropped arg1 (SetTop geometry, verified against the official
+  lua_settop(L, 1); also pins tonumber(10, nil) = 10) and next's
+  invalid-key error escaped pcall as a Go error instead of a Lua error.
+  Goldens: official probes b01-b09 + end-to-end s01-s05 captured BEFORE
+  the implementation; one test expectation was corrected after official
+  verification (tonumber("255", nil) = 255, replaced by the discriminating
+  case tonumber("1z", nil) = nil). internal/stdlib/base coverage 90.1%
+  (≥85%). Registered divergences: getmetatable(string) reports nil until
+  STD-002 installs the string metatable (KI-020); deferred items
+  (registry/tostring/print/warn/ipairs/load family) registered in TASKS
+  with their dependency mechanisms.
 - Phase 7: state close / `lua_close` (GC-007) — the teardown engine,
   mirrored verbatim from the 5.4.9 reference, CLOSING PHASE 7 (GC-001
   through GC-007 all DONE; the ADR-0004 validation checklist is fully

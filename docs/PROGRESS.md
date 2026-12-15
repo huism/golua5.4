@@ -5,17 +5,13 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 7 完成 — GC 全阶段（2026-12-15：GC-001 基础引擎 +
-               GC-002 增量引擎 + GC-003 collectgarbage 库面 +
-               GC-004 分代引擎+写屏障 + GC-005 弱表+Ephemeron +
-               GC-006 Finalizer（__gc）+ GC-007 State close
-               （lua_close→close_state→luaC_freeallobjects 拆毁引擎）
-               全部 DONE——ADR-0004 Validation 清单全量收尾）
-Current Task: Phase 8（标准库——luaopen_base 接线 + string/table/math/
-               io/os 等库面；GC-006 登记顺延项随到：warnf 协议
-               （warnfoff/warnfon/warnfcont + lua_setwarnf + warn 库 +
-               CLI -W）、f08 harness setmetatable 真库消息、
-               funcnamefromcall CIST_FIN 消费、KI-020 字符串元表）
+Current Phase: Phase 8（标准库）进行中 — STD-001 Base 库核心子集落地
+               （2026-12-15，b3ec4a7）；剩余 string/table/math/utf8/
+               package/io/os/debug → STD-002..009
+Current Task: STD-001 Base 库核心（IN_PROGRESS — 核心子集 b3ec4a7 落地；
+               顺延项登记：registry（TD-005(6) GC-root）/tostring/print
+               （host 通道 + __tostring）/warn（warnf，GC-006）/ipairs
+               （metamethod get）/load/loadfile/dofile（→ STD-006））
 Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引擎
                ——CloseState（lua_close lstate.c:424-428 重定向镜像：
                L = G(L)->mainthread）/ closeState（close_state 完全构建
@@ -51,98 +47,85 @@ Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引
                (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留；
                (4) 弱键于 clearbykeys 时为黑 → 条目未清。完整证据见 TASKS
                «Phase 7» GC-006 行。
-Last Commit: fb94a1d（feat(gc): GC-007 state close；此前 0e8d6e4
-             docs GC-006）
-Files Changed: fb94a1d（3 文件，+547）：internal/runtime/gclos.go（新：
-               CloseState/closeState/freeAllObjects + 官方镜像映射头注 +
-               Go 化登记）、internal/gc/gc.go（Group.DeleteList +32 行——
-               deletelist 镜像，gc.go 现 100.0%）、internal/runtime/
-               gc007_close_test.go（新：11 测试函数）；
-               docs 批（本提交）：docs/TASKS.md（GC-007 → DONE + 证据）、
-               docs/PROGRESS.md、docs/ROADMAP.md（Phase 7 → 完成）、
-               docs/adr/ADR-0004（Validation 全量收尾 + pprof 测法 +
-               count 口径）、docs/adr/ADR-0005（COR-007 联动）、
-               docs/KNOWN_ISSUES.md（TD-005 GC-007 增补）、
-               docs/compatibility/gc-memory.md（新）、CHANGELOG.md
-               （前一提交 433f51d 变更清单：internal/runtime/gcfin.go
-               （新 ~415 行：finalizer 引擎——hasGC/CheckFinalizer/
-               correctPointers/checkPointer/findLast/separateToBeFnz/
-               markBeingFnz/udata2finalize/GCTM/runAfewFinalizers/
-               callallpendingfinalizers/checkMinStack/warnFinalizerFailure/
-               Warn/WarnError）、internal/runtime/gc.go（gcFinMax=10/
-               gcFinalizeCost=50 常量 + atomicPhase 复活臂 + GCScallfin
-               finalizer 臂 + restartCollection markBeingFnz）、
-               internal/runtime/gcgen.go（youngCollection finobj 遍 +
-               finishgenCycle finalizer 臂 + atomic2Gen/enterinc finobj
-               边界）、internal/runtime/callinfo.go（CistFin）、
-               internal/gc/gc.go（IsFinalized/SetFinalized/ResetFinalized +
-               Group Finobj/Tobefnz/FinobjSurv/FinobjOld1/FinobjRold/
-               Warnf/UdWarn 字段）、internal/runtime/gc006_finalizer_test.go
-               （新 18 测试函数）、tests/integration/gc006_finalizer_test.go
-               （新：电池 f01-f17 去 f08/f15 = 15 探针）、
-               tests/harness/corpus.go（p113-p127 十五条）、
-               tests/harness/harness.go（CheckFinalizer 接缝 +4 行）；
-               其 docs 批 = 0e8d6e4）
+Last Commit: b3ec4a7（feat(stdlib): STD-001 base library core；此前
+             09410ab docs(tasks): register Phase 8 STD-001..009）
+Files Changed: b3ec4a7（4 文件，+1487/-100）：internal/stdlib/base/library.go
+               （新 ~660 行：lbaselib.c 逐函数镜像——helpers
+               argError/typeError/stackArg/checkAny/checkType/wantName +
+               TypeNative/NumberNative（标准+base 双臂；已是数字臂
+               SetTop(funcIdx+2)）/bStr2Int/checkInteger/SelectNative/
+               AssertNative/errorRaise/GetmetatableNative/SetmetatableNative/
+               RawequalNative/RawlenNative/RawgetNative/RawsetNative/
+               NextNative（非法键 RaiseRunError 跨入 Lua 通道）/PairsNative
+               （__pairs L.Call 臂）/openBaseRegs（base_funcs 注册序）/
+               OpenBase（+ _G + _VERSION））、internal/stdlib/base/
+               library_test.go（新：裸态单元电池，包覆盖 90.1% ≥85%）、
+               tests/harness/harness.go（NewEnv → base.OpenBase 先行注册真
+               base 库；删除被取代的 TypeNative/SetmetatableNative fixture；
+               包文档更新；corpus 零 base global 依赖经 awk 逐条核实）、
+               tests/integration/std001_base_test.go（新：端到端电池
+               s01-s05，含 __pairs 泛型 for 驱动路径）；
+               docs 批（本提交）：docs/TASKS.md（STD-001 → IN_PROGRESS +
+               增量证据）、docs/compatibility/language.md（标准库 ⬜→🚧）、
+               docs/PROGRESS.md、docs/KNOWN_ISSUES.md（KI-020 增补）、
+               CHANGELOG.md
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
                ./...；gofmt -l（清洁）；CGO_ENABLED=0 go build ./cmd/lua
-               ./cmd/luac（纯 Go CLI）；go test ./... 全绿（**0 FAIL**，18 包
-               含测试；**+11 RUN 节点（2595→2606，实测 -v 计数）**：
-               gc007_close_test.go 11 测试函数，**11 测试首跑全绿**——无实现
-               缺陷；无集成/语料新增：lua_close 非脚本可观察（官方无 Lua
-               函数关闭状态），GC-001 g01-g03 先例 Go 级钉死）；SKIP=0 证明
-               差分真实运行 vs 官方；go test -race ./... exit 0（0 DATA
-               RACE）；覆盖率（TD-004 纪律 + go clean -testcache 后复测 +
-               self-mode 一致性核对通过——gclos.go 三函数 self 100% ==
-               union 100%，无 profile 污染）：cross-union **6879/7247 =
-               94.9%** ≥85%；per-file：gclos.go **100.0%**（16/16）/
-               gc·gc.go **100.0%**（135/135）/ runtime·gc.go **95.4%**
-               （349/366）/ gcgen.go **96.8%**（151/156）/ gcapi.go
-               **98.5%**（66/67）/ gcfin.go **87.9%**（102/116，GC-006
-               登记维持）/ value·value.go **100.0%**（39/39）/
-               table·table.go **99.0%**（289/292）——**GC 引擎 union
-               95.7%**（819/856）——§7 全门达标（GC≥90 ✓ Value/Table≥90 ✓
-               VM≥90 ✓ stdlib 聚合 85.7%（215/251）≥85 ✓ 全局≥85 ✓；
-               per-package：lexer 98.6 / parser 96.8 / compiler 93.6 /
-               vm 90.3 / value 97.3 / table 99.0 / runtime 96.4 /
-               stdlib-base 92.7 / stdlib-coroutine 80.3（COR-008 维持））
-Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc007
-               GOLDENS.txt c01-c05 官方 C 探针 goldens **先于实现捕获**
-               （官方 liblua.a 静态链接；probe = luaL_newstate+openlibs+
-               dofile+lua_close）→ gc007_close_test.go 11 测试 Go 级钉死：
-               c01 未收集对象 close 触发 finalizer / c02 注册反序 [c b a] /
-               c05 复活仅一次 / f17 错误隔离贯穿 close / 可达+不可达均释放 /
-               GCSTPCLS 置位存活 / COR-007 挂起协程回归（Collect 存活 →
-               CloseState 释放）/ 协程句柄重定向主线程 / 栈展开 / 双重
-               close no-op / 多轮 cycle 归基线。全部 11 测试经
-               gc007AssertCleanTeardown 钉双终态不变量（ledger==基线 +
-               链上仅余主线程）——gettotalbytes==sizeof(LG) 镜像。
+               ./cmd/luac（纯 Go CLI）；go test ./... 全绿（**0 FAIL**，
+               18 包含测试——corpus 零回归：语料不使用任何 base global，
+               awk 逐条核实）；差分语料 vs 官方 5.4.9 全 PASS（参考实现
+               在位，真实运行）；go test -race ./... exit 0（0 DATA
+               RACE）；覆盖率：internal/stdlib/base **90.1%** ≥85%
+               （§7 stdlib 门；死代码 typeNameOf 已删除；string-base-arg/
+               wantName 分支补齐；PairsNative L.Call 臂由 s04 集成覆盖——
+               裸态 profile 中 44.4% 为预期形态）；官方探针 b01-b09
+               （/tmp/std001）+ 端到端 s01-s05（/tmp/std001e2e）goldens
+               **先于实现捕获**，实现后逐条比对全一致——除两处登记分歧
+               （getmetatable(string) → KI-020/STD-002；b09 chunk-name
+               路径前缀 = harness 产物，装饰机制本身一致）
+Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/std001
+               b01-b09 官方 5.4.9 探针输出**先于实现捕获**（type 全类/
+               tonumber 标准+base 双臂含 "  -1f  "16=-31/select/assert/
+               raw* 全族/getmetatable+setmetatable 三错误/next 非法键/
+               pairs+__pairs/error 装饰帧几何 b09）→ 实现后逐条比对全一致。
+               探针捕获两处实现缺陷并修复：(1) tonumber 已是数字臂
+               SetTop(funcIdx+1) 丢 arg1 露出函数本体 → SetTop(funcIdx+2)
+               （对照官方 lua_settop(L,1)；同时钉 tonumber(10,nil)=10）；
+               (2) next 非法键 *table.Error 逃逸 pcall（GO-ERROR 而非 Lua
+               错误）→ L.RaiseRunError 跨入 Lua 通道（对照官方
+               luaG_runerror）。一处测试期望先错后纠（官方核实）：
+               tonumber("255",nil) 官方 = 255（标准臂转十进制串），替换为
+               判别式用例 tonumber("1z",nil) → nil。/tmp/std001e2e s01-s05
+               经 harness.Run 全 PASS（含 __pairs L.Call 三元组 + 泛型 for
+               驱动求和 15）。两处登记分歧不入 golden：getmetatable(string)
+               （KI-020→STD-002）、未捕获错误 "file:line:" 装饰（CLI
+               msghandler，Phase 10，KI-026 族）。裸态单元库全绿，包覆盖
+               90.1%。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
-               **GC-007 登记顺延（TD-005 增补）**：close_state partial-state
-               分支（completestate）无对应（newState 无中途失败态——Go 分配
-               成功或 panic）；DeleteList Go 化（官方 freeobj+悬挂链表头 vs
-               golua54 splice+去簿记+放引用——可观终态一致且链清洁）；
-               fixedgc deletelist（lgc.c:1524）+ strt.nuse==0 断言（:1525）
-               无对应（无 interned 固定字符串、无字符串表——TD-005(5) 既有
-               登记）；主块 frealloc = Go GC 职责；luai_userstateclose 用户宏
-               无对应；双重 lua_close 官方未定义 vs golua54 安全 no-op。
-               **count 口径已文档化**：docs/compatibility/gc-memory.md
-               （TD-005 各项汇总 + close 后口径；GC-006 顺延的 separateToBeFnz
-               (all=true) + GCSTPCLS setter 已落地）。GC-006 登记维持：
-               allowhook=0（GCTM）→ debug hooks 阶段；warnf 协议 → Phase 8/10；
-               f08 harness setmetatable 消息 → Phase 8；funcnamefromcall
-               CIST_FIN 消费 → Phase 8/10；gcfin.go 87.9% 14 语句分类维持；
-               **COR-008 登记维持**：stdlib/coroutine union 80.3% < 85%
-               （自然归宿 SEC-001）；TD-003 language.md 同步债仍登记）
+               **STD-001 登记（2026-12-15）**：getmetatable(字符串) 官方
+               非 nil 字符串元表 vs golua54 nil——KI-020 增补，随 STD-002
+               字符串元表闭合；顺延项登记依赖机制：registry（TD-005(6)
+               GC-root 设计，暂无消费者）/tostring+print（host 输出通道 +
+               __tostring 引用渲染）/warn（warnf 协议，GC-006 顺延）/
+               ipairs（需 vm 包 metamethod-aware get）/load·loadfile·dofile
+               （→ STD-006）；f08 harness setmetatable 坏参消息已由真库
+               闭合（TD-005 对应项）。GC-007 登记顺延维持：close_state
+               partial-state 无对应；DeleteList Go 化；fixedgc deletelist +
+               strt.nuse==0 无对应（TD-005(5)）；frealloc = Go GC 职责；
+               luai_userstateclose 无对应；双重 close 安全 no-op；count
+               口径文档化（gc-memory.md）。GC-006 登记维持：allowhook=0 →
+               debug hooks；warnf → Phase 8/10；CIST_FIN 消费 → Phase 8/10；
+               gcfin.go 87.9% 维持。**COR-008 登记维持**：stdlib/coroutine
+               80.3% < 85%（SEC-001）；TD-003 同步债仍登记）
 Blocking Issues: 无
-Next Action: Phase 8（标准库——ROADMAP «Phase 8» 展开。任务循环第一步 =
-               官方行为核实：luaopen_base 接线（GC-003 登记：base_funcs
-               注册序 lbaselib.c:506+ + __name 元方法臂 lbaselib.c:533+）+
-               warnf 协议（warnfoff/warnfon/warnfcont + lua_setwarnf +
-               warn 库 + CLI -W，GC-006 登记顺延）+ f08 真库 setmetatable
-               消息 + KI-020 字符串元表对齐（lstrlib.c:257-299）+
-               string/table/math 库面。COR-008（P3）随 SEC-001。
-               Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
-               Phase 5 已签核（2026-12-14）。
+Next Action: STD-002（String 库 + 独立 Lua Pattern 引擎——P0，lstrlib.c
+               逐字，主提示词 §17 明示「不用 Go regexp 冒充」；闭合 KI-020
+               字符串元表 + getmetatable(string) 保真）。已落地 STD-001 核心
+               （OpenBase 环境 + base globals）解除其依赖。随后 STD-003
+               （table）/STD-004（math+RNG 逐字镜像）。STD-001 顺延项
+               （registry/tostring/print/warn/ipairs）随各自依赖机制落地。
+               COR-008（P3）随 SEC-001。Phase 7 已签核（2026-12-15）；
+               Phase 6 已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -157,6 +140,27 @@ Next Action: Phase 8（标准库——ROADMAP «Phase 8» 展开。任务循环�
 
 ## 最近完成
 
+- Phase 8 STD-001 Base 库核心子集（b3ec4a7，2026-12-15，IN_PROGRESS）：
+  internal/stdlib/base/library.go 新（~660 行，lbaselib.c 逐函数镜像）——
+  type/tonumber（标准+base 双臂，bStr2Int 逐字 lbaselib.c:60-78）/select/
+  assert（luaB_assert 尾调 luaB_error 帧几何）/getmetatable/setmetatable
+  （__metatable 保护 + ObjBarrier+CheckFinalizer 安装）/rawequal/rawlen/
+  rawget/rawset/next（非法键 RaiseRunError 跨入 Lua 通道）/pairs（默认
+  next 包装 + __pairs L.Call 臂）/OpenBase（base_funcs 注册序 lbaselib.c:
+  506-534 + _G + _VERSION="Lua 5.4"）。harness NewEnv 改经 base.OpenBase
+  先行注册真库（fixture TypeNative/SetmetatableNative 删除；print/tostring/
+  error/pcall/xpcall 保留待随 host 通道/STD-006 移交）；corpus 零 base
+  global 依赖核实（awk 逐条）→ 零回归。**探针捕获缺陷 2 处修复**：
+  tonumber 已是数字臂 SetTop 几何（funcIdx+2，对照官方 lua_settop(L,1)；
+  同时覆盖 tonumber(10,nil)=10）+ next 非法键 Go 错误逃逸 pcall →
+  RaiseRunError（对照官方 luaG_runerror）。**一处测试期望先错后纠**：
+  tonumber("255",nil) 官方核实 = 255，替换判别式用例 ("1z",nil)→nil。
+  测试：裸态单元电池（callBase/callBaseErr/mkTable 助手）包覆盖 **90.1%**
+  ≥85% + 端到端 s01-s05（含 __pairs 泛型 for 驱动）全 PASS；go test ./...
+  0 FAIL 18 包；race 清洁；差分全 PASS。两处登记分歧：getmetatable(string)
+  （KI-020→STD-002）+ b09 chunk-name 路径前缀（harness 产物，装饰机制
+  一致）。**IN_PROGRESS 非 DONE**（DoD）：registry/tostring/print/warn/
+  ipairs/load 族顺延，依赖机制已登记 TASKS。证据：TASKS «Phase 8» STD-001。
 - Phase 7 GC-007 State close 完成（fb94a1d，2026-12-15）——**Phase 7 收尾**
   （GC-001..007 全 DONE）：官方逐字镜像——lua_close（lstate.c:424-428：
   `L = G(L)->mainthread`「only the main thread can be closed」重定向）/
