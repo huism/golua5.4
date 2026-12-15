@@ -1,10 +1,12 @@
 // Package harness is the shared support package for the end-to-end Lua
-// program tests (VM-005): a test _ENV whose natives mirror the official
-// builtins the corpus needs (print/type/tostring/error/pcall/xpcall/
-// setmetatable) plus the real coroutine library (COR-006) and the real
-// collectgarbage global (GC-003), and a compile+execute helper that runs a
-// program through the REAL compiler and VM end-to-end inside a protection
-// boundary.
+// program tests (VM-005): a test _ENV built from the REAL base library
+// (STD-001 — base.OpenBase, the luaopen_base surface: assert,
+// collectgarbage, getmetatable, next, pairs, rawequal, rawlen, rawget,
+// rawset, select, setmetatable, tonumber, type, _G, _VERSION), the
+// remaining harness fixtures (print/tostring/error/pcall/xpcall — the
+// STD-001 deferrals, reasons in the base package doc), the real coroutine
+// library (COR-006), and a compile+execute helper that runs a program
+// through the REAL compiler and VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -17,20 +19,20 @@
 // iterate over it.
 //
 // Corpus constraints (documented here so every consumer sees them):
-//   - No stdlib beyond the harness natives, the coroutine library and
-//     collectgarbage (no pairs/ipairs/next/select, no string.*/math.*/
-//     table.* — those are Phase 8 stdlib territory). The coroutine table
-//     is the real internal/stdlib/coroutine mirror (COR-006) and
-//     collectgarbage the real internal/stdlib/base mirror (GC-003), both
-//     registered by NewEnv. Generic-for programs hand-build their
-//     iterator closures.
-//   - setmetatable is a harness FIXTURE (VM-007): metamethod corpus programs
-//     cannot exist without it, and the real base-library setmetatable is
-//     Phase 8. The fixture mirrors the official valid-path semantics
-//     (luaB_setmetatable, lbaselib.c:137-146); invalid arguments fail loudly
-//     as harness errors (test bugs), never silently.
+//   - The corpus was authored against the fixture surface and uses none of
+//     the base-library globals. Since STD-001 (2026-12-15) the
+//     setmetatable/type/collectgarbage the corpus needs are the REAL
+//     base-library mirrors, and pairs/next/select/raw*/assert/tonumber/
+//     getmetatable are available through base.OpenBase. Still absent:
+//     ipairs (needs the metamethod-aware get — base package doc),
+//     string.*/math.*/table.* (STD-002/003/004), load/loadfile/dofile
+//     (STD-006), warn (warnf protocol). Generic-for programs hand-build
+//     their iterator closures.
 //   - No string arithmetic (the official string-metatable arithmetic path
-//     is a Phase 8 boundary — KI-020).
+//     is a Phase 8 boundary — KI-020). getmetatable on a string reports
+//     nil until the string metatable lands with STD-002 (the official
+//     returns its non-nil string metatable) — a registered fidelity gap,
+//     not a corpus expectation.
 //   - <close> IS supported (CMP-008 codegen + VM-008 execution) and covered
 //     by the p39-p63 corpus batch. goto/label IS supported (CMP-007) and
 //     covered by the p19-p30 corpus batch.
@@ -122,19 +124,32 @@ func LuaError(err error) *runtime.Error {
 	return nil
 }
 
-// NewEnv builds a fresh _ENV table with the harness natives registered:
-// print, type, tostring, error, pcall, xpcall, setmetatable — plus the real
-// coroutine library (COR-006) and the real collectgarbage global (GC-003).
+// NewEnv builds a fresh _ENV table: the REAL base library (STD-001 —
+// base.OpenBase registers the luaopen_base globals), then the remaining
+// fixtures (print/tostring/error/pcall/xpcall — the STD-001 deferrals; see
+// the base package doc) and the real coroutine library (COR-006).
+//
+// Context note on collectgarbage (GC-003, now registered through OpenBase):
+// the official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
+// while golua54 runs incremental — probe programs that assert mode names
+// need an explicit collectgarbage("incremental") prefix (probe cg05 pinned
+// the CLI-side alternation for the Phase 10 registration).
 func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	env := table.New()
+	// STD-001: the real base library (luaopen_base, lbaselib.c:537-548) —
+	// assert, collectgarbage, getmetatable, next, pairs, rawequal, rawlen,
+	// rawget, rawset, select, setmetatable, tonumber, type, _G, _VERSION.
+	if err := base.OpenBase(env); err != nil {
+		return nil, fmt.Errorf("harness: base library: %w", err)
+	}
 	set := func(name string, f runtime.NativeFunc) error {
 		return env.Set(value.Str(name), runtime.WrapFunction(&runtime.Function{Native: f}))
 	}
+	// Remaining fixtures — the STD-001 deferrals (base package doc):
+	// print/tostring need the host output channel / reference-kind
+	// rendering; error/pcall/xpcall are complete fixtures awaiting the move.
 	if err := set("print", PrintNative(out)); err != nil {
 		return nil, fmt.Errorf("harness: set print: %w", err)
-	}
-	if err := set("type", TypeNative); err != nil {
-		return nil, fmt.Errorf("harness: set type: %w", err)
 	}
 	if err := set("tostring", ToStringNative); err != nil {
 		return nil, fmt.Errorf("harness: set tostring: %w", err)
@@ -147,21 +162,6 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	}
 	if err := set("xpcall", XcallNative); err != nil {
 		return nil, fmt.Errorf("harness: set xpcall: %w", err)
-	}
-	if err := set("setmetatable", SetmetatableNative); err != nil {
-		return nil, fmt.Errorf("harness: set setmetatable: %w", err)
-	}
-	// GC-003: collectgarbage — the REAL internal/stdlib/base mirror of
-	// luaB_collectgarbage (lbaselib.c:199-256), not a fixture. Phase 8
-	// wires it into luaopen_base (base_funcs registration order,
-	// lbaselib.c:506+); the harness registers the global directly so
-	// corpus/probe programs can use it end-to-end. Context note: the
-	// official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
-	// while golua54 runs incremental — probe programs that assert mode
-	// names need an explicit collectgarbage("incremental") prefix (probe
-	// cg05 pinned the CLI-side alternation for the Phase 10 registration).
-	if err := set("collectgarbage", base.CollectgarbageNative); err != nil {
-		return nil, fmt.Errorf("harness: set collectgarbage: %w", err)
 	}
 	// COR-006: the coroutine library — the REAL internal/stdlib/coroutine
 	// mirror of lcorolib.c (NewLib = the luaopen_coroutine surface), not a
@@ -231,54 +231,6 @@ func NewCoroutine(chunkName, src string, out *bytes.Buffer) (*runtime.State, err
 	return co, nil
 }
 
-// SetmetatableNative mirrors luaB_setmetatable (lbaselib.c:137-146): a TEST
-// FIXTURE (see the package doc — the real base library is Phase 8). Valid
-// path: arg 1 must be a table, arg 2 a table (install) or nil (remove,
-// lua_setmetatable with nil), and the table itself is returned. Invalid
-// arguments raise harness-level errors (test bugs surface loudly, like
-// PrintNative's refusal). The __metatable-protection check (lbaselib.c:
-// 141-142, "cannot change a protected metatable") is unreachable for corpus
-// programs — no corpus program protects a metatable — and is a documented
-// simplification (the same pattern as XcallNative's handler check).
-func SetmetatableNative(L *runtime.State) (int, error) {
-	funcIdx := L.Ci().Func
-	if L.Top() <= funcIdx+2 {
-		return 0, fmt.Errorf("harness setmetatable: missing arg 2 (corpus constraint)")
-	}
-	obj := L.Get(funcIdx + 1)
-	mtv := L.Get(funcIdx + 2)
-	tbl, ok := table.AsTable(obj)
-	if !ok {
-		return 0, fmt.Errorf("harness setmetatable: arg 1 is %s, want table (corpus constraint)",
-			obj.TypeName())
-	}
-	if mtv.IsNil() {
-		tbl.SetMetatable(nil) // removal (lua_setmetatable(L, 1) with nil)
-	} else {
-		mt, ok := table.AsTable(mtv)
-		if !ok {
-			return 0, fmt.Errorf("harness setmetatable: arg 2 is %s, want nil or table (corpus constraint)",
-				mtv.TypeName())
-		}
-		tbl.SetMetatable(mt)
-		// GC-005: luaC_objbarrier (lapi.c:944) — the forward barrier protects
-		// the new table->metatable reference (a black obj pointing at a white
-		// mt must mark the mt). 5.4.9 has NO OP_SETMETATABLE (setmetatable is
-		// library-only), so this library site is the only metatable barrier.
-		// A freshly created (white) table makes it a no-op, but the seam keeps
-		// the harness faithful to lua_setmetatable.
-		L.ObjBarrier(obj, mtv)
-		// GC-006: luaC_checkfinalizer (lapi.c:947) — register the finalizer
-		// when the new metatable carries __gc (the official calls it only for
-		// a non-nil mt, exactly this branch).
-		L.CheckFinalizer(obj, mt)
-	}
-	if err := L.Push(obj); err != nil { // return 1: the table itself
-		return 0, err
-	}
-	return 1, nil
-}
-
 // PrintNative mirrors print (lbaselib.c luaB_print): each argument rendered
 // by tostring (value.ToString), tab-separated, newline-terminated. The
 // output is appended to out. Reference kinds are refused loudly (corpus
@@ -304,18 +256,6 @@ func PrintNative(out *bytes.Buffer) runtime.NativeFunc {
 		out.WriteString(b.String())
 		return 0, nil
 	}
-}
-
-// TypeNative mirrors luaB_type (lbaselib.c): the type name of the first
-// argument. value.TypeName maps the golua54 kinds onto the official type
-// names (number/string/boolean/nil/table/function/thread/userdata).
-func TypeNative(L *runtime.State) (int, error) {
-	funcIdx := L.Ci().Func
-	v := L.Get(funcIdx + 1)
-	if err := L.Push(value.Str(v.TypeName())); err != nil {
-		return 0, err
-	}
-	return 1, nil
 }
 
 // ToStringNative mirrors luaB_tostring (lbaselib.c:499-503, via
