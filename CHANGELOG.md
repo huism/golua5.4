@@ -10,6 +10,34 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: string library core / STD-002 commit A (IN_PROGRESS) — the
+  lstrlib.c core, mirrored from the 5.4.9 reference with NO Go regexp
+  anywhere (the standalone pattern engine landed earlier as f80c2ad):
+  byte, char, dump (argument checks first, then ErrUnimplemented — the
+  serializer is BC-001), find, gmatch, gsub, len, lower, match, rep,
+  reverse, sub, upper, registered in the official strlib[] order by
+  NewLib. Error decoration mirrors luaG_runerror's isLua(ci) gate via
+  State.Where(1); funcName yields the bare registered name from a Lua
+  caller frame and "string.<name>" from C or an absent caller. The
+  gsub replacement dispatches on the raw lua_type(L,3) (a missing
+  argument reads "no value", distinct from nil): function replacements
+  run through CallNoYield (the official lua_call is callnoyield,
+  TD-002), table replacements through a raw Get (registered deviation,
+  no __index). The probe battery caught a real gmatch defect: C's
+  reprepstate sits INSIDE the position loop (lstrlib.c:840) — a skipped
+  attempt must not leak its open captures into the next attempt's
+  push_captures (golua54 initially produced [1 1 2 2 3 3 4] where the
+  official produces [1 2 3 4]); fixed with a regression test. gmatch's
+  malformed-pattern error stays lazy exactly like C (prepstate does not
+  match). Tests: bare-state unit battery against goldens t01-t07
+  captured from the official BEFORE the implementation, plus an e2e
+  harness battery (s01/s04-s07, call-form adaptation of the official
+  probes — the method form lands with commit B's string metatable);
+  the e2e pins MULTRET transparency (an exhausted iterator prints as
+  zero values) and the bare pcall-invoked-iterator error. go test
+  ./... 0 FAIL; race clean; gofmt/vet clean. Remaining STD-002 commits:
+  B string metatable (closes KI-020), C format, D pack/packsize/unpack,
+  E docs + differential + coverage.
 - Phase 8: base library core / STD-001 (IN_PROGRESS) — the luaopen_base
   surface, mirrored from lbaselib.c: type, tonumber (standard + base
   arms; bStr2Int verbatim from :60-78), assert (the luaB_assert tail-call
