@@ -268,6 +268,10 @@ func SetmetatableNative(L *runtime.State) (int, error) {
 		// A freshly created (white) table makes it a no-op, but the seam keeps
 		// the harness faithful to lua_setmetatable.
 		L.ObjBarrier(obj, mtv)
+		// GC-006: luaC_checkfinalizer (lapi.c:947) — register the finalizer
+		// when the new metatable carries __gc (the official calls it only for
+		// a non-nil mt, exactly this branch).
+		L.CheckFinalizer(obj, mt)
 	}
 	if err := L.Push(obj); err != nil { // return 1: the table itself
 		return 0, err

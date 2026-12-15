@@ -5,11 +5,13 @@ package harness
 // and the VM-008 to-be-closed batch (p39-p63), the VM-009 error-level
 // batch (p64-p76), the COR-007 coroutine battery (p77-p92), the
 // GC-003 collectgarbage battery (p93-p100), the GC-004 generational
-// battery (p101-p105) and the GC-005 weak-table battery (p106-p112);
+// battery (p101-p105), the GC-005 weak-table battery (p106-p112) and
+// the GC-006 finalizer battery (p113-p127);
 // DO NOT EDIT BY HAND.
 //
 // Goldens were captured from the official Lua 5.4.9 interpreter on
-// 2026-12-14 (probe batches /tmp/vm005, /tmp/cmp008, /tmp/vm008corpus).
+// 2026-12-14 (probe batches /tmp/vm005, /tmp/cmp008, /tmp/vm008corpus)
+// and 2026-12-15 (the GC-006 finalizer battery, /tmp/gc006).
 // Each program was run with the interpreter's own binary invoked on the
 // BARE file name inside the program's directory, so the official chunk
 // name ("<name>.lua") matches the golua54 side's "@<name>.lua" — the
@@ -2205,6 +2207,261 @@ collectgarbage("collect")
 print(t[k] ~= nil)
 `,
 		WantStdout: "true\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p113-gc-finalizer-once.lua",
+		Src: `-- GC-006 f01 (p113): table __gc fires at all? count across two collects.
+collectgarbage("incremental")
+local n = 0
+local t = setmetatable({}, {__gc = function() n = n + 1 end})
+t = nil
+collectgarbage("collect")
+print(n)
+collectgarbage("collect")
+print(n)
+`,
+		WantStdout: "1\n1\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p114-gc-finalizer-error-silent.lua",
+		Src: `-- GC-006 f02 (p114): __gc error is silent by default (no warnf hook).
+collectgarbage("incremental")
+local t = setmetatable({}, {__gc = function() error("boom") end})
+t = nil
+collectgarbage("collect")
+print("done")
+`,
+		WantStdout: "done\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p115-gc-finalizer-collectgarbage.lua",
+		Src: `-- GC-006 f03 (p115): collectgarbage inside a finalizer -> pushfail (nil)
+-- for all options (gcstp |= GCSTPGC freezes the collector).
+collectgarbage("incremental")
+local t = setmetatable({}, {__gc = function()
+  print(collectgarbage("collect"))
+  print(collectgarbage("count"))
+  print(collectgarbage("isrunning"))
+  print(collectgarbage("step"))
+  print(collectgarbage("generational"))
+end})
+t = nil
+collectgarbage("collect")
+print("after")
+`,
+		WantStdout: "nil\nnil\nnil\nnil\nnil\nafter\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p116-gc-finalizer-resurrection.lua",
+		Src: `-- GC-006 f04 (p116): resurrection - __gc stores its argument; does __gc
+-- run again later? (no: FINALIZEDBIT reset + allgc return; only a new
+-- setmetatable re-registers).
+collectgarbage("incremental")
+local n = 0
+local holder = {}
+local t = setmetatable({}, {__gc = function(o) n = n + 1; holder[1] = o end})
+t = nil
+collectgarbage("collect")
+print(n)
+holder[1] = nil
+collectgarbage("collect")
+print(n)
+collectgarbage("collect")
+print(n)
+`,
+		WantStdout: "1\n1\n1\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p117-gc-finalizer-order.lua",
+		Src: `-- GC-006 f05 (p117): finalization order for three dead tables (a,b,c
+-- registered in order) = REVERSE of registration (finobj head-insert +
+-- tobefnz tail-append + GCTM head-pop).
+collectgarbage("incremental")
+local a = setmetatable({}, {__gc = function() print("a") end})
+local b = setmetatable({}, {__gc = function() print("b") end})
+local c = setmetatable({}, {__gc = function() print("c") end})
+a = nil; b = nil; c = nil
+collectgarbage("collect")
+`,
+		WantStdout: "c\nb\na\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p118-gc-close-then-gc.lua",
+		Src: `-- GC-006 f06 (p118): __close + __gc interaction - close at frame exit
+-- runs BEFORE __gc at collection (separate mechanisms).
+collectgarbage("incremental")
+local f = function()
+  local x <close> = setmetatable({}, {
+    __close = function() print("close") end,
+    __gc = function() print("gc") end,
+  })
+  print("body")
+end
+f()
+collectgarbage("collect")
+print("end")
+`,
+		WantStdout: "body\nclose\ngc\nend\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p119-gc-finalizer-step.lua",
+		Src: `-- GC-006 f07 (p119): incremental step-driven collection runs finalizers
+-- (GCScallfin runs the pending batch inside the completing step).
+collectgarbage("incremental")
+local t = setmetatable({}, {__gc = function() print("gc") end})
+t = nil
+local done = false
+while not done do
+  done = collectgarbage("step", 1000)
+end
+print("stepdone")
+`,
+		WantStdout: "gc\nstepdone\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p120-gc-finalizer-generational.lua",
+		Src: `-- GC-006 f09 (p120): generational mode finalizers (the young collection's
+-- finishgenCycle runs every pending finalizer).
+collectgarbage("generational")
+local n = 0
+local t = setmetatable({}, {__gc = function() n = n + 1 end})
+t = nil
+collectgarbage("collect")
+print(n)
+`,
+		WantStdout: "1\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p121-gc-finalizer-weak-value.lua",
+		Src: `-- GC-006 f10 (p121): weak value cleared in this cycle becomes finalizable
+-- in the SAME cycle (markbeingfnz resurrects it for finalization).
+collectgarbage("incremental")
+local n = 0
+local kt = setmetatable({}, {__mode = "v"})
+local k = {}
+local v = setmetatable({}, {__gc = function() n = n + 1 end})
+kt[k] = v
+v = nil
+k = nil
+collectgarbage("collect")
+print(n)
+`,
+		WantStdout: "1\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p122-gc-finalizer-nonstring-error.lua",
+		Src: `-- GC-006 f11 (p122): __gc error with a non-string error object - silent
+-- by default (the warnf-hook path renders "error object is not a string").
+collectgarbage("incremental")
+local t = setmetatable({}, {__gc = function() error({code = 1}) end})
+t = nil
+collectgarbage("collect")
+print("done")
+`,
+		WantStdout: "done\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p123-gc-finalizer-weak-key.lua",
+		Src: `-- GC-006 f12 (p123): weak key with __gc - dead key finalized (markbeingfnz
+-- marks it via tobefnz).
+collectgarbage("incremental")
+local n = 0
+local kt = setmetatable({}, {__mode = "k"})
+local k = setmetatable({}, {__gc = function() n = n + 1 end})
+local v = {}
+kt[k] = v
+k = nil
+v = nil
+collectgarbage("collect")
+print(n)
+`,
+		WantStdout: "1\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p124-gc-finalizer-dead-coroutine.lua",
+		Src: `-- GC-006 f13 (p124): __gc on a table held only by a dead coroutine's stack
+-- (the coroutine is unreachable; its stack is not traversed; the table rides
+-- finobj -> tobefnz and finalizes).
+collectgarbage("incremental")
+local n = 0
+local co = coroutine.create(function()
+  local t = setmetatable({}, {__gc = function() n = n + 1 end})
+  coroutine.yield()
+end)
+coroutine.resume(co)
+co = nil
+collectgarbage("collect")
+print(n)
+`,
+		WantStdout: "1\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p125-gc-finalizer-workload.lua",
+		Src: `-- GC-006 f14 (p125): __gc running a real workload - order vs other dead
+-- objects. ADAPTED (no table library in the harness): table.concat(log, ",")
+-- becomes print(log[1] .. "," .. log[2]); the golden "b,a" is unchanged.
+collectgarbage("incremental")
+local log = {}
+local a = setmetatable({}, {__gc = function() log[#log+1] = "a" end})
+local b = setmetatable({}, {__gc = function() log[#log+1] = "b" end})
+a = nil
+b = nil
+collectgarbage("collect")
+print(log[1] .. "," .. log[2])
+`,
+		WantStdout: "b,a\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p126-gc-finalizer-allocation.lua",
+		Src: `-- GC-006 f16 (p126): allocation-driven GC runs finalizers (the official
+-- gc.lua GC1 shape: reassigning u accumulates garbage until a cycle runs
+-- the pending __gc).
+collectgarbage("incremental")
+local finish = false
+local u = setmetatable({}, {__gc = function() finish = true end})
+local b = {34}
+local guard = 0
+repeat guard = guard + 1; u = {} until finish or guard > 1000000
+print(finish)
+print(b[1] == 34)
+print(guard < 1000000)
+`,
+		WantStdout: "true\ntrue\ntrue\n",
+		WantErr:    "",
+	},
+	{
+		Name: "p127-gc-finalizer-error-continue.lua",
+		Src: `-- GC-006 f17 (p127): error in one finalizer does not stop the others
+-- (each GCTM is independently protected; gc.lua:373 shape).
+collectgarbage("incremental")
+local s = 0
+local mts = {}
+for i = 1, 4 do
+  local n = i
+  mts[i] = setmetatable({}, {__gc = function()
+    if n == 2 then error("mid") end
+    s = s + 1
+  end})
+end
+mts = nil
+collectgarbage("collect")
+print(s)  -- 3 (finalizers 1,3,4 ran; 2 errored)
+`,
+		WantStdout: "3\n",
 		WantErr:    "",
 	},
 }

@@ -85,6 +85,15 @@ const (
 	// reads it is mirrored by the Go call stack — every Execute returns at
 	// its own frame boundary and the caller resumes.
 	CistTail uint16 = 1 << 5
+	// CistFin marks a frame running a __gc finalizer (official lstate.h:217,
+	// set by GCTM before the protected call, lgc.c:926, cleared after,
+	// lgc.c:928). The consumer is funcnamefromcall (ldebug.c:670-672: a CIST_FIN
+	// frame is named "__gc" / kind "metamethod" for error decoration and
+	// traceback) — that namer arm arrives with the Phase 8/10 traceback
+	// machinery; GC-006 lands the bit and GCTM's set/clear so the frame is
+	// identifiable. luaD_poscall's assert (ldo.c:517-519: a returning frame must
+	// not be FIN) holds because GCTM clears the bit before the call unwinds.
+	CistFin uint16 = 1 << 7
 	// CistYpcall marks a frame running a yieldable protected call (COR-003):
 	// set by lua_pcallk path 2 (lapi.c:1076), the recovery point findpcall
 	// walks to (ldo.c:780-787) and precover recovers at (ldo.c:850-858), and

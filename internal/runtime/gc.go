@@ -60,6 +60,11 @@ const (
 	work2mem = gcValueSize
 	// gcSweepMax is GCSWEEPMAX (lgc.c): objects scanned per sweep batch.
 	gcSweepMax = 100
+	// gcFinMax is GCFINMAX (lgc.c:35): finalizers run per GCScallfin batch.
+	gcFinMax = 10
+	// gcFinalizeCost is GCFINALIZECOST (lgc.c:36): work charged per finalized
+	// object (pace the debt arithmetic; the official's own caliber).
+	gcFinalizeCost = 50
 	// pauseAdj is PAUSEADJ (lgc.c:60): 'pause' is used like pause/PAUSEADJ.
 	pauseAdj = 100
 	// log2MaxS is log2maxs(l_mem) = sizeof(int64)*8 - 2 = 62 (llimits.h):
@@ -242,12 +247,14 @@ func (L *State) setPause() {
 // singleStep mirrors singlestep (lgc.c:1589-1650): one state-machine
 // transition, returning the work estimate incstep spends. gcstopem
 // (no emergency collections while collecting) is shape-only here — Go's
-// allocation-failure model has no OOM-retry emergency path. The
-// GCSswpend checkSizes (string-table shrink, lgc.c:875-884) has no
-// golua54 counterpart (the string table is Go-owned), and GCScallfin
-// always falls through to GCSpause: Tobefnz is structurally nil until
-// GC-006, so the official's finalizer arm (runafewfinalizers ×
-// GCFINALIZECOST) is inert.
+// allocation-failure model has no OOM-retry emergency path; the GCScallfin
+// arm lifts it for the duration of a finalizer batch ("ok collections
+// during finalizers", lgc.c:1637). The GCSswpend checkSizes (string-table
+// shrink, lgc.c:875-884) has no golua54 counterpart (the string table is
+// Go-owned). The GCScallfin arm (lgc.c:1632-1645, GC-006): while tobefnz is
+// non-empty and the C-call budget allows, run a batch of at most gcFinMax
+// finalizers and charge gcFinalizeCost work units each (the state STAYS at
+// GCScallfin across batches); otherwise finish the collection.
 func (L *State) singlestep() int {
 	g := L.gc
 	g.GcStopEm = true
@@ -278,20 +285,28 @@ func (L *State) singlestep() int {
 		g.GcState = gc.GCScallfin
 		return 0
 	case gc.GCScallfin:
-		g.GcState = gc.GCSpause // finish collection
+		// call remaining finalizers (lgc.c:1632-1645, GC-006)
+		if g.Tobefnz != nil && !g.GcEmergency && L.checkMinStack() {
+			g.GcStopEm = false // ok collections during finalizers
+			return L.runAfewFinalizers(gcFinMax) * gcFinalizeCost
+		}
+		g.GcState = gc.GCSpause // no more finalizers / emergency / no stack
 		return 0
 	}
 	return 0 // unreachable: the nine states are exhaustively covered
 }
 
-// restartCollection mirrors restartcollection (lgc.c:403-409): clear the
+// restartCollection mirrors restartcollection (lgc.c:399-410): clear the
 // gray lists and mark the root set. The official also marks the registry,
 // the global-metatable array (markmt) and being-finalized objects
-// (markbeingfnz) — golua54 has no registry yet (Phase 8), the stdlib
-// metatables are host-owned Go objects outside the chain, and finalizers
-// arrive with GC-006 (all registered, docs/TASKS.md GC-002). The running
-// thread is NOT a root here — the official marks it inside atomic()
-// (lgc.c:1538), and atomicPhase mirrors that split.
+// (markbeingfnz, lgc.c:408 — "mark any finalizing object left from previous
+// cycle"): golua54 has no registry yet (Phase 8) and the stdlib metatables
+// are host-owned Go objects outside the chain, but the tobefnz carry-over
+// is real — a cycle that parked at GCSpause with finalizers still pending
+// (the checkMinStack or gcemergency gate of GCScallfin) leaves them for the
+// next cycle's restart to mark. The running thread is NOT a root here — the
+// official marks it inside atomic() (lgc.c:1538), and atomicPhase mirrors
+// that split.
 func (L *State) restartCollection() {
 	g := L.gc
 	// cleargraylists (lgc.c:394-397): reset every gray list. The weak tables
@@ -305,6 +320,7 @@ func (L *State) restartCollection() {
 	g.AllWeak = nil
 	g.Ephemeron = nil
 	L.markObject(L.mainthread.threadObj) // markobject(g, g->mainthread)
+	L.markBeingFnz()                     // markbeingfnz: finalizers left over (GC-006)
 }
 
 // propagateMark mirrors propagatemark (lgc.c:664-677): pop the gray-list
@@ -343,18 +359,16 @@ func (L *State) propagateAll() int {
 // traversed during propagate, barrier-grayed parents, and every weak table,
 // which links itself onto Weak/AllWeak/Ephemeron during this drain);
 // convergeephemerons to a fixpoint; clearbyvalues on Weak and AllWeak (BEFORE
-// the finalizer arm); the GC-006 resurrection arm (zero work until __gc
-// lands); clearbykeys on Ephemeron and AllWeak (dead keys); clearbyvalues on
-// the saved weak/allweak heads (a no-op until resurrection re-links tables);
-// flip the current white.
+// the finalizer arm); the GC-006 resurrection arm (separatetobefnz,
+// markbeingfnz, propagateall, second convergeephemerons — gcfin.go);
+// clearbykeys on Ephemeron and AllWeak (dead keys); clearbyvalues on the
+// saved weak/allweak heads; flip the current white.
 //
 // Reduced arms (all registered): markvalue(&g->l_registry) + markmt (Phase 8 /
 // host-owned), remarkupvals between the two propagatealls — SUBSUMED by design
 // #4 (golua54 upvalues ride the Gray list, so their pop re-reads the content
-// and the gray-upvalue revisit happens through the normal drain), the GC-006
-// resurrection arm (separatetobefnz/markbeingfnz/propagateall/second
-// convergeephemerons — zero work without finalizers), luaS_clearcache (strings
-// are Go-owned).
+// and the gray-upvalue revisit happens through the normal drain), luaS_clearcache
+// (strings are Go-owned).
 func (L *State) atomicPhase() int {
 	g := L.gc
 	work := 0
@@ -376,14 +390,19 @@ func (L *State) atomicPhase() int {
 	L.clearByValues(&g.Weak, nil)
 	L.clearByValues(&g.AllWeak, nil)
 	origWeak, origAll := g.Weak, g.AllWeak // resurrected heads (lgc.c:1552)
-	// --- GC-006 resurrection arm (zero work without finalizers) ---
-	// separatetobefnz / markbeingfnz / propagateall / convergeephemerons: no
-	// __gc yet, so nothing resurrects and the ephemerons are already converged.
+	// --- GC-006 resurrection arm (lgc.c:1553-1560) ---
+	L.separateToBeFnz(false) // separatetobefnz(g, 0): move white finobj objects
+	work += L.markBeingFnz() // markbeingfnz: mark objects that will be finalized
+	work += L.propagateAll() // remark, to propagate 'resurrection'
+	L.convergeEphemerons()   // second convergeephemerons (resurrected ephemerons)
 	// --- remove dead objects from weak tables (lgc.c:1561-1562) ---
 	L.clearByKeys(&g.Ephemeron)
 	L.clearByKeys(&g.AllWeak)
-	// Clear values from resurrected weak tables (lgc.c:1564-1565): a no-op
-	// while the heads are unchanged (no resurrection re-links tables).
+	// Clear values from resurrected weak tables (lgc.c:1564-1565): the
+	// official walks the segment [g->weak, origweak) — a table that
+	// re-linked itself onto the weak list during the resurrection
+	// propagation sits ahead of origweak and gets cleared here; a no-op
+	// while the heads are unchanged (clearbyvalues, lgc.c:748-767).
 	L.clearByValues(&g.Weak, origWeak)
 	L.clearByValues(&g.AllWeak, origAll)
 	// luaS_clearcache (lgc.c:1566): strings are Go-owned — no hash cache.
@@ -443,7 +462,9 @@ func (L *State) sweepStep(nextState int, nextList **gc.Header) int {
 // thread closes its open upvalues BEFORE going away (the luaE_freethread
 // luaF_closeupval mirror, lstate.c:320-327 — the g03 resurrection
 // golden), and physical reclamation stays with the Go GC (ADR-0004).
-// Finalizer runs arrive with GC-006 (the tobefnz list).
+// Finalizer runs are NOT here: the official freeobj never calls __gc —
+// finalized objects ride the tobefnz list and GCTM runs them post-sweep
+// (GC-006, lgc.c:913; gcfin.go).
 func sweepOnDead(h *gc.Header) {
 	if o, ok := h.Owner.(*value.Object); ok {
 		if st, ok := o.Payload.(*State); ok {
@@ -1015,8 +1036,9 @@ func (L *State) registerChildIn(g *gc.Group, v value.Value) {
 // (a black obj pointing at a white mt must mark the mt). Exported as the GC
 // seam for the setmetatable library/harness — 5.4.9 has NO OP_SETMETATABLE
 // (setmetatable is library-only), so this is the only barrier site for the
-// metatable link. luaC_checkfinalizer (lapi.c:947) is GC-006. A nil mt (removal)
-// is a no-op (barrierForward's child.Object() == nil gate).
+// metatable link. luaC_checkfinalizer (lapi.c:947) is CheckFinalizer
+// (gcfin.go, GC-006) — the harness calls both in lua_setmetatable's order.
+// A nil mt (removal) is a no-op (barrierForward's child.Object() == nil gate).
 func (L *State) ObjBarrier(obj, mt value.Value) {
 	o := obj.Object()
 	if o == nil {

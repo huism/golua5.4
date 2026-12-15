@@ -36,10 +36,10 @@ import (
 //	atomic (lgc.c:1529-1571)              atomicPhase       work count -> lastatomic
 //
 // The finobj/tobefnz generational passes (the youngcollection/atomic2gen/
-// enterinc finobj segments, lgc.c:1268-1288/1307-1311/1352-1355) are
-// registered for GC-006: those lists are structurally nil until finalizers
-// land, so today the passes are zero-work shape transitions and the finobj
-// generation boundaries (finobjsur/finobjold1/finobjrold) do not exist yet.
+// enterinc finobj segments, lgc.c:1268-1288/1307-1311/1352-1355) landed with
+// GC-006: the finalizer lists ride the same age discipline as allgc, with
+// their own boundaries (finobjsur/finobjold1/finobjrold) and the dummy
+// firstold1 slot ("no firstold1 optimization for finobj lists").
 //
 // Work counts (atomicPhase's return) follow the official traverses'
 // counting calibers, Go-ized — they pace the debt arithmetic and the
@@ -132,10 +132,10 @@ func (L *State) stepgenfull() {
 //	reallyold = old1; old1 = first old survivor; survival = allgc
 //	("all news are survivals")
 //
-// The finobj/tobefnz passes (lgc.c:1268-1288, with their dummy firstold1
-// slot — "no firstold1 optimization for finobj lists") are GC-006: those
-// lists are structurally nil today. Post-condition: the state machine sits
-// at GCSpropagate (finishgenCycle "skip restart").
+// The finobj/tobefnz passes (lgc.c:1268-1288, GC-006) repeat the same
+// rotation for the finalizer lists with a dummy firstold1 slot ("no
+// firstold1 optimization for finobj lists"), then walk tobefnz. Post-condition:
+// the state machine sits at GCSpropagate (finishgenCycle "skip restart").
 func (L *State) youngCollection() {
 	g := L.gc
 	// lua_assert(g->gcstate == GCSpropagate) — genStep only runs it there.
@@ -143,8 +143,9 @@ func (L *State) youngCollection() {
 		L.markOld(g.FirstOld1, g.ReallyOld) // mark them
 		g.FirstOld1 = nil                   // no more OLD1 objects (for now)
 	}
-	// markold(finobj, finobjrold) + markold(tobefnz, NULL): GC-006.
-	L.atomicPhase() // do the atomic part collecting the young gen
+	L.markOld(g.Finobj, g.FinobjRold) // markold(finobj, finobjrold) (GC-006)
+	L.markOld(g.Tobefnz, nil)         // markold(tobefnz, NULL) (GC-006)
+	L.atomicPhase()                   // do the atomic part collecting the young gen
 
 	// sweep nursery and get a pointer to its last live element
 	g.GcState = gc.GCSswpallgc // skip restart (incremental mark)
@@ -155,19 +156,34 @@ func (L *State) youngCollection() {
 	g.Old1 = *psurvival  // 'survival' survivals are old now
 	g.Survival = g.AllGC // all news are survivals
 
-	// repeat for 'finobj' lists + 'tobefnz' walk: GC-006.
+	// repeat for 'finobj' lists (GC-006, lgc.c:1277-1285)
+	var dummy *gc.Header // no 'firstold1' optimization for 'finobj' lists
+	psurvival = g.SweepGen(&g.Finobj, g.FinobjSurv, &dummy, sweepOnDead)
+	// sweep 'survival'
+	g.SweepGen(psurvival, g.FinobjOld1, &dummy, sweepOnDead)
+	g.FinobjRold = g.FinobjOld1
+	g.FinobjOld1 = *psurvival // 'survival' survivals are old now
+	g.FinobjSurv = g.Finobj   // all news are survivals
+
+	g.SweepGen(&g.Tobefnz, nil, &dummy, sweepOnDead) // sweep 'tobefnz'
 	L.finishgenCycle()
 }
 
-// finishgenCycle mirrors finishgencycle (lgc.c:1238-1244): correct the gray
-// lists (the age discipline's post-sweep fixup), skip the string-table
-// checkSizes (Go owns the strings — the GC-002 caliber), and park the state
-// machine at GCSpropagate ("skip restart"). The finalizer arm (tobefnz +
-// callallpendingfinalizers) is GC-006.
+// finishgenCycle mirrors finishgencycle (lgc.c:1238-1244, verbatim): correct
+// the gray lists (the age discipline's post-sweep fixup), skip the
+// string-table checkSizes (Go owns the strings — the GC-002 caliber), park
+// the state machine at GCSpropagate ("skip restart"), and — GC-006 — run
+// EVERY pending finalizer when tobefnz is non-empty, no emergency collection
+// is in flight and the C-call budget allows. The generational mode has no
+// GCScallfin state, so the young collection's finalizer batch is unbounded
+// (callallpendingfinalizers, not runafewfinalizers × GCFINMAX).
 func (L *State) finishgenCycle() {
 	g := L.gc
 	L.correctGraylists()
 	g.GcState = gc.GCSpropagate // skip restart
+	if g.Tobefnz != nil && !g.GcEmergency && L.checkMinStack() {
+		L.callallpendingfinalizers()
+	}
 }
 
 // correctGraylists mirrors correctgraylists (lgc.c:1208-1217): correct
@@ -294,7 +310,14 @@ func (L *State) atomic2Gen() {
 	g.Old1 = g.AllGC
 	g.Survival = g.AllGC
 	g.FirstOld1 = nil // there are no OLD1 objects anywhere
-	// finobj/tobefnz sweep2old passes: GC-006.
+	// repeat for 'finobj' lists (GC-006, lgc.c:1307-1311)
+	L.sweep2Old(&g.Finobj)
+	// everything alive is old: all three boundaries collapse onto the head
+	// (the official's single chained assignment, lgc.c:1309)
+	g.FinobjRold = g.Finobj
+	g.FinobjOld1 = g.Finobj
+	g.FinobjSurv = g.Finobj
+	L.sweep2Old(&g.Tobefnz)
 	g.GcKind = gc.KGCGen
 	g.LastAtomic = 0
 	g.GCestimate = g.Ledger.Total() // base for memory control
@@ -356,13 +379,20 @@ func (L *State) enterGen() int {
 // mode. Turn all objects white (whitelist clears color AND age — every
 // object becomes 'new' again), make all intermediate pointers nil ("to
 // avoid invalid pointers") and go to the pause state. The finobj/tobefnz
-// whitelists are GC-006 (nil lists).
+// whitelists (GC-006) keep the finalizer lists consistent across the mode
+// switch: a registered-but-unfinalized object returns to the all-white
+// incremental heap, and the generation boundaries nil out with it.
 func (L *State) enterinc() {
 	g := L.gc
 	g.Whitelist(g.AllGC)
 	g.ReallyOld = nil
 	g.Old1 = nil
 	g.Survival = nil
+	g.Whitelist(g.Finobj)
+	g.Whitelist(g.Tobefnz)
+	g.FinobjRold = nil
+	g.FinobjOld1 = nil
+	g.FinobjSurv = nil
 	g.GcState = gc.GCSpause
 	g.GcKind = gc.KGCInc
 	g.LastAtomic = 0

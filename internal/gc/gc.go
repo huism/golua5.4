@@ -234,6 +234,22 @@ func ChangeAge(h *Header, from, to byte) { h.Marked ^= (from ^ to) }
 // G_TOUCHED1 marking all gate on it.
 func IsOld(h *Header) bool { return Age(h) > GSurvival }
 
+// IsFinalized reports the FINALIZEDBIT (official tofinalize, lgc.h:92): the
+// object is on the finobj/tobefnz chain, marked for finalization. Set by
+// luaC_checkfinalizer (lgc.c:1043) and reset by udata2finalize (lgc.c:896,
+// "object is normal again"). The bit lives OUTSIDE maskColor/maskGCBits, so
+// every recolor (SetWhite/SetBlack/SetGray, the sweeplist survivor recolor)
+// preserves it across a collection cycle.
+func IsFinalized(h *Header) bool { return h.Marked&FinalizedBit != 0 }
+
+// SetFinalized sets the FINALIZEDBIT (official l_setbit(o->marked,
+// FINALIZEDBIT), lgc.c:1043).
+func SetFinalized(h *Header) { h.Marked |= FinalizedBit }
+
+// ResetFinalized clears the FINALIZEDBIT (official resetbit(o->marked,
+// FINALIZEDBIT), lgc.c:896 — udata2finalize makes the object "normal" again).
+func ResetFinalized(h *Header) { h.Marked &^= FinalizedBit }
+
 // Ledger mirrors the official global_State memory accounting (lstate.h:394
 // gettotalbytes = totalbytes + GCdebt; the lmem.c arithmetic: malloc adds to
 // GCdebt — lmem.c:212, free subtracts — lmem.c:187).
@@ -322,10 +338,35 @@ type Group struct {
 	AllWeak   *Header
 	Ephemeron *Header
 	// Finobj/Tobefnz are the finalizer lists (g->finobj, g->tobefnz;
-	// GC-006). Structurally nil until then — their sweep passes and the
-	// GCScallfin state are zero-work shape transitions.
+	// GC-006, lstate.h:278/284). Finobj chains every collectable object
+	// marked for finalization (luaC_checkfinalizer links it head-first);
+	// Tobefnz chains the objects awaiting a __gc call this cycle
+	// (separatetobefnz appends them tail, GCTM/udata2finalize pops the head).
+	// Both are nil until the first finalizable object is registered.
 	Finobj  *Header
 	Tobefnz *Header
+	// FinobjSurv/FinobjOld1/FinobjRold are the finobj generation boundaries
+	// (g->finobjsur/finobjold1/finobjrold, lstate.h:291-293; GC-006) — the
+	// finobj list's mirror of the allgc nursery/survival/old1/reallyold
+	// regions. They exist only in generational mode: youngcollection's
+	// markold(finobj, finobjrold) + the two sweepgen passes rotate them,
+	// atomic2Gen collapses them onto the finobj head, and enterinc nils them.
+	// In incremental mode finobjold1 is NULL, so separatetobefnz walks the
+	// whole finobj list (lgc.c:983). Structurally nil in incremental mode.
+	FinobjSurv *Header
+	FinobjOld1 *Header
+	FinobjRold *Header
+	// Warnf/UdWarn are the warning channel (g->warnf/ud_warn, lstate.h;
+	// GC-006): luaE_warning (lstate.c:431-435) dispatches every message part
+	// through Warnf when non-nil. The default golua54 group leaves Warnf nil
+	// (luaE_warning drops — observationally the official's warnfoff default,
+	// luaL_newstate lauxlib.c:1126, which also drops everything but the
+	// "@off"/"@on" control messages). The full warnfoff/warnfon/warnfcont
+	// protocol + lua_setwarnf + the `warn` library function + the CLI -W flag
+	// are Phase 8/10; GC-006 lands the mechanism the finalizer error path
+	// (luaE_warnerror) consumes.
+	Warnf  func(ud any, msg string, tocont bool)
+	UdWarn any
 	// SweepGC is the sweep resume slot (g->sweepgc): the official holds a
 	// GCObject** (the address of the Next field where the next unvisited
 	// object sits); Go mirrors the slot as **Header (field addresses are
