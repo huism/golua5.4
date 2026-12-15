@@ -1,9 +1,10 @@
 // Package harness is the shared support package for the end-to-end Lua
 // program tests (VM-005): a test _ENV whose natives mirror the official
 // builtins the corpus needs (print/type/tostring/error/pcall/xpcall/
-// setmetatable) plus the real coroutine library (COR-006), and a
-// compile+execute helper that runs a program through the REAL compiler and
-// VM end-to-end inside a protection boundary.
+// setmetatable) plus the real coroutine library (COR-006) and the real
+// collectgarbage global (GC-003), and a compile+execute helper that runs a
+// program through the REAL compiler and VM end-to-end inside a protection
+// boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -16,11 +17,13 @@
 // iterate over it.
 //
 // Corpus constraints (documented here so every consumer sees them):
-//   - No stdlib beyond the harness natives and the coroutine library
-//     (no pairs/ipairs/next/select, no string.*/math.*/table.* — those are
-//     Phase 8 stdlib territory). The coroutine table is the real
-//     internal/stdlib/coroutine mirror (COR-006), registered by NewEnv.
-//     Generic-for programs hand-build their iterator closures.
+//   - No stdlib beyond the harness natives, the coroutine library and
+//     collectgarbage (no pairs/ipairs/next/select, no string.*/math.*/
+//     table.* — those are Phase 8 stdlib territory). The coroutine table
+//     is the real internal/stdlib/coroutine mirror (COR-006) and
+//     collectgarbage the real internal/stdlib/base mirror (GC-003), both
+//     registered by NewEnv. Generic-for programs hand-build their
+//     iterator closures.
 //   - setmetatable is a harness FIXTURE (VM-007): metamethod corpus programs
 //     cannot exist without it, and the real base-library setmetatable is
 //     Phase 8. The fixture mirrors the official valid-path semantics
@@ -48,6 +51,7 @@ import (
 	"golua54/internal/lexer"
 	"golua54/internal/parser"
 	"golua54/internal/runtime"
+	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
 	"golua54/internal/table"
 	"golua54/internal/token"
@@ -119,7 +123,8 @@ func LuaError(err error) *runtime.Error {
 }
 
 // NewEnv builds a fresh _ENV table with the harness natives registered:
-// print, type, tostring, error, pcall, xpcall, setmetatable.
+// print, type, tostring, error, pcall, xpcall, setmetatable — plus the real
+// coroutine library (COR-006) and the real collectgarbage global (GC-003).
 func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	env := table.New()
 	set := func(name string, f runtime.NativeFunc) error {
@@ -145,6 +150,18 @@ func NewEnv(out *bytes.Buffer) (*table.Table, error) {
 	}
 	if err := set("setmetatable", SetmetatableNative); err != nil {
 		return nil, fmt.Errorf("harness: set setmetatable: %w", err)
+	}
+	// GC-003: collectgarbage — the REAL internal/stdlib/base mirror of
+	// luaB_collectgarbage (lbaselib.c:199-256), not a fixture. Phase 8
+	// wires it into luaopen_base (base_funcs registration order,
+	// lbaselib.c:506+); the harness registers the global directly so
+	// corpus/probe programs can use it end-to-end. Context note: the
+	// official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
+	// while golua54 runs incremental — probe programs that assert mode
+	// names need an explicit collectgarbage("incremental") prefix (probe
+	// cg05 pinned the CLI-side alternation for the Phase 10 registration).
+	if err := set("collectgarbage", base.CollectgarbageNative); err != nil {
+		return nil, fmt.Errorf("harness: set collectgarbage: %w", err)
 	}
 	// COR-006: the coroutine library — the REAL internal/stdlib/coroutine
 	// mirror of lcorolib.c (NewLib = the luaopen_coroutine surface), not a

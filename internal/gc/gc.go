@@ -365,10 +365,15 @@ func (g *Group) GetPause() int   { return int(g.GcPause) * 4 }
 func (g *Group) GetStepMul() int { return int(g.GcStepMul) * 4 }
 
 // SetPause/SetStepMul mirror setgcparam (lgc.h:136: the value ÷4 into the
-// byte — values above 4092 truncate; GC-003's collectgarbage("setpause"/
-// "setstepmul") validates the range at the API boundary and consumes
-// these). They return nothing, like the official macro; GC-003's
-// "previous value" reporting reads GetPause/GetStepMul before calling.
+// lu_byte field — lstate.h:273-274; "some gc parameters are stored
+// divided by 4 to allow a maximum value up to 1023 in a 'lu_byte'",
+// lgc.h:131-134). The official does NO range validation — values beyond
+// the byte silently wrap (probe cg03: setpause(5000) stores 1250 -> byte
+// 226 -> reads back 904; setpause(-100) stores -25 -> byte 231 -> 924),
+// and GC-003's collectgarbage mirror consumes these verbatim (the
+// (int) 32-bit cast lands at the va_arg/optInteger boundary, not here).
+// They return nothing, like the official macro; the "previous value"
+// reporting reads GetPause/GetStepMul before calling.
 func (g *Group) SetPause(v int)   { g.GcPause = byte(v / 4) }
 func (g *Group) SetStepMul(v int) { g.GcStepMul = byte(v / 4) }
 
