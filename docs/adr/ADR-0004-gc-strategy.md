@@ -3,6 +3,9 @@
 - **Status**: Accepted（分阶段实现：基础 mark/sweep = Phase 7 GC-001，
   增量 = GC-002、collectgarbage 面 = GC-003、分代+写屏障 = GC-004、
   弱表/Ephemeron = GC-005、finalizer = GC-006、State close = GC-007。
+  **GC-004 完成（a769b05，2026-12-15）**：分代引擎 + 双向写屏障分代臂
+  落地——验证状态见 Validation 节；genlink 关键发现与观察生命周期钉死
+  记录于 TASKS «Phase 7» GC-004 证据。
   **2026-12-15 更正**：原「Phase 5 基础 mark/sweep」未随 Phase 5 实现
   ——internal/gc 已随 GC-001 落地（2026-12-15：leaf 包 Header/lgc.h 位常量/Ledger/Group + runtime 停止世界原子 mark/sweep 引擎），internal/memory 仍为 .gitkeep 占位（簿记已随 gc 包落地；分配器层留待 SEC 阶段评估）。GC-001 完成——验证状态见 Validation 节；登记偏差 7 项 → TD-005（GC-007 count 口径文档化））
 - **Date**: 2026-12-12（2026-12-15 修订）
@@ -41,8 +44,30 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 - **三色标记**：增量模式用写屏障（删除屏障/影子栈，Phase 7 选定，
   以差分与压力测试验证）；基础 stop-the-world mark/sweep
   已随 Phase 7 GC-001 落地（2026-12-15），增量随 GC-002 迭代。
+  **落地（GC-002，58895d7，2026-12-15）**：双向写屏障接线——barrierForward
+  （luaC_barrier_ lgc.c:208-223 keepinvariant→markvalue 臂 / sweep+pause→
+  makewhite release 口径）+ barrierBackward（luaC_barrierback_ lgc.c:
+  230-240）于 table.Set/SetList/setHash 与 upvalue 写站点；差分 s01-s13 +
+  压力测试验证。**GC-004 增补（a769b05）**：barrierForward 分代臂
+  （keepinvariant→isold(o)→assert !isold(v)+setage(v,G_OLD0)「restore
+  generational invariant」/ sweep 期 KGC_GEN 无事「its sweep does not
+  distinguish whites from deads」）+ barrierBackward age 臂（T2「already
+  in gray list?」→set2gray 不重链 / 否则 linkobjgclist(grayagain) +
+  isold→setage(T1)）。
 - **分代**：Phase 7 实现（5.4 官方为分代+增量混合，card marking /
   write barrier 策略以官方 lgc.h 为行为基准，不移植代码）。
+  **落地（GC-004，a769b05，2026-12-15）**：internal/runtime/gcgen.go 新
+  （genStep/stepgenfull/youngCollection/atomic2Gen/sweep2Old/
+  correctGrayList(s)/markOld/reMarkObject/finishgenCycle/enterGen/
+  enterinc/changeMode/fullGen/setminordebt——lgc.c:1081-1470+1222-1244
+  逐字镜像）+ gc.go genLink（lgc.c:429-438，经 traversestrongtable 尾
+  调用 lgc.c:538：TOUCHED1→linkobjgclist(grayagain) 回链 / TOUCHED2→
+  推进 OLD 不回链）+ gc 包代际字段与 age 纪律（nextAge/SweepGen/
+  Whitelist/ChangeAge/IsOld/lstate.h 边界模型）。关键发现：genlink 三
+  调用站点 = lgc.c:518（traverseephemeron，GC-005）/ :538（traversestrongtable，
+  GC-004 本体）/ :574（traverseudata，随 userdata API）；genLink 缺位 =
+  观察链断裂（TestGCBarrierRetentionStress 压力测试暴露并修复）。
+  CLI 分代启动（lua.c:645-646）→ Phase 10。
 - **Finalizer**：`__gc` 链表；sweep 阶段对带 finalizer 的不可达对象
   先调用 `__gc`（保护模式），对象复活规则按官方（复活后下次 cycle
   再回收；`__gc` 内错误处理记录）。终结器次数与顺序做确定性测试
@@ -88,7 +113,10 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 - 负面：双 GC 交互（Lua sweep 与 Go 分配）需要统计口径文档化；
   写屏障正确性是高难度测试点。
 - 风险：增量/分代切换的边界（挂起协程中的对象、host root）——
-  Phase 7 专项测试矩阵。
+  Phase 7 专项测试矩阵。**进展（GC-004，a769b05）**：分代侧已验证
+  （模式交替经 entergen/enterinc 白化+全边界 nil 化无悬挂指针——
+  线程经 grayagain 永久观察；差分 vs 官方全 PASS）；协程×分代交叉
+  矩阵（挂起协程栈跨 minor）随 COR/GC 集成复证；host root 语义不变。
 
 ## Validation
 
@@ -98,7 +126,26 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 - finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
   变量与 `__gc` 的关闭顺序，§16）。
 - collectgarbage 全选项行为差分（vs 官方 5.4.9）。
-  **已验证（GC-003，d00c235，2026-12-15）**：lua_gc/luaB_collectgarbage 双镜像落地——/tmp/gc003 cg01-cg09 + /tmp/gc003m m01-m03 探针 goldens 先于实现捕获，语料 p93-p100 八条**差分全 PASS vs 官方 5.4.9**（控制族/isrunning/参数编排含 lu_byte 截断/step 信号/模式名/消息词表/强制/count 形状）；s01-s13 节奏 goldens（GC-002）自此有库面可骑。登记边界：GCGEN → GC-004（响亮 ErrUnimplemented）；未捕获 C 帧装饰 → Phase 10 CLI msghandler（KI-026 族）；count 绝对值 → TD-005(7)；CLI 分代启动 → Phase 10。
+  **已验证（GC-003，d00c235，2026-12-15）**：lua_gc/luaB_collectgarbage 双镜像落地——/tmp/gc003 cg01-cg09 + /tmp/gc003m m01-m03 探针 goldens 先于实现捕获，语料 p93-p100 八条**差分全 PASS vs 官方 5.4.9**（控制族/isrunning/参数编排含 lu_byte 截断/step 信号/模式名/消息词表/强制/count 形状）；s01-s13 节奏 goldens（GC-002）自此有库面可骑。登记边界：GCGEN → GC-004（响亮 ErrUnimplemented）；未捕获 C 帧装饰 → Phase 10 CLI msghandler（KI-026 族）；count 绝对值 → TD-005(7)；CLI 分代启动 → Phase 10。**GCGEN 臂落地（GC-004，a769b05）**：TestGCGenSwitch + TestCollectgarbageGenerational 钉前模式名/参数口径（minormul RAW、majormul ÷4 仅非零）/同 kind 尾 lastatomic=0；边界测试 TestCollectgarbageGenerationalBoundary 过渡为 TestCollectgarbageGenerationalSwitch（登记分歧已实现——期望值随实现过渡，非删除失败测试）。
+- 分代/增量切换 + 写屏障保留（Consequences「写屏障正确性是高难度测试点」；
+  增量/分代切换边界风险）。
+  **已验证（GC-004，a769b05，2026-12-15）**：模式交替/step 周期末信号
+  （gen minor 止于 GCSpropagate→false vs inc 止于 GCSpause→true）/参数
+  编排/停止编排/count 形状五探针电池（gn01-gn05，/tmp/gc004 goldens
+  **先于实现捕获**）+ 语料 p101-p105 **差分全 PASS vs 官方 5.4.9**；
+  单元级 minor（enterGen/youngCollection/sweepgen 边界旋转+FirstOld1）/
+  major（fullgen/good/bad——9/8 阈 newatomic<lastatomic+(lastatomic>>3)）/
+  bad-collection 停留增量路径/enterinc whitelist/stepgenfull 双臂；
+  **TestGCBarrierRetentionStress 三轮钉死完整观察生命周期**（store→
+  barrier T1+回链→atomic 遍历+genLink 回链→correctgraylist T1→T2 留链→
+  安静一轮 T2→OLD 脱链→markOld 重启集 OLD1→OLD+reMarkObject）+
+  TestGCBarrierForwardGenArm（OLD 父+白子→灰+G_OLD0→传播黑化；
+  incremental keepinvariant 回归臂）+ TestGCBarrierForward/Backward 增量
+  回归。首跑 RED 6 处诚实诊断：5 测试构造 + **1 真实引擎缺口（genLink
+  缺位 → TOUCHED1 观察链断裂 → correctgraylist 永不见父对象）**。
+  登记顺延：弱表/ephemeron 屏障与清除 → GC-005（correctGrayList default
+  臂 + correctgraylists weak 合并 + genlink weak 站点 :518）；
+  finobj/tobefnz 分代遍 → GC-006；genlink traverseudata 站点 → userdata API。
 - 挂起协程中对象不被回收；State Close 后无泄漏（Go pprof 对比）。
   **部分验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（挂起协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+ TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被 collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue 臂内容标记）；State Close 无泄漏 → GC-007。**增量路径复证（GC-002，2026-12-15）**：TestGCGrayAgainThreadRewalk（traversethread propagate 支 linkGray grayagain——线程无屏障设计支点 lgc.c:636-637：两次遍历之间的栈写被第二次遍历标记）+ TestGCReachableSuspendedCoroutineSurvives 经 FullGC 路径复证。
 - 统计差异记录：KNOWN_ISSUES / compatibility 文档。

@@ -10,6 +10,66 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: the generational GC engine and the generational write-barrier
+  arms (GC-004) — internal/runtime/gcgen.go (new): genStep (lgc.c:1446-
+  1470 verbatim: lastatomic≠0 → stepgenfull, the major base/inc formula
+  GCestimate + base/100×genmajormul, the fullgen escalation with the
+  reclaim-at-least-half good/bad decision), stepgenfull (:1406-1427 — the
+  9/8 threshold newatomic < lastatomic+(lastatomic>>3) deciding
+  atomic2gen versus the bad path that parks the collector incremental),
+  youngCollection (:1250-1291 — markold of the firstold1 restart set,
+  the atomic, the two sweepgen regions with the boundary rotation
+  reallyold=old1, old1=*psurvival, survival=allgc "all news are
+  survivals"; the finobj/tobefnz passes are registered GC-006), sweepgen
+  (:1119-1152 — dead is plain iswhite since generational sweep survivors
+  are all black, G_NEW objects recolored white + G_SURVIVAL, nextAge
+  advancement, firstold1 establishment; the returned slot pointer is
+  never nil), sweep2old (:1081-1105 — survivors G_OLD, threads relinked
+  on grayagain "threads must be watched"), whitelist, correctGrayList
+  (:1170-1203 — white removed, TOUCHED1 blackened + TOUCHED2 + REMAIN,
+  threads REMAIN, old objects age-advanced + removed), markOld +
+  reMarkObject (:1222-1233 / :297-329 — no white gate; strings black
+  leaves, open upvalues gray), finishgenCycle (:1238-1244 "skip
+  restart"), atomic2gen (:1296-1316 — the single assignment
+  reallyold=old1=survival=allgc "everything alive now is old"),
+  setminordebt (RAW, no ÷4), enterGen/enterinc/changeMode/fullgen, and
+  the kind dispatch in Step/FullGC. **The genLink discovery** (lgc.c:
+  429-438, the missing piece this task): a touched container's tail
+  call in traversestrongtable (:538) — G_TOUCHED1 parents relink onto
+  grayagain, G_TOUCHED2 parents age to G_OLD without relinking; the
+  three call sites remapped (518 = traverseephemeron → GC-005, 538 =
+  strong tables → this task, 574 = traverseudata → the userdata API).
+  The barrier arms: barrierForward's generational arm (keepinvariant →
+  reallymarkobject + setage G_OLD0 "restore generational invariant";
+  KGC_GEN sweep does nothing — "its sweep does not distinguish whites
+  from deads") and barrierBackward's age arms (TOUCHED2 → set2gray
+  WITHOUT relinking — "already in gray list?" — else relink + setage
+  G_TOUCHED1); traversethread's isold arm (old threads watched
+  permanently — their stack writes need no barriers); the gc package's
+  generational fields (lstate.h boundary model), age discipline
+  (ChangeAge/IsOld/nextAge), SweepGen/Whitelist/UnlinkAt; the GCGen
+  arms of lua_gc and collectgarbage land (the registered ErrUnimplemented
+  boundary removed; the gc003 boundary test transitions to
+  TestCollectgarbageGenerationalSwitch — expectation moved with the
+  implementation, official live re-capture verified, no failing test
+  deleted). Key discovery from the first-run failures: the missing
+  genLink broke the TOUCHED1 watch chain (atomic's propagateall consumed
+  grayagain and the parent left the watch forever — the retention stress
+  test exposed it; the verbatim port fixed it). The full watch lifecycle
+  is now pinned across three minors: store → barrier TOUCHED1 + relink →
+  atomic traversal + genLink relink → correctGrayList TOUCHED1→TOUCHED2
+  REMAIN → quiet minor TOUCHED2→OLD unwatched → markOld restart set
+  (OLD1→OLD + reMarkObject). Probe goldens captured BEFORE the
+  implementation (/tmp/gc004 gn01-gn05, official 5.4.9); tests: +39 RUN
+  nodes (gc 9 + runtime 14 + gcapi/base transitions 4 + integration 6;
+  suite 2420→2459, 0 FAIL), corpus p101-p105 whose differential runs PASS
+  against the official interpreter; race clean; gofmt/vet clean; coverage
+  cross-union 6551/6908 = 94.8% re-measured after go clean -testcache
+  (gc/gc.go 100.0%, runtime/gc.go 94.2%, gcgen.go 92.8% — the 9 uncovered
+  statements are the weak-table default arm (GC-005), upvalue arms and
+  unreachable defensive nil guards, registered); §7 gates all met. CLI
+  generational startup (lua.c:645-646) stays a Phase 10 registration.
+
 - Phase 7: the collectgarbage library surface (GC-003) — the lua_gc
   mirror (internal/runtime/gcapi.go, lapi.c:1134-1229 verbatim: the
   GCSTPGC entry gate invalidates every option including GCGen; the
