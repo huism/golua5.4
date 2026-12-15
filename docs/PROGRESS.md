@@ -7,103 +7,118 @@
 ```text
 Current Phase: Phase 7 进行中 — GC（2026-12-15：GC-001 基础引擎 +
                GC-002 增量引擎 + GC-003 collectgarbage 库面 +
-               GC-004 分代引擎+写屏障 + GC-005 弱表+Ephemeron 完成——
-               弱表全引擎（弱值/弱键/全弱三链 + traverseweakvalue/
-               traverseephemeron + convergeephemerons 不动点 +
-               clearbyvalues/clearbykeys + iscleared 字符串/非可回收臂）；
-               GC-006..007 登记于 TASKS «Phase 7»）
-Current Task: GC-006（Finalizer：finobj/tobefnz 链 + separatetobefnz +
-               callallpendingfinalizers（保护模式调用 + ud_warn/panic 口径）
-               + 复活规则（FINALIZEDBIT；复活后下次 cycle 再回收）+
-               finalizer 内 collectgarbage → pushfail + atomicPhase 复活臂
-               接线——GC-005 已为此臂留注释占位；__close 交互（to-be-closed
-               变量与 __gc 关闭顺序，ADR-0004 Validation §16））
-Last Completed Task: GC-005（弱表 + Ephemeron：gc.Group + Weak/AllWeak/
-               Ephemeron 三灰链 + runtime/gc.go 弱区（weakMode/isCleared/
-               valIsWhite/traverseWeakvalue/traverseEphemeron/
-               convergeEphemerons/clearByValues/clearByKeys/
-               RegisterTableStore/RegisterTableSetList/registerChildIn/
-               ObjBarrier）+ traverseObject 弱分派 + atomicPhase 官方序弱线 +
-               restartCollection cleargraylists 弱三链 + gcgen.go
-               correctGraylists 弱合并 + table.go ArrayLen/HashLen/ForEachGC/
-               ClearValues/ClearKeys/GCGroup + vm rawSet/RegisterTableSetList
-               注册接缝 + harness ObjBarrier（lua_setmetatable 前向屏障）。
-               **关键发现**：(1) 任务行前提更正——5.4.9 Table **无 weak 位**
-               （lobject.h:737-747），__mode 每次遍历自 metatable 原样读取，
-               golua54 flags 恒零（5.1 时代「weak 位激活」为遗留）；(2) 颜色
-               生命周期——灰弱表存活 sweep 且被重染当前白 → 次轮 root 标记再
-               灰之 → 多轮稳定无需新代码（探针 w17 验证 live 值 true×3）；
-               (3) 注册接缝必要性——未链对象读作非白（Marked==0）→ 永不清除
-               → 泄漏，故 grouped store 引用子对象 eager 链接，host-owned 跳过，
-               字符串不在此链。完整证据见 TASKS «Phase 7» GC-005 行。
-Last Commit: 7794ba8（feat(gc): GC-005 weak tables and ephemerons；
-             此前 a769b05）
-Files Changed: internal/gc/gc.go（Weak/AllWeak/Ephemeron 三灰链 +
-               lgc.h:24-30 注释）、internal/runtime/gc.go（弱区 ~300 行：
-               shortModeLen/weakMode/isCleared/valIsWhite/traverseWeakvalue/
-               traverseEphemeron/convergeEphemerons/clearByValues/clearByKeys/
-               RegisterTableStore/RegisterTableSetList/registerChildIn/
-               ObjBarrier + traverseObject table 臂弱分派 + atomicPhase 弱线 +
-               restartCollection 弱三链）、internal/runtime/gcgen.go
-               （correctGraylists 弱合并）、internal/runtime/gc005_weak_test.go
-               （新 19 测）、internal/table/table.go（ArrayLen/HashLen/
-               ForEachGC/ClearValues/ClearKeys/GCGroup + 无 weak 位更正注释）、
-               internal/vm/exec_table.go（rawSet + RegisterTableStore）、
-               internal/vm/exec_setlist.go（RegisterTableSetList）、
-               tests/harness/harness.go（SetmetatableNative + ObjBarrier）、
-               tests/harness/corpus.go（p106-p112 七条 + 批次注）、
-               tests/integration/gc005_weaktable_test.go（新：电池 i01-i07）、
-               docs/TASKS.md（GC-005 → DONE + 证据）、docs/PROGRESS.md、
-               docs/ROADMAP.md（Phase 7 行）、docs/adr/ADR-0004（弱表验证
-               更新）、docs/KNOWN_ISSUES.md、CHANGELOG.md
+               GC-004 分代引擎+写屏障 + GC-005 弱表+Ephemeron +
+               GC-006 Finalizer（__gc）完成——finalizer 全引擎（finobj/tobefnz
+               链 + luaC_checkfinalizer 注册 + separatetobefnz/markbeingfnz/
+               udata2finalize + GCTM 保护调用 + GCScallfin/finishgenCycle 批次
+               + 五部警告通道 + atomic 复活臂 + 分代 finobj 遍）；
+               GC-007（State close）登记于 TASKS «Phase 7»）
+Current Task: GC-007（State close + 验证矩阵收尾：luaC_freeallobjects 镜像
+               （lgc.c:1520-1540：GCSTPCLS → changemode(KGC_INC) →
+               separatetobefnz(1) → callallpendingfinalizers → deletelist）+
+               close_state 路径整合 + 无泄漏验证（ADR Validation pprof 测法
+               登记）+ ADR-0004 Validation 清单全量收尾 + count 统计口径差异
+               文档化；GC-006 登记顺延 separateToBeFnz(all=true) + GCSTPCLS
+               setter + count 口径随本任务落地）
+Last Completed Task: GC-006（Finalizer __gc：gcfin.go 新引擎——CheckFinalizer
+               注册（finobj 头插 + FINALIZEDBIT + sweep 期 makewhite/sweepgc
+               重座 或 correctPointers + 线性 allgc 搜索）+ separateToBeFnz/
+               markBeingFnz/udata2finalize + GCTM（gcstp|=GCSTPGC 冻结 +
+               CIST_FIN + 保护 callnoyield + luaE_warnerror("__gc")）+
+               runAfewFinalizers/callallpendingfinalizers + GCScallfin/
+               finishgenCycle 批次 + Warn/WarnError 警告通道；atomicPhase
+               复活臂 + restartCollection markBeingFnz + gcgen finobj/tobefnz
+               分代遍 + 边界；internal/gc FINALIZEDBIT 助手 + Group
+               finobj/warnf 字段；callinfo CistFin；harness CheckFinalizer
+               接缝。**关键发现**：(1) __gc 原样读（无缓存）→ 收集前移除 =
+               静默跳过（lgc.c:920）；(2) sweep 期注册顺延次 cycle；
+               (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留；
+               (4) 弱键于 clearbykeys 时为黑 → 条目未清。完整证据见 TASKS
+               «Phase 7» GC-006 行。
+Last Commit: 433f51d（feat(gc): GC-006 __gc finalizers；此前 1e32be2
+             docs GC-005）
+Files Changed: 433f51d（9 文件，+1841/-51）：internal/runtime/gcfin.go
+               （新 ~415 行：finalizer 引擎——hasGC/CheckFinalizer/
+               correctPointers/checkPointer/findLast/separateToBeFnz/
+               markBeingFnz/udata2finalize/GCTM/runAfewFinalizers/
+               callallpendingfinalizers/checkMinStack/warnFinalizerFailure/
+               Warn/WarnError）、internal/runtime/gc.go（gcFinMax=10/
+               gcFinalizeCost=50 常量 + atomicPhase 复活臂 + GCScallfin
+               finalizer 臂 + restartCollection markBeingFnz）、
+               internal/runtime/gcgen.go（youngCollection finobj 遍 +
+               finishgenCycle finalizer 臂 + atomic2Gen/enterinc finobj
+               边界）、internal/runtime/callinfo.go（CistFin）、
+               internal/gc/gc.go（IsFinalized/SetFinalized/ResetFinalized +
+               Group Finobj/Tobefnz/FinobjSurv/FinobjOld1/FinobjRold/
+               Warnf/UdWarn 字段）、internal/runtime/gc006_finalizer_test.go
+               （新 18 测试函数）、tests/integration/gc006_finalizer_test.go
+               （新：电池 f01-f17 去 f08/f15 = 15 探针）、
+               tests/harness/corpus.go（p113-p127 十五条）、
+               tests/harness/harness.go（CheckFinalizer 接缝 +4 行）；
+               docs 批（本提交）：docs/TASKS.md（GC-006 → DONE + 证据）、
+               docs/PROGRESS.md、docs/ROADMAP.md（Phase 7 行）、
+               docs/adr/ADR-0004（finalizer 验证更新）、
+               docs/KNOWN_ISSUES.md、CHANGELOG.md
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
-               ./...；gofmt -l（清洁）；go test ./... 全绿（**0 FAIL**，18 包
-               含测试；**+69 RUN 节点（2459→2528，实测 -v 计数）**：runtime
-               单元 47（gc005_weak_test.go 23 测试 + 24 子测）+ 集成 8
-               （电池 1 + i01-i07 探针 7）+ 语料 14（e2e 7 + 差分 7））；
-               go test -race
-               ./... exit 0（0 DATA RACE）；覆盖率（TD-004 纪律 + go clean
-               -testcache 后复测——决定性数字）：cross-union **6719/7077 =
-               94.9%** ≥85%；per-file：gc·gc.go **100.0%**（126/126）/
-               runtime·gc.go **95.3%**（341/358）/ gcgen.go **95.6%**（129/135）
-               / table·table.go **98.6%**（288/292）/ vm·exec_table.go
-               **94.0%**（202/215）/ exec_setlist.go **97.0%**（32/33）/
-               lexer 98.6% / parser 96.8% / compiler 93.5% / value 97.3% /
-               vm 90.3% / stdlib 85.7%——§7 全达标（Lexer/Parser≥95 ✓
-               Compiler/VM≥90 ✓ Value/Table/GC≥90 ✓ stdlib≥85 ✓ 全局≥85 ✓）
-Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc005
-               w00a-w17 官方探针 goldens + /tmp/gc005i i01-i07 集成 goldens
-               **先于实现捕获**（官方 5.4.9 二进制 /tmp/cor001/build/lua）→
-               单元 47 RUN 节点（23 测试 + 24 子测，w01-w17 语义 Go 级镜像）
-               + 集成 8（电池 1 + i01-i07 探针 7，pairs-free——官方 golden
-               精确一致）+ 语料 14（e2e 7 + 差分 7，p106-p112，**差分全 PASS
-               vs 官方 5.4.9**）。弱键清除**非 pairs-free 可观察**（死键不可索引）
-               → Go 级单元验证至 Phase 8。覆盖率两处真实缺口闭合：
-               RegisterTableSetList（0%→100%，仅 VM 到达无 runtime 自测）+
-               traverseEphemeron array 臂（76.2%→90.5%）。table.go GC 助手
-               self-run 0% 为跨包伪象——经 runtime union 达 98.6%。
+               ./...；gofmt -l（清洁）；CGO_ENABLED=0 go build ./cmd/lua
+               ./cmd/luac（纯 Go CLI）；go test ./... 全绿（**0 FAIL**，18 包
+               含测试；**+67 RUN 节点（2528→2595，实测 -v 计数）**：runtime
+               单元 21（gc006_finalizer_test.go 18 测试 + 3 子测）+ 集成 16
+               （电池 1 + f01-f17 去 f08/f15 探针 15）+ 语料 30（e2e 15 +
+               差分 15，p113-p127））；go test -race ./... exit 0
+               （0 DATA RACE）；覆盖率（TD-004 纪律 + go clean -testcache
+               后复测——决定性数字）：cross-union **6857/7225 = 94.9%**
+               ≥85%；per-file：gc·gc.go **100.0%**（129/129）/
+               runtime·gc.go **95.4%**（349/366）/ gcapi.go **98.5%**（66/67）
+               / gcgen.go **96.8%**（151/156）/ gcfin.go **87.9%**（102/116）
+               / value·value.go **100.0%**（39/39）/ table·table.go
+               **99.0%**（289/292）——GC 引擎 union **95.6%**（797/834）
+               ——§7 达标（Value/Table/GC≥90 ✓ 全局≥85 ✓）；gcfin.go
+               per-file 87.9% 为唯一缺口 → 14 语句分类登记顺延（防御性死码
+               ×3 / 难构造 ×3 / 结构性死逐字镜像 ×2 / 栈耗尽边缘 ×6——
+               详见 TASKS «Phase 7» GC-006 行）
+Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc006
+               GOLDENS.txt f01-f17 + g01-g03 官方探针 goldens **先于实现
+               捕获**（官方 5.4.9 二进制 /tmp/cor001/build/lua）→ 单元 21
+               RUN 节点（gc006_finalizer_test.go 18 测试 + 3 子测，引擎机制
+               Go 级镜像）+ 集成 16（电池 1 + f01-f17 去 f08/f15 探针 15，
+               官方 golden 精确一致；f08 排除=harness setmetatable 消息差异
+               →Phase 8 TD-005；f15 排除=VM-009 error level  territory）+
+               语料 30（e2e 15 + 差分 15，p113-p127，**差分全 PASS vs 官方
+               5.4.9**——SKIP=0 证明真实比对）。官方 CLI 起始分代（lua.c:
+               645-646）而 golua54 起始增量 → 每探针带显式 collectgarbage
+               模式前缀，同源双跑一致。f06 钉 __close 帧退出先于 __gc 收集
+               （ADR-0004 Validation §16）。f14 适配（harness 无 table 库 →
+               table.concat 改拼接 print，golden "b,a" 不变）。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
-               **GC-005 登记顺延**：atomicPhase GC-006 复活臂（separatetobefnz/
-               markbeingfnz/二次 convergeephemerons + clearbyvalues 第二遍
-               origWeak/origAll）——无 __gc 则零工作，注释占位；gcstopem 应急
-               弱表应急清除 → SEC 阶段；genlink traverseudata 站点（lgc.c:574）
-               → userdata API 随到；traverseephemeron 弃 inv 参数（官方反向序 =
-               收敛加速；不动点循环与序无关）；**COR-008 登记维持**：
-               stdlib/coroutine union < 85%（自然归宿 SEC-001）；TD-005(7)
-               count 口径维持（GC-007 文档化责任）；TD-005(3) 字符串键抖动——
-               GC-005 经 ForEachGC keyObj 协议 + ClearKeys keyRef-only 规避
-               （复验通过）；TD-003 language.md 同步债仍登记）
+               **GC-006 登记顺延**：gcfin.go per-file 覆盖率 87.9% 缺口
+               14 语句已分类（防御性死码 ×3——harness 接缝校验 table 非 nil /
+               仅对象乘 finobj；难构造 ×3——sweepgc 重座/gen 边界/checkPointer
+               true 臂需特定代际对齐；结构性死逐字镜像 ×2——udata2finalize
+               sweep 臂 + GOld1 臂，GCTM 不在 sweep 中途运行；栈耗尽边缘 ×6
+               ——Push 失败 + warnFinalizerFailure，需 MaxStack=1000000 槽栈）；
+               separateToBeFnz(all=true) + GCSTPCLS setter + count 口径 →
+               GC-007；allowhook=0（GCTM）→ debug hooks 阶段；warnf 协议
+               （warnfoff/warnfon/warnfcont + lua_setwarnf + warn 库 + CLI -W）
+               → Phase 8/10；f08 harness setmetatable 消息差异 → Phase 8
+               （TD-005）；funcnamefromcall CIST_FIN 消费 → Phase 8/10；
+               checkMinStack Go 化（仅 C 调用深度臂，官方 reserve
+               BASIC_STACK_SIZE + 整批顺延 vs golua54 保留 C 深度臂）→
+               TD-005 文档差异；**COR-008 登记维持**：stdlib/coroutine union
+               < 85%（自然归宿 SEC-001）；TD-005(7) count 口径维持（GC-007
+               文档化责任）；TD-003 language.md 同步债仍登记）
 Blocking Issues: 无
-Next Action: GC-006（Finalizer——任务循环第一步 = 官方行为核实：
-               luaC_checkfinalizer（lgc.c:1030-1045：__gc 元方法检查 +
-               correctpointers finobj 边界）+ finobj/tobefnz 链 +
-               separatetobefnz + callallpendingfinalizers（保护模式调用 +
-               ud_warn/panic 口径）+ 复活规则（FINALIZEDBIT；复活后下次 cycle
-               再回收）+ atomicPhase 复活臂接线（GC-005 注释占位）+ __close
-               交互（to-be-closed 与 __gc 关闭顺序，ADR-0004 Validation §16
-               ——探针核实官方顺序后钉）。官方探针（finalizer 次数/顺序/
-               复活/__gc 错误/__close 顺序）goldens 先于实现捕获。COR-008
-               （P3）随 SEC-001 解决。Phase 6 已签核（2026-12-15）；
+Next Action: GC-007（State close + 验证矩阵收尾——任务循环第一步 = 官方行为
+               核实：luaC_freeallobjects（lgc.c:1512-1526：GCSTPCLS →
+               changemode(KGC_INC) → separatetobefnz(1) →
+               callallpendingfinalizers → deletelist）+ close_state 路径
+               （lstate.c）整合 + GC-006 登记顺延 separateToBeFnz(all=true) +
+               GCSTPCLS setter 随本任务落地 + ADR-0004 Validation 清单全量
+               收尾（循环引用/弱表/Ephemeron/finalizer/collectgarbage 全选项
+               差分/挂起协程/Host Root/State Close）+ count 统计口径差异
+               文档化（KNOWN_ISSUES + docs/compatibility/）。COR-007 遗留
+               「挂起协程持有对象 GC 存活（验证项 5）」随本任务联合测试回归。
+               COR-008（P3）随 SEC-001 解决。Phase 6 已签核（2026-12-15）；
                Phase 5 已签核（2026-12-14）。
 ```
 
@@ -119,6 +134,36 @@ Next Action: GC-006（Finalizer——任务循环第一步 = 官方行为核实�
 
 ## 最近完成
 
+- Phase 7 GC-006 Finalizer（__gc）完成（433f51d，2026-12-15）：官方逐字
+  镜像——luaC_checkfinalizer（lgc.c:1023-1045：tofinalize/gfasttm(TM_GC)/
+  GCSTPCLS 三门 + sweep 期 makewhite+sweepgc 重座 vs correctPointers +
+  线性 allgc 搜索 + finobj 头插 + FINALIZEDBIT；调用点 lua_setmetatable
+  lapi.c:950/:958 仅非 nil mt）/separatetobefnz（:978-999 finobj→tobefnz
+  尾插，头走序 = 终序反转 f05/f14）/markbeingfnz（:345-353 复活标记）/
+  udata2finalize（:890-903 tobefnz→allgc 头 + 位复位）/GCTM（:913-941：
+  gcstp|=GCSTPGC 冻结 + CIST_FIN + callnoyield(top-2,0) + 保护边界 +
+  top 双路归 T + __gc 原样读→移除即静默跳过 :920）/runafewfinalizers
+  （:944-949 GCFINMAX=10）/callallpendingfinalizers（:955-959）/
+  luaE_warnerror（lstate.c:441-450 五部 "error in %s (%s)" tocont 1,1,1,1,0）
+  /atomic 复活臂序（:1529-1575：origweak/origAll 存 → separatetobefnz(0) →
+  markbeingfnz → propagateall → 二次 convergeephemerons → clearbykeys →
+  clearbyvalues 段走）/restartcollection markbeingfnz 遗留（:408）/
+  GCScallfin（:1632-1645）+ finishgencycle finalizer 臂 + 分代 finobj 遍
+  与边界（:1268-1288/:1307-1311/:1352-1355）。**关键发现**：(1) __gc 原样读
+  （无元方法缓存）→ 注册后收集前移除 = 静默跳过且位复位（TestFinalizerRemoved
+  BeforeCollection 钉）；(2) sweep 期注册顺延次 cycle（sweepgc 重座臂）；
+  (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留 + FIFO 序；
+  (4) 弱键于 clearbykeys 时为黑 → 条目存活，二次 convergeephemerons 标记 v；
+  (5) 对象仅首次 Wrap 链入 allgc（table.go:383-391）→ 非头注册测试需显式
+  Wrap（TestCheckFinalizerNonHeadRegistration 教训）。实现：gcfin.go 新引擎
+  （15 函数）+ gc.go 复活臂/GCScallfin/restartCollection + gcgen.go finobj
+  遍 + internal/gc FINALIZEDBIT 助手 + Group 7 新字段 + callinfo CistFin +
+  harness CheckFinalizer 接缝。探针 f01-f17 + g01-g03 goldens **先于实现
+  捕获**；测试 **+67 RUN 节点（2528→2595 实测）**：单元 21（18 测试 + 3
+  子测）+ 集成 16（电池 + 探针 15）+ 语料 30（e2e 15 + 差分 15，p113-p127
+  差分全 PASS）。覆盖率 union 6857/7225 = 94.9%；GC 引擎 union 95.6%
+  （797/834）§7 达标；gcfin.go 87.9%（102/116）14 语句分类登记顺延。
+  拒绝为死分支伪造测试（o==nil 臂 harness 校验非 nil）——按纪律登记缺口。
 - Phase 7 GC-005 弱表+Ephemeron 完成（7794ba8，2026-12-15）：官方逐字
   镜像——traversetable 弱分派（lgc.c:542-567：**任务行前提更正：5.4.9
   Table 无 weak 位**（lobject.h:737-747），__mode 每次遍历自 metatable 原样
@@ -942,6 +987,90 @@ Next Action: GC-006（Finalizer——任务循环第一步 = 官方行为核实�
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-006 Finalizer：luaC_checkfinalizer 注册 + finobj/tobefnz 链 +
+separatetobefnz/markbeingfnz/udata2finalize + GCTM 保护调用 + 警告通道 +
+atomic 复活臂 + 分代 finobj 遍，2026-12-15）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + /tmp/gc006 探针电池 f01-f17 +
+  g01-g03，官方二进制 /tmp/cor001/build/lua，goldens **先于实现捕获**）：
+  1. luaC_checkfinalizer（lgc.c:1023-1045）：三门 tofinalize(o) /
+     gfasttm(g,mt,TM_GC)==NULL / GCSTPCLS 即返回；否则 sweep 期
+     makewhite(o) + 「sweepgc 对象不应移除」sweepgc 重座，非 sweep 期
+     correctPointers 推进指向 o 的代际边界；线性 allgc 搜索摘除 o（无
+     记账变化）→ finobj 头插 → SetFinalized 最后置位。调用点
+     lua_setmetatable（lapi.c:950 table 臂 / :958 userdata 臂）仅新
+     metatable 非 nil。
+  2. separatetobefnz（:978-999）：finobj→finobjOld1 走（增量模式 nil =
+     全表）；白对象（或 all）尾插 tobefnz——**头走序 = 终序反转**
+     （f05 golden c,b,a / f14 b,a）；finobjsur 边界即被移对象则校正。
+     all=true 仅来自 luaC_freeallobjects（GC-007）。
+  3. markbeingfnz（:345-353）：tobefnz 全标记（复活标记半臂——finalizer
+     可存其参使对象复生，f04）；返回计数（atomic 工作量估算）。
+  4. udata2finalize（:890-903）：tobefnz 头弹出 → allgc 头归还 + 位复位
+     （对象「正常」——仅新 setmetatable 再注册，f01/f04）；sweep 臂
+     makewhite；G_OLD1 臂重建 firstOld1。
+  5. GCTM（:913-941）：gcstp|=GCSTPGC（收集器冻结——finalizer 内每个
+     lua_gc 选项读 -1，f03 golden nil×5）+ CIST_FIN 帧 + callnoyield
+     (top-2, 0) 保护调用；top 双路归 T（成功 poscall wanted=0 重定位 /
+     失败官方 top--，golua54 SetTop(T) 归一）；**__gc 原样读**
+     luaT_gettmbyobj（ltm.c:60-85 单层查找）→ 注册后移除 = notm 静默
+     跳过（:920）且位已复位；错误 → luaE_warnerror("__gc") 不传播
+     （f02/f11/f17）。allowhook 存复（:924/:929）惰（无 debug hooks）。
+  6. luaE_warnerror（lstate.c:441-450）：「error in %s (%s)」五部
+     luaE_warning——"error in " / where / " (" / msg / ")"，tocont
+     1,1,1,1,0；msg 为错误对象字符串内容，非字符串 → 固定 "error object
+     is not a string"（f11）。luaE_warning（:431-435）经 warnf hook 派发，
+     nil 即丢（官方 warnfoff 默认）。
+  7. atomic 复活臂序（:1529-1575 逐字）：origweak/origAll 保存 →
+     separatetobefnz(0) → markbeingfnz → propagateall → 二次
+     convergeephemerons → clearbykeys → clearbyvalues 段走。
+     restartcollection markbeingfnz 遗留（:408）——应急收集顺延后下轮
+     拾起（f07 形状）。GCScallfin（:1632-1645）GCFINMAX=10 批 +
+     GCFINALIZECOST=50 计工；finishgencycle finalizer 臂 + 分代 finobj
+     遍/边界（:1268-1288 / :1307-1311 / :1352-1355）。
+  8. **关键发现**：(1) __gc 原样读（无元方法缓存）→ 注册后收集前移除 =
+     静默跳过且位复位（TestFinalizerRemovedBeforeCollection 钉）；
+     (2) sweep 期注册顺延次 cycle（sweepgc 重座臂）；(3) 应急收集顺延 →
+     restartCollection markBeingFnz 拾遗留 + FIFO 序；(4) 弱键于
+     clearbykeys 时为黑 → 条目存活，二次 convergeephemerons 标记 v；
+     (5) **对象仅首次 Wrap 链入 allgc**（table.go:383-391）→ 非头注册
+     测试需显式 Wrap（TestCheckFinalizerNonHeadRegistration 教训——裸
+     New+Join 对链接是 no-op）。
+- 实现验证：go build ./... 清洁；go vet 清洁；gofmt -l 清洁；
+  CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac（纯 Go CLI）清洁；
+  go test ./... 全绿 0 FAIL（18 包，**2595 RUN 节点实测 -v 计数**，
+  2528→2595 = +67：单元 21（18 测试 + 3 子测）+ 集成 16（电池 1 + 探针
+  15）+ 语料 30（e2e 15 + 差分 15，p113-p127））；go test -race ./...
+  exit 0（0 DATA RACE）。
+- 覆盖率（TD-004 纪律 + go clean -testcache 后复测——决定性数字，
+  scripts/cover-union.py cross-union）：全局 **6857/7225 = 94.9%** ≥85%；
+  per-file：gc·gc.go **100.0%**（129/129）/ runtime·gc.go **95.4%**
+  （349/366）/ gcapi.go **98.5%**（66/67）/ gcgen.go **96.8%**（151/156）/
+  gcfin.go **87.9%**（102/116）/ value·value.go **100.0%**（39/39）/
+  table·table.go **99.0%**（289/292）。**GC 引擎 union 95.6%**
+  （797/834）——§7 门 Value/Table/GC≥90 ✓ 全局≥85 ✓。gcfin.go per-file
+  87.9% 为唯一缺口 → 14 语句分类登记顺延（见下）。
+- gcfin.go 14 未覆盖语句分类（12 块，**拒绝为死分支伪造测试**）：
+  (a) 防御性死码 ×3——88-90 hasGC(nil) / 120-122 CheckFinalizer o==nil
+  （harness 接缝 harness.go:250-254 校验 table 非 nil，永不 nil）/
+  301-303 GCTM !ok（仅对象乘 finobj/tobefnz）；(b) 难构造 ×3——
+  134-137 sweepgc 重座（resume 槽须指向对象 next 字段）/ 168-170
+  checkPointer true（gen 边界须指向注册对象）/ 207-209 finobjsur 校正
+  （需多 cycle 代际边界对齐）；(c) 结构性死逐字镜像 ×2——251-253
+  udata2finalize sweep 臂 makewhite（GCTM 不在 golua54 状态机 sweep 中途
+  运行）/ 253-255 GOld1 臂（sweepgen 先于 GCTM 推进年龄）；(d) 栈耗尽
+  边缘 ×6——311-314 Push(tm) 失败 / 315-318 Push(v) 失败 / 375-376 +
+  376-378 warnFinalizerFailure（仅 MaxStack=1000000 栈可达；官方
+  luaD_checkminstack 预留 BASIC_STACK_SIZE 并整批顺延，golua54 仅留
+  C 调用深度臂——文档差异 TD-005，需 1M 槽栈测试）。
+- 差分验证（tests/differential TestVMProgramDifferential）：p113-p127
+  **全 PASS vs 官方 5.4.9**（refLua → ~/code/lua-ref/，SKIP=0 证明真实
+  比对，非跳过）。f08 排除（harness setmetatable 坏参消息差异 → Phase 8
+  TD-005）；f15 排除（VM-009 error level territory）。f14 适配（harness
+  无 table 库 → table.concat 改拼接 print，golden "b,a" 不变）。官方 CLI
+  起始分代（lua.c:645-646）而 golua54 起始增量 → 每探针显式
+  collectgarbage 模式前缀，同源双跑一致。
 
 Phase 7（GC-005 弱表 + Ephemeron：traversetable 弱分派 +
 traverseweakvalue/traverseephemeron + convergeephemerons + clearbyvalues/

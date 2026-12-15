@@ -3,6 +3,9 @@
 - **Status**: Accepted（分阶段实现：基础 mark/sweep = Phase 7 GC-001，
   增量 = GC-002、collectgarbage 面 = GC-003、分代+写屏障 = GC-004、
   弱表/Ephemeron = GC-005、finalizer = GC-006、State close = GC-007。
+  **GC-006 完成（433f51d，2026-12-15）**：finalizer 全引擎落地——
+  验证状态见 Validation 节；关键发现与 Go 化登记记录于 TASKS
+  «Phase 7» GC-006 证据。
   **GC-004 完成（a769b05，2026-12-15）**：分代引擎 + 双向写屏障分代臂
   落地——验证状态见 Validation 节；genlink 关键发现与观察生命周期钉死
   记录于 TASKS «Phase 7» GC-004 证据。
@@ -72,6 +75,25 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   先调用 `__gc`（保护模式），对象复活规则按官方（复活后下次 cycle
   再回收；`__gc` 内错误处理记录）。终结器次数与顺序做确定性测试
   （单线程确定性顺序可断言；跨代表顺序不断言未定义部分）。
+  **GC-006 落地（433f51d，2026-12-15）**：finalizer 全引擎——
+  luaC_checkfinalizer 注册（lgc.c:1023-1045：tofinalize/gfasttm(TM_GC)/
+  GCSTPCLS 三门 + sweep 期 makewhite+sweepgc 重座 vs correctPointers +
+  线性 allgc 搜索 + finobj 头插 + FINALIZEDBIT）+ separatetobefnz
+  （:978-999，头走序 = 终序反转）+ markbeingfnz（:345-353 复活标记）+
+  udata2finalize（:890-903）+ GCTM（:913-941：gcstp|=GCSTPGC 冻结 +
+  CIST_FIN + callnoyield(top-2,0) 保护调用 + **__gc 原样读→注册后移除
+  = 静默跳过** :920）+ runafewfinalizers/callallpendingfinalizers +
+  luaE_warnerror 五部警告通道（lstate.c:441-450）+ atomic 复活臂序
+  （:1529-1575）+ restartcollection markbeingfnz 遗留（:408）+
+  GCScallfin/finishgencycle 批次 + 分代 finobj 遍与边界。实现：
+  internal/runtime/gcfin.go（15 函数）+ gc.go/gcgen.go 接线 +
+  internal/gc FINALIZEDBIT 助手（位存 maskGCBits 外——sweep 重染保留）
+  + callinfo CistFin。**Go 化登记（TD-005）**：lazy net 首见链入先于
+  搜索（观测等价）；checkMinStack 仅留 C 调用深度臂（官方预留
+  BASIC_STACK_SIZE + 整批顺延 vs golua54 Go 栈按需增长——栈耗尽边缘
+  文档差异）；allowhook=0（无 debug hooks）；错误对象骑 *Error 而非
+  栈槽。separateToBeFnz(all=true) + GCSTPCLS setter → GC-007
+  （luaC_freeallobjects）。
 - **弱表/Ephemeron**：标记阶段特殊处理弱键/弱值；Ephemeron
   （弱键 + userdata/thread 值）Phase 7。
   **GC-005 落地（7794ba8，2026-12-15）**：三弱灰链（Weak/AllWeak/
@@ -158,6 +180,30 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   占位已留）/SEC gcstopem/userdata genlink :574。
 - finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
   变量与 `__gc` 的关闭顺序，§16）。
+  **已验证（GC-006，433f51d，2026-12-15）**：/tmp/gc006 GOLDENS.txt
+  f01-f17 + g01-g03 官方探针 goldens **先于实现捕获**（官方 5.4.9 二进制
+  /tmp/cor001/build/lua）→ 单元 21 RUN 节点（gc006_finalizer_test.go
+  18 测试 + 3 子测，引擎机制 Go 级镜像）+ 集成 16（电池 1 + 探针 15，
+  官方 golden 精确一致）+ 语料 30（e2e 15 + 差分 15，p113-p127，
+  **差分全 PASS vs 官方 5.4.9**，SKIP=0）。逐项：**次数**——f01 恰好
+  一次 + 再死不再触发（位复位 + allgc 归还）；**顺序**——f05/f14 注册
+  序反转（separatetobefnz 尾插头走序）；**错误**——f02/f11/f17 保护
+  边界不传播 + 单个错误不停其余 + 五部警告通道（warnf hook 单元钉）；
+  **复活**——f04 __gc 存其参 → 存活且不再次终结（markbeingfnz +
+  位语义）；**§16 __close 交互**——f06 钉帧退出 __close 先于收集
+  __gc（"body\nclose\ngc\nend"）；**collectgarbage 内**——f03 全选项
+  nil（GCSTPGC 冻结 → lua_gc pushfail）；**应急顺延**——f07 step 驱动
+  + TestFinalizerEmergencyDefers（restartCollection markBeingFnz 拾
+  遗留）；**弱表交互**——f10 弱值同周期终结 / f12 弱键终结 / f13 死
+  协程栈持有表终结；**分配驱动**——f16（官方 gc.lua GC1 形状）；
+  **分代**——f09/TestFinalizerGenerational（finishgencycle finalizer 臂
+  + finobj 遍）；**静默跳过**——TestFinalizerRemovedBeforeCollection
+  （__gc 移除 → notm :920）。**覆盖边界登记**：gcfin.go per-file
+  87.9%（102/116）14 语句分类顺延（防御性死码 ×3/难构造 ×3/结构性死
+  逐字镜像 ×2/栈耗尽边缘 ×6）——GC 引擎 union 95.6%（797/834）§7 达标；
+  拒绝为死分支伪造测试（o==nil 臂 harness 校验非 nil）。f08 排除
+  （harness setmetatable 消息差异 → Phase 8 TD-005）；f15 排除
+  （VM-009 territory）。separateToBeFnz(all=true) + GCSTPCLS → GC-007。
 - collectgarbage 全选项行为差分（vs 官方 5.4.9）。
   **已验证（GC-003，d00c235，2026-12-15）**：lua_gc/luaB_collectgarbage 双镜像落地——/tmp/gc003 cg01-cg09 + /tmp/gc003m m01-m03 探针 goldens 先于实现捕获，语料 p93-p100 八条**差分全 PASS vs 官方 5.4.9**（控制族/isrunning/参数编排含 lu_byte 截断/step 信号/模式名/消息词表/强制/count 形状）；s01-s13 节奏 goldens（GC-002）自此有库面可骑。登记边界：GCGEN → GC-004（响亮 ErrUnimplemented）；未捕获 C 帧装饰 → Phase 10 CLI msghandler（KI-026 族）；count 绝对值 → TD-005(7)；CLI 分代启动 → Phase 10。**GCGEN 臂落地（GC-004，a769b05）**：TestGCGenSwitch + TestCollectgarbageGenerational 钉前模式名/参数口径（minormul RAW、majormul ÷4 仅非零）/同 kind 尾 lastatomic=0；边界测试 TestCollectgarbageGenerationalBoundary 过渡为 TestCollectgarbageGenerationalSwitch（登记分歧已实现——期望值随实现过渡，非删除失败测试）。
 - 分代/增量切换 + 写屏障保留（Consequences「写屏障正确性是高难度测试点」；

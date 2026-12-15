@@ -10,6 +10,89 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: finalizers / `__gc` (GC-006) — the complete finalization
+  engine, mirrored verbatim from the 5.4.9 reference lgc.c:
+  luaC_checkfinalizer registration (:1023-1045 — the tofinalize /
+  gfasttm(TM_GC) / GCSTPCLS gates, the sweep-phase makewhite + sweepgc
+  re-seat versus correctPointers boundary advance, the linear allgc
+  search, the finobj HEAD splice, FINALIZEDBIT set last; the call sites
+  are lua_setmetatable lapi.c:950/:958 and only for a non-nil
+  metatable), separatetobefnz (:978-999 — finobj → tobefnz TAIL-append,
+  the head-first walk making the finalization order the REVERSE of
+  registration; the all=true argument is reserved for
+  luaC_freeallobjects = GC-007), markbeingfnz (:345-353 — the
+  resurrection marking half: a finalizer may store its argument, making
+  the object live again), udata2finalize (:890-903 — tobefnz HEAD →
+  allgc HEAD + the bit reset, the object "normal" again), GCTM
+  (:913-941 — gcstp |= GCSTPGC freezes the collector so every lua_gc
+  option inside a finalizer reads -1, CIST_FIN on the frame, the
+  protected callnoyield(top-2, 0), top normalized to T on BOTH paths,
+  and the RAW __gc re-read from the object's CURRENT metatable —
+  removing __gc between registration and collection is a silent skip
+  (:920 notm)), runafewfinalizers (:944-949 — GCFINMAX=10 /
+  GCFINALIZECOST=50) and callallpendingfinalizers (:955-959), the
+  five-part luaE_warnerror warning channel (lstate.c:441-450 —
+  "error in ", where, " (", msg, ")" with tocont 1,1,1,1,0; a
+  non-string error object yields the fixed "error object is not a
+  string"), the atomic resurrection arm in the official order
+  (:1529-1575 — separatetobefnz(0) → markbeingfnz → propagateall →
+  the second convergeephemerons → clearbykeys → the clearbyvalues
+  segment walk), restartcollection's markbeingfnz carry-over (:408 —
+  an emergency collection defers its finalizers to the next restart),
+  the GCScallfin (:1632-1645) / finishgencycle finalizer arms, and the
+  generational finobj passes and boundaries (:1268-1288 / :1307-1311 /
+  :1352-1355). **Key findings**: (1) __gc is re-read raw every time
+  (no metamethod cache) — removal after registration but before
+  collection is a silent skip with the bit reset (pinned by
+  TestFinalizerRemovedBeforeCollection); (2) a sweep-phase registration
+  defers to the next cycle (the sweepgc re-seat arm); (3) an emergency
+  collection defers → restartCollection's markBeingFnz picks the
+  carry-over up, FIFO order; (4) a weak key that is BLACK at
+  clearbykeys keeps its entry alive, the second convergeephemerons
+  marks the value; (5) objects link onto allgc only on their FIRST
+  Wrap (table.go:383-391) — a non-head registration test must Wrap
+  explicitly (the first-run lesson of
+  TestCheckFinalizerNonHeadRegistration). Implementation: internal/
+  runtime/gcfin.go (new, 15 functions — hasGC/CheckFinalizer/
+  correctPointers/checkPointer/findLast/separateToBeFnz/markBeingFnz/
+  udata2finalize/GCTM/runAfewFinalizers/callallpendingfinalizers/
+  checkMinStack/warnFinalizerFailure/Warn/WarnError), the gc.go
+  resurrection arm + GCScallfin + restartCollection wiring, the gcgen.go
+  finobj passes, the internal/gc FINALIZEDBIT helpers (the bit lives
+  outside maskGCBits so every sweep recolor preserves it) + the Group
+  Finobj/Tobefnz/FinobjSurv/FinobjOld1/FinobjRold/Warnf/UdWarn fields,
+  callinfo CistFin, and the harness CheckFinalizer seam. Go-izations
+  registered (TD-005): the lazy registration net chains first-sight
+  objects before the search (observationally identical), checkMinStack
+  keeps only the C-call-depth arm (the official reserves
+  BASIC_STACK_SIZE and DEFERS the whole batch — golua54's Go stack
+  grows on demand), allowhook=0 (no debug hooks yet), the error object
+  rides the *Error instead of a stack slot. Tests +67 RUN nodes
+  (2528→2595 measured, 0 FAIL): 21 runtime units (gc006_finalizer_test
+  .go — 18 tests + 3 subtests mirroring the engine mechanics) + 16
+  integration (the battery + 15 probes f01-f17 minus f08/f15, official
+  goldens exact; f08 excluded — the harness setmetatable bad-argument
+  message divergence is Phase 8, f15 excluded — VM-009 error-level
+  territory) + 30 corpus (e2e 15 + differential 15, p113-p127, ALL
+  differential PASS vs the live official 5.4.9, SKIP=0). f06 pins the
+  __close frame-exit running BEFORE __gc at collection (ADR-0004
+  Validation §16); f14 adapted (the harness has no table library —
+  table.concat becomes a concatenated print, golden "b,a" unchanged).
+  NO fake tests for dead branches (the CheckFinalizer o==nil arm — the
+  harness seam validates a non-nil table): the coverage gap is
+  registered, not papered over. Coverage cross-union 6857/7225 = 94.9%
+  (clean-cache re-measure): gc·gc.go 100.0%, runtime·gc.go 95.4%,
+  gcapi.go 98.5%, gcgen.go 96.8%, gcfin.go 87.9% (102/116), value.go
+  100.0%, table.go 99.0% — the GC engine union is 95.6% (797/834), all
+  §7 gates met (Value/Table/GC ≥90, global ≥85). The gcfin.go per-file
+  87.9% is the single gap: its 14 uncovered statements are classified
+  and registered (defensive-dead ×3 / hard-to-arrange ×3 /
+  structurally-dead verbatim mirrors ×2 / stack-exhaustion edges ×6).
+  Registered deferrals: separateToBeFnz(all=true) + the GCSTPCLS
+  setter + the count caliber → GC-007 (luaC_freeallobjects), allowhook
+  → the debug-hooks phase, the warnf protocol (warnfoff/warnfon/
+  warnfcont + lua_setwarnf + the warn library + the CLI -W flag) →
+  Phase 8/10, the funcnamefromcall CIST_FIN consumer → Phase 8/10.
 - Phase 7: weak tables and ephemerons (GC-005) — the complete weak-table
   engine: the three weak gray lists (gc.Group's Weak/AllWeak/Ephemeron,
   lgc.h:24-30), traversetable's weak dispatch (lgc.c:542-567 verbatim —
