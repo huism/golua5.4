@@ -6,45 +6,81 @@ import (
 	"golua54/internal/value"
 )
 
-// GC engine (GC-001, ADR-0004): a stop-the-world atomic mark/sweep cycle.
+// GC engine (GC-002, ADR-0004): the official incremental mark/sweep state
+// machine — GC-001's stop-the-world cycle was a full drain; the official
+// collector spreads one cycle over many allocation-driven steps.
 //
 // Official mirror map (5.4.9 reference, verbatim reads of 2026-12-15):
 //
 //	official                                golua54            notes
-//	atomic() (lgc.c:1529-1568)              Collect            root mark → flip → sweep
-//	restartcollection (lgc.c:403-409)       root set           mainthread + running L
-//	markvalue (lgc.c:283-295)               markValue          + lazy-registration net
-//	reallymarkobject (lgc.c:297-332)        markObject/Upvalue color dance
-//	traversethread (lgc.c:633-661)          traverseThread     stack + openupvals + dead slice
-//	traversestrongtable (lgc.c:523-539)     table arm          keys + values (weak = GC-005)
-//	traverseproto (lgc.c:570-590)           markProto          k[] + p[] via GCProto
-//	traverseLclosure/Cclosure               function arm       upvalues (+ proto)
-//	sweeplist (lgc.c:828-852)               Group.Sweep        prev-splice + survivor recolor
-//	luaE_freethread (lstate.c:320-327)      sweep onDead       closeupval before the thread goes
-//	twups/remarkupvals (lgc.c:1546-1553)    SUBSUMED           Upvalue.Owner chase replaces it
-//	luaC_newobjdt (lgc.c:258-268)           Group.Link         chain prepend + white + account
+//	singlestep (lgc.c:1589-1650)            singleStep         nine-state machine
+//	incstep (lgc.c:1672-1688)               incStep            debt↔work arithmetic
+//	luaC_step (lgc.c:1695-1705)             Step               gcrunning gate (−2000)
+//	setpause (lgc.c:1063-1074)              setPause           doubling threshold
+//	luaC_fullgc/fullinc (lgc.c:1715-1744)   FullGC/fullInc     complete cycle now
+//	luaC_runtilstate (lgc.c:1657-1661)      RunUntilState      bitmask states
+//	restartcollection (lgc.c:403-409)       restartCollection  root set + clear lists
+//	atomic (lgc.c:1529-1568)                atomicPhase        grayagain + flip
+//	entersweep/sweeptolive (lgc.c:855-860, 1490-1495) enterSweep/sweepToLive resume slot
+//	sweepstep (lgc.c:1572-1586)             sweepStep          batch or transition
+//	sweeplist (lgc.c:828-849)               Group.SweepList    verbatim + NULL end
+//	markobject (lgc.c:99) / reallymarkobject (lgc.c:297-329) markObject white-gate + dispatch
+//	linkgclist_ (lgc.c:148-153)             linkGray           prepend + set2gray
+//	propagatemark/propagateall (lgc.c:664-685) propagateMark/All gray-list pop
+//	traversethread (lgc.c:633-658)          traverseThread     grayagain + dead slice
+//	luaC_barrier_ (lgc.c:208-223)           barrierForward     mark child / makewhite parent
+//	luaC_barrierback_ (lgc.c:230-240)       gc.BarrierBackward gray parent → grayagain
+//	twups/remarkupvals (lgc.c:367-391)      SUBSUMED           design #4 (upvalues ride Gray)
+//	luaE_setdebt (lstate.c:89-96)           Ledger.SetDebt     + MaxLMEM clamp
 //
-// Stop-the-world means no mutator interleaves with marking, so the
-// incremental machinery (gray lists as resumable structures, write
-// barriers, the parser's mid-parse object protection — lparser.c:184/380/
-// 709-710/750/1935 barrier sites) has no observable to mirror yet; those
-// land with GC-002 (registered open question in docs/TASKS.md GC-001).
-// The worklist is a Go slice where the official uses linked gray lists:
-// for a full drain to a fixpoint the two are observationally equivalent
-// (both converge on "every reachable object visited exactly once").
+// Incremental marking interleaves with the mutator, so every mark entry
+// point is white-gated FIRST (markobject, lgc.c:99: `if (iswhite(t))
+// reallymarkobject`): a gray object is already queued on a gray list and
+// re-linking it would corrupt the intrusive chain — the invariant the
+// official's linkgclist_ assert(!isgray) (lgc.c:149) enforces. GC-001's
+// Go-slice worklist tolerated duplicates; the intrusive lists do not.
+//
+// Stack-slot writes carry NO barrier in the official either: threads
+// traversed during GCSpropagate re-link to grayagain and the atomic phase
+// re-traverses them ("the thread can still be modified before the end of
+// the cycle", lgc.c:627-630) — traverseThread mirrors that rule.
+//
+// Work counts follow the official traverses' counting calibers, Go-ized
+// (documented estimates: they pace the debt arithmetic, not correctness).
 
-// --- GC size estimates (GC-001) ---------------------------------------------
+// --- engine constants ---------------------------------------------------------
+
+const (
+	// work2mem converts bytes to work units — the official WORK2MEM is
+	// sizeof(TValue) = 16 (lgc.c:53); golua54's value.Value is 32 bytes, so
+	// the same byte debt converts to half the work units (step pacing is
+	// coarser; registered caliber, design decision 11 in docs/TASKS.md).
+	work2mem = gcValueSize
+	// gcSweepMax is GCSWEEPMAX (lgc.c): objects scanned per sweep batch.
+	gcSweepMax = 100
+	// pauseAdj is PAUSEADJ (lgc.c:60): 'pause' is used like pause/PAUSEADJ.
+	pauseAdj = 100
+	// log2MaxS is log2maxs(l_mem) = sizeof(int64)*8 - 2 = 62 (llimits.h):
+	// gcstepsize above it overflows the shift and clamps to MaxLMEM.
+	log2MaxS = 62
+	// debtParkedNotRunning is the -2000 luaC_step parks when the collector
+	// is stopped (lgc.c:1697-1698: "set a reasonable debt to avoid it being
+	// called at every single check").
+	debtParkedNotRunning = -2000
+)
+
+// --- GC size estimates (GC-001, unchanged caliber) ------------------------------
 //
 // The official per-type size functions (sizelstring lstring.h:33,
 // sizetable, sizeLclosure/sizeCclosure lobject.h, sizeudata, the thread's
 // LX+stack) have no Go counterparts — Go's allocator owns the physical
-// layout. These are documented struct-layout ESTIMATES: GC-001's tests
-// assert relative deltas (a collected graph returns the ledger to its
-// baseline), and the absolute count caliber is registered for GC-007.
+// layout. These are documented struct-layout ESTIMATES: the tests assert
+// relative deltas (a collected graph returns the ledger to its baseline),
+// and the absolute count caliber is registered for GC-007.
 
 const (
 	gcValueSize   = 32  // value.Value: tag+pad 8 + int 8 + float 8 + object ptr 8
-	upvalueGCSize = 96  // Upvalue{Value 32, StackIdx 8, Owner 8, Header 48}
+	upvalueGCSize = 104 // Upvalue{Value 32, StackIdx 8, Owner 8, Header 56} (GC-002 grew Header by Gray: 96 -> 104)
 	stateBase     = 160 // State struct estimate (see threadGCSize)
 	functionBase  = 56  // Function{16} + Closure{Proto iface 16 + Upvalues slice 24}
 )
@@ -53,7 +89,7 @@ const (
 // object: object base + State estimate + the stack region at birth (the
 // official thread object counts the LX header plus its stack, lstate.c
 // stack_init; stack growth is NOT re-accounted — registered estimate
-// deviation).
+// deviation, TD-005).
 func (L *State) threadGCSize() int {
 	return gc.SizeObjectBase + stateBase + cap(L.stack)*gcValueSize
 }
@@ -97,243 +133,579 @@ func (L *State) GCGroup() *gc.Group { return L.gc }
 // host-built tables join lazily through the collector's net).
 func (L *State) JoinTable(t *table.Table) { t.Join(L.gc) }
 
-// --- the cycle ----------------------------------------------------------------
+// --- the step machinery ----------------------------------------------------------
 
-// collector carries one stop-the-world cycle's state: the group and the
-// mark worklist (entries are *value.Object or *Upvalue — the two carrier
-// types with headers).
-type collector struct {
-	g    *gc.Group
-	work []any
-}
-
-// Collect runs one full stop-the-world GC cycle: mark from the root set →
-// white flip → sweep. This is the golua54 form of the official
-// luaC_fullgc/atomic path (lgc.c:1529-1568) — GC-003's collectgarbage
-// "collect" option will call it.
-//
-// Root set (the official atomic/restartcollection roots reduced to what
-// golua54 has):
-//
-//   - the MAIN thread — the official keeps it gray forever on the fixedgc
-//     chain (luaC_fix; the !iswhite(mainthread) invariant); golua54 achieves
-//     the same immunity by always traversing it as a root (registered
-//     simplification: no fixedgc chain);
-//   - the RUNNING thread when it is not the main thread — the official
-//     atomic() marks the running L, so collectgarbage("collect") inside a
-//     coroutine roots it;
-//   - the registry (g->l_registry) and the global-metatable array (g->mt[]):
-//     no golua54 counterparts yet — the registry arrives with Phase 8, the
-//     stdlib metatables are host-owned Go objects outside the chain (both
-//     registered deviations, docs/TASKS.md GC-001).
-//
-// The official twups/remarkupvals arm (lgc.c:1546-1553: white threads with
-// open upvalues get their upvalue CONTENT marked) is SUBSUMED here: a
-// reachable closure marks its upvalue chain directly (function arm) and an
-// open upvalue marks its owner's slot content (upvalue arm — the Owner
-// pointer chase is the golua54 form of the official up->v pointer), so the
-// value behind an escaped capture is marked without a thread registry.
-func (L *State) Collect() {
+// CheckGC mirrors luaC_checkGC / luaC_condGC (lgc.h:167-172): run a step
+// when the debt goes positive. The official macro's pre/post hooks (savepc,
+// the top bump, updatetrap) serve the OOM error-message context and the
+// instruction trap — neither exists in golua54 (Go allocation failure is
+// process-fatal; no trap hooks), and condchangemem is a no-op outside
+// HARDMEMTESTS (llimits.h:374-376).
+func (L *State) CheckGC() {
 	g := L.gc
 	if g == nil {
 		return // no group: nothing Lua-managed (cannot happen post-newState)
 	}
-	c := &collector{g: g}
-	// The roots are the thread OBJECTS (official markobject(mainthread) /
-	// markobject(running L), lgc.c:1531/404): marking the object runs
-	// traverseThread through the thread arm on drain — traversing a stack
-	// without marking its own object would leave the thread object itself
-	// white and sweepable (the official's !iswhite(mainthread) invariant
-	// exists precisely because the object IS the root).
-	c.markObject(L.mainthread.threadObj)
-	if L != L.mainthread {
-		c.markObject(L.threadObj)
-	}
-	// Drain the worklist to a fixpoint (the official propagateall +
-	// grayagain convergence: keep propagating until nothing gray remains).
-	for len(c.work) > 0 {
-		w := c.work[len(c.work)-1]
-		c.work = c.work[:len(c.work)-1]
-		switch item := w.(type) {
-		case *value.Object:
-			c.traverseObject(item)
-		case *Upvalue:
-			c.traverseUpvalue(item)
-		}
-	}
-	// White flip — the official atomic tail (lgc.c:1563:
-	// g->currentwhite = otherwhite(g)).
-	g.CurWhite = gc.OtherWhite(g.CurWhite)
-	// Sweep — the official sweeplist (lgc.c:828-852). After a full drain
-	// every reachable object is black; anything else wore white at birth
-	// and is dead. Physical reclamation is the Go GC's job (ADR-0004):
-	// unlinking drops the chain's Go pointers — for threads, onDead first
-	// runs the luaE_freethread mirror (below).
-	c.g.Sweep(
-		func(h *gc.Header) bool { return !gc.IsBlack(h) },
-		func(h *gc.Header) {
-			// luaE_freethread mirror (lstate.c:320-327): a collected
-			// thread closes its open upvalues BEFORE going away —
-			// luaF_closeupval moves the slot values into the upvalue
-			// objects, so a surviving escaped closure keeps reading
-			// "alive" (the g03 golden; the resurrection's other half
-			// after the upvalue-arm content marking). Owner is the
-			// carrier object; a thread carrier's Payload is the *State
-			// whose open-upvalue list must close.
-			if o, ok := h.Owner.(*value.Object); ok {
-				if st, ok := o.Payload.(*State); ok {
-					st.CloseUpvalues(0) // level 0: close ALL open upvalues
-				}
-			}
-		},
-		g.CurWhite, // post-flip: survivors recolor to the new white
-	)
-}
-
-// --- mark phase ----------------------------------------------------------------
-
-// markValue mirrors markvalue (lgc.c:283-295): checkliveness + white check;
-// golua54 adds the lazy-registration net (design D) for objects the pure
-// constructors left unchained — first Lua-visible sighting chains them with
-// their per-kind estimated size.
-func (c *collector) markValue(v value.Value) {
-	if o := v.Object(); o != nil {
-		c.markObject(o)
+	if g.Ledger.GCDebt > 0 {
+		L.Step()
 	}
 }
 
-// markObject mirrors reallymarkobject's entry (lgc.c:297-332): already-black
-// objects are skipped (visited), white ones go gray and join the worklist.
-func (c *collector) markObject(o *value.Object) {
-	h := &o.GC
-	if !h.IsLinked() {
-		c.g.Link(h, sizeOfObject(o), o)
-	}
-	if gc.IsBlack(h) {
+// Step mirrors luaC_step (lgc.c:1695-1705): when the collector is not
+// running (gcstp != 0), park the debt at -2000 so the checkGC sites don't
+// retry at every allocation — the s02 golden "count rises while stopped"
+// (automatic GC never runs while stopped). Otherwise run one incremental
+// step; the generational branch (isdecGCmodegen, lgc.h:149: gckind ==
+// KGC_GEN || lastatomic != 0) arrives with GC-004 — GC-002 is always
+// KGC_INC with lastatomic zero, so incstep always runs.
+func (L *State) Step() {
+	g := L.gc
+	if g == nil {
 		return
 	}
-	gc.SetGray(h)
-	c.work = append(c.work, any(o))
+	if !g.GcRunning() {
+		g.Ledger.SetDebt(debtParkedNotRunning)
+		return
+	}
+	L.incStep()
 }
 
-// markUpvalue mirrors the UPVAL arm of reallymarkobject (lgc.c:313-320):
-// open upvalues stay gray and their content is marked on traversal; closed
-// upvalues take the same worklist path.
-func (c *collector) markUpvalue(uv *Upvalue) {
+// incStep mirrors incstep (lgc.c:1672-1688) with the official arithmetic
+// verbatim: the debt converts from bytes to work units (÷work2mem ×stepmul,
+// stepmul |1 against division by zero), the loop runs singlesteps until the
+// budget (-stepsize) runs out OR a cycle completes (GCSpause — the do-while
+// condition, lgc.c:1681), and the leftover debt converts back to bytes.
+// On completion setPause parks the debt at the doubling threshold instead
+// ("prevent many cycles in case this step done many cycles", lgc.c:1683).
+//
+// The stepsize is (1 << gcstepsize) / work2mem * stepmul, clamped to
+// MaxLMEM when the shift would overflow (lgc.c:1675-1677).
+func (L *State) incStep() {
+	g := L.gc
+	stepmul := int64(g.GetStepMul()) | 1 // avoid division by 0 (verbatim)
+	debt := (g.Ledger.GCDebt / work2mem) * stepmul
+	var stepsize int64
+	if int(g.GcStepSize) <= log2MaxS {
+		stepsize = (int64(1) << g.GcStepSize) / work2mem * stepmul
+	} else {
+		stepsize = gc.MaxLMEM // overflow; keep maximum value
+	}
+	for {
+		work := L.singlestep()
+		debt -= int64(work)
+		if debt <= -stepsize || g.GcState == gc.GCSpause {
+			break // the official do-while exit condition
+		}
+	}
+	if g.GcState == gc.GCSpause {
+		L.setPause() // pause until next cycle
+	} else {
+		debt = (debt / stepmul) * work2mem // convert work units back to bytes
+		g.Ledger.SetDebt(debt)
+	}
+}
+
+// setPause mirrors setpause (lgc.c:1063-1074): park the debt so the next
+// cycle starts when memory use hits the threshold — estimate × pause /
+// PAUSEADJ, "wait memory to double" for the default gcpause=200 (threshold
+// = 2 × GCestimate). The debt lands NEGATIVE after a cycle (total minus
+// the doubled threshold): that negative remainder is exactly what gates
+// the next automatic step (the s07b golden — small step(data) calls
+// accumulate 1024 bytes each until the debt crosses zero and checkGC
+// fires again).
+func (L *State) setPause() {
+	g := L.gc
+	pause := int64(g.GetPause())
+	estimate := g.GCestimate / pauseAdj // adjust 'estimate'
+	if estimate <= 0 {
+		estimate = 1 // lua_assert(estimate > 0): the state cannot exist below PAUSEADJ bytes
+	}
+	var threshold int64
+	if pause < gc.MaxLMEM/estimate { // overflow?
+		threshold = estimate * pause
+	} else {
+		threshold = gc.MaxLMEM // overflow; truncate to maximum
+	}
+	debt := g.Ledger.Total() - threshold
+	if debt > 0 {
+		debt = 0
+	}
+	g.Ledger.SetDebt(debt)
+}
+
+// singleStep mirrors singlestep (lgc.c:1589-1650): one state-machine
+// transition, returning the work estimate incstep spends. gcstopem
+// (no emergency collections while collecting) is shape-only here — Go's
+// allocation-failure model has no OOM-retry emergency path. The
+// GCSswpend checkSizes (string-table shrink, lgc.c:875-884) has no
+// golua54 counterpart (the string table is Go-owned), and GCScallfin
+// always falls through to GCSpause: Tobefnz is structurally nil until
+// GC-006, so the official's finalizer arm (runafewfinalizers ×
+// GCFINALIZECOST) is inert.
+func (L *State) singlestep() int {
+	g := L.gc
+	g.GcStopEm = true
+	defer func() { g.GcStopEm = false }()
+	switch g.GcState {
+	case gc.GCSpause:
+		L.restartCollection()
+		g.GcState = gc.GCSpropagate
+		return 1
+	case gc.GCSpropagate:
+		if g.Gray == nil { // no more gray objects?
+			g.GcState = gc.GCSenteratomic
+			return 0
+		}
+		return L.propagateMark() // traverse one gray object
+	case gc.GCSenteratomic:
+		work := L.atomicPhase()
+		L.enterSweep()
+		g.GCestimate = g.Ledger.Total() // first estimate (lgc.c:1613)
+		return work
+	case gc.GCSswpallgc:
+		return L.sweepStep(gc.GCSswpfinobj, &g.Finobj)
+	case gc.GCSswpfinobj:
+		return L.sweepStep(gc.GCSswptobefnz, &g.Tobefnz)
+	case gc.GCSswptobefnz:
+		return L.sweepStep(gc.GCSswpend, nil)
+	case gc.GCSswpend:
+		g.GcState = gc.GCScallfin
+		return 0
+	case gc.GCScallfin:
+		g.GcState = gc.GCSpause // finish collection
+		return 0
+	}
+	return 0 // unreachable: the nine states are exhaustively covered
+}
+
+// restartCollection mirrors restartcollection (lgc.c:403-409): clear the
+// gray lists and mark the root set. The official also marks the registry,
+// the global-metatable array (markmt) and being-finalized objects
+// (markbeingfnz) — golua54 has no registry yet (Phase 8), the stdlib
+// metatables are host-owned Go objects outside the chain, and finalizers
+// arrive with GC-006 (all registered, docs/TASKS.md GC-002). The running
+// thread is NOT a root here — the official marks it inside atomic()
+// (lgc.c:1538), and atomicPhase mirrors that split.
+func (L *State) restartCollection() {
+	g := L.gc
+	g.Gray = nil
+	g.Grayagain = nil
+	// weak/allweak/ephemeron (cleargraylists, lgc.c:394-397): GC-005.
+	L.markObject(L.mainthread.threadObj) // markobject(g, g->mainthread)
+}
+
+// propagateMark mirrors propagatemark (lgc.c:664-677): pop the gray-list
+// head, turn it black (nw2black — the head is gray, never white), unlink
+// it BEFORE traversing (the traverse may re-link the carrier onto another
+// list — grayagain for threads during propagate), dispatch by carrier, and
+// return the work estimate. The official reads the next link through the
+// per-type gclist field; golua54's unified Header.Gray plays both roles.
+func (L *State) propagateMark() int {
+	g := L.gc
+	h := g.Gray
+	gc.SetBlack(h) // nw2black (lgc.h:99-100)
+	g.Gray = h.Gray
+	h.Gray = nil
+	switch c := h.Owner.(type) {
+	case *value.Object:
+		return L.traverseObject(c)
+	case *Upvalue:
+		return L.traverseUpvalue(c)
+	}
+	return 0 // unreachable: only object/upvalue carriers ride the gray list
+}
+
+// propagateAll mirrors propagateall (lgc.c:680-685): drain the gray list.
+func (L *State) propagateAll() int {
+	tot := 0
+	for L.gc.Gray != nil {
+		tot += L.propagateMark()
+	}
+	return tot
+}
+
+// atomicPhase mirrors atomic (lgc.c:1529-1568), reduced to the arms
+// golua54 has: save and clear grayagain, mark the RUNNING thread, drain
+// the gray list, then drain grayagain — objects a backward barrier grayed
+// during propagate plus every thread traversed during GCSpropagate
+// (traversethread's re-visit rule, lgc.c:636-637: "the thread can still be
+// modified before the end of the cycle, and therefore it must be visited
+// again in the atomic phase"). The white flip closes the phase; the
+// official's gray==NULL assert then holds by construction (the drain runs
+// to the fixpoint and no mutator interleaves inside the step).
+//
+// Reduced arms (all registered): markvalue(&g->l_registry) + markmt (Phase
+// 8 / host-owned), remarkupvals between the two propagatealls — SUBSUMED
+// by design #4 (golua54 upvalues ride the Gray list, so their pop re-reads
+// the content and the gray-upvalue revisit happens through the normal
+// drain), convergeephemerons/clearbyvalues/clearbykeys (GC-005),
+// separatetobefnz/markbeingfnz (GC-006), luaS_clearcache (strings are
+// Go-owned).
+func (L *State) atomicPhase() int {
+	g := L.gc
+	work := 0
+	grayagain := g.Grayagain // save original list (lgc.c:1533-1534)
+	g.Grayagain = nil
+	// lua_assert(!iswhite(g->mainthread)): restartCollection marked it and
+	// propagate blackened it (or it sits gray on grayagain) — never white.
+	g.GcState = gc.GCSatomic
+	L.markObject(L.threadObj) // mark running thread (lgc.c:1538)
+	work += L.propagateAll()  // empties 'gray'
+	g.Gray = grayagain
+	work += L.propagateAll()               // traverse 'grayagain' (lgc.c:1546-1547)
+	g.CurWhite = gc.OtherWhite(g.CurWhite) // flip current white (lgc.c:1566)
+	return work
+}
+
+// enterSweep mirrors entersweep (lgc.c:1490-1495): the sweep state starts
+// at GCSswpallgc with the resume slot walked to the first live object
+// (sweepToLive). The official assert (sweepgc == NULL) holds
+// structurally: the previous cycle's last transition (sweepStep →
+// GCSswpend with the nil list) cleared it.
+func (L *State) enterSweep() {
+	g := L.gc
+	g.GcState = gc.GCSswpallgc
+	g.SweepGC = L.sweepToLive(&g.AllGC)
+}
+
+// sweepToLive mirrors sweeptolive (lgc.c:855-860): sweep one object at a
+// time until a live object is reached (its successor slot returned) or the
+// chain is exhausted (nil — the done state). Dead objects freed along the
+// way run the same onDead hook as batched sweeps (the official freeobj).
+func (L *State) sweepToLive(pp **gc.Header) **gc.Header {
+	for {
+		old := pp
+		next, _ := L.gc.SweepList(pp, 1, sweepOnDead)
+		if next == old {
+			continue // a dead object was spliced out; same slot, retry
+		}
+		return next
+	}
+}
+
+// sweepStep mirrors sweepstep (lgc.c:1572-1586): sweep one batch from the
+// resume slot — GCestimate tracks the debt delta (freed bytes lower the
+// estimate, lgc.c:1578) — or transition to the next list when the current
+// one reports done (nil slot). The official's three lists (allgc, finobj,
+// tobefnz) walk in order; golua54's finobj/tobefnz are structurally nil
+// until GC-006, so those passes are zero-work transitions.
+func (L *State) sweepStep(nextState int, nextList **gc.Header) int {
+	g := L.gc
+	if g.SweepGC != nil {
+		olddebt := g.Ledger.GCDebt
+		var count int
+		g.SweepGC, count = g.SweepList(g.SweepGC, gcSweepMax, sweepOnDead)
+		g.GCestimate += g.Ledger.GCDebt - olddebt // update estimate
+		return count
+	}
+	g.GcState = nextState
+	g.SweepGC = nextList
+	return 0 // no work done
+}
+
+// sweepOnDead is the sweeplist freeobj hook for golua54 carriers: a dead
+// thread closes its open upvalues BEFORE going away (the luaE_freethread
+// luaF_closeupval mirror, lstate.c:320-327 — the g03 resurrection
+// golden), and physical reclamation stays with the Go GC (ADR-0004).
+// Finalizer runs arrive with GC-006 (the tobefnz list).
+func sweepOnDead(h *gc.Header) {
+	if o, ok := h.Owner.(*value.Object); ok {
+		if st, ok := o.Payload.(*State); ok {
+			st.CloseUpvalues(0) // level 0: close ALL open upvalues
+		}
+	}
+}
+
+// RunUntilState mirrors luaC_runtilstate (lgc.c:1657-1661): run
+// singlesteps until the state matches a bit in the mask (bitmask(b) =
+// 1<<b, lgc.h:63 — the caller passes 1<<GCSstate).
+func (L *State) RunUntilState(mask int) {
+	g := L.gc
+	for g.GcState >= 0 && mask&(1<<uint(g.GcState)) == 0 {
+		L.singlestep()
+	}
+}
+
+// Collect runs one full GC cycle — the entry point GC-001's tests and the
+// Phase 8 host API (lua_gc LUA_GCCOLLECT) consume. GC-002 delegates to
+// FullGC, so the GC-001 goldens (exact reclamation, white alternation,
+// resurrection, main-thread immunity) hold through the incremental state
+// machine instead of a stop-the-world shortcut.
+func (L *State) Collect() {
+	L.FullGC(false)
+}
+
+// FullGC mirrors luaC_fullgc (lgc.c:1735-1744): the emergency flag shapes
+// the finalizer-run and stack-shrink arms (GC-006 / KI-017 — inert here),
+// then the incremental full cycle. The generational branch (fullgen,
+// isdecGCmodegen) arrives with GC-004; GC-002 always takes fullInc.
+func (L *State) FullGC(isEmergency bool) {
+	g := L.gc
+	if g == nil {
+		return
+	}
+	g.GcEmergency = isEmergency // set flag
+	L.fullInc()
+	g.GcEmergency = false
+}
+
+// fullInc mirrors fullinc (lgc.c:1715-1727): sweep back to white when
+// black objects exist (keepinvariant — "sweep all objects to turn them
+// back to white"), finish any pending sweep, start a fresh cycle, jump
+// straight to the atomic phase, finish it, and park at the pause
+// threshold. The official's post-condition assert (GCestimate ==
+// gettotalbytes, lgc.c:1724) holds by construction: enteratomic sets the
+// estimate to the total and every sweepstep's debt delta tracks the frees.
+func (L *State) fullInc() {
+	g := L.gc
+	if gc.KeepInvariant(g.GcState) { // black objects?
+		L.enterSweep() // sweep everything to turn them back to white
+	}
+	// finish any pending sweep phase to start a new cycle
+	L.RunUntilState(1 << gc.GCSpause)
+	L.RunUntilState(1 << gc.GCSpropagate) // start new cycle
+	g.GcState = gc.GCSenteratomic         // go straight to atomic phase
+	L.RunUntilState(1 << gc.GCScallfin)   // run up to finalizers
+	L.RunUntilState(1 << gc.GCSpause)     // finish collection
+	L.setPause()
+}
+
+// --- mark phase -------------------------------------------------------------------
+
+// markValue mirrors markvalue (lgc.c:94-95): collectable values delegate
+// to markObject (the official checkliveness is a debug assert). The lazy
+// registration net (GC-001 design D) lives inside markObject.
+func (L *State) markValue(v value.Value) {
+	if o := v.Object(); o != nil {
+		L.markObject(o)
+	}
+}
+
+// markObject mirrors the markobject macro (lgc.c:99: `if (iswhite(t))
+// reallymarkobject`) + reallymarkobject's dispatch (lgc.c:297-329). The
+// WHITE gate comes first and is load-bearing: gray objects are already
+// queued on a gray list (re-linking would corrupt the intrusive chain —
+// the official's linkgclist_ assert(!isgray)), black objects are done.
+// Strings take the leaf shortcut (set2black — nothing to visit); every
+// other carrier joins the gray worklist. The unlinked-object lazy net
+// chains first-sight objects with their estimated size (design D: a pure
+// constructor has no State context, so an object invisible to the chain
+// stays invisible to Lua-level collection until first Lua-visible
+// sighting).
+func (L *State) markObject(o *value.Object) {
+	g := L.gc
+	h := &o.GC
+	if !h.IsLinked() {
+		g.Link(h, sizeOfObject(o), o)
+	}
+	if !gc.IsWhite(h) {
+		return // markobject's iswhite gate
+	}
+	switch o.Kind() {
+	case value.KindString:
+		gc.SetBlack(h) // leaf: set2black (lgc.c:299-303)
+	default:
+		// VTABLE/VTHREAD/VLCL/VCCL/VPROTO (and userdata when the API
+		// arrives): linkobjgclist(o, g->gray) (lgc.c:322-325). Prototypes
+		// are not GC objects in golua54 (unchained Go structs — TD-005);
+		// markProto walks their content directly.
+		L.linkGray(h, &g.Gray)
+	}
+}
+
+// markUpvalue mirrors the UPVAL arm of reallymarkobject (lgc.c:304-312)
+// with design decision #4: golua54 upvalues ride the Gray list like every
+// other carrier. The official keeps OPEN upvalues off-list gray (revisited
+// by the thread or remarkupvals) and closes them black with immediate
+// content marking; here the pop re-reads the content (open: the owner's
+// live slot; closed: the stored value) AFTER any barrier-skipped write —
+// which subsumes the remarkupvals arm (the dangling-gray-upvalue hole
+// stays plugged: a SETUPVAL into a gray upvalue needs no barrier, and the
+// pop happens before the cycle can end).
+func (L *State) markUpvalue(uv *Upvalue) {
 	if uv == nil {
 		return
 	}
+	g := L.gc
 	h := &uv.GC
 	if !h.IsLinked() {
-		c.g.Link(h, upvalueGCSize, uv)
+		g.Link(h, upvalueGCSize, uv)
 	}
-	if gc.IsBlack(h) {
+	if !gc.IsWhite(h) {
 		return
 	}
-	gc.SetGray(h)
-	c.work = append(c.work, any(uv))
+	L.linkGray(h, &g.Gray)
 }
 
-// traverseObject runs on worklist pop — the official propagatearm dispatch
-// (lgc.c:664-700 dispatches by tt).
-func (c *collector) traverseObject(o *value.Object) {
-	gc.SetBlack(&o.GC)
+// linkGray mirrors linkgclist_ (lgc.c:148-153): prepend to the list, then
+// set2gray. The official assert (!isgray — "cannot be in a gray list")
+// holds structurally at every call site: markObject's white gate filters
+// gray objects, and the barriers gate on isblack(parent) before graying.
+func (L *State) linkGray(h *gc.Header, list **gc.Header) {
+	h.Gray = *list
+	*list = h
+	gc.SetGray(h) // now it is gray
+}
+
+// traverseObject runs on gray-list pop (propagateMark already turned the
+// carrier black) — the official propagatearm dispatch (lgc.c:668-676).
+// Work estimates follow the official traverse counting calibers, Go-ized
+// (they pace the debt arithmetic; correctness rides the color dance).
+func (L *State) traverseObject(o *value.Object) int {
 	switch o.Kind() {
-	case value.KindString:
-		// leaf — official: strings go set2black with nothing to visit
-		// (reallymarkobject lgc.c:299-303).
 	case value.KindTable:
 		t, ok := o.Payload.(*table.Table)
 		if !ok {
-			return
+			return 0
 		}
 		if mt := t.Metatable(); mt != nil {
-			// official traversetable marks the metatable (lgc.c:545);
-			// Wrap gives the object, the lazy net chains it.
-			c.markObject(mt.Wrap().Object())
+			// traversetable marks the metatable (lgc.c:545); Wrap gives
+			// the object, the lazy net chains it.
+			L.markObject(mt.Wrap().Object())
 		}
-		// Strong arm (traversestrongtable lgc.c:523-539): every live
-		// entry's key and value. Weak modes (TM_MODE 'k'/'v', the
-		// allweak/ephemeron lists) are GC-005 — table.flags is reserved.
+		// Strong arm (traversestrongtable, lgc.c:523-539): every live
+		// entry's key and value. Official work: 1 + alimit +
+		// 2*allocsizenode; golua54 estimate: 1 + 2×(live entries). Weak
+		// modes ('k'/'v', allweak/ephemeron) are GC-005.
+		count := 0
 		t.Traverse(func(k, v value.Value) {
-			c.markValue(k)
-			c.markValue(v)
+			L.markValue(k)
+			L.markValue(v)
+			count++
 		})
+		return 1 + 2*count
 	case value.KindFunction:
 		f, ok := o.Payload.(*Function)
 		if !ok || f.Closure == nil {
-			return // native: leaf — Function.Native carries no upvalue
-			// field (the official CClosure upvals array and the VLCF
-			// light-C-function tag have no golua54 counterparts)
+			return 1 // native leaf (traverseCclosure: 1 + nupvalues; golua54 natives carry none)
 		}
+		// traverseLclosure (lgc.c:610-618): 1 + nupvalues — the proto
+		// object marking becomes the direct content walk (protos are not
+		// GC objects; traverseproto's caliber, Go-ized).
+		work := 1
 		for _, uv := range f.Closure.Upvalues {
-			c.markUpvalue(uv)
+			L.markUpvalue(uv)
+			work++
 		}
-		c.markProto(f.Closure.Proto)
+		return work + L.markProto(f.Closure.Proto)
 	case value.KindThread:
 		st, ok := o.Payload.(*State)
 		if !ok {
-			return
+			return 0
 		}
-		c.traverseThread(st)
-	case value.KindUserdata:
-		// No KindUserdata creation site in golua54 yet (design D); the
-		// official traverseudata arm (metatable + uv[] user values)
-		// arrives with the userdata API.
+		return L.traverseThread(st)
 	}
+	return 0 // strings never ride the gray list (markObject blackened them)
 }
 
-// traverseUpvalue runs on worklist pop: the official reallymarkobject's
-// post-gray content marking for upvalues (lgc.c:313-320).
-func (c *collector) traverseUpvalue(uv *Upvalue) {
-	gc.SetBlack(&uv.GC)
+// traverseUpvalue runs on gray-list pop: mark the upvalue's content —
+// open: the owner's live stack slot (the read follows Owner like every
+// upvalue access, probe x10/p06); closed: the stored value. (The official
+// marks content inside reallymarkobject; design #4 defers it to the pop,
+// which re-reads after any barrier-skipped write.)
+func (L *State) traverseUpvalue(uv *Upvalue) int {
 	if uv.StackIdx != slotNone {
-		// open: the content lives in the owner's stack slot — the read
-		// follows Owner like every upvalue access (probe x10/p06).
-		c.markValue(uv.Owner.Get(uv.StackIdx))
+		L.markValue(uv.Owner.Get(uv.StackIdx))
 	} else {
-		c.markValue(uv.Value)
+		L.markValue(uv.Value)
 	}
+	return 1
 }
 
-// markProto walks a prototype's markable content (official traverseproto,
-// lgc.c:570-590: the k[] literals and the nested p[] protos are the
-// GC-relevant arms — the source string and locvar names are plain Go
-// strings in golua54, not objects). The proto object itself is NOT chained
-// in GC-001 (bytecode ⊥ runtime import direction; registered deviation:
-// proto bytes stay unaccounted and reclamation falls to the Go GC).
-func (c *collector) markProto(p ProtoInfo) {
+// traverseThread mirrors traversethread (lgc.c:633-658): link the thread
+// to grayagain during GCSpropagate (the re-visit rule — "threads have no
+// barriers"; in inc. mode the thread can still be modified before the end
+// of the cycle, lgc.c:627-630; the official's isold arm is generational,
+// GC-004), mark the live stack and the open-upvalue chain ("open upvalues
+// cannot be collected", lgc.c:644-645), and in the atomic state nil-clear
+// the dead stack slice [top, len) so stale slots hold no references
+// (lgc.c:649-650; the official clears to stack_last+EXTRA_STACK — Go
+// slices own the bound). luaD_shrinkstack has no counterpart (KI-017:
+// boundaries never shrink) and the twups relink (lgc.c:651-655) is
+// absorbed by design #4 (no twups registry). Work: official 1+stacksize,
+// golua54 estimate 1+top.
+func (L *State) traverseThread(st *State) int {
+	g := L.gc
+	if g.GcState == gc.GCSpropagate {
+		L.linkGray(&st.threadObj.GC, &g.Grayagain)
+	}
+	for i := 0; i < st.top; i++ {
+		L.markValue(st.stack[i])
+	}
+	for _, uv := range st.openupvals {
+		L.markUpvalue(uv)
+	}
+	if g.GcState == gc.GCSatomic { // final traversal
+		for i := st.top; i < len(st.stack); i++ {
+			st.stack[i] = value.Nil()
+		}
+	}
+	return 1 + st.top
+}
+
+// markProto walks a prototype's markable content (official traverseproto
+// caliber, Go-ized: the k[] literals and the nested p[] children — the
+// source string and locvar names are plain Go strings, not objects).
+// Prototypes are NOT GC objects in golua54 (unchained Go structs; TD-005
+// registered deviation), so there is no proto object to mark and the
+// walk recurses directly. Returns the work estimate (official:
+// 1+sizek+sizeupvalues+sizep+sizelocvars; golua54: 1+lits+subs).
+func (L *State) markProto(p ProtoInfo) int {
 	gp, ok := p.(GCProto)
 	if !ok {
-		return // proto without the GC view: literals stay invisible
+		return 0 // proto without the GC view: literals stay invisible
 	}
+	work := 1
 	for _, lit := range gp.GCLiterals() {
-		c.markValue(lit)
+		L.markValue(lit)
+		work++
 	}
 	for _, sub := range gp.GCChildProtos() {
 		if sub != nil {
-			c.markProto(sub)
+			work += L.markProto(sub)
 		}
 	}
+	return work
 }
 
-// traverseThread mirrors traversethread (lgc.c:633-661): mark the stack
-// region [0, top) and the open-upvalue chain ("open upvalues cannot be
-// collected"), then — the official atomic branch (lgc.c:650-658) — nil the
-// dead stack slice [top, len(stack)) so stale slots hold no references.
-// The official luaD_shrinkstack here has no golua54 counterpart (KI-017:
-// boundaries never shrink).
-func (c *collector) traverseThread(st *State) {
-	if st == nil {
+// --- write barriers ----------------------------------------------------------------
+
+// barrierForward mirrors the luaC_barrier / luaC_barrier_ chain (lgc.h:
+// 175-180 call-site macros + lgc.c:208-223): a BLACK parent taking in a
+// WHITE collectable child either marks the child now (keepinvariant
+// states — restore "black never points to white") or, during incremental
+// sweep, demotes the parent to white (makewhite — later barriers skip it
+// because isblack fails, and the child is re-marked by the next cycle,
+// which starts from the all-white heap).
+//
+// States 7-8 (callfin/pause) fall into the makewhite branch exactly like
+// the official release build (the debug assert would flag state 7; GC-002
+// has no finalizers, making callfin a single zero-work step). The
+// generational arm (isold(o) → setage(v, G_OLD0)) is GC-004.
+//
+// Sites (the official matrix): OP_SETUPVAL (lvm.c:1254 — SetUpvalue),
+// luaF_closeupval (lfunc.c:204 — CloseUpvalues), pushclosure's defensive
+// per-upvalue barrier (lvm.c:814 — a no-op in golua54: the new closure is
+// white and no step site runs inside the fill loop), luaF_initupvals
+// (lfunc.c:56 — likewise white-at-birth). Host-API sites (lapi.c) arrive
+// with Phase 8; parser sites (lparser.c) have no counterpart (compilation
+// runs outside the stepping loop and protos are not GC objects).
+func (L *State) barrierForward(parent *gc.Header, child value.Value) {
+	// Macro conditions: iscollectable(child) && isblack(parent) &&
+	// iswhite(child). An unlinked child (Marked == 0) reads as non-white
+	// and skips — consistent with the lazy net (an invisible object needs
+	// no protection; the Go GC owns it).
+	g := L.gc
+	if g == nil || !gc.IsBlack(parent) {
 		return
 	}
-	for i := 0; i < st.top; i++ {
-		c.markValue(st.stack[i])
+	o := child.Object()
+	if o == nil || !gc.IsWhite(&o.GC) {
+		return
 	}
-	for _, uv := range st.openupvals {
-		c.markUpvalue(uv)
-	}
-	for i := st.top; i < len(st.stack); i++ {
-		st.stack[i] = value.Nil()
+	if gc.KeepInvariant(g.GcState) {
+		L.markObject(o) // reallymarkobject(v): restore the invariant
+	} else if g.GcKind == gc.KGCInc {
+		gc.SetWhite(parent, g.CurWhite) // makewhite: avoid other barriers
 	}
 }

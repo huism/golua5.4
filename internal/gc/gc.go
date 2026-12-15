@@ -43,19 +43,80 @@ const (
 	GTouched2 byte = 6 // G_TOUCHED2
 )
 
-// maskColor is the color-bit mask (the official maskgcbits without
-// FINALIZEDBIT: GC-001 owns no finalized objects). Recoloring operations
-// clear exactly these bits and OR in the new color pattern.
+// maskColor is the color-bit mask (the official maskcolors, lgc.c:64;
+// FINALIZEDBIT stays out: GC-001/GC-002 own no finalized objects).
+// Recoloring operations clear exactly these bits and OR in the new color
+// pattern.
 const maskColor = White0Bit | White1Bit | BlackBit
+
+// maskGCBits is the official maskgcbits (lgc.c:67): the color bits PLUS the
+// age bits. Sweeplist's survivor recolor clears ALL of them — `(marked &
+// ~maskgcbits) | white`, lgc.c:842 — so the generation age resets to G_NEW
+// on every incremental sweep (the generational state machine restarts from
+// zero each cycle; GC-004 consumes the reset). SetWhite below keeps the
+// makewhite caliber (colors only, lgc.c:71-72) and stays correct while age
+// is inert.
+const maskGCBits = maskColor | AgeBits
+
+// GCS states — the official nine-state incremental machine (lgc.h:31-39,
+// values verbatim). GC-002 implements the full shape; the finalizer states'
+// lists (finobj/tobefnz) stay nil until GC-006, so their passes are
+// zero-work transitions.
+const (
+	GCSpropagate   = 0 // GCSpropagate: gray-list propagation
+	GCSenteratomic = 1 // GCSenteratomic: one step into the atomic phase
+	GCSatomic      = 2 // GCSatomic: the atomic phase's state marker
+	GCSswpallgc    = 3 // GCSswpallgc: sweeping the allgc chain
+	GCSswpfinobj   = 4 // GCSswpfinobj: sweeping the finalizer list (GC-006)
+	GCSswptobefnz  = 5 // GCSswptobefnz: sweeping the pending-finalizer list (GC-006)
+	GCSswpend      = 6 // GCSswpend: sweep bookkeeping done
+	GCScallfin     = 7 // GCScallfin: running remaining finalizers (GC-006)
+	GCSpause       = 8 // GCSpause: cycle complete; debt parked at the threshold
+)
+
+// Collector kinds — the official gckind values (lstate.h:151-152). GC-002
+// is incremental-only; the generational kind arrives with GC-004.
+const (
+	KGCInc = 0 // KGC_INC
+	KGCGen = 1 // KGC_GEN (GC-004)
+)
+
+// gcstp stop codes — lgc.h:155-157 (GCSTPUSR is the user's stop, GCSTPGC
+// the construction-time self-stop newstate sets until the state is fully
+// built, GCSTPCLS the state-close stop). gcrunning(g) = (gcstp == 0).
+const (
+	GcStpUsr = 1 // GCSTPUSR
+	GcStpGc  = 2 // GCSTPGC
+	GcStpCls = 4 // GCSTPCLS
+)
+
+// MaxLMEM is the official MAX_LMEM: (l_mem)(MAX_LUMEM >> 1) = 2^62 - 1
+// (llimits.h:50) — the debt clamp bound of luaE_setdebt (lstate.c:92-93)
+// and the overflow ceiling of setpause's threshold (lgc.c:1068-1070).
+const MaxLMEM int64 = 1<<62 - 1
+
+// KeepInvariant mirrors keepinvariant(g) (lgc.h:54): the "black never
+// points to white" invariant is enforced while gcstate <= GCSatomic; the
+// sweep phase (and the finalizer/pause states) exempt it — swept objects
+// turn back to white, so white parents may point to black children until
+// the next cycle re-marks everything.
+func KeepInvariant(state int) bool { return state <= GCSatomic }
+
+// IsSweepPhase mirrors issweepphase(g) (lgc.h:42-43): GCSswpallgc..
+// GCSswpend inclusive — the states where luaC_barrier_'s else branch
+// runs (incremental mode demotes the black parent via makewhite).
+func IsSweepPhase(state int) bool {
+	return state >= GCSswpallgc && state <= GCSswpend
+}
 
 // SizeObjectBase is the estimated size of a bare value.Object carrying a
 // Header (GC-001 accounting estimates — documented Go struct-layout
 // derivations, not measurements; the official sizelstring/sizetable/...
 // have no Go counterpart and the absolute count caliber is registered for
 // GC-007): Object fields t(1)+pad(7) + string(16) + hash(8) + Payload(16)
-// + Header(48: Marked 1+pad 7, Next 8, Size 8, linked 1+pad 7, Owner 16)
-// = 96.
-const SizeObjectBase = 96
+// + Header(56: Marked 1+pad 7, Next 8, Gray 8, Size 8, linked 1+pad 7,
+// Owner 16) = 104. (GC-002 grew the Header by the Gray link: 96 -> 104.)
+const SizeObjectBase = 104
 
 // Header is the GC record prefixing every collectible object — the official
 // CommonHeader's GC fields (lgc.h: `next`, `marked`, `tt`; the size rides
@@ -69,10 +130,19 @@ const SizeObjectBase = 96
 //	        o->marked = luaC_white(g), lgc.c:262); the mark phase recolors
 //	        gray (color bits cleared) then black (BlackBit set); sweep
 //	        recolors survivors to the new current white.
-//	Next   — the allgc chain link (official nextgc). GC-001 uses it for the
-//	        chain only; GC-002's gray lists will reuse it exactly like the
-//	        official does (an object is in the chain or a gray list, never
-//	        both).
+//	Next   — the allgc chain link (official nextgc). GC-002 correction: the
+//	        official keeps TWO independent links per object — nextgc for the
+//	        allgc chain and a per-type gclist field for gray-list membership
+//	        — and an object sits in BOTH simultaneously (getgclist /
+//	        linkgclist, lgc.c:120-159). The GC-001 note here claimed "an
+//	        object is in the chain or a gray list, never both": wrong about
+//	        the official; the chain link and the gray-list link coexist.
+//	Gray   — the gray-list membership link (GC-002): the official per-type
+//	        gclist fields (the getgclist type switch, lgc.c:120-138 — a
+//	        C-union artifact of the tt dispatch) unified into ONE field: an
+//	        object rides at most one gray list at a time (gray / grayagain;
+//	        weak, allweak and ephemeron arrive with GC-005). Distinct from
+//	        Next: a gray-listed object stays chained in allgc as well.
 //	Size   — the accounting size in bytes (official lmem.c bookkeeping:
 //	        GCdebt += size at allocation, -= size at free).
 //	linked — golua54 addition: the object is chained into the group's
@@ -91,6 +161,7 @@ const SizeObjectBase = 96
 type Header struct {
 	Marked byte
 	Next   *Header
+	Gray   *Header
 	Size   int
 	linked bool
 	Owner  any
@@ -102,18 +173,45 @@ func (h *Header) IsLinked() bool { return h.linked }
 // Size returns the accounted size in bytes.
 func (h *Header) SizeBytes() int { return h.Size }
 
-// IsBlack reports the black color bit (official isblack, lgc.h).
+// IsBlack reports the black color bit (official isblack, lgc.h:88).
 func IsBlack(h *Header) bool { return h.Marked&BlackBit != 0 }
 
+// IsWhite reports either white bit (official iswhite, lgc.h:87: testbits
+// against WHITEBITS — a live unmarked object wears the current white; one
+// that missed this cycle's marking wears the stale other white).
+func IsWhite(h *Header) bool { return h.Marked&(White0Bit|White1Bit) != 0 }
+
+// IsGray reports the neither-white-nor-black state (official isgray,
+// lgc.h:89-90: gray is the negative space of the color bits).
+func IsGray(h *Header) bool { return h.Marked&(White0Bit|White1Bit|BlackBit) == 0 }
+
+// IsDeadm reports the official isdeadm(ow, marked) test (lgc.h:95): the
+// object wore the OTHER white bit when the cycle flipped, so nothing
+// reachable referenced it this cycle. sweeplist's dead test (lgc.c:837).
+func IsDeadm(marked, otherWhite byte) bool { return marked&otherWhite != 0 }
+
 // SetGray clears the color bits (the official set2gray state: neither white
-// nor black — gray is the negative space, exactly as in lgc.h).
+// nor black — gray is the negative space, exactly as in lgc.h; lgc.c:75).
+// Age bits survive (GC-004's age discipline).
 func SetGray(h *Header) { h.Marked &^= maskColor }
 
-// SetBlack sets the black color bit, preserving the age bits.
-func SetBlack(h *Header) { h.Marked |= BlackBit }
+// SetBlack recolors to black, preserving the age bits. This is the official
+// set2black verbatim (lgc.c:79-80: `(marked & ~WHITEBITS) | BLACKBIT`) —
+// the white-bit clear is load-bearing: a string blackened straight from
+// white (reallymarkobject's leaf shortcut, lgc.c:301) keeps its current
+// white bit otherwise, and after the atomic flip that stale bit IS the
+// otherwhite, so sweeplist's isdeadm (lgc.h:95) would free the object even
+// though it was marked. propagatemark's nw2black (lgc.h:99-100) adds the
+// debug check that the object was not white — structurally guaranteed here
+// because only gray or white objects reach a blackening (gray carries no
+// color bits, so the clear is a no-op on the gray-list pop path).
+func SetBlack(h *Header) { h.Marked = (h.Marked &^ (White0Bit | White1Bit)) | BlackBit }
 
-// SetWhite recolors to the given white pattern (official sweeplist's
-// survivor recolor: `(marked & ~maskgcbits) | white`, lgc.c:848).
+// SetWhite recolors to the given white pattern, clearing ONLY the color
+// bits (the official makewhite, lgc.c:71-72 — age survives). Used by
+// luaC_barrier_'s sweep-phase demotion and by Link's birth color. The
+// sweeplist survivor recolor is a DIFFERENT operation (maskgcbits: color +
+// age cleared) — see SweepList.
 func SetWhite(h *Header, white byte) { h.Marked = (h.Marked &^ maskColor) | white }
 
 // Age returns the generation age bits (official getage; consumed by GC-004).
@@ -147,39 +245,135 @@ func (l *Ledger) Add(size int) { l.GCDebt += int64(size) }
 func (l *Ledger) Del(size int) { l.GCDebt -= int64(size) }
 
 // SetDebt sets GCdebt to debt while preserving the total — the official
-// luaE_setdebt (lstate.c:89-95, verbatim read 2026-12-15: VOID return;
-// `g->totalbytes = tb - debt; g->GCdebt = debt` so gettotalbytes is
-// unchanged). The official underflow clamp (debt < tb - MAX_LMEM ->
-// debt = tb - MAX_LMEM) has no golua54 counterpart yet — GC-002's debt
-// scheduling lands with the MAX_LMEM constant.
+// luaE_setdebt (lstate.c:89-96, verbatim): VOID return; `g->totalbytes =
+// tb - debt; g->GCdebt = debt` so gettotalbytes is unchanged. The
+// underflow clamp is mirrored verbatim (lstate.c:92-93): a debt below
+// tb - MaxLMEM is raised to tb - MaxLMEM so totalbytes never exceeds
+// MaxLMEM (the official keeps totalbytes == MAX_LMEM at the clamp).
 func (l *Ledger) SetDebt(debt int64) {
 	tb := l.Total()
+	debt = max(debt, tb-MaxLMEM) // will make 'totalbytes == MAX_LMEM'
 	l.TotalBytes = tb - debt
 	l.GCDebt = debt
 }
 
 // Group is the per-group GC state — the official global_State's GC fields
-// (lstate.h: allgc, currentwhite, the accounting block). One Group is shared
-// by every thread of a lua_State group (the official G(L) is shared across
-// coroutines: lua_newthread inherits the creator's global_State, lstate.c);
-// golua54 mirrors that with State.gc inherited through NewThread.
+// (lstate.h: allgc, currentwhite, the accounting block; GC-002 adds the
+// incremental engine control block: the gray lists, the state machine and
+// the parameters). One Group is shared by every thread of a lua_State
+// group (the official G(L) is shared across coroutines: lua_newthread
+// inherits the creator's global_State, lstate.c); golua54 mirrors that with
+// State.gc inherited through NewThread.
 //
-// curWhite is the current white bit pattern (WHITE0BIT or WHITE1BIT):
+// CurWhite is the current white bit pattern (WHITE0BIT or WHITE1BIT):
 // registered objects are born wearing it (official luaC_white(g)); the
-// atomic cycle flips it at the end of marking (official currentwhite =
-// otherwhite(g), lgc.c:1563), so the two whites alternate cycle by cycle.
+// atomic phase flips it at the end of marking (official currentwhite =
+// otherwhite(g), lgc.c:1566), so the two whites alternate cycle by cycle.
 type Group struct {
-	AllGC    *Header // chain head (g->allgc, lgc.c:262)
+	AllGC    *Header // chain head (g->allgc, lgc.c:264)
 	CurWhite byte    // born-white pattern (WHITE0Bit/White1Bit)
 	Ledger   Ledger
+
+	// --- GC-002: incremental engine control (the official global_State
+	// GC block, lstate.h:394-425 region; verbatim field-for-field) ---
+
+	// Gray is the propagate worklist head (g->gray, lgc.h:20-22: every
+	// gray object must be on a gray list so it is visited again before
+	// the cycle finishes).
+	Gray *Header
+	// Grayagain queues objects that must be RE-visited in the atomic
+	// phase: every thread traversed during GCSpropagate (traversethread's
+	// re-visit rule, lgc.c:636-637 — "the thread can still be modified
+	// before the end of the cycle") and every black parent a backward
+	// barrier grayed (luaC_barrierback_, lgc.c:230-240).
+	Grayagain *Header
+	// Finobj/Tobefnz are the finalizer lists (g->finobj, g->tobefnz;
+	// GC-006). Structurally nil until then — their sweep passes and the
+	// GCScallfin state are zero-work shape transitions.
+	Finobj  *Header
+	Tobefnz *Header
+	// SweepGC is the sweep resume slot (g->sweepgc): the official holds a
+	// GCObject** (the address of the Next field where the next unvisited
+	// object sits); Go mirrors the slot as **Header (field addresses are
+	// legal Go values). nil is the DONE state — sweeplist returns NULL at
+	// end-of-list (lgc.c:848), which is how sweepstep detects "sweep
+	// finished, transition to the next list".
+	SweepGC **Header
+	// GcState is the nine-state machine position (GCS* constants above).
+	GcState int
+	// GcKind selects the collector (KGCInc/KGCGen; GC-004 adds the
+	// generational engine). isdecGCmodegen also consults LastAtomic
+	// (lgc.h:149) — GC-002 keeps it zero, so the incremental path always
+	// runs.
+	GcKind int
+	// GcStp gates the collector (0 = running; GcStpUsr/GcStpGc/GcStpCls
+	// stop codes). newstate starts at GcStpGc and the state construction
+	// clears it (the f_luaopen mirror, lstate.c:244).
+	GcStp int
+	// GcStopEm mirrors gcstopem (lgc.c:1592-1648): shape-only in GC-002 —
+	// the official flag blocks emergency collections while collecting,
+	// and Go's allocation-failure model has no OOM-retry emergency path.
+	GcStopEm bool
+	// GcEmergency mirrors gcemergency (luaC_fullgc's flag, lgc.c:1738):
+	// shapes the finalizer-run and stack-shrink arms (GC-006 / KI-017) —
+	// inert until those land.
+	GcEmergency bool
+	// GCestimate is the official GCestimate (lgc.c:1613): the total at
+	// the atomic phase's entry, adjusted by every sweepstep's debt delta
+	// (lgc.c:1578). setpause's threshold derives from it.
+	GCestimate int64
+	// GcPause/GcStepMul store the official parameters DIVIDED BY 4 in a
+	// byte (setgcparam, lgc.h:136 — "to allow a maximum value up to 1023"):
+	// newstate stores 200/4 and 100/4 (LUAI_GCPAUSE/LUAI_GCMUL, lgc.h:129/
+	// 138); GetPause/GetStepMul apply the ×4 (getgcparam, lgc.h:135).
+	GcPause   byte
+	GcStepMul byte
+	// GcStepSize is the official gcstepsize (LUAI_GCSTEPSIZE=13, lgc.h:141
+	// — "how much to allocate before next GC step (log2)"): stored raw (a
+	// log2 shift amount, not ÷4'd).
+	GcStepSize byte
+	// LastAtomic is the official lastatomic (lgc.h:147-149): in generational
+	// mode it records the last atomic cycle's debt for the temporary
+	// incremental excursion. GC-002 keeps it zero (isdecGCmodegen stays
+	// false); GC-004 gives it meaning.
+	LastAtomic int64
 }
 
-// NewGroup returns a group with the official initial white phase. The
-// starting phase is not observable (only the alternation is); WHITE0BIT is
-// the reference's starting value (lgc.c newstate region).
+// NewGroup returns a group with the official newstate initial values
+// (lstate.c:380-411, verbatim 2026-12-15): the white phase, the state
+// machine at GCSpause, the incremental kind, the construction-time stop
+// (GcStpGc — the state construction clears it once fully built, the
+// f_luaopen mirror) and the three parameters at their LUAI defaults
+// (gcpause=200, gcstepmul=100 stored ÷4; gcstepsize=13 raw).
+//
+// The starting white phase is not observable (only the alternation is);
+// WHITE0BIT is the reference's starting value.
 func NewGroup() *Group {
-	return &Group{CurWhite: White0Bit}
+	return &Group{
+		CurWhite:   White0Bit,
+		GcState:    GCSpause,
+		GcKind:     KGCInc,
+		GcStp:      GcStpGc,
+		GcPause:    200 / 4, // setgcparam(gcpause, LUAI_GCPAUSE)
+		GcStepMul:  100 / 4, // setgcparam(gcstepmul, LUAI_GCMUL)
+		GcStepSize: 13,      // LUAI_GCSTEPSIZE
+	}
 }
+
+// GetPause/GetStepMul mirror getgcparam (lgc.h:135: the stored byte ×4).
+func (g *Group) GetPause() int   { return int(g.GcPause) * 4 }
+func (g *Group) GetStepMul() int { return int(g.GcStepMul) * 4 }
+
+// SetPause/SetStepMul mirror setgcparam (lgc.h:136: the value ÷4 into the
+// byte — values above 4092 truncate; GC-003's collectgarbage("setpause"/
+// "setstepmul") validates the range at the API boundary and consumes
+// these). They return nothing, like the official macro; GC-003's
+// "previous value" reporting reads GetPause/GetStepMul before calling.
+func (g *Group) SetPause(v int)   { g.GcPause = byte(v / 4) }
+func (g *Group) SetStepMul(v int) { g.GcStepMul = byte(v / 4) }
+
+// GcRunning mirrors the gcrunning macro (lgc.h:158: gcstp == 0).
+func (g *Group) GcRunning() bool { return g.GcStp == 0 }
 
 // OtherWhite returns the opposite white pattern (the official otherwhite
 // macro: the white bit that is not the current one).
@@ -204,14 +398,92 @@ func (g *Group) Link(h *Header, size int, owner any) {
 	g.Ledger.Add(size)
 }
 
-// Sweep walks the chain and collects — the official sweeplist loop shape
-// (lgc.c:828-852): a prev-pointer splice (no O(n²) rescans), dead(h) true →
-// onDead hook (thread upvalue closing, future finalizer runs) then unlink +
-// de-account + drop the carrier reference; survivors recolored to white
-// (the official survivor recolor `(marked & ~maskgcbits) | white`,
-// lgc.c:848). After the hook and splice, the walk does NOT advance (the
-// spliced-in successor now sits at the same position), exactly like the
-// official `*p = next` without moving p.
+// SweepList is the official sweeplist verbatim in Go (lgc.c:828-849, read
+// 2026-12-15): sweep at most `count` objects from the resume slot `pp`,
+// where a dead object is one wearing the OTHER white bit (IsDeadm); dead →
+// onDead hook (the freeobj carrier destructor: thread upvalue closing now,
+// finalizer runs with GC-006) then splice out + de-account + drop the
+// carrier reference; survivors take the official recolor
+// `(marked & ~maskgcbits) | white` — color AND age cleared, so the
+// generation age resets to G_NEW (lgc.c:842). The scanned count includes
+// dead and alive entries alike (official *countout = i, lgc.c:847). After
+// a dead splice the walk does NOT advance (the spliced-in successor now
+// sits at the same slot), exactly like the official `*p = curr->next`
+// without moving p.
+//
+// The return mirrors lgc.c:848: nil when the slot reached end-of-chain
+// (the DONE state — sweepstep's state-transition trigger), otherwise the
+// (possibly advanced) resume slot. Go stores the slot as **Header because
+// field addresses (&g.AllGC, &curr.Next) are legal values — the official
+// GCObject** has no unsafe counterpart here.
+func (g *Group) SweepList(pp **Header, count int, onDead func(h *Header)) (**Header, int) {
+	ow := OtherWhite(g.CurWhite)
+	white := g.CurWhite
+	i := 0
+	for *pp != nil && i < count {
+		curr := *pp
+		marked := curr.Marked
+		if IsDeadm(marked, ow) { // isdeadm(ow, marked)
+			if onDead != nil {
+				onDead(curr) // freeobj's carrier destructor
+			}
+			*pp = curr.Next // remove from list (p does NOT advance)
+			curr.Next = nil
+			curr.linked = false
+			g.Ledger.Del(curr.Size)
+			curr.Size = 0
+			curr.Owner = nil // drop the last chain reference (Go GC reclaims)
+		} else { // change mark to 'white' — maskgcbits: color AND age cleared
+			curr.Marked = (marked &^ maskGCBits) | white
+			pp = &curr.Next // go to next element
+		}
+		i++
+	}
+	if *pp == nil {
+		return nil, i // list finished (lgc.c:848's NULL)
+	}
+	return pp, i
+}
+
+// BarrierBackward mirrors the luaC_barrierback chain (lgc.h:182-186
+// call-site macros + lgc.c:230-240 luaC_barrierback_): when a BLACK parent
+// takes in a WHITE collectable child, gray the parent and queue it on
+// grayagain — the atomic phase re-traverses it and marks the child (the
+// rewalk covers key and value alike; the official fires the value barrier
+// at lvm.c:347/lvm.h:110 and the key barrier at ltable.c:717).
+//
+// The child argument is the child's Header, or nil when the child is not
+// collectable (the official iscollectable macro gate). There is NO
+// keepinvariant branch here — unlike luaC_barrier_, the backward barrier
+// runs in every state: during the sweep phase the grayed parent simply
+// survives (gray passes the dead test) and the recolor turns it white, so
+// the grayagain link is inert until the next cycle's restartCollection
+// clears the lists (lgc.h:23-24: "These lists have no meaning when the
+// invariant is not being enforced (e.g., sweep phase)").
+//
+// GC-002 shape: age is always G_NEW (no generational mode yet), so the
+// official G_TOUCHED2 -> set2gray and isold -> setage(G_TOUCHED1) branches
+// are inert; the linkgclist_ assert (!isgray, lgc.c:149) holds because the
+// isblack gate admits only black parents.
+func BarrierBackward(g *Group, parent *Header, child *Header) {
+	if parent == nil || !IsBlack(parent) {
+		return // macro condition: isblack(p)
+	}
+	if child == nil || !IsWhite(child) {
+		return // macro conditions: iscollectable(v) && iswhite(o)
+	}
+	parent.Gray = g.Grayagain // linkobjgclist(o, g->grayagain)
+	g.Grayagain = parent
+	SetGray(parent)
+}
+
+// Sweep walks the chain and collects — the GC-001 stop-the-world form
+// (caller-supplied dead predicate; the closure-based shape GC-001's tests
+// pin). GC-002's engine runs SweepList (the official sweeplist verbatim,
+// with the maskgcbits recolor); Sweep remains for the tests and GC-007's
+// state-close path. Its survivor recolor uses the SetWhite (makewhite)
+// caliber — observationally identical to the official while age is inert
+// (every object is born G_NEW).
 func (g *Group) Sweep(dead func(h *Header) bool, onDead func(h *Header), white byte) {
 	p := &g.AllGC
 	for *p != nil {

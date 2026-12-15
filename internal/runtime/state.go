@@ -266,6 +266,14 @@ func newState(parent *State) *State {
 	// Eager chained thread object (see newState's doc).
 	L.threadObj = value.NewRefObject(value.KindThread, L)
 	L.gc.Link(&L.threadObj.GC, L.threadGCSize(), L.threadObj)
+	if parent == nil {
+		// f_luaopen mirror (lstate.c:244, GC-002): newstate starts the
+		// collector stopped (GcStp = GCSTPGC, lstate.c:411); construction
+		// completion lifts the stop so the first CheckGC can run steps.
+		// Phase 8 moves this to the end of the stdlib open (the official
+		// clears gcstp inside f_luaopen, after the base library loads).
+		L.gc.GcStp = 0
+	}
 	return L
 }
 
@@ -412,6 +420,7 @@ func (L *State) growStack(n int) error {
 	}
 	if newSize <= MaxStack {
 		L.reallocStack(newSize)
+		L.CheckGC() // checkstackGC (ldo.h:40-60): step once the stack grew
 		return nil
 	}
 	// Stack overflow (ldo.c:289-294): reserve the error stack so the

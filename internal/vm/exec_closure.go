@@ -52,13 +52,19 @@ func (x *execCtx) upvalueAt(b int) (*runtime.Upvalue, error) {
 // of nested prototype P[Bx] with its upvalues resolved (pushclosure).
 //
 // Anchor order: the official stores the half-built closure into R[A] FIRST
-// (setclLvalue2s, lvm.c:807) and then fills the upvalues, so the GC can
-// trace the closure while it is being built. golua54 resolves everything
-// first and anchors last: the bounds checks below make resolution
-// failure-free, and the Go GC roots the stack slice — the anchor moment is
-// not observable. Self-reference (`local f = function() return f end`)
-// works either way: the open upvalue references the SLOT, which receives
-// the closure when it is anchored.
+// (setclLvalue2s, lvm.c:807) and then fills the upvalues, with a defensive
+// objbarrier(ncl, upvals[i]) per upvalue (pushclosure, lvm.c:814) — inert,
+// because the fresh closure is white and the allocator never steps inside
+// the fill loop. GC-002 verified the complete official step-site matrix:
+// the instruction endings (OP_NEWTABLE lvm.c:1385, OP_CONCAT lvm.c:1593,
+// OP_CLOSURE lvm.c:1881), checkstackGC after stack growth (ldo.h), and
+// the C-API entry points — nothing runs between pushclosure's fill steps.
+// golua54 resolves everything first and anchors last: the bounds checks
+// below make resolution failure-free, FindUpvalue/Link allocate nothing
+// Lua-visible mid-fill (no step site can interleave), and the Go GC roots
+// the stack slice — the anchor moment is not observable. Self-reference
+// (`local f = function() return f end`) works either way: the open
+// upvalue references the SLOT, which receives the closure when anchored.
 func (x *execCtx) execClosureInstr(i bytecode.Instruction) error {
 	ra, err := x.regIdx(i.A(), "A")
 	if err != nil {
@@ -99,6 +105,20 @@ func (x *execCtx) execClosureInstr(i bytecode.Instruction) error {
 	// Anchor the new closure in its register (setclLvalue2s).
 	ncl := &runtime.Closure{Proto: p, Upvalues: ups}
 	x.L.Set(ra, runtime.WrapFunction(&runtime.Function{Closure: ncl}))
+	// The official checkGC pre-hook raises top to the live boundary before
+	// stepping (lvm.c:1140: `L->top.p = (c)` with c = ra+1, lvm.c:1881):
+	// the closure's register is the highest live slot at this point — the
+	// compiler fills an OP_CLOSURE's captured locals from registers BELOW
+	// ra, and everything above ra holds stale values from earlier
+	// instructions (the luac-verified constructor ordering: NEWTABLE/CLOSURE
+	// anchor first, expression temporaries are written after). The GC's
+	// atomic dead-slice clearing (traversethread, lgc.c:649-650) wipes
+	// [top, stack_last) — without this raise, top stays at the caller's
+	// boundary and the clearing would wipe the frame's live registers.
+	if err := x.L.SetTopUnfilled(ra + 1); err != nil {
+		return err
+	}
+	x.L.CheckGC() // lvm.c:1881: the OP_CLOSURE step site (checkGC ra+1)
 	return nil
 }
 

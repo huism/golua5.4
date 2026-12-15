@@ -10,6 +10,57 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: the incremental GC engine (GC-002) — the GCS nine-state state
+  machine (singlestep, lgc.c:1589-1650 verbatim: restart → propagate one
+  gray-pop per step → enteratomic with the atomic phase INSIDE the step →
+  the three sweep passes → swpend → callfin → pause; GCSatomic stays
+  internal to enteratomic and is never observed at a step boundary),
+  incstep's debt arithmetic (lgc.c:1672-1688, WORK2MEM = gcValueSize 32),
+  luaC_step's gcrunning gate (a stopped collector parks the debt at -2000
+  instead of stepping, lgc.c:1695-1705 — the s02 golden), setpause's three
+  branches (normal estimate×pause/PAUSEADJ, positive-debt clamp, MaxLMEM
+  truncation — lgc.c:1063-1074), fullinc (lgc.c:1715-1727 — the
+  keepinvariant prologue sweeps an interrupted half-marked cycle back to
+  white before a complete new cycle; the GCestimate==total post-condition
+  holds by construction), and the grayagain rewalk machinery (traversethread
+  links traversed threads during propagate, lgc.c:636-637 — so coroutine
+  stack writes need no barriers; the atomic drain re-traverses and catches
+  them). Both write-barrier directions: the forward barrier (luaC_barrier_,
+  lgc.c:208-223 — keepinvariant marks the white child immediately, the
+  sweep/pause states demote the black parent to white per the release
+  caliber) wired into SetUpvalue/closeupval/pushclosure, and the backward
+  barrier (luaC_barrierback_, lgc.c:230-240 — black parent + white child
+  grays the parent onto grayagain) fired by table.Set/SetList/setHash.
+  The three opcode step sites (NEWTABLE/CONCAT/CLOSURE) raise top to the
+  live boundary before stepping (the official checkGC pre-hook,
+  lvm.c:1139-1142; the compiler-ordering invariant — constructors anchor
+  first, temporaries are written after — proved by luac disassembly) so
+  the atomic dead-slice clearing can never wipe live frame registers.
+  Three first-run defects diagnosed and fixed honestly: SetBlack's
+  white-bit clear per set2black (lgc.c:79-80 — marked strings were being
+  freed after the flip because the string leaf shortcut kept its stale
+  white bit; the root cause of every runtime GC first-run failure), the
+  CLOSURE top raise (the same clearing wiped the frame — "result = nil"),
+  and a test-setup stack-discipline correction (raw writes above top are
+  dead slots by official caliber). A semantic discovery: the coercion-GC
+  interaction — the official guarantees the in-place tostring coercion
+  (lvm.c:628-630) but not the dead slot's leftover, so both calibers
+  (parked steady state survives / fresh state nil-clears) are pinned.
+  Tests: +25 RUN nodes (2344→2369, 0 FAIL) — nine gc-package primitive
+  tests (the set2black regression, sweeplist verbatim semantics ×3,
+  barrier gates, newstate defaults, setdebt clamp, param round-trip,
+  state predicates), eleven runtime engine tests (state-machine sequence,
+  reclamation + parking + estimate==total, the gcrunning gate, setpause
+  branches, both barrier branches, the s03/s11 goldens, closeupval color
+  discipline, the grayagain thread rewalk, FullGC from mid-cycle), three
+  vm step-site e2e subtests, and the concat coercion dual-caliber
+  subtest; the s01-s13 official probe goldens were captured from the
+  5.4.9 reference FIRST. internal/gc 100%; cross-union 94.8%; full suite
+  race clean; two registered divergences → TD-005(8)(9) (initial debt
+  1544 vs official 0 — pacing only; the unconditional CLOSURE top raise —
+  conservative), plus the TD-005 item (5) wording corrected per the
+  official luaC_fix verbatim (internal strings only; main-thread immunity
+  IS the always-root mechanism).
 - Phase 7: the GC base engine — stop-the-world atomic mark/sweep (GC-001).
   New internal/gc leaf package: the object header mirroring the official
   CommonHeader GC fields (the marked-byte bit layout ported verbatim from

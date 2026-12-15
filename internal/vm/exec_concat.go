@@ -64,7 +64,11 @@ func (x *execCtx) execConcat(i bytecode.Instruction) error {
 		return err
 	}
 	// luaV_concat ensures top = ra+1 (lvm.c:1593 comment); make it explicit.
-	return x.L.SetTopUnfilled(aIdx + 1)
+	if err := x.L.SetTopUnfilled(aIdx + 1); err != nil {
+		return err
+	}
+	x.L.CheckGC() // lvm.c:1593: the OP_CONCAT step site (checkGC at top)
+	return nil
 }
 
 // luaVConcat is luaV_concat (lvm.c:651-692): concatenate the 'total' values

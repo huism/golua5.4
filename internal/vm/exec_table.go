@@ -413,6 +413,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 		if err := x.L.SetTopUnfilled(aIdx + 1); err != nil { // L->top = ra+1
 			return err
 		}
+		x.L.CheckGC()  // lvm.c:1385: the OP_NEWTABLE step site (checkGC ra+1; the official pre-hook's top bump serves the OOM message — no counterpart)
 		x.next = w + 1 // skip the EXTRAARG word (official pc++)
 		return nil
 

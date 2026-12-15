@@ -183,6 +183,32 @@ func (t *Table) Join(g *gc.Group) {
 	}
 }
 
+// barrierBackward fires the official write barrier for a table store (the
+// luaC_barrierback chain: lgc.h:182-186 macro conditions + lgc.c:230-240
+// luaC_barrierback_): when a BLACK parent table takes in a WHITE
+// collectable child, the parent is grayed and queued on grayagain so the
+// atomic phase re-traverses it — the rewalk marks key and value alike.
+// The official fires the VALUE barrier at every store site (luaV_
+// finishfastset lvm.h:110, luaV_finishset lvm.c:347, OP_SETLIST lvm.c:
+// 1873) and the KEY barrier inside luaH_newkey (ltable.c:717); golua54
+// concentrates them here because every VM and host write path funnels
+// through Set/SetList/setHash.
+//
+// No-op for host-owned tables (no group) or unwrapped/unchained objects
+// (invisible to Lua-level collection — reclamation falls to the Go GC,
+// design D). A nil child is not collectable and skips (the macro's
+// iscollectable gate).
+func (t *Table) barrierBackward(child value.Value) {
+	if t.gc == nil || t.obj == nil || !t.obj.GC.IsLinked() {
+		return
+	}
+	var ch *gc.Header
+	if o := child.Object(); o != nil {
+		ch = &o.GC
+	}
+	gc.BarrierBackward(t.gc, &t.obj.GC, ch)
+}
+
 // GCAccounted reports whether this table's object is chained into a group
 // (diagnostics and tests).
 func (t *Table) GCAccounted() bool { return t.obj != nil && t.obj.GC.IsLinked() }
@@ -324,7 +350,8 @@ func (t *Table) Set(k, v value.Value) error {
 			} else if !t.array[i-1].IsNil() && v.IsNil() {
 				t.nums[ceilLog2(i)]-- // slot goes dead
 			}
-			t.array[i-1] = v // covers both clear (v nil) and store
+			t.array[i-1] = v     // covers both clear (v nil) and store
+			t.barrierBackward(v) // existing-slot value barrier (lvm.h:110)
 			return nil
 		}
 		if i <= maxArrayCap && !v.IsNil() {
@@ -346,6 +373,7 @@ func (t *Table) Set(k, v value.Value) error {
 						// the old length), hence nil; the key goes live.
 						t.nums[ceilLog2(i)]++
 						t.array[i-1] = v
+						t.barrierBackward(v) // newkey value barrier (lvm.c:347; the integer key needs no key barrier — not collectable)
 						return nil
 					}
 				}
@@ -499,6 +527,7 @@ func (t *Table) SetList(last int64, vals ...value.Value) error {
 			t.nums[ceilLog2(slot+1)]-- // slot goes dead
 		}
 		t.array[slot] = v
+		t.barrierBackward(v) // SETLIST value barrier (lvm.c:1873)
 	}
 	return nil
 }
@@ -517,6 +546,7 @@ func (t *Table) setHash(k key, v value.Value) {
 			t.nums[ceilLog2(k.i)]++ // revive: dead -> live
 		}
 		t.hvals[pos] = v
+		t.barrierBackward(v) // existing-slot value barrier (lvm.h:110)
 		return
 	}
 	if k.t == keyInt && t.countsInt(k.i) {
@@ -524,7 +554,19 @@ func (t *Table) setHash(k key, v value.Value) {
 	}
 	t.hpos[k] = len(t.hkeys)
 	t.hkeys = append(t.hkeys, k)
+	// Key barrier (ltable.c:716-717): setnodekey then barrierback(t, key)
+	// — a collectable key (reference object) grays the parent before the
+	// node's value is committed. String keys are stored BY CONTENT (no
+	// object exists to barrier — TD-005 caliber); integer/float/bool keys
+	// are never collectable.
+	if k.t == keyRef {
+		t.barrierBackward(value.Ref(k.o))
+	}
 	t.hvals = append(t.hvals, v)
+	// Value barrier (lvm.c:347 via luaV_finishset): the newkey path's
+	// value protection; a no-op when the key barrier already grayed the
+	// parent (the isblack gate fails).
+	t.barrierBackward(v)
 }
 
 // Next implements the official luaH_next/findindex traversal: it returns

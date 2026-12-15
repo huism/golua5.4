@@ -147,6 +147,16 @@ func TestUpvalueCrossThreadOwnerDeref(t *testing.T) {
 	// thread's stack — a coroutine body saw garbage at the same index of its
 	// own stack (the p06 "thread expected, got function" failure).
 	main := NewState()
+	// GC-002 stack discipline: the official keeps every live value below
+	// top (the API entries — lua_settop/lua_pushinteger — raise it), and
+	// the atomic dead-slice clearing nils [top, stack_last) (traversethread,
+	// lgc.c:649-650). A raw slot write above top is a DEAD slot by that
+	// caliber. Raise top over the captured register first, so the value is
+	// live when NewThread's luaC_checkGC step (lstate.c:298) runs the
+	// collector.
+	if err := main.SetTopUnfilled(4); err != nil {
+		t.Fatalf("SetTopUnfilled: %v", err)
+	}
 	main.Set(3, value.Int(10))
 	uv := main.FindUpvalue(3) // owner = main (only FindUpvalue appends)
 	co := NewThread(main)

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"golua54/internal/gc"
 	"golua54/internal/value"
 )
 
@@ -18,8 +19,10 @@ import (
 // order (the official doubly-linked list with insertion points becomes index
 // arithmetic). Stack slots are indices, so stack growth never invalidates an
 // open upvalue — the official savestack/restorestack dance has no Go analog.
-// The twups thread registry (lfunc.c:74-78, GC bookkeeping for threads whose
-// upvalues outlive their frames) belongs to Phase 7 and is not replicated.
+// The twups thread registry (lfunc.c:74-78) is NOT replicated: GC-002's
+// design decision #4 rides every upvalue on the gray worklist (the pop
+// re-reads the content), which subsumes the official remarkupvals revisit
+// (lgc.c:367-391) — see runtime.gc.go's markUpvalue.
 //
 // Ownership (COR-006 fix): the official UpVal's v pointer targets the stack
 // of the thread that captured the local (lstate.h), so any thread running a
@@ -78,9 +81,22 @@ func (L *State) CloseUpvalues(level int) {
 		if uv.StackIdx < level {
 			break
 		}
-		uv.Value = uv.Owner.Get(uv.StackIdx) // move value to the UpVal
-		uv.StackIdx = slotNone               // now closed
-		uv.Owner = nil                       // closed: no live stack slot
+		moved := uv.Owner.Get(uv.StackIdx) // move value to the UpVal
+		uv.Value = moved
+		uv.StackIdx = slotNone // now closed
+		uv.Owner = nil         // closed: no live stack slot
+		// GC-002 color discipline (luaF_closeupval, lfunc.c:201-205,
+		// verbatim): a visited (non-white) upvalue cannot stay gray once
+		// closed — the official blackens it ("closed upvalues cannot be
+		// gray") and barriers the moved value so the invariant survives
+		// the transition. golua54's gray upvalues also ride the Gray list
+		// (design #4: the pop re-reads the closed content), so the
+		// explicit dance is belt-and-suspenders here — but it matches the
+		// official and marks the content without waiting for the pop.
+		if !gc.IsWhite(&uv.GC) {
+			gc.SetBlack(&uv.GC) // nw2black
+			L.barrierForward(&uv.GC, moved)
+		}
 	}
 	L.openupvals = L.openupvals[n:]
 }
@@ -89,8 +105,14 @@ func (L *State) CloseUpvalues(level int) {
 // v)' of OP_SETUPVAL (lvm.c:1250-1256): an open upvalue writes its stack
 // slot on the OWNING thread (uv.Owner — the write follows the pointer like
 // the read; a coroutine body assigning a main-thread capture lands in the
-// owner's slot, probe x10), a closed one its stored value. The write
-// barrier (luaC_barrier, lvm.c:1255) is Phase 7. slotNone is
+// owner's slot, probe x10), a closed one its stored value.
+//
+// GC-002: the write barrier rides here (the official luaC_barrier(uv,
+// s2v(ra)), lvm.c:1254): a black — already visited — upvalue taking in a
+// white value marks the value now, keeping "black never points to white"
+// across the whole cycle (the s11 golden: a value written into a closed
+// black upvalue mid-cycle survives). Gray upvalues skip the barrier —
+// their Gray-list pop re-reads the content (design #4). slotNone is
 // package-private, so external writers (the VM's SETUPVAL) go through here.
 func (L *State) SetUpvalue(uv *Upvalue, v value.Value) {
 	if uv.StackIdx != slotNone {
@@ -98,6 +120,7 @@ func (L *State) SetUpvalue(uv *Upvalue, v value.Value) {
 	} else {
 		uv.Value = v
 	}
+	L.barrierForward(&uv.GC, v)
 }
 
 // OpenUpvalues returns the count of open upvalues of this thread (test and

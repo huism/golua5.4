@@ -89,12 +89,13 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 ## Validation
 
 - 循环引用回收测试（table 互引、closure 互引）。
-  **已验证（GC-001，2026-12-15）**：TestGCCollectsUnreachableCyclicTables + TestGCCollectsCyclicClosures（g01/g02 goldens：不可达循环 → 簿记精确归基线 + 幂等；lazy net 首见链入后颜色舞收敛于环）。
+  **已验证（GC-001，2026-12-15）**：TestGCCollectsUnreachableCyclicTables + TestGCCollectsCyclicClosures（g01/g02 goldens：不可达循环 → 簿记精确归基线 + 幂等；lazy net 首见链入后颜色舞收敛于环）。**增量路径复证（GC-002，2026-12-15）**：TestGCStateMachineFullSequence（九态序列 + GCSatomic 外部不可见）+ TestGCFullFromMidCycle（中断恢复 FullGC：keepinvariant→enterSweep 前奏 + 新 cycle 完成）+ TestGCBarrierBackwardRewalkSurvives（s03：周期中写入经 grayagain 重遍历存活）——GC-001 goldens 经 FullGC 路径全部复证通过。
 - 弱键/弱值/ephemeron 清除测试（键死值活、值死键活、两者死）。
 - finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
   变量与 `__gc` 的关闭顺序，§16）。
 - collectgarbage 全选项行为差分（vs 官方 5.4.9）。
+  **待验证 → GC-003**：s01-s13 官方探针 goldens 已先于实现捕获（/tmp/gc002，2026-12-15——incremental 模式/停止-重启/节奏/churn 归零/count 基线），库面落地是 harness 级差分的前提。
 - 挂起协程中对象不被回收；State Close 后无泄漏（Go pprof 对比）。
-  **部分验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（挂起协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+ TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被 collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue 臂内容标记）；State Close 无泄漏 → GC-007。
+  **部分验证（GC-001，2026-12-15）**：TestGCReachableSuspendedCoroutineSurvives（挂起协程栈 + openupval 链跨 cycle 存活——traversethread 臂）+ TestGCOpenUpvalueResurrection（g03 golden：逃逸闭包在 owner 被 collect 后仍读 "secret-value"——luaE_freethread closeupval + upvalue 臂内容标记）；State Close 无泄漏 → GC-007。**增量路径复证（GC-002，2026-12-15）**：TestGCGrayAgainThreadRewalk（traversethread propagate 支 linkGray grayagain——线程无屏障设计支点 lgc.c:636-637：两次遍历之间的栈写被第二次遍历标记）+ TestGCReachableSuspendedCoroutineSurvives 经 FullGC 路径复证。
 - 统计差异记录：KNOWN_ISSUES / compatibility 文档。
-  **已登记（GC-001，2026-12-15）**：7 项口径偏差 → TD-005（GC-007 文档化责任；proto 不簿记/未链对象不可见/字符串键内容口径/栈增长不重簿记/主线程恒 root/registry+全局元表缺席/size 估算）。
+  **已登记（GC-001，2026-12-15；GC-002 增补，2026-12-15）**：7+2 项口径偏差 → TD-005（GC-007 文档化责任；proto 不簿记/未链对象不可见/字符串键内容口径/栈增长不重簿记/主线程恒 root/registry+全局元表缺席/size 估算 + 项(5)按官方逐字更正：luaC_fix = 内部字符串专用 lgc.c:243-251、主线程豁免 = 恒 root 即官方机制本身 + 项(8)初始 debt 1544 vs 官方 0 仅 pacing + 项(9)exec_closure 无条件 top raise 保守向）。

@@ -16,7 +16,13 @@ package vm
 //     and build one result at top-n.
 //   - tostring coerces numbers IN PLACE (lvm.c:628-630: the macro writes
 //     the string back into the operand slot) — observable after the
-//     instruction: R1 of "v="..42 holds the string "42".
+//     instruction: R1 of "v="..42 holds the string "42" — in the parked
+//     steady state (GCdebt <= 0: the lvm.c:1593 step site is inert). A
+//     fresh state steps there (debt > 0), the cycle completes, and the
+//     atomic dead-slice clearing (lgc.c:649-650) nils [ra+1, stack_last):
+//     the coerced slot is dead after concat, so the official clears it —
+//     the coercion is guaranteed, the dead slot's leftover is not. Both
+//     calibers are pinned (GC-002).
 //   - number rendering: value.NumberToString mirrors luaO_tostring/%.14g
 //     with the integer-like ".0" rule (value/number.go).
 //   - error blame (luaG_concaterror, ldebug.c): p1 is blamed unless it is
@@ -72,6 +78,31 @@ func TestExecConcat(t *testing.T) {
 		L := runtime.NewState()
 		return runExecErr(t, L, p, nil, 1)
 	}
+	// concatRunParked runs concatRun over a state whose collector is parked
+	// first: a completed FullGC leaves the debt negative (setpause parks it
+	// at total - 2*estimate, lgc.c:1063-1074), so the OP_CONCAT step site's
+	// luaC_condGC (lvm.c:1593 — `if (GCdebt > 0)`) is INERT and the atomic
+	// dead-slice clearing (traversethread, lgc.c:649-650 — [top, stack_last))
+	// does not run. That is the official steady state, where the in-place
+	// coerced operand slots survive exactly as luaV_concat left them. A
+	// FRESH state has debt > 0 (GC-001's chained base objects + the run's
+	// allocations), the step site runs a cycle, and the dead slice — which
+	// after concat starts at ra+1 — nils the coerced slots: the official
+	// guarantees the coercion happened (lvm.c:628-630), not that the dead
+	// slot still shows it. Both calibers are pinned below.
+	concatRunParked := func(t *testing.T, vals []value.Value, instr bytecode.Instruction) (int, *runtime.State) {
+		t.Helper()
+		k := []value.Value{}
+		var code []bytecode.Instruction
+		for i, v := range vals {
+			code = append(code, loadK(&k, i, v))
+		}
+		code = append(code, instr, bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		p := execProtoK(4, k, code...)
+		L := runtime.NewState()
+		L.Collect() // park the debt (steady state: GCdebt < 0)
+		return runExec(t, L, p, nil, 1), L
+	}
 	two := bytecode.NewABC(bytecode.OpConcat, 0, 2, 0, 0)
 
 	t.Run("two strings", func(t *testing.T) {
@@ -88,16 +119,31 @@ func TestExecConcat(t *testing.T) {
 
 	t.Run("number coerces in place", func(t *testing.T) {
 		// tostring writes the string back into the operand slot
-		// (lvm.c:628-630): R1 becomes the string "42".
-		idx, L := concatRun(t, []value.Value{value.Str("v="), value.Int(42)}, two)
+		// (lvm.c:628-630): R1 becomes the string "42". Parked steady state
+		// (concatRunParked): the step site is inert, so the coerced slot
+		// still shows the write-back after the run.
+		idx, L := concatRunParked(t, []value.Value{value.Str("v="), value.Int(42)}, two)
 		wantStr(t, L, idx, "v=42")
 		wantStr(t, L, baseOf(idx)+1, "42")
 	})
 
 	t.Run("two integers coerce both slots", func(t *testing.T) {
-		idx, L := concatRun(t, []value.Value{value.Int(1), value.Int(2)}, two)
+		idx, L := concatRunParked(t, []value.Value{value.Int(1), value.Int(2)}, two)
 		wantStr(t, L, idx, "12")
 		wantStr(t, L, baseOf(idx)+1, "2")
+	})
+
+	t.Run("coerced slot nilled when the cycle completes", func(t *testing.T) {
+		// Fresh state (debt > 0): the OP_CONCAT step site runs a cycle, and
+		// the atomic dead-slice clearing nils [top=ra+1, stack_last) — the
+		// coerced operand slot is dead after concat (the result sits at ra),
+		// so the official clears it (lgc.c:649-650 + lvm.c:1593 checkGC at
+		// the post-concat top). The result is unaffected.
+		idx, L := concatRun(t, []value.Value{value.Str("v="), value.Int(42)}, two)
+		wantStr(t, L, idx, "v=42")
+		if v := L.Get(baseOf(idx) + 1); !v.IsNil() {
+			t.Errorf("dead coerced slot = %v, want nil (official dead-slice clearing)", v)
+		}
 	})
 
 	t.Run("float with empty second operand", func(t *testing.T) {

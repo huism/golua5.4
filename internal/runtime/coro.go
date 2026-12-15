@@ -169,6 +169,10 @@ func CoroutineStatus(self, co *State) int {
 //     the extraspace copy (lstate.c:311-312) have no golua54 counterparts
 //     yet: hooks are Phase 7/8 and extraspace is Go-managed.
 func NewThread(parent *State) *State {
+	// GC-002: the official lua_newthread steps the collector BEFORE
+	// creating the thread (lstate.c:298 luaC_checkGC — the new thread's
+	// allocation rides the debt like every other object).
+	parent.CheckGC()
 	// newState(parent) covers everything lua_newthread does (lstate.c:
 	// 293-317): preinit_thread (nCcalls = 0, status LUA_OK), the
 	// mainthread-link inheritance, the creator's global_State share (GC-001:
