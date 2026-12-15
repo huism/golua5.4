@@ -190,19 +190,39 @@ func TestCollectgarbageIncParams(t *testing.T) {
 	}
 }
 
-func TestCollectgarbageGenerationalBoundary(t *testing.T) {
-	// The GC-004 boundary: a loud Lua-level error (script-visible,
-	// pcall-catchable). The argument errors precede it — the official
-	// reads minormul/majormul first (lbaselib.c:238-243).
-	got := callGCErr(t, value.Str("generational"))
-	want := "collectgarbage: generational mode is not implemented (GC-004)"
-	if got != want {
-		t.Errorf("message = %q, want %q", got, want)
+func TestCollectgarbageGenerational(t *testing.T) {
+	// GC-004 live (was the registered boundary error): the switch reports
+	// the PRE-switch mode name — a fresh state is incremental, so
+	// collectgarbage("generational") returns "incremental" and lands the
+	// kind (probe gn03 pins the script-visible alternation). The argument
+	// errors still precede the switch — the official reads minormul/
+	// majormul first (lbaselib.c:238-243).
+	r := newStateRunner()
+	got := r.call(t, value.Str("generational"))
+	if got.Kind() != value.KindString || got.Str() != "incremental" {
+		t.Errorf("generational from incremental = %v (%s), want string \"incremental\"",
+			got, got.TypeName())
 	}
+	if r.L.GCGroup().GcKind != gc.KGCGen {
+		t.Errorf("kind = %d after the switch, want KGCGen", r.L.GCGroup().GcKind)
+	}
+	// The parameter calibers through the library chain (gn03's 30/150):
+	// minormul RAW 30, majormul ÷4 -> 37 stored -> 148 read back. The
+	// second switch's return is the pre-switch name "generational" now.
+	got = r.call(t, value.Str("generational"), value.Int(30), value.Int(150))
+	if got.Kind() != value.KindString || got.Str() != "generational" {
+		t.Errorf("generational from generational = %v, want \"generational\"", got)
+	}
+	g := r.L.GCGroup()
+	if g.GenMinorMul != 30 || g.GetMajorMul() != 148 {
+		t.Errorf("gen params = (%d, %d), want (30, 148)", g.GenMinorMul, g.GetMajorMul())
+	}
+	// The argument errors precede the switch (unchanged from the boundary
+	// era — the opt chain runs before the runtime call).
 	argErr := callGCErr(t, value.Str("generational"), value.Float(2.5))
 	wantArg := "bad argument #2 to 'collectgarbage' (number has no integer representation)"
 	if argErr != wantArg {
-		t.Errorf("arg-before-boundary message = %q, want %q", argErr, wantArg)
+		t.Errorf("arg-before-switch message = %q, want %q", argErr, wantArg)
 	}
 }
 
@@ -301,17 +321,26 @@ func TestCollectgarbageNilArguments(t *testing.T) {
 
 func TestCollectgarbageGenerationalModeName(t *testing.T) {
 	// pushmode's mapping formula (lbaselib.c:184-192): any oldmode other
-	// than LUA_GCINC renders "generational". Unreachable from scripts
-	// until GC-004 (golua54 runs KGC_INC throughout) — pin the formula
-	// synthetically so the name mapping is already correct when the
-	// generational kind lands (the runtime-level previous-mode formula is
-	// pinned by TestGCIncParamsAndMode).
+	// than LUA_GCINC renders "generational". GC-004: script-reachable now
+	// (switch to generational, then incremental reports "generational") —
+	// pinned both synthetically and through the real switch below.
 	r := newStateRunner()
 	r.L.GCGroup().GcKind = gc.KGCGen
 	got := r.call(t, value.Str("incremental"))
 	if got.Kind() != value.KindString || got.Str() != "generational" {
 		t.Errorf("incremental with KGCGen kind = %v (%s), want \"generational\"",
 			got, got.TypeName())
+	}
+	// The real chain: switch to generational, then incremental must report
+	// "generational" (the pre-switch name) and land KGCInc.
+	r2 := newStateRunner()
+	r2.call(t, value.Str("generational"))
+	got = r2.call(t, value.Str("incremental"))
+	if got.Kind() != value.KindString || got.Str() != "generational" {
+		t.Errorf("incremental after the real switch = %v, want \"generational\"", got)
+	}
+	if r2.L.GCGroup().GcKind != gc.KGCInc {
+		t.Errorf("kind = %d, want KGCInc", r2.L.GCGroup().GcKind)
 	}
 }
 

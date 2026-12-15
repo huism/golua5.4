@@ -9,7 +9,6 @@ package runtime
 // tests/integration.
 
 import (
-	"errors"
 	"testing"
 
 	"golua54/internal/gc"
@@ -299,13 +298,21 @@ func TestGCIncParamsAndMode(t *testing.T) {
 	if int(g.GcStepSize) != 44 { // byte(300) = 44
 		t.Errorf("GcStepSize = %d, want 44 (byte truncation)", g.GcStepSize)
 	}
-	// The previous-mode formula (isdecGCmodegen, lgc.h:149): a
-	// generational kind or a non-zero lastatomic reports GCGen. Today
-	// unreachable from a script (KGCInc + zero lastatomic until GC-004) —
-	// pin the formula directly; changemode's enterinc arm is GC-004.
+	// The previous-mode formula (isdecGCmodegen, lgc.h:149): a generational
+	// kind or a non-zero lastatomic reports GCGen. GC-004: the formula is
+	// script-reachable now (the kind switches for real — TestGCGenSwitch);
+	// pin both synthetic arms plus changemode's LIVE enterinc: a GCInc from
+	// the generational kind whitelists everything and parks at GCSpause.
 	g.GcKind = gc.KGCGen
 	if res, _ := L.GC(GCInc, 0, 0, 0); res != GCGen {
 		t.Errorf("GCInc with KGCGen kind = %d, want %d (previous-mode formula)", res, GCGen)
+	}
+	if g.GcKind != gc.KGCInc || g.GcState != gc.GCSpause {
+		t.Errorf("after enterinc: kind/state = (%d, %d), want (KGCInc, GCSpause)",
+			g.GcKind, g.GcState)
+	}
+	if h := g.AllGC; h != nil && gc.Age(h) != gc.GNew {
+		t.Errorf("whitelisted head age = %d, want G_NEW", gc.Age(h))
 	}
 	g.GcKind = gc.KGCInc
 	g.LastAtomic = 7
@@ -317,22 +324,69 @@ func TestGCIncParamsAndMode(t *testing.T) {
 	}
 }
 
-func TestGCGenBoundary(t *testing.T) {
-	// The GC-004 boundary: the loud ErrUnimplemented with no side effects
-	// (the kind, the parameters and the debt are untouched — the official
-	// would have switched modes and stored genminormul/genmajormul).
+func TestGCGenSwitch(t *testing.T) {
+	// GC-004 live (was the registered ErrUnimplemented boundary): lapi.c:
+	// 1200-1209 — res is the PREVIOUS mode, genminormul stores RAW (no ÷4,
+	// lapi.c:1203) while genmajormul goes through setgcparam (÷4, lapi.c:
+	// 1205), both only when non-zero, then luaC_changemode(KGC_GEN) runs
+	// entergen for real. Probe gn03 pins the script-visible shape (the
+	// mode NAME before the switch); this test pins the C-API mechanics.
 	L := NewState()
-	_, err := L.GC(GCGen, 0, 0)
-	if err == nil {
-		t.Fatal("GC(GCGen) = nil error, want the ErrUnimplemented boundary")
+	g := L.gc
+	res, err := L.GC(GCGen) // no args: the switch only
+	if err != nil || res != GCInc {
+		t.Fatalf("GCGen from incremental = (%d, %v), want (%d, nil)", res, err, GCInc)
 	}
-	var unimp *ErrUnimplemented
-	if !errors.As(err, &unimp) {
-		t.Fatalf("err = %v (%T), want *ErrUnimplemented", err, err)
+	if g.GcKind != gc.KGCGen {
+		t.Errorf("kind = %d, want KGCGen", g.GcKind)
 	}
-	if L.GCGroup().GcKind != gc.KGCInc {
-		t.Errorf("kind = %d after the boundary, want KGCInc (no side effects)",
-			L.GCGroup().GcKind)
+	if g.GenMinorMul != 20 || g.GenMajorMul != 25 {
+		t.Errorf("gen params = (%d, %d), want (20, 25) untouched (no args)",
+			g.GenMinorMul, g.GenMajorMul)
+	}
+	// entergen's shape: boundaries collapsed, memory base taken, debt parked.
+	if g.ReallyOld != g.AllGC || g.Survival != g.AllGC || g.Old1 != g.AllGC {
+		t.Error("boundaries not collapsed onto the chain head")
+	}
+	if g.GCestimate != g.Ledger.Total() {
+		t.Errorf("GCestimate = %d, want total %d", g.GCestimate, g.Ledger.Total())
+	}
+	if g.LastAtomic != 0 {
+		t.Errorf("LastAtomic = %d, want 0", g.LastAtomic)
+	}
+	// The parameter calibers: minormul RAW (byte truncation), majormul ÷4.
+	// Probe gn03's (30, 150): raw 30; 150/4 = 37 -> reads back 148.
+	res, err = L.GC(GCGen, 30, 150)
+	if err != nil || res != GCGen {
+		t.Fatalf("GCGen(30,150) from generational = (%d, %v), want (%d, nil)", res, err, GCGen)
+	}
+	if g.GenMinorMul != 30 {
+		t.Errorf("GenMinorMul = %d, want 30 (raw field)", g.GenMinorMul)
+	}
+	if g.GenMajorMul != 37 || g.GetMajorMul() != 148 {
+		t.Errorf("GenMajorMul = %d (reads %d), want (37, 148)", g.GenMajorMul, g.GetMajorMul())
+	}
+	// The lu_byte truncation (raw assignment, lapi.c:1203).
+	if _, err := L.GC(GCGen, 300, 0); err != nil {
+		t.Fatal(err)
+	}
+	if g.GenMinorMul != 44 { // byte(300) = 44
+		t.Errorf("GenMinorMul = %d, want 44 (byte truncation)", g.GenMinorMul)
+	}
+	// The 32-bit va_arg truncation at the datum boundary (gcDataAt).
+	if _, err := L.GC(GCGen, 4294967396, 0); err != nil { // 2^32 + 100
+		t.Fatal(err)
+	}
+	if g.GenMinorMul != 100 { // int32(2^32+100) = 100
+		t.Errorf("GenMinorMul = %d, want 100 (the (int) cast, probe cg03's caliber)", g.GenMinorMul)
+	}
+	// The same-kind switch: only the unconditional tail (lastatomic = 0).
+	g.LastAtomic = 5
+	if res, err := L.GC(GCGen, 0, 0); err != nil || res != GCGen {
+		t.Fatalf("same-kind GCGen = (%d, %v), want (%d, nil)", res, err, GCGen)
+	}
+	if g.LastAtomic != 0 {
+		t.Errorf("LastAtomic = %d, want 0 (changemode's tail)", g.LastAtomic)
 	}
 }
 

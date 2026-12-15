@@ -127,15 +127,14 @@ func CollectgarbageNative(L *runtime.State) (int, error) {
 		}
 		return 1, L.Push(value.Bool(res != 0))
 	case runtime.GCGen:
-		// The GC-004 boundary. The two optinteger arguments are read
-		// first exactly where the official reads them (lbaselib.c:
-		// 238-243 — an argument error precedes anything else); then the
-		// runtime's loud failure converts to the script-visible Lua
-		// error (CLAUDE.md §6: unimplemented features error explicitly;
-		// entergen/genminormul/genmajormul land with GC-004). The
-		// GCSTPGC gate still takes precedence inside the runtime call:
-		// res == -1 flows to pushmode's nil arm, mirroring the official
-		// ordering (lapi.c:1140 gate before the GCGEN case).
+		// The generational switch (GC-004 live): the two optinteger
+		// arguments are read first exactly where the official reads them
+		// (lbaselib.c:238-243 — an argument error precedes anything else);
+		// then the runtime's lua_gc GCGEN arm takes minormul RAW and
+		// majormul ÷4'd and runs luaC_changemode(L, KGC_GEN) (lapi.c:
+		// 1200-1207). The GCSTPGC gate still takes precedence inside the
+		// runtime call: res == -1 flows to pushmode's nil arm, mirroring
+		// the official ordering (lapi.c:1140 gate before the GCGEN case).
 		minormul, err := optInteger(L, 2)
 		if err != nil {
 			return 0, err
@@ -146,8 +145,7 @@ func CollectgarbageNative(L *runtime.State) (int, error) {
 		}
 		res, err := L.GC(runtime.GCGen, minormul, majormul)
 		if err != nil {
-			return 0, L.RaiseRunError(
-				gcFuncName + ": generational mode is not implemented (GC-004)")
+			return 0, err
 		}
 		return pushMode(L, res)
 	case runtime.GCInc:

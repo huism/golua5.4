@@ -45,9 +45,10 @@ package integration
 //     lstate.c:89-95), and it renders as a number. The ABSOLUTE KB values
 //     are the structural-estimate caliber (TD-005(7)) — the shapes are the
 //     portable goldens.
-//   - the generational boundary: the registered GC-004 divergence — the
-//     official switches modes and reports the pre-switch name; golua54
-//     fails loudly (CLAUDE.md §6: unimplemented features error explicitly).
+//   - the generational switch: resolved by GC-004 — the official switches
+//     modes and reports the pre-switch name; GC-003's registered loud
+//     failure was implemented away and this file's boundary expectation
+//     transitioned with it (TestCollectgarbageGenerationalSwitch).
 
 import (
 	"bytes"
@@ -203,25 +204,28 @@ print(c2 > c1, c2 == c3, type(c1))`,
 	}
 }
 
-// TestCollectgarbageGenerationalBoundary pins the REGISTERED GC-004
-// divergence: the official collectgarbage("generational") switches modes and
-// reports the pre-switch mode name (probe cg05b's CLI alternation);
-// golua54's generational engine (entergen/genminormul/genmajormul) lands
-// with GC-004, so the call fails loudly instead — a script-visible Lua error
-// (CLAUDE.md §6: unimplemented features must error explicitly, never fake a
-// mode switch). The GCSTPGC-gate precedence (the gate returns -1 before the
-// boundary error, lapi.c:1140) is pinned by the unit test
-// TestCollectgarbageInternalStopNil.
-func TestCollectgarbageGenerationalBoundary(t *testing.T) {
+// TestCollectgarbageGenerationalSwitch pins the RESOLVED generational
+// switch (GC-004): the official collectgarbage("generational") switches
+// modes and reports the pre-switch mode name (probe cg05b's CLI
+// alternation); GC-003's registered divergence — the loud "not implemented"
+// error — was implemented away, so this test's expectation TRANSITIONED
+// with it (the boundary era's golden "false\tcollectgarbage: generational
+// mode is not implemented (GC-004)" is historical, recorded in
+// docs/PROGRESS.md; no failing test was deleted). With the incremental
+// context prefix the call reports "incremental" (the pre-switch name) and
+// the switch lands for real. The full script-visible alternation battery
+// lives in gc004_generational_test.go (g01/g03).
+func TestCollectgarbageGenerationalSwitch(t *testing.T) {
 	var out bytes.Buffer
-	src := `-- GC-003 boundary: the generational switch is a registered GC-004 gap —
--- loud failure, never a faked mode switch.
+	src := `-- GC-003 cg10 (resolved by GC-004): the generational switch from an
+-- incremental context — reports the pre-switch mode name, lands the kind.
+collectgarbage("incremental")
 print(pcall(collectgarbage, "generational"))`
 	if err := harness.Run("cg10.lua", src, &out); err != nil {
 		t.Fatalf("run cg10.lua: %v", err)
 	}
-	want := "false\tcollectgarbage: generational mode is not implemented (GC-004)\n"
+	want := "true\tincremental\n"
 	if got := out.String(); got != want {
-		t.Errorf("boundary output:\ngot:\n%q\nwant:\n%q", got, want)
+		t.Errorf("switch output:\ngot:\n%q\nwant:\n%q", got, want)
 	}
 }

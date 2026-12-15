@@ -19,7 +19,7 @@ const (
 	GCSetPause   = 6  // LUA_GCSETPAUSE: set the pause parameter, get the previous
 	GCSetStepMul = 7  // LUA_GCSETSTEPMUL: set the step multiplier, get the previous
 	GCIsRunning  = 9  // LUA_GCISRUNNING: whether the collector is running
-	GCGen        = 10 // LUA_GCGEN: switch to generational mode (GC-004 boundary)
+	GCGen        = 10 // LUA_GCGEN: switch to generational mode (GC-004)
 	GCInc        = 11 // LUA_GCINC: switch to incremental mode
 )
 
@@ -41,10 +41,10 @@ const (
 // 1140-1141; unreachable from scripts until finalizers/close land,
 // GC-006/007 — the unit tests set the flag directly).
 //
-// The one error: GCGen. The generational engine (entergen/atomic2gen/
-// setminordebt, lgc.c:1332-1341; genminormul/genmajormul, lapi.c:
-// 1199-1210) lands with GC-004 — CLAUDE.md §6: unimplemented features
-// fail loudly instead of faking a mode switch.
+// GC-004: the GCGen arm is live — the generational engine (entergen/
+// atomic2gen/setminordebt, lgc.c:1333-1341; genminormul/genmajormul,
+// lapi.c:1200-1207) landed in gcgen.go, and the mode switch runs
+// luaC_changemode for real (no more ErrUnimplemented boundary).
 func (L *State) GC(what int, data ...int) (int, error) {
 	g := L.gc
 	if g == nil {
@@ -102,16 +102,29 @@ func (L *State) GC(what int, data ...int) (int, error) {
 		}
 		return 0, nil
 	case GCGen:
-		// The GC-004 boundary: the official would report the previous
-		// mode, take minormul/majormul (genminormul raw, genmajormul
-		// ÷4'd) and run luaC_changemode(L, KGC_GEN) -> entergen. None
-		// of the generational fields exist yet — loud failure instead
-		// (CLAUDE.md §6). The library converts this to the
-		// script-visible Lua error; the GCSTPGC gate above still takes
-		// precedence (probe order: gate first, lapi.c:1140).
-		return 0, &ErrUnimplemented{
-			What: "generational GC mode (GC-004: entergen/genminormul/genmajormul)",
+		// lapi.c:1200-1209 (verbatim): res = the PREVIOUS mode (the
+		// isdecGCmodegen formula, lapi.c:1202); minormul/majormul arrive
+		// as va_arg ints (32-bit truncation at gcDataAt); genminormul is
+		// the RAW lu_byte field (lapi.c:1203 — no ÷4, unlike setgcparam's
+		// pair); genmajormul goes through setgcparam (lapi.c:1205, ÷4);
+		// both apply only when non-zero; then luaC_changemode(L, KGC_GEN)
+		// (lapi.c:1207) — entergen runs the atomic cycle when the kind
+		// differs. The GCSTPGC gate above still takes precedence (probe
+		// order: gate first, lapi.c:1140).
+		res := GCInc // isdecGCmodegen(g) ? LUA_GCGEN : LUA_GCINC (lapi.c:1202)
+		if g.IsDecGCmodeGen() {
+			res = GCGen
 		}
+		minormul := gcDataAt(data, 0) // va_arg (lapi.c:1200)
+		majormul := gcDataAt(data, 1) // va_arg (lapi.c:1201)
+		if minormul != 0 {
+			g.GenMinorMul = byte(minormul) // raw field, lu_byte truncation (lapi.c:1203)
+		}
+		if majormul != 0 {
+			g.SetGenMajorMul(majormul) // setgcparam (lapi.c:1205)
+		}
+		L.changeMode(gc.KGCGen) // lapi.c:1207
+		return res, nil
 	case GCInc:
 		return L.gcInc(gcDataAt(data, 0), gcDataAt(data, 1), gcDataAt(data, 2)), nil
 	default:
@@ -157,15 +170,14 @@ func (L *State) gcStep(data int) int {
 // (the ÷4 byte pair for pause/stepmul, lapi.c:1216-1220; the raw lu_byte
 // gcstepsize, lapi.c:1221-1222), then luaC_changemode(L, KGC_INC).
 //
-// changemode (lgc.c:1364-1373) runs enterinc only when the kind differs —
-// golua54 runs KGC_INC throughout until GC-004 adds the generational kind
-// (enterinc: whitelist everything, park at GCSpause, lgc.c:1349-1361), so
-// today the call reduces to changemode's unconditional tail: lastatomic =
-// 0. Probe cg05: the library reports the mode BEFORE the switch.
+// changemode (lgc.c:1364-1373) runs enterinc only when the kind differs
+// (GC-004: the generational kind is reachable — probe gn01's alternation),
+// then the UNCONDITIONAL tail: lastatomic = 0. Probe cg05/gn03: the
+// library reports the mode BEFORE the switch.
 func (L *State) gcInc(pause, stepmul, stepsize int) int {
 	g := L.gc
 	res := GCInc // isdecGCmodegen(g) ? LUA_GCGEN : LUA_GCINC (lapi.c:1215)
-	if g.GcKind == gc.KGCGen || g.LastAtomic != 0 {
+	if g.IsDecGCmodeGen() {
 		res = GCGen
 	}
 	if pause != 0 {
@@ -177,7 +189,7 @@ func (L *State) gcInc(pause, stepmul, stepsize int) int {
 	if stepsize != 0 {
 		g.GcStepSize = byte(stepsize) // raw field, lu_byte truncation (lapi.c:1220-1221)
 	}
-	g.LastAtomic = 0 // changemode's unconditional tail (lgc.c:1372)
+	L.changeMode(gc.KGCInc) // luaC_changemode (lapi.c:1223)
 	return res
 }
 

@@ -217,8 +217,22 @@ func SetWhite(h *Header, white byte) { h.Marked = (h.Marked &^ maskColor) | whit
 // Age returns the generation age bits (official getage; consumed by GC-004).
 func Age(h *Header) byte { return h.Marked & AgeBits }
 
-// SetAge writes the generation age bits (official setage; GC-004).
+// SetAge writes the generation age bits (official setage, lgc.h:104; GC-004).
 func SetAge(h *Header, age byte) { h.Marked = (h.Marked &^ AgeBits) | (age & AgeBits) }
+
+// ChangeAge mirrors changeage (lgc.h:105-108): the xor caliber flips exactly
+// the age bits from one code to another (`marked ^= from^to`). The official
+// wraps a check_exp(getage(o) == from) debug precondition — the callers
+// (markold, correctgraylist, genlink, barrierForward's G_OLD0 aging) all
+// establish the "from" age at their call sites.
+func ChangeAge(h *Header, from, to byte) { h.Marked ^= (from ^ to) }
+
+// IsOld mirrors the isold macro (lgc.h:120): an age above G_SURVIVAL —
+// G_OLD0 ("marked old by the frw. barrier in this cycle"), G_OLD1, G_OLD,
+// G_TOUCHED1 and G_TOUCHED2 all count. The generational engine's watch
+// lists, the forward barrier's G_OLD0 aging and barrierBackward's
+// G_TOUCHED1 marking all gate on it.
+func IsOld(h *Header) bool { return Age(h) > GSurvival }
 
 // Ledger mirrors the official global_State memory accounting (lstate.h:394
 // gettotalbytes = totalbytes + GCdebt; the lmem.c arithmetic: malloc adds to
@@ -332,31 +346,59 @@ type Group struct {
 	// — "how much to allocate before next GC step (log2)"): stored raw (a
 	// log2 shift amount, not ÷4'd).
 	GcStepSize byte
-	// LastAtomic is the official lastatomic (lgc.h:147-149): in generational
-	// mode it records the last atomic cycle's debt for the temporary
-	// incremental excursion. GC-002 keeps it zero (isdecGCmodegen stays
-	// false); GC-004 gives it meaning.
+	// LastAtomic is the official lastatomic (lgc.h:147-149; GC-004): the
+	// traversed-object count of the last major collection. Non-zero means
+	// the last collection was "bad" — isdecGCmodegen stays true while it is
+	// set, keeping the collector on the temporary incremental excursion
+	// (stepgenfull/genstep, lgc.c:1406-1470) until a "good" collection
+	// returns it to generational mode.
 	LastAtomic int64
+
+	// --- GC-004: generational engine control (the official global_State's
+	// generation list boundaries, lstate.h:38-62 + 287-292, read verbatim
+	// 2026-12-15). The allgc chain is segmented by these boundary pointers:
+	//
+	//	'allgc' -> 'Survival': new objects (the nursery)
+	//	'Survival' -> 'Old1': objects that survived one collection
+	//	'Old1' -> 'ReallyOld': became old in the last collection
+	//	'ReallyOld' -> nil: old for more than one cycle
+	//
+	// FirstOld1 marks the first OLD1 object ("no OLD1 objects before this
+	// point; there can be all kinds after"), vs Old1 ("no objects younger
+	// than OLD1 after this point") — the markold restart range (lgc.c:
+	// 1222-1233). The finobj generation boundaries (finobjsur/finobjold1/
+	// finobjrold) arrive with GC-006 (finalizers); today the finobj/tobefnz
+	// lists are structurally nil and their generational passes are no-ops.
+	GenMinorMul byte    // stored RAW (lstate.c:413: genminormul = LUAI_GENMINORMUL — no ÷4)
+	GenMajorMul byte    // stored ÷4 (setgcparam(genmajormul, LUAI_GENMAJORMUL=100) -> 25)
+	Survival    *Header // start of objects that survived one collection
+	Old1        *Header // start of OLD1 objects
+	ReallyOld   *Header // objects old for more than one cycle ("really old")
+	FirstOld1   *Header // first OLD1 object in the list (if any)
 }
 
 // NewGroup returns a group with the official newstate initial values
-// (lstate.c:380-411, verbatim 2026-12-15): the white phase, the state
+// (lstate.c:380-413, verbatim 2026-12-15): the white phase, the state
 // machine at GCSpause, the incremental kind, the construction-time stop
 // (GcStpGc — the state construction clears it once fully built, the
-// f_luaopen mirror) and the three parameters at their LUAI defaults
-// (gcpause=200, gcstepmul=100 stored ÷4; gcstepsize=13 raw).
+// f_luaopen mirror), the three parameters at their LUAI defaults
+// (gcpause=200, gcstepmul=100 stored ÷4; gcstepsize=13 raw) and the two
+// generational multipliers (genminormul=20 RAW, lstate.c:413 — no ÷4;
+// genmajormul=100 stored ÷4 -> 25, lstate.c:412).
 //
 // The starting white phase is not observable (only the alternation is);
 // WHITE0BIT is the reference's starting value.
 func NewGroup() *Group {
 	return &Group{
-		CurWhite:   White0Bit,
-		GcState:    GCSpause,
-		GcKind:     KGCInc,
-		GcStp:      GcStpGc,
-		GcPause:    200 / 4, // setgcparam(gcpause, LUAI_GCPAUSE)
-		GcStepMul:  100 / 4, // setgcparam(gcstepmul, LUAI_GCMUL)
-		GcStepSize: 13,      // LUAI_GCSTEPSIZE
+		CurWhite:    White0Bit,
+		GcState:     GCSpause,
+		GcKind:      KGCInc,
+		GcStp:       GcStpGc,
+		GcPause:     200 / 4, // setgcparam(gcpause, LUAI_GCPAUSE)
+		GcStepMul:   100 / 4, // setgcparam(gcstepmul, LUAI_GCMUL)
+		GcStepSize:  13,      // LUAI_GCSTEPSIZE
+		GenMinorMul: 20,      // LUAI_GENMINORMUL (raw; lstate.c:413)
+		GenMajorMul: 100 / 4, // setgcparam(genmajormul, LUAI_GENMAJORMUL)
 	}
 }
 
@@ -379,6 +421,26 @@ func (g *Group) SetStepMul(v int) { g.GcStepMul = byte(v / 4) }
 
 // GcRunning mirrors the gcrunning macro (lgc.h:158: gcstp == 0).
 func (g *Group) GcRunning() bool { return g.GcStp == 0 }
+
+// IsDecGCmodeGen mirrors isdecGCmodegen (lgc.h:149): the generational kind
+// OR a non-zero lastatomic — "while in generational mode, the collector can
+// go temporarily to incremental mode" after a bad major collection, and the
+// lastatomic count is what signals that excursion (lgc.c's stepgenfull
+// comment). luaC_step and the mode-name formulas dispatch on it.
+func (g *Group) IsDecGCmodeGen() bool {
+	return g.GcKind == KGCGen || g.LastAtomic != 0
+}
+
+// GetMajorMul mirrors getgcparam(genmajormul) (lgc.h:135: stored ÷4, read
+// ×4 — lgc.h:131-134 "to allow a maximum value up to 1023 in a lu_byte").
+// genminormul has NO such pair: setminordebt reads the raw field (lgc.c:
+// 1322-1324), and the C API stores it raw (lapi.c:1203).
+func (g *Group) GetMajorMul() int { return int(g.GenMajorMul) * 4 }
+
+// SetGenMajorMul mirrors setgcparam(genmajormul, v) (lgc.h:136: the value
+// ÷4 into the lu_byte field — lapi.c:1205; no range validation, values
+// beyond the byte wrap exactly like the official's).
+func (g *Group) SetGenMajorMul(v int) { g.GenMajorMul = byte(v / 4) }
 
 // OtherWhite returns the opposite white pattern (the official otherwhite
 // macro: the white bit that is not the current one).
@@ -450,12 +512,96 @@ func (g *Group) SweepList(pp **Header, count int, onDead func(h *Header)) (**Hea
 	return pp, i
 }
 
+// nextAge is the official sweepgen age-transition table verbatim (lgc.c:
+// 1124-1132): indexed by the current age, it gives the age after a minor
+// collection's sweep. G_TOUCHED1/G_TOUCHED2 do NOT advance here — those old
+// objects are usually not swept in the nursery walk; correctgraylist advances
+// them (lgc.c's sweepgen comment).
+var nextAge = [7]byte{
+	GSurvival, // from G_NEW
+	GOld1,     // from G_SURVIVAL
+	GOld1,     // from G_OLD0
+	GOld,      // from G_OLD1
+	GOld,      // from G_OLD (do not change)
+	GTouched1, // from G_TOUCHED1 (do not change)
+	GTouched2, // from G_TOUCHED2 (do not change)
+}
+
+// SweepGen mirrors sweepgen (lgc.c:1119-1152, read verbatim 2026-12-15):
+// the generational sweep — delete dead objects, advance the ages of the
+// survivors and recolor the new ones back to white. The dead test here is
+// plain iswhite (NOT SweepList's isdeadm): the generational collection is
+// not incremental, so no "new white" objects exist during the sweep and any
+// white object is dead (the official's comment + the assert
+// !isold && isdead). Survivors:
+//
+//   - G_NEW objects go back to white with the age reset: marked =
+//     (marked & ~maskgcbits) | G_SURVIVAL | current white (lgc.c:1141-1142);
+//   - everything else keeps its color and advances through nextAge; an
+//     object that lands on G_OLD1 establishes *pfirstold1 when it is still
+//     nil (the markold restart range's head).
+//
+// The walk runs from the resume slot `pp` until it reaches `limit` (a
+// boundary pointer; nil walks to the end of the chain — the tobefnz/finobj
+// pass shape). Like SweepList, a dead splice does NOT advance pp. The
+// returned slot is where the next region's walk starts (youngcollection's
+// rotation reads the first old survivor object through it).
+//
+// pfirstold1 is the official's out-parameter slot (youngcollection passes
+// &g->firstold1 for the allgc walks and a dummy for the finobj lists —
+// "no firstold1 optimization for finobj lists", lgc.c:1279); GC-006 wires
+// those passes. The extra nil guard deviates from the official's bare
+// `while ((curr = *p) != limit)`: the official relies on the boundary
+// invariant (limit always sits on the chain), while a stale boundary would
+// dereference nil here — golua54 stops gracefully instead.
+func (g *Group) SweepGen(pp **Header, limit *Header, pfirstold1 **Header, onDead func(h *Header)) **Header {
+	white := g.CurWhite
+	for *pp != nil && *pp != limit {
+		curr := *pp
+		if IsWhite(curr) { // is 'curr' dead?
+			if onDead != nil {
+				onDead(curr) // freeobj's carrier destructor
+			}
+			*pp = curr.Next // remove 'curr' from list (p does NOT advance)
+			curr.Next = nil
+			curr.linked = false
+			g.Ledger.Del(curr.Size)
+			curr.Size = 0
+			curr.Owner = nil // drop the last chain reference (Go GC reclaims)
+		} else { // correct mark and age
+			if Age(curr) == GNew { // new objects go back to white
+				curr.Marked = (curr.Marked &^ maskGCBits) | GSurvival | white
+			} else { // all other objects become old, and so keep their color
+				next := nextAge[Age(curr)]
+				SetAge(curr, next)
+				if next == GOld1 && *pfirstold1 == nil {
+					*pfirstold1 = curr // first OLD1 object in the list
+				}
+			}
+			pp = &curr.Next // go to next element
+		}
+	}
+	return pp
+}
+
+// Whitelist mirrors whitelist (lgc.c:1159-1164): walk the chain making every
+// element white AND clearing its age — in incremental mode all objects are
+// 'new' all the time (the enterinc reset; GC-004's generational engine
+// consumes it via changeMode). maskgcbits clears color AND age; the current
+// white is OR'd in.
+func (g *Group) Whitelist(p *Header) {
+	white := g.CurWhite
+	for ; p != nil; p = p.Next {
+		p.Marked = (p.Marked &^ maskGCBits) | white
+	}
+}
+
 // BarrierBackward mirrors the luaC_barrierback chain (lgc.h:182-186
-// call-site macros + lgc.c:230-240 luaC_barrierback_): when a BLACK parent
-// takes in a WHITE collectable child, gray the parent and queue it on
-// grayagain — the atomic phase re-traverses it and marks the child (the
-// rewalk covers key and value alike; the official fires the value barrier
-// at lvm.c:347/lvm.h:110 and the key barrier at ltable.c:717).
+// call-site macros + lgc.c:230-240 luaC_barrierback_, GC-004 verbatim):
+// when a BLACK parent takes in a WHITE collectable child, the parent goes
+// back to gray and gets re-traversed in the atomic phase — which marks the
+// child (the rewalk covers key and value alike; the official fires the
+// value barrier at lvm.c:347/lvm.h:110 and the key barrier at ltable.c:717).
 //
 // The child argument is the child's Header, or nil when the child is not
 // collectable (the official iscollectable macro gate). There is NO
@@ -466,10 +612,15 @@ func (g *Group) SweepList(pp **Header, count int, onDead func(h *Header)) (**Hea
 // clears the lists (lgc.h:23-24: "These lists have no meaning when the
 // invariant is not being enforced (e.g., sweep phase)").
 //
-// GC-002 shape: age is always G_NEW (no generational mode yet), so the
-// official G_TOUCHED2 -> set2gray and isold -> setage(G_TOUCHED1) branches
-// are inert; the linkgclist_ assert (!isgray, lgc.c:149) holds because the
-// isblack gate admits only black parents.
+// The GC-004 age arms (lgc.c:234-240): a G_TOUCHED2 parent is already on
+// grayagain from the previous touch ("already in gray list?" — correctgraylist
+// leaves TOUCHED2 objects linked while blackening them), so it takes
+// set2gray WITHOUT a fresh link; everything else links fresh. An old parent
+// (isold — only reachable in generational mode; incremental whitelists every
+// age back to G_NEW) is marked G_TOUCHED1 ("touched in current cycle") so
+// genlink/correctgraylist know it must be revisited. The official's debug
+// assert ((gckind == KGC_GEN) == (isold(o) && getage(o) != G_TOUCHED1))
+// holds structurally: a black TOUCHED1 parent skips the isblack gate.
 func BarrierBackward(g *Group, parent *Header, child *Header) {
 	if parent == nil || !IsBlack(parent) {
 		return // macro condition: isblack(p)
@@ -477,9 +628,16 @@ func BarrierBackward(g *Group, parent *Header, child *Header) {
 	if child == nil || !IsWhite(child) {
 		return // macro conditions: iscollectable(v) && iswhite(o)
 	}
-	parent.Gray = g.Grayagain // linkobjgclist(o, g->grayagain)
-	g.Grayagain = parent
-	SetGray(parent)
+	if Age(parent) == GTouched2 {
+		SetGray(parent) // make it gray to become touched1 (no fresh link)
+	} else {
+		parent.Gray = g.Grayagain // linkobjgclist(o, g->grayagain)
+		g.Grayagain = parent
+		SetGray(parent)
+	}
+	if IsOld(parent) {
+		SetAge(parent, GTouched1) // touched in current cycle
+	}
 }
 
 // Sweep walks the chain and collects — the GC-001 stop-the-world form
@@ -508,6 +666,21 @@ func (g *Group) Sweep(dead func(h *Header) bool, onDead func(h *Header), white b
 			p = &h.Next
 		}
 	}
+}
+
+// UnlinkAt splices the object at slot *pp out of the chain and de-accounts
+// it — the dead-object branch of the official sweeps (freeobj's list splice:
+// `*p = curr->next` then the destructor). The runtime's sweep2Old uses it
+// because the `linked` flag is package-private; the caller keeps the slot
+// position exactly like the official's `**p` walk (the slot then advances or
+// terminates the walk).
+func (g *Group) UnlinkAt(pp **Header, curr *Header) {
+	*pp = curr.Next // remove from list
+	curr.Next = nil
+	curr.linked = false
+	g.Ledger.Del(curr.Size)
+	curr.Size = 0
+	curr.Owner = nil // drop the last chain reference (Go GC reclaims)
 }
 
 // Unlink removes h from the chain (the official sweeplist unlink, lgc.c:

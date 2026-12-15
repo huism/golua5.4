@@ -151,13 +151,13 @@ func (L *State) CheckGC() {
 	}
 }
 
-// Step mirrors luaC_step (lgc.c:1695-1705): when the collector is not
-// running (gcstp != 0), park the debt at -2000 so the checkGC sites don't
-// retry at every allocation — the s02 golden "count rises while stopped"
-// (automatic GC never runs while stopped). Otherwise run one incremental
-// step; the generational branch (isdecGCmodegen, lgc.h:149: gckind ==
-// KGC_GEN || lastatomic != 0) arrives with GC-004 — GC-002 is always
-// KGC_INC with lastatomic zero, so incstep always runs.
+// Step mirrors luaC_step (lgc.c:1695-1705, verbatim): when the collector is
+// not running (gcstp != 0), park the debt at -2000 so the checkGC sites
+// don't retry at every allocation — the s02 golden "count rises while
+// stopped" (automatic GC never runs while stopped). Otherwise dispatch on
+// isdecGCmodegen (lgc.h:149: gckind == KGC_GEN || lastatomic != 0): the
+// generational step (genStep, gcgen.go) or the incremental step (incStep).
+// GC-002 always ran KGC_INC with lastatomic zero; GC-004 adds the branch.
 func (L *State) Step() {
 	g := L.gc
 	if g == nil {
@@ -167,7 +167,11 @@ func (L *State) Step() {
 		g.Ledger.SetDebt(debtParkedNotRunning)
 		return
 	}
-	L.incStep()
+	if g.IsDecGCmodeGen() {
+		L.genStep()
+	} else {
+		L.incStep()
+	}
 }
 
 // incStep mirrors incstep (lgc.c:1672-1688) with the official arithmetic
@@ -435,17 +439,24 @@ func (L *State) Collect() {
 	L.FullGC(false)
 }
 
-// FullGC mirrors luaC_fullgc (lgc.c:1735-1744): the emergency flag shapes
-// the finalizer-run and stack-shrink arms (GC-006 / KI-017 — inert here),
-// then the incremental full cycle. The generational branch (fullgen,
-// isdecGCmodegen) arrives with GC-004; GC-002 always takes fullInc.
+// FullGC mirrors luaC_fullgc (lgc.c:1735-1747, GC-004 verbatim): the
+// emergency flag shapes the finalizer-run and stack-shrink arms (GC-006 /
+// KI-017 — inert here), then the KIND dispatches the full cycle —
+// `gckind == KGC_INC` runs fullInc, otherwise fullGen (enterinc +
+// entergen). Note the dispatch reads gckind directly, NOT isdecGCmodegen:
+// a temporary incremental excursion (lastatomic != 0, kind still KGC_INC)
+// takes fullInc like any incremental state. The flag clears after either.
 func (L *State) FullGC(isEmergency bool) {
 	g := L.gc
 	if g == nil {
 		return
 	}
 	g.GcEmergency = isEmergency // set flag
-	L.fullInc()
+	if g.GcKind == gc.KGCInc {
+		L.fullInc()
+	} else {
+		L.fullGen()
+	}
 	g.GcEmergency = false
 }
 
@@ -573,6 +584,7 @@ func (L *State) traverseObject(o *value.Object) int {
 			L.markValue(v)
 			count++
 		})
+		L.genLink(&o.GC) // the official's tail call (lgc.c:538)
 		return 1 + 2*count
 	case value.KindFunction:
 		f, ok := o.Payload.(*Function)
@@ -613,20 +625,23 @@ func (L *State) traverseUpvalue(uv *Upvalue) int {
 }
 
 // traverseThread mirrors traversethread (lgc.c:633-658): link the thread
-// to grayagain during GCSpropagate (the re-visit rule — "threads have no
-// barriers"; in inc. mode the thread can still be modified before the end
-// of the cycle, lgc.c:627-630; the official's isold arm is generational,
-// GC-004), mark the live stack and the open-upvalue chain ("open upvalues
-// cannot be collected", lgc.c:644-645), and in the atomic state nil-clear
-// the dead stack slice [top, len) so stale slots hold no references
-// (lgc.c:649-650; the official clears to stack_last+EXTRA_STACK — Go
-// slices own the bound). luaD_shrinkstack has no counterpart (KI-017:
-// boundaries never shrink) and the twups relink (lgc.c:651-655) is
-// absorbed by design #4 (no twups registry). Work: official 1+stacksize,
-// golua54 estimate 1+top.
+// to grayagain when it must be re-visited in the atomic phase — "threads
+// have no barriers": in incremental mode every thread traversed during
+// GCSpropagate returns (the thread can still be modified before the end of
+// the cycle, lgc.c:627-630), and in generational mode every OLD thread
+// returns regardless of the phase (GC-004's isold arm, lgc.c:633-637: an
+// old thread "is not new (which can only happen in generational mode)" —
+// stack writes carry no barrier, so the watch is permanent). Then mark the
+// live stack and the open-upvalue chain ("open upvalues cannot be
+// collected", lgc.c:644-645), and in the atomic state nil-clear the dead
+// stack slice [top, len) so stale slots hold no references (lgc.c:649-650;
+// the official clears to stack_last+EXTRA_STACK — Go slices own the bound).
+// luaD_shrinkstack has no counterpart (KI-017: boundaries never shrink)
+// and the twups relink (lgc.c:651-655) is absorbed by design #4 (no twups
+// registry). Work: official 1+stacksize, golua54 estimate 1+top.
 func (L *State) traverseThread(st *State) int {
 	g := L.gc
-	if g.GcState == gc.GCSpropagate {
+	if gc.IsOld(&st.threadObj.GC) || g.GcState == gc.GCSpropagate {
 		L.linkGray(&st.threadObj.GC, &g.Grayagain)
 	}
 	for i := 0; i < st.top; i++ {
@@ -641,6 +656,30 @@ func (L *State) traverseThread(st *State) int {
 		}
 	}
 	return 1 + st.top
+}
+
+// genLink mirrors genlink (lgc.c:429-438, verbatim): the post-traverse
+// list discipline for the generational age scheme. A container that takes
+// writes (table, userdata) is re-linked ONLY when it still needs watching:
+// G_TOUCHED1 goes back on grayagain (set2gray rides the link — correctgraylist
+// then advances it to G_TOUCHED2 and keeps it watched); G_TOUCHED2 advances
+// to G_OLD and leaves the list (the object went quiet for one cycle);
+// everything else needs no link-back ("more efficient to avoid adding
+// elements that will be removed"). In incremental mode every age is G_NEW
+// (whitelist caliber), so genLink is a no-op — the TOUCHED ages only exist
+// in generational mode (barrierback_'s isold arm).
+//
+// lua_assert(isblack(o)): the call site is the propagate pop (propagateMark
+// blackens before traversing) — structurally true here. The official's other
+// call sites are the weak-table traversals (lgc.c:518, GC-005 — weak tables
+// are not implemented yet) and traverseudata (lgc.c:574 — userdata GC
+// objects arrive with the userdata API).
+func (L *State) genLink(h *gc.Header) {
+	if gc.Age(h) == gc.GTouched1 { // touched in this cycle?
+		L.linkGray(h, &L.gc.Grayagain) // link it back in 'grayagain'
+	} else if gc.Age(h) == gc.GTouched2 {
+		gc.ChangeAge(h, gc.GTouched2, gc.GOld) // advance age
+	}
 }
 
 // markProto walks a prototype's markable content (official traverseproto
@@ -680,8 +719,15 @@ func (L *State) markProto(p ProtoInfo) int {
 //
 // States 7-8 (callfin/pause) fall into the makewhite branch exactly like
 // the official release build (the debug assert would flag state 7; GC-002
-// has no finalizers, making callfin a single zero-work step). The
-// generational arm (isold(o) → setage(v, G_OLD0)) is GC-004.
+// has no finalizers, making callfin a single zero-work step).
+//
+// The GC-004 generational arms (lgc.c:208-223, verbatim): in the
+// keepinvariant branch, an OLD parent taking in a white child ages the
+// child G_OLD0 ("restore generational invariant" — the child is now part
+// of the old generation's protection: OLD0 -> OLD1 next cycle -> OLD, by
+// which time anything it points to is old too). In the sweep-phase branch
+// only KGC_INC demotes the parent (makewhite); KGC_GEN does NOTHING — its
+// sweep does not distinguish whites from deads (the official's comment).
 //
 // Sites (the official matrix): OP_SETUPVAL (lvm.c:1254 — SetUpvalue),
 // luaF_closeupval (lfunc.c:204 — CloseUpvalues), pushclosure's defensive
@@ -705,7 +751,17 @@ func (L *State) barrierForward(parent *gc.Header, child value.Value) {
 	}
 	if gc.KeepInvariant(g.GcState) {
 		L.markObject(o) // reallymarkobject(v): restore the invariant
+		if gc.IsOld(parent) {
+			// GC-004: the old parent now points to a young child — age the
+			// child G_OLD0 ("restore generational invariant", lgc.c:215-218).
+			// The official's lua_assert(!isold(v)) holds by the white⇒young
+			// invariant: whitelist and sweepgen's !isold dead assert leave no
+			// white object above G_SURVIVAL.
+			gc.SetAge(&o.GC, gc.GOld0)
+		}
 	} else if g.GcKind == gc.KGCInc {
 		gc.SetWhite(parent, g.CurWhite) // makewhite: avoid other barriers
 	}
+	// KGC_GEN sweep phase: NOTHING — its sweep does not distinguish whites
+	// from deads (lgc.c:222 comment).
 }
