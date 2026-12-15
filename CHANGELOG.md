@@ -10,6 +10,86 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 7: weak tables and ephemerons (GC-005) — the complete weak-table
+  engine: the three weak gray lists (gc.Group's Weak/AllWeak/Ephemeron,
+  lgc.h:24-30), traversetable's weak dispatch (lgc.c:542-567 verbatim —
+  metatable marked first, __mode read raw from the metatable as a short
+  string with strchr 'k'/'v', !weakkey → traverseweakvalue, !weakvalue →
+  traverseephemeron, both-weak → link-only onto grayagain (propagate) or
+  allweak (atomic), uniform return 1+alimit+2*allocsizenode),
+  traverseweakvalue (:446-466 — markkey strong keys, array values NEVER
+  marked, GCSatomic&&hasclears → weak else grayagain), traverseephemeron
+  (:480-519 — iscleared(key) → hasclears with hasww when the value is
+  white, white value → mark, link propagate → grayagain / hasww →
+  ephemeron / hasclears → allweak / else genlink at the weak site :518;
+  the inv parameter is convergence speedup only — dropped, the fixpoint
+  loop is order-independent), convergeephemerons (:695-715 do-while
+  changed fixpoint), clearbyvalues (:748-766 — f is the list-termination
+  sentinel, not an array bound; the array bound is luaH_realasize),
+  clearbykeys (:729-740 — hash only), iscleared (:185-192 — nil → 0,
+  strings are VALUES: markobject + return 0, else iswhite), the atomic
+  weak wiring in the official order (:1529-1571 — converge →
+  clearbyvalues(weak/allweak) → the GC-006 resurrection arm placeholder
+  → clearbykeys(ephemeron/allweak) → clearbyvalues second pass over the
+  saved originals → white flip), cleargraylists resetting the three weak
+  lists on restart, and correctgraylists coalescing the weak lists into
+  grayagain (the GC-004 default arm becomes reachable). **Task-row premise
+  corrected**: 5.4.9 Tables carry NO weak bits (lobject.h:737-747 — the
+  flags field is the metatable-miss cache), so the "table flags weak bit
+  activation" wording was a 5.1-era carryover; golua54 flags stay zero and
+  __mode is re-read from the metatable on every traversal (no gfasttm
+  cache → no invalidateTMcache counterpart; a late-added __mode becomes
+  automatically visible); the short-string caliber is LUAI_MAXSHORTLEN=40
+  (a >40-char __mode makes the table strong — probe w10: 39/40 weak, 41
+  strong). **Key findings**: (1) color lifecycle — genlink births objects
+  white, gray weak tables survive the sweep (gray ≠ otherwhite) and are
+  recolored to the current white, so the next cycle's root marking
+  re-grays them: multi-cycle stability needs no new code (probe w17, live
+  value true×3); (2) the registration seam is necessary — weak-key death
+  detection reads the child's color and an UNCHAINED object reads
+  non-white (Marked==0) → never cleared → leak, so grouped-table reference
+  children are eagerly chained at store time (RegisterTableStore /
+  RegisterTableSetList in vm/exec_table.go + exec_setlist.go), host-owned
+  tables (GCGroup()==nil) are skipped (Go GC territory), strings are not
+  chained here (iscleared's markObject arm nets them), and already-chained
+  children skip via IsLinked — the seam is a no-op for pure VM programs
+  (verified by the full suite staying green). Implementation: the weak
+  section of internal/runtime/gc.go (shortModeLen/weakMode/isCleared/
+  valIsWhite/traverseWeakvalue/traverseEphemeron/convergeEphemerons/
+  clearByValues/clearByKeys/RegisterTableStore/RegisterTableSetList/
+  registerChildIn/ObjBarrier), internal/table helpers (ArrayLen/HashLen/
+  ForEachGC with the keyObj protocol — the hash walker yields the key
+  *value.Object or nil for non-reference keys, avoiding the TD-005(3)
+  string-key object churn — ClearValues, ClearKeys keyRef-only, GCGroup),
+  and the harness ObjBarrier on SetmetatableNative (the lua_setmetatable
+  forward barrier, lapi.c:944 — 5.4.9 has NO OP_SETMETATABLE, so the
+  library site is the only metatable barrier site). Weak-KEY clearing is
+  NOT pairs-free observable (a dead key cannot index the table) → verified
+  by Go-level unit tests (table.Get/Next direct inspection) until Phase 8.
+  Tests +69 RUN nodes (2459→2528 measured, 0 FAIL): 47 runtime units
+  (gc005_weak_test.go — 23 tests + 24 subtests mirroring the w01-w17
+  probe goldens: weak-value clearing + idempotence, rooted-value
+  survival, weak-key clearing with string keys immune, ephemeron
+  survival + N=3 chain convergence, all-weak tri-form, strings and
+  non-collectables (int/float/bool) never cleared, invalid/missing __mode
+  strong fallback ×5, the 40-vs-41 short-string boundary ×2, strchr
+  semantics ×8 (kx/vx/vk/xkv/xk/kv/v/k), metatable survival, multi-cycle
+  stability ×3, generational mode, weakMode dispatch, registration-seam
+  gating, ObjBarrier nil, iscleared/valIsWhite, array-part value
+  survival, RegisterTableSetList) + 8 integration (the i01-i07 probe
+  battery through the real compiler+VM+harness, pairs-free, official
+  goldens exact) + 14 corpus (e2e 7 + differential 7, p106-p112, ALL
+  differential PASS vs the live official 5.4.9). Every expectation was
+  captured FIRST from the official reference (probes w00a-w17 + i01-i07,
+  official CLI starts generational → explicit collectgarbage mode prefix);
+  two real coverage gaps closed (RegisterTableSetList 0%→100%,
+  traverseEphemeron array arm 76.2%→90.5%). Coverage cross-union
+  6719/7077 = 94.9% (clean-cache re-measure): gc·gc.go 100.0%,
+  runtime·gc.go 95.3%, gcgen.go 95.6%, table.go 98.6% — all §7 gates met.
+  Registered deferrals: the GC-006 resurrection arm of atomicPhase
+  (comment placeholder; zero work without __gc), gcstopem emergency weak
+  clearing → the SEC phase, the genlink traverseudata site (lgc.c:574) →
+  the userdata API.
 - Phase 7: the generational GC engine and the generational write-barrier
   arms (GC-004) — internal/runtime/gcgen.go (new): genStep (lgc.c:1446-
   1470 verbatim: lastatomic≠0 → stepgenfull, the major base/inc formula

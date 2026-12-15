@@ -7,130 +7,104 @@
 ```text
 Current Phase: Phase 7 进行中 — GC（2026-12-15：GC-001 基础引擎 +
                GC-002 增量引擎 + GC-003 collectgarbage 库面 +
-               GC-004 分代引擎+写屏障完成——分代全引擎（minor/major/
-               bad-collection/边界旋转/观察链）+ 双向屏障分代臂落地；
-               GC-005..007 登记于 TASKS «Phase 7»）
-Current Task: GC-005（弱表 + Ephemeron：traverseweakvalue/
-               traverseephemeron（lgc.c:446-520）+ correctgraylists
-               weak/allweak/ephemeron 尾部合并（lgc.c:1206-1217）+
-               genlink weak 站点（lgc.c:518）+ clearbyvalues/clearbykeys
-               弱清除臂（atomic 内）+ convergephemerons + TM_MODE 元表
-               键值模式分派（traversetable）；GC-004 已为 correctGrayList
-               default 臂（弱表路径）+ correctgraylists（今日 nil no-op）
-               留好接线位）
-Last Completed Task: GC-004（分代引擎 + 写屏障：internal/runtime/
-               gcgen.go 新（genStep/stepgenfull/youngCollection/atomic2Gen/
-               sweep2Old/correctGrayList(s)/markOld/reMarkObject/
-               finishgenCycle/enterGen/enterinc/changeMode/fullGen/
-               setminordebt——lgc.c:1081-1470+1222-1244 逐字镜像）+
-               gc.go genLink（lgc.c:429-438 移植 + traversestrongtable
-               尾 lgc.c:538 接线）+ Step/FullGC kind 分派 + 双向屏障
-               分代臂 + traverseThread isold 臂 + gc 包代际字段/age 纪律
-               （nextAge/SweepGen/Whitelist/ChangeAge/IsOld）+ gcapi/
-               collectgarbage GCGEN 臂落地（ErrUnimplemented 边界移除）。
-               **关键发现**：genlink 三站点映射更正——lgc.c:518=
-               traverseephemeron（GC-005）/:538=traversestrongtable
-               （GC-004 本体）/:574=traverseudata（userdata API 随到）；
-               genLink 缺位 = TOUCHED1 观察链断裂（TestGCBarrier
-               RetentionStress 暴露 → 移植修复）。完整观察生命周期钉死：
-               store→barrier T1+回链→atomic 遍历+genLink 回链→
-               correctgraylist T1→T2 留链→安静一轮 T2→OLD 脱链→markOld
-               重启集（OLD1→OLD+reMarkObject）。完整证据见 TASKS
-               «Phase 7» GC-004 行。
-Last Commit: a769b05（feat(gc): GC-004 generational engine + write
-             barriers；此前 d00c235）
-Files Changed: internal/runtime/gcgen.go（新 ~340 行：14 引擎函数 +
-               isThreadHeader/isOpenUpvalueHeader 载体谓词 + 镜像表）、
-               internal/runtime/gc.go（genLink + traverseObject 强表尾
-               接线 + Step 分派 + FullGC kind 分派 + barrierForward/
-               Backward 分代臂 + traverseThread isold 臂）、
-               internal/runtime/gc004_gen_test.go（新 14 测）、
-               internal/gc/gc.go（GenMinorMul/GenMajorMul/Survival/Old1/
-               ReallyOld/FirstOld1 + IsDecGCmodeGen/GetMajorMul/
-               SetGenMajorMul + ChangeAge/IsOld/nextAge + SweepGen/
-               Whitelist/UnlinkAt + BarrierBackward gen 臂）、
-               internal/gc/gc004_test.go（新 9 测）、internal/runtime/
-               gcapi.go（GCGEN 臂落地 + gcInc 尾经 changeMode）+
-               gcapi_test.go（TestGCGenSwitch）、internal/stdlib/base/
-               collectgarbage.go（GCGEN 落地）+ collectgarbage_test.go
-               （TestCollectgarbageGenerational）、tests/integration/
-               gc004_generational_test.go（新：电池 g01-g05）+
-               gc003_collectgarbage_test.go（边界测试过渡为
-               TestCollectgarbageGenerationalSwitch）、tests/harness/
-               corpus.go（p101-p105 五条 + 批次注）、docs/TASKS.md
-               （GC-004 → DONE + 证据）、docs/PROGRESS.md、docs/ROADMAP.md
-               （Phase 7 行）、docs/adr/ADR-0004（GC-004 验证更新）、
-               CHANGELOG.md
+               GC-004 分代引擎+写屏障 + GC-005 弱表+Ephemeron 完成——
+               弱表全引擎（弱值/弱键/全弱三链 + traverseweakvalue/
+               traverseephemeron + convergeephemerons 不动点 +
+               clearbyvalues/clearbykeys + iscleared 字符串/非可回收臂）；
+               GC-006..007 登记于 TASKS «Phase 7»）
+Current Task: GC-006（Finalizer：finobj/tobefnz 链 + separatetobefnz +
+               callallpendingfinalizers（保护模式调用 + ud_warn/panic 口径）
+               + 复活规则（FINALIZEDBIT；复活后下次 cycle 再回收）+
+               finalizer 内 collectgarbage → pushfail + atomicPhase 复活臂
+               接线——GC-005 已为此臂留注释占位；__close 交互（to-be-closed
+               变量与 __gc 关闭顺序，ADR-0004 Validation §16））
+Last Completed Task: GC-005（弱表 + Ephemeron：gc.Group + Weak/AllWeak/
+               Ephemeron 三灰链 + runtime/gc.go 弱区（weakMode/isCleared/
+               valIsWhite/traverseWeakvalue/traverseEphemeron/
+               convergeEphemerons/clearByValues/clearByKeys/
+               RegisterTableStore/RegisterTableSetList/registerChildIn/
+               ObjBarrier）+ traverseObject 弱分派 + atomicPhase 官方序弱线 +
+               restartCollection cleargraylists 弱三链 + gcgen.go
+               correctGraylists 弱合并 + table.go ArrayLen/HashLen/ForEachGC/
+               ClearValues/ClearKeys/GCGroup + vm rawSet/RegisterTableSetList
+               注册接缝 + harness ObjBarrier（lua_setmetatable 前向屏障）。
+               **关键发现**：(1) 任务行前提更正——5.4.9 Table **无 weak 位**
+               （lobject.h:737-747），__mode 每次遍历自 metatable 原样读取，
+               golua54 flags 恒零（5.1 时代「weak 位激活」为遗留）；(2) 颜色
+               生命周期——灰弱表存活 sweep 且被重染当前白 → 次轮 root 标记再
+               灰之 → 多轮稳定无需新代码（探针 w17 验证 live 值 true×3）；
+               (3) 注册接缝必要性——未链对象读作非白（Marked==0）→ 永不清除
+               → 泄漏，故 grouped store 引用子对象 eager 链接，host-owned 跳过，
+               字符串不在此链。完整证据见 TASKS «Phase 7» GC-005 行。
+Last Commit: 7794ba8（feat(gc): GC-005 weak tables and ephemerons；
+             此前 a769b05）
+Files Changed: internal/gc/gc.go（Weak/AllWeak/Ephemeron 三灰链 +
+               lgc.h:24-30 注释）、internal/runtime/gc.go（弱区 ~300 行：
+               shortModeLen/weakMode/isCleared/valIsWhite/traverseWeakvalue/
+               traverseEphemeron/convergeEphemerons/clearByValues/clearByKeys/
+               RegisterTableStore/RegisterTableSetList/registerChildIn/
+               ObjBarrier + traverseObject table 臂弱分派 + atomicPhase 弱线 +
+               restartCollection 弱三链）、internal/runtime/gcgen.go
+               （correctGraylists 弱合并）、internal/runtime/gc005_weak_test.go
+               （新 19 测）、internal/table/table.go（ArrayLen/HashLen/
+               ForEachGC/ClearValues/ClearKeys/GCGroup + 无 weak 位更正注释）、
+               internal/vm/exec_table.go（rawSet + RegisterTableStore）、
+               internal/vm/exec_setlist.go（RegisterTableSetList）、
+               tests/harness/harness.go（SetmetatableNative + ObjBarrier）、
+               tests/harness/corpus.go（p106-p112 七条 + 批次注）、
+               tests/integration/gc005_weaktable_test.go（新：电池 i01-i07）、
+               docs/TASKS.md（GC-005 → DONE + 证据）、docs/PROGRESS.md、
+               docs/ROADMAP.md（Phase 7 行）、docs/adr/ADR-0004（弱表验证
+               更新）、docs/KNOWN_ISSUES.md、CHANGELOG.md
 Tests Executed: 2026-12-15 实测（全部 -count=1）：go build ./...；go vet
-               ./...；gofmt -l（清洁）；go test ./... 全绿（**2459 RUN
-               节点 0 FAIL**，18 包含测试；+39 = gc 9 + runtime 14 +
-               gcapi/base 改 4 + 集成 6）；go test -race ./... exit 0
-               （0 DATA RACE，含三轮观察测试加入后的后台复跑）；覆盖率
-               （TD-004 纪律 + go clean -testcache 后复测——决定性数字）：
-               cross-union **6551/6908 = 94.8%** ≥85%；per-file：
-               gc·gc.go **100.0%**（126/126）/ runtime·gc.go **94.2%**
-               （229/243）/ gcapi.go **98.5%**（66/67）/ gcgen.go
-               **92.8%**（116/125——余 9 = correctGrayList default 臂
-               （弱表 GC-005）+ reMarkObject string/upvalue 臂 + sweep2Old
-               开 upvalue 臂 + 防御 nil 门 + 空 white 臂 0 语句块——
-               构造不可达登记）/ collectgarbage.go **92.7%**（101/109——
-               余 8 = 防御性 push-err 臂，GC-006/007 前不可达）/ table.go
-               98.8% / value.go 100%——§7 全达标（GC≥90 ✓ VM≥90 ✓
-               stdlib≥85 ✓ 全局≥85 ✓）；stdlib/coroutine union 80.3% <
-               85%——COR-008 登记维持（P3，自然归宿 SEC-001）
-Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/
-               gc004 gn01-gn05 官方探针 goldens **先于实现捕获**（官方
-               5.4.9 二进制）→ 集成电池 g01-g05（适配 "generational"
-               前缀对齐 CLI 分代启动——CLI 启动切换 = Phase 10）+ /tmp/
-               gc004c 适配版复capture 同构 + cg10r；语料 p101-p105 差分
-               **全 PASS vs 官方 5.4.9**。**首跑 RED 6 处诚实诊断**：5
-               处测试构造错误（TestChangeAgeAndIsOld 自相矛盾色位模式；
-               TestSweepGen×3 存活者未黑化（分代 sweep iswhite==dead 前提
-               ——白读作死被摘——测试自身之过，引擎正确）+ SweepGen 槽
-               指针返回误断 nil（官方恒非 nil）；barrier×2 父对象在切换
-               后才 root（entergen 原子期白 G_NEW 垃圾——门 isblack/isold
-               不触发）→ root 先于 changeMode）+ **1 处真实引擎缺口**：
-               genLink 缺位——table 强臂遍历尾未回链 TOUCHED1 父对象 →
-               atomic 的 propagateall 消费 grayagain 后父对象脱链黑化 →
-               correctgraylist 永不见之 → TOUCHED1→TOUCHED2 推进永不发生
-               （观察链断裂 → 子对象次轮白垃圾风险）→ 逐字移植 genlink
-               修复。**语义发现**：(1) 线程分代永久观察（sweep2old 回链
-               + correctgraylist 线程臂留链 + 每轮 atomic 经 isold 臂重
-               遍历——栈标记经线程进行）；(2) barrierForward 表子对象
-               终态灰（Gray 链队列）非即黑，字符串直接黑化；(3) 键字符串
-               lazy net 记账干扰——整数键使账目精确；(4) FirstOld1 建立
-               于 region-2 sweep 而非 entergen（atomic2gen 单赋值后「no
-               OLD1 anywhere」）。gc003 边界测试**过渡**为
-               TestCollectgarbageGenerationalSwitch（登记分歧已实现——
-               期望值随实现过渡，非删除失败测试；历史 golden 记录于本
-               文件验证记录节）。
+               ./...；gofmt -l（清洁）；go test ./... 全绿（**0 FAIL**，18 包
+               含测试；**+69 RUN 节点（2459→2528，实测 -v 计数）**：runtime
+               单元 47（gc005_weak_test.go 23 测试 + 24 子测）+ 集成 8
+               （电池 1 + i01-i07 探针 7）+ 语料 14（e2e 7 + 差分 7））；
+               go test -race
+               ./... exit 0（0 DATA RACE）；覆盖率（TD-004 纪律 + go clean
+               -testcache 后复测——决定性数字）：cross-union **6719/7077 =
+               94.9%** ≥85%；per-file：gc·gc.go **100.0%**（126/126）/
+               runtime·gc.go **95.3%**（341/358）/ gcgen.go **95.6%**（129/135）
+               / table·table.go **98.6%**（288/292）/ vm·exec_table.go
+               **94.0%**（202/215）/ exec_setlist.go **97.0%**（32/33）/
+               lexer 98.6% / parser 96.8% / compiler 93.5% / value 97.3% /
+               vm 90.3% / stdlib 85.7%——§7 全达标（Lexer/Parser≥95 ✓
+               Compiler/VM≥90 ✓ Value/Table/GC≥90 ✓ stdlib≥85 ✓ 全局≥85 ✓）
+Actual Test Results: 全部通过（2026-12-15 实测）。golden 纪律：/tmp/gc005
+               w00a-w17 官方探针 goldens + /tmp/gc005i i01-i07 集成 goldens
+               **先于实现捕获**（官方 5.4.9 二进制 /tmp/cor001/build/lua）→
+               单元 47 RUN 节点（23 测试 + 24 子测，w01-w17 语义 Go 级镜像）
+               + 集成 8（电池 1 + i01-i07 探针 7，pairs-free——官方 golden
+               精确一致）+ 语料 14（e2e 7 + 差分 7，p106-p112，**差分全 PASS
+               vs 官方 5.4.9**）。弱键清除**非 pairs-free 可观察**（死键不可索引）
+               → Go 级单元验证至 Phase 8。覆盖率两处真实缺口闭合：
+               RegisterTableSetList（0%→100%，仅 VM 到达无 runtime 自测）+
+               traverseEphemeron array 臂（76.2%→90.5%）。table.go GC 助手
+               self-run 0% 为跨包伪象——经 runtime union 达 98.6%。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
-               **GC-004 登记顺延**：correctGrayList default 臂 +
-               correctgraylists weak 合并 + genlink weak 站点（lgc.c:518）
-               → GC-005；finobj/tobefnz 分代遍 + callallpendingfinalizers
-               + correctpointers（仅 checkfinalizer 调用——已核实 lgc.c:
-               1011-1017/:1037）→ GC-006；genlink traverseudata 站点
-               （lgc.c:574）→ userdata API 随到；CLI 分代启动（lua.c:
-               645-646）→ Phase 10；gcgen.go 未覆盖 9 语句 = 弱表/default
-               臂/upvalue 臂/防御 nil 门（构造不可达——随 GC-005/006
-               接线或 Go 结构需要维持）；**COR-008 登记维持**：
-               stdlib/coroutine union 80.3% < 85%（自然归宿 SEC-001）；
-               TD-005(7) count 口径维持（GC-007 文档化责任）；TD-003
-               language.md 同步债仍登记）
+               **GC-005 登记顺延**：atomicPhase GC-006 复活臂（separatetobefnz/
+               markbeingfnz/二次 convergeephemerons + clearbyvalues 第二遍
+               origWeak/origAll）——无 __gc 则零工作，注释占位；gcstopem 应急
+               弱表应急清除 → SEC 阶段；genlink traverseudata 站点（lgc.c:574）
+               → userdata API 随到；traverseephemeron 弃 inv 参数（官方反向序 =
+               收敛加速；不动点循环与序无关）；**COR-008 登记维持**：
+               stdlib/coroutine union < 85%（自然归宿 SEC-001）；TD-005(7)
+               count 口径维持（GC-007 文档化责任）；TD-005(3) 字符串键抖动——
+               GC-005 经 ForEachGC keyObj 协议 + ClearKeys keyRef-only 规避
+               （复验通过）；TD-003 language.md 同步债仍登记）
 Blocking Issues: 无
-Next Action: GC-005（弱表 + Ephemeron——任务循环第一步 = 官方行为核实：
-               traverseweakvalue（lgc.c:446-478：GCSatomic+hasclears→
-               弱表清单，否则 grayagain「must retraverse」）+
-               traverseephemeron（:480-520：propagate→grayagain / hasww→
-               ephemeron 清单 / hasclears→allweak / else genlink）+
-               traversetable 弱模式分派（TM_MODE 'k'/'v' 元表键）+
-               correctgraylists（:1206-1217 三清单尾部合并）+
-               convergephemerons（:679-718）+ clearbyvalues/clearbykeys
-               （atomic 内弱清除 + ephemeron 收敛序）；GC-004 已留接线位：
-               correctGrayList default 臂（GC-005 消费）+ correctgraylists
-               nil no-op。官方探针（弱键/弱值/ephemeron 矩阵 + 分代模式
-               弱表）goldens 先于实现捕获。COR-008（P3）随 SEC-001 解决。
-               Phase 6 已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
+Next Action: GC-006（Finalizer——任务循环第一步 = 官方行为核实：
+               luaC_checkfinalizer（lgc.c:1030-1045：__gc 元方法检查 +
+               correctpointers finobj 边界）+ finobj/tobefnz 链 +
+               separatetobefnz + callallpendingfinalizers（保护模式调用 +
+               ud_warn/panic 口径）+ 复活规则（FINALIZEDBIT；复活后下次 cycle
+               再回收）+ atomicPhase 复活臂接线（GC-005 注释占位）+ __close
+               交互（to-be-closed 与 __gc 关闭顺序，ADR-0004 Validation §16
+               ——探针核实官方顺序后钉）。官方探针（finalizer 次数/顺序/
+               复活/__gc 错误/__close 顺序）goldens 先于实现捕获。COR-008
+               （P3）随 SEC-001 解决。Phase 6 已签核（2026-12-15）；
+               Phase 5 已签核（2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -145,6 +119,33 @@ Next Action: GC-005（弱表 + Ephemeron——任务循环第一步 = 官方行�
 
 ## 最近完成
 
+- Phase 7 GC-005 弱表+Ephemeron 完成（7794ba8，2026-12-15）：官方逐字
+  镜像——traversetable 弱分派（lgc.c:542-567：**任务行前提更正：5.4.9
+  Table 无 weak 位**（lobject.h:737-747），__mode 每次遍历自 metatable 原样
+  读取，golua54 flags 恒零；LUAI_MAXSHORTLEN=40 短字符串界）/traverseweakvalue
+  （:446-466：markkey 强键 + array 值从不标记 + GCSatomic&&hasclears→weak）/
+  traverseephemeron（:480-519：hasww→ephemeron/hasclears→allweak/else genlink，
+  inv 仅收敛加速）/convergeephemerons（:695-715 不动点）/clearbyvalues
+  （:748-766 f 为链表终止哨兵）/clearbykeys（:729-740 仅 hash）/iscleared
+  （:185-192 字符串是**值**永不弱）/atomic 弱线序（:1529-1571 逐字：
+  converge→clearbyvalues(weak/allweak)→GC-006 复活臂占位→clearbykeys
+  (ephemeron/allweak)→clearbyvalues 第二遍→白翻转）/cleargraylists（:394-397
+  reset 弱三链）/correctgraylists（:1208-1217 弱合并，GC-004 default 臂现
+  可达）。**关键发现**：灰弱表存活 sweep 且被重染当前白 → 次轮 root 标记再
+  灰之 → 多轮稳定无需新代码（w17 验证）；注册接缝必要性——未链对象读作
+  非白 → 永不清除 → 泄漏，故 grouped store 引用子对象 eager 链接（host-owned
+  跳过、字符串不在此链）。实现：gc.Group 三灰链 + runtime/gc.go 弱区（13
+  函数）+ table.go ArrayLen/HashLen/ForEachGC/ClearValues/ClearKeys/GCGroup +
+  vm rawSet/RegisterTableSetList 注册接缝 + harness ObjBarrier。探针 w00a-w17
+  + i01-i07 goldens 先于实现捕获；测试 **+69 RUN 节点（2459→2528 实测）**：
+  单元 47（gc005_weak_test.go 23 测试 + 24 子测）+ 集成 8（电池 1 + 探针 7）
+  + 语料 14（e2e 7 + 差分 7，p106-p112 **差分全 PASS vs 官方 5.4.9**）；
+  弱键清除非 pairs-free 可观察
+  → Go 级单元验证至 Phase 8；覆盖率两真实缺口闭合（RegisterTableSetList
+  0%→100% + traverseEphemeron array 臂 76.2%→90.5%）；race 清洁/gofmt·vet
+  清洁；覆盖率 cross-union 6719/7077 = 94.9%（clean-cache 复测）：gc·gc.go
+  100.0%/runtime·gc.go 95.3%/table.go 98.6%——§7 门达标。登记顺延：GC-006
+  （atomicPhase 复活臂）/SEC（gcstopem 应急）/userdata（genlink :574 站点）。
 - Phase 7 GC-004 分代引擎+写屏障完成（a769b05，2026-12-15）：官方逐字
   镜像——genstep（lgc.c:1446-1470）/stepgenfull（:1406-1427，9/8 阈
   newatomic<lastatomic+(lastatomic>>3)→atomic2gen 否则 bad→停留增量）/youngcollection（:1250-1291
@@ -942,6 +943,60 @@ Next Action: GC-005（弱表 + Ephemeron——任务循环第一步 = 官方行�
 
 ## 验证记录（均为实际执行；各节标注日期）
 
+Phase 7（GC-005 弱表 + Ephemeron：traversetable 弱分派 +
+traverseweakvalue/traverseephemeron + convergeephemerons + clearbyvalues/
+clearbykeys + 注册接缝，2026-12-15）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + /tmp/gc005 探针电池 w00a-w17 +
+  /tmp/gc005i 集成电池 i01-i07，官方二进制 /tmp/cor001/build/lua，goldens
+  **先于实现捕获**）：
+  1. traversetable 分派（lgc.c:542-567）：先 markobject(metatable)；weak
+     判据 = gfasttm(TM_MODE) 短字符串且 strchr 'k'/'v'；!weakkey→
+     traverseweakvalue；!weakvalue→traverseephemeron；both→propagate 期
+     grayagain / atomic 期 allweak（**链接不标记任何条目**）；否则
+     traversestrongtable；统一返回 1+alimit+2*allocsizenode。**任务行前提
+     更正**：5.4.9 Table 无 weak 位（lobject.h:737-747），__mode 每次遍历
+     原样读取，golua54 flags 恒零（5.1 时代「weak 位激活」为遗留）。
+  2. traverseweakvalue（:446-466）：hasclears=(alimit>0)；hash 空值→
+     clearkey；否则 markkey(n)+(!hasclears&&iscleared(gcvalue))→hasclears=1；
+     **array 值从不标记**；GCSatomic&&hasclears→weak，否则 grayagain。
+  3. traverseephemeron（:480-519）：array 白值→marked+reallymarkobject；
+     hash iscleared(gckey)→hasclears（值白→hasww=1）；否则值白→marked；
+     propagate→grayagain/hasww→ephemeron/hasclears→allweak/else genlink。
+     **inv 仅收敛加速，不动点循环与序无关**。
+  4. clearbyvalues（:748-766）：f 为**链表终止哨兵**非 array 界；array 界=
+     luaH_realasize。clearbykeys（:729-740）：全链行走，仅 hash（整数键
+     非可回收）。
+  5. iscleared（:185-192）：o==NULL→0；string→markobject+return 0（**字符串
+     是值**，永不弱）；否则 iswhite。
+  6. atomic 弱线序（:1529-1571 逐字）：grayagain 保存清空→GCSatomic→
+     markobject(L)→registry/markmt [缩减]→propagateall×2→convergeephemerons→
+     clearbyvalues(weak/allweak,NULL)→orig 保存→GC-006 复活臂 [占位]→
+     clearbykeys(ephemeron/allweak)→clearbyvalues(weak/allweak,orig)→
+     luaS_clearcache [Go 管]→白翻转。
+  7. **颜色生命周期**（关键正确性洞察）：Link 生对象为白；灰弱表**存活
+     sweep**（gray≠otherwhite）且被重染当前白→次轮 root 标记再灰之→
+     **多轮稳定无需新代码**（探针 w17 验证：live 值 true×3）。
+  8. **官方 gc.lua 几何**（gc.lua:238-348，lim=15）：弱键 a[{}]=i+a[i]=i+
+     a[s]=s..' #'→assert(i==2*lim)；弱值 a[1]=string.rep('b',21)（字符串是
+     值）；kv；ephemeron 100-链收敛。
+- 实现验证：go build ./... 清洁；go vet 清洁；gofmt -l 清洁；go test ./...
+  全绿 0 FAIL（18 包，**2528 RUN 节点实测 -v 计数**，2459→2528 = +69）；
+  go test -race ./... exit 0（0 DATA RACE）。
+- 覆盖率（TD-004 纪律 + go clean -testcache 后复测——决定性数字）：
+  cross-union **6719/7077 = 94.9%** ≥85%；per-file gc·gc.go 100.0% /
+  runtime·gc.go 95.3% / gcgen.go 95.6% / table.go 98.6% / exec_table.go
+  94.0% / exec_setlist.go 97.0% / lexer 98.6% / parser 96.8% / compiler
+  93.5% / value 97.3% / vm 90.3% / stdlib 85.7%——§7 全达标。table.go GC
+  助手 self-run 0% 为跨包伪象——经 runtime union 达 98.6%。
+- golden 纪律：/tmp/gc005 w00a-w17 + /tmp/gc005i i01-i07 官方 goldens
+  **先于实现捕获**；单元 47 RUN 节点（23 测试 + 24 子测）+ 集成 8（电池 1
+  + i01-i07 探针 7，pairs-free——官方 golden 精确一致）+ 语料 14（e2e 7 +
+  差分 7，p106-p112 **差分全 PASS vs 官方 5.4.9**）。弱键清除
+  **非 pairs-free 可观察**（死键不可索引）→ Go 级单元验证至 Phase 8。覆盖率
+  两真实缺口闭合：RegisterTableSetList（0%→100%，仅 VM 到达无 runtime 自测）
+  + traverseEphemeron array 臂（76.2%→90.5%）。
+
 Phase 7（GC-004 分代引擎 + 写屏障：genstep/youngcollection/sweepgen +
 双向屏障分代臂 + genlink，2026-12-15）：
 
@@ -1274,7 +1329,9 @@ Phase 7（GC-001 基础引擎：停止世界原子 mark/sweep，2026-12-15）：
 - 语义发现（登记 → TD-005）：字符串键按内容存储（keyStr 规范化；官方
   interned TString 节点键指针保身份，golua54 无 interning → 键对象不经
   表格存活，查找语义恒等）；Traverse 每轮重建键对象 → lazy net 逐 cycle
-  链入、次 cycle 扫除（簿记稳定——vm 测试断言；churn 待 GC-005 复核）。
+  链入、次 cycle 扫除（簿记稳定——vm 测试断言；churn 待 GC-005 复核
+  ——**复核已通过（GC-005，7794ba8）**：弱表接线经 ForEachGC keyObj 协议
+  + ClearKeys 仅 keyRef，字符串键永不参与弱清除，无新增抖动路径）。
 
 Phase 6（COR-007 嵌套/切换/组合矩阵 + TD-002 验证 + 官方套件差分分类，
 2026-12-15）：

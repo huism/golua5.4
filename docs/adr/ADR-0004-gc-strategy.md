@@ -74,6 +74,18 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
   （单线程确定性顺序可断言；跨代表顺序不断言未定义部分）。
 - **弱表/Ephemeron**：标记阶段特殊处理弱键/弱值；Ephemeron
   （弱键 + userdata/thread 值）Phase 7。
+  **GC-005 落地（7794ba8，2026-12-15）**：三弱灰链（Weak/AllWeak/
+  Ephemeron，lgc.h:24-30）+ traversetable 弱分派（lgc.c:542-567）+
+  traverseweakvalue/traverseephemeron + convergeephemerons 不动点 +
+  clearbyvalues/clearbykeys + iscleared（字符串是**值**永不弱；
+  非可回收值经 markobject 兜底）。**前提更正**：5.4.9 Table 无 weak 位
+  （lobject.h:737-747）——本实现 flags 恒零，__mode 每次遍历自 metatable
+  原样读取（短字符串口径 LUAI_MAXSHORTLEN=40 + strchr 'k'/'v'）；
+  Ephemeron 语义 = 弱键 + 任意 collectable 值（经键存活保活值），
+  收敛由 convergeephemerons 不动点保证。genlink 弱站点 :518 与
+  correctgraylists weak 合并（GC-004 登记顺延）均已落地。
+  atomicPhase 复活臂（GC-006）/gcstopem 应急（SEC）/userdata 弱键
+  （genlink :574 站点）登记顺延。
 - **collectgarbage 选项**：**2026-12-15 更正（官方源码 + 二进制探针
   双重核实）**：5.4.9 完整选项面 = `stop`、`restart`、`collect`、
   `count`、`step`、`setpause`、`setstepmul`、`isrunning`、`generational`、
@@ -123,6 +135,27 @@ collectgarbage、内存统计；不得用 `runtime.GC()` 冒充；Go GC 可负�
 - 循环引用回收测试（table 互引、closure 互引）。
   **已验证（GC-001，2026-12-15）**：TestGCCollectsUnreachableCyclicTables + TestGCCollectsCyclicClosures（g01/g02 goldens：不可达循环 → 簿记精确归基线 + 幂等；lazy net 首见链入后颜色舞收敛于环）。**增量路径复证（GC-002，2026-12-15）**：TestGCStateMachineFullSequence（九态序列 + GCSatomic 外部不可见）+ TestGCFullFromMidCycle（中断恢复 FullGC：keepinvariant→enterSweep 前奏 + 新 cycle 完成）+ TestGCBarrierBackwardRewalkSurvives（s03：周期中写入经 grayagain 重遍历存活）——GC-001 goldens 经 FullGC 路径全部复证通过。
 - 弱键/弱值/ephemeron 清除测试（键死值活、值死键活、两者死）。
+  **已验证（GC-005，7794ba8，2026-12-15）**：三形态全钉死——键死值活
+  （TestWeakKeyClearsDeadKey + TestWeakKeyStringKeySurvives）、值死键活
+  （TestWeakValueClearsDeadValue + TestWeakValueRootedValueSurvives +
+  TestWeakValuePartialClearing）、两者死（TestWeakKeyAllWeak 三子测：
+  双活均存活 / 值死清除 / 键死清除）；Ephemeron 链收敛
+  （TestEphemeronChainConvergence：N=3 链 head→a[head].k[1]→… 经键存活
+  全链保活 + convergeephemerons 不动点）；附加维度：字符串值/键永不弱
+  （iscleared 字符串臂，i06/w 探针）、非可回收值（int/float/bool）恒存活、
+  无效 __mode（number）→ 强表回退×5、短字符串界 40 弱 vs 41 强×2、
+  strchr 语义×8（kx/vx/vk/xkv/xk/kv/v/k）、元表存活、多轮稳定×3 cycle
+  （颜色生命周期发现：灰弱表存活 sweep + 重染当前白 → 次轮 root 再灰之，
+  w17 验证）、分代模式弱值清除、注册接缝门控（host-owned 跳过 /
+  RegisterTableSetList）。证据链：探针 w00a-w17 + i01-i07 goldens 先于
+  实现捕获（官方 5.4.9）→ 单元 47 RUN 节点（23 测试 + 24 子测，Go 级
+  镜像）+ 集成 8（电池 1 + 探针 7，pairs-free e2e，官方 golden 精确
+  一致）+ 语料 14（e2e 7 + 差分 7，p106-p112，差分全 PASS vs 官方
+  5.4.9）。**观察边界登记**：弱键清除非 pairs-free 可观察（死键不可
+  索引）→ Phase 8 前经 Go 级单元（table.Get/Next 直接检查）验证；
+  弱键清除与 __mode 晚加可见性（无 gfasttm 缓存 → 自动可见）随
+  Phase 8 基库回归复证。登记顺延：GC-006 复活臂（atomicPhase 弱线
+  占位已留）/SEC gcstopem/userdata genlink :574。
 - finalizer：次数、顺序、错误、复活、`__close` 交互（to-be-closed
   变量与 `__gc` 的关闭顺序，§16）。
 - collectgarbage 全选项行为差分（vs 官方 5.4.9）。
