@@ -3,9 +3,14 @@ package string
 // str_gsub and its helpers (add_s, add_value), ported from lstrlib.c:869-1000.
 // The replacement may be a string (with %n/%0/%% references), a number
 // (stringified), a function (called with all captures, lua_call = callnoyield)
-// or a table (indexed by the first capture — raw Get, registered deviation).
-// The subject advances character by character past non-matches; the e !=
-// lastmatch rule keeps empty matches from spinning.
+// or a table (indexed by the first capture). Registered deviation: the table
+// read is a raw Get, but the official uses lua_gettable (lstrlib.c:916-918 —
+// metamethod-aware, an __index-carrying replacement table is honored). The
+// GetIndexed seam now exists (STD-003, runtime/tableapi.go — the table
+// library's metamethod-aware lua_geti mirror); switching add_value's table
+// arm to it is a registered follow-up (PROGRESS «Next Action»). The subject
+// advances character by character past non-matches; the e != lastmatch rule
+// keeps empty matches from spinning.
 
 import (
 	"strconv"

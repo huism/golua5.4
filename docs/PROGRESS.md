@@ -5,113 +5,59 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 8（标准库）进行中——**STD-002 DONE**（2026-12-16：
-               pattern 引擎 + string 库核心 + 字符串元表 + format +
-               pack + 差分门，f80c2ad + ca5ce2a + 33f978b + 206fd1f +
-               0a48095 + 49b718f，KI-020 闭合；dump → BC-001 登记顺延）；
-               STD-001 Base 核心子集（b3ec4a7，IN_PROGRESS——顺延项随
-               各自机制）；剩余 table/math/utf8/package/io/os/debug →
-               STD-003..009
-Current Task: STD-003 Table 库（TODO——ltablelib.c 逐字：concat/insert/
-               move/pack/remove/sort（官方 qsort 非稳定——探针钉序）/
-               unpack；不消费 STD-001 顺延项，依赖由核心子集 b3ec4a7
-               满足；按 §9 会话启动时展开）
-Last Completed Task: STD-002 String 库 + 独立 Lua Pattern 引擎
-               （DONE，2026-12-16——全链见 TASKS «Phase 8» STD-002 行：
-               pattern 引擎 f80c2ad + 核心提交 A ca5ce2a + 元表提交 B
-               33f978b（KI-020 闭合）+ format 提交 C 206fd1f + pack
-               提交 D 0a48095（nil MARK + internal/platform ADR-0009）+
-               差分门提交 E 49b718f；string 92.4%/pattern 94.4%/全局
-               91.0%；dump → BC-001 登记顺延（ErrUnimplemented 明确
-               报错））。
-               （前一任务 GC-007（State close + 验证矩阵收尾：gclos.go 新引擎
-               ——CloseState（lua_close lstate.c:424-428 重定向镜像：
-               L = G(L)->mainthread）/ closeState（close_state 完全构建
-               分支镜像：ci=0 + errfunc=slotNone + CloseProtected(1,nil)
-               （官方丢弃返回值）+ top=1 + freeAllObjects + 死引用清除
-               frames[:1]/openupvals/tbcList/stack=nil（freestack 镜像））
-               / freeAllObjects（luaC_freeallobjects lgc.c:1515-1526 逐字：
-               GCSTPCLS → changeMode(KGCInc) → separateToBeFnz(true)（GC-006
-               登记顺延 all=true 落地）→ callallpendingfinalizers →
-               DeleteList(allgc, mainthread)）+ gc.Group.DeleteList
-               （deletelist lgc.c:1502-1508 Go 化：splice+去簿记+放引用 vs
-               官方 freeobj+悬挂头）。**关键发现**：(1) freeAllObjects 释放
-               全部对象无论可达性（deletelist 无 mark）；(2) GCSTPCLS setter
-               为 GC-006 登记门唯一消费者 → finobj==NULL 不变量构造性成立；
-               (3) mainthread 首链+头插 = 恒居链尾 → stop-at-limit 正确；
-               (4) 协程经组共享 → close 主状态即拆全组；(5) udata2finalize
-               回插 allgc 头 → 复活对象亦经 DeleteList 释放。**无泄漏验证**：
-               ledger 归基线钉死 ×11 + pprof 测法登记 ADR-0004；**count 口径
-               文档化**：docs/compatibility/gc-memory.md 新文件。完整证据见
-               TASKS «Phase 7» GC-007 行。
-               （前一任务 GC-006：gcfin.go finalizer 全引擎——CheckFinalizer
-               注册（finobj 头插 + FINALIZEDBIT + sweep 期 makewhite/sweepgc
-               重座 或 correctPointers + 线性 allgc 搜索）+ separateToBeFnz/
-               markBeingFnz/udata2finalize + GCTM（gcstp|=GCSTPGC 冻结 +
-               CIST_FIN + 保护 callnoyield + luaE_warnerror("__gc")）+
-               runAfewFinalizers/callallpendingfinalizers + GCScallfin/
-               finishgenCycle 批次 + Warn/WarnError 警告通道；atomicPhase
-               复活臂 + restartCollection markBeingFnz + gcgen finobj/tobefnz
-               分代遍 + 边界；internal/gc FINALIZEDBIT 助手 + Group
-               finobj/warnf 字段；callinfo CistFin；harness CheckFinalizer
-               接缝。**关键发现**：(1) __gc 原样读（无缓存）→ 收集前移除 =
-               静默跳过（lgc.c:920）；(2) sweep 期注册顺延次 cycle；
-               (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留；
-               (4) 弱键于 clearbykeys 时为黑 → 条目未清。完整证据见 TASKS
-               «Phase 7» GC-006 行。
-Last Commit: 49b718f（test(differential): STD-002 t03 live differential vs
-             official 5.4.9；此前 e6cedf1 docs batch D、0a48095 string.pack、
-             0a2280d docs batch C、206fd1f string.format）
-Files Changed: 49b718f（1 文件，+369）：tests/differential/string_diff_test.go
-               （t03 live 差分门——官方 5.4.9 + golua54 harness 同跑对比，
-               stdout 字节级 + exit class backstop；脚本字节级提取自
-               s03PackSrc + 运行时 md5 守卫；无平台守卫（同宿主等价）=
-               非捕获宿主差分面）；docs 批（本提交）：docs/TASKS.md
-               （STD-002 → DONE + 提交 E 证据 + BC-001 dump 顺延登记）、
-               docs/compatibility/language.md（标准库行 STD-002 完成）、
-               docs/KNOWN_ISSUES.md（平台差异节 → platform.md 指向）、
-               docs/PROGRESS.md、CHANGELOG.md
-               （前一提交 0a48095，11 文件，+2043/-20）：internal/platform/（新 6 文件：
-               platform.go 包文档 + size_matrix64.go（linux/darwin×
-               amd64/arm64 LP64：SizeLong=8/SizeSizeT=8/MaxAlignDefault=8）
-               + size_windows.go（LLP64：SizeLong=4；windows/386 分歧注记）
-               + size_other.go（矩阵外 64 位 LP64 假设 + 32 位分歧注记）
-               + endian.go/endian_big.go（NativeLittleEndian：s390x/ppc64/
-               mips/mips64 = false））、internal/stdlib/string/pack.go
-               （新 ~640 行：KOption 格式引擎 packCursor/getNum（numGuard=
-               (maxSize-9)/10 逐字）/getNumLimit/getOption 全 switch/getDetails
-               （'X' 消耗下一选项含数字 + 短路顺序匹配 C）/packInt（size>
-               SZINT&&neg 符号修正）/unpackInt（limit=min(size,SZINT)、符号
-               扩展、溢出掩码）/putFloat32/64+float32/64From（encoding/
-               binary，无 unsafe）/PackNative（nil MARK + SetTopUnfilled
-               弹出）/PacksizeNative（变长 + too-large 检查）/UnpackNative
-               （posrelatI-1、对齐相对当前 pos、z 哨兵、MaxStack 预算预检
-               + CheckStack(2)、末推 pos+1））、pack_test.go（新 ~900 行
-               15 测试函数）、library.go（pack/packsize/unpack 按官方
-               strlib[] 序注册 + 包文档）、library_test.go（officialStrlib-
-               Names 17 名序钉）、tests/integration/std002_string_test.go
-               （s03 逐字 e2e：s03PackSrc 231 行 + s03PackWant 6763 字节
-               golden %q + 平台守卫 skip）；docs 批（本提交）：docs/TASKS.md
-               （STD-002 提交 D 证据）、docs/PROGRESS.md、CHANGELOG.md、
-               docs/compatibility/platform.md（新：ADR-0009 平台差异登记）
-               （前一提交 206fd1f，5 文件，+1750/-13）：internal/stdlib/string/
-               format.go（新 ~700 行：str_format 逐字镜像——spec 解析
-               getFormat/checkformat/parseSpec（L_FMTFLAGSF 标志集、
-               2 位上限、22 too-long、裸 '.' 精度 0）+ 逐转换检查序
-               FormatNative + 渲染器（renderInt/renderUint uint64 重解释
-               + 精度最少位、renderFloat/renderNonFinite 非有穷词、
-               renderG E/F 式 + 小数部裁剪、renderHex glibc hexfloat：
-               精度 0..13 ties-to-even + 进位保指数/>13 补零/默认最短
-               形）、addLiteral/quoteFloat/addQuoted（%q 逐字）+
-               tolString（luaL_tolstring：__name 元表读取）+ topPointer +
-               checkNumber 族）、format_test.go（新 ~700 行：t02 24+12
-               subtest + 8 探针节，期望编码自官方输出）、library.go
-               （format 注册 + 包文档更新）、library_test.go（TestNewLib
-               absent-list 更新）、tests/integration/std002_string_test.go
-               （s02.lua e2e 入口：t02adapt 1810 字节，golden 1200 字节
-               md5 经生成器校验）；docs 批（本提交）：docs/TASKS.md
-               （STD-002 提交 C 证据 + 覆盖自测/联合口径测量记录）、
-               docs/PROGRESS.md、CHANGELOG.md
+Current Phase: Phase 8（标准库）进行中——**STD-003 DONE**（2026-12-16：
+               ltablib.c 7 函数逐字 + sort 引擎（非稳定——golden 钉序）+
+               err1 错误传播电池 + e2e/差分门，76e106f + 2e38189 +
+               f8cbb76 + a98caae；table 覆盖 88.4% ≥85%，剩余 46 语句
+               登记）；**STD-002 DONE**（f80c2ad + ca5ce2a + 33f978b +
+               206fd1f + 0a48095 + 49b718f，KI-020 闭合；dump → BC-001
+               登记顺延）；STD-001 Base 核心子集（b3ec4a7，IN_PROGRESS——
+               顺延项随各自机制）；剩余 math/utf8/package/io/os/debug →
+               STD-004..009
+Current Task: STD-004 Math 库（TODO——lmathlib.c 逐字：常量
+               maxinteger/mininteger/pi/huge + abs/ceil/floor/max/min/
+               fmod/ult/tointeger/type + **自有 RNG 逐字镜像**（4×64 位
+               状态、res=rotl(state[1]*5,7)*9、无偏拒绝采样、setseed
+               16 轮扩散；不用 math/rand 冒充）；验证 = 官方 math 探针
+               电池 + RNG 种子序列探针 + 差分；按 §9 会话启动时展开）
+Last Completed Task: STD-003 Table 库（DONE，2026-12-16——全链见 TASKS
+               «Phase 8» STD-003 行：seams 提交 A 76e106f（GetIndexed/
+               SetIndexed/ObjLen/Compare + vm hook 接线）+ 库核心提交 B
+               2e38189（concat/insert/remove/move/pack/unpack 逐字 +
+               checktab/aux_getn/funcName）+ sort 引擎提交 C f8cbb76
+               （stack 协议逐字 + 非稳定 golden 钉序 + TAB_L 保真修复
+               ——官方 aux_getn 宏恒 OR TAB_L，auxprobe2 核实 STRING 元表
+               无 __len/__newindex）+ 收尾提交 D a98caae（harness 注册 +
+               testdata/scripts/table_lib 官方电池 tb00-tb07+err1（18
+               md5，GOLDENS.md5）+ e2e 9 程序字节一致 + live 差分 9 程序
+               字节一致 + err1 错误传播电池——seam 失败全类型透传/参数
+               检查臂/funcName 注册名臂 Where(1) 装饰/move 字符串形态
+               （字符串源+表目的成功——nil 读 + nil 存储 no-op）/unpack
+               双读点；覆盖 88.4% ≥85%（self+integration/differential
+               -coverpkg 联合口径 351/397；剩余 46 语句登记：防御栈界臂
+               23/死代码 2/userdata 元表前不可达 1/保真守卫 2/
+               randomizePivot 调用点 1/引擎内部传播臂 16）。注意：go test
+               默认 -coverpkg 仅测包自身——跨包门须显式 -coverpkg）
+               （STD-002/GC-007/GC-006 完整证据见 TASKS «Phase 7/8» 各行
+               与 CHANGELOG——本快照不再堆叠）。
+Last Commit: a98caae（test(stdlib): STD-003 harness registration +
+             batteries + error coverage (commit D)；此前 f8cbb76 sort
+             引擎、2e38189 库核心、76e106f seams；docs 批随后）
+Files Changed: a98caae（24 文件，+1643/-14）：tests/harness/harness.go
+               （table 库注册——string 之后：natives 调用时读
+               StringMetatable；KI-020 段改写为闭合；"Still absent" 项
+               更新——ipairs=注册顺延（GetIndexed seam 已存在））、
+               tests/integration/std003_table_test.go（新：tb00-tb07+err1
+               9 程序 e2e，md5 防漂移守卫 + 首差异行诊断）、
+               tests/differential/table_lib_diff_test.go（新：9 程序 live
+               差分——官方 5.4.9 同 chunk 名同跑，stdout 字节一致 +
+               exit/backstop）、testdata/scripts/table_lib/（新 19 文件：
+               9 .lua + 9 .out + GOLDENS.md5，md5sum -c 原位验证）、
+               internal/stdlib/table/library_test.go（+~330 行：
+               TestArgCheckErrorArms 13 例 + TestSeamFailurePropagation
+               15 例 + TestMoveStringShapes 3 例 + failWith/noopFn/
+               sideIndex/failOn/valsIndex 助手）、sort_test.go（+~55 行：
+               TestSortErrorPropagation 5 例）
                （前一提交 33f978b，11 文件，+721/-52）：internal/gc/gc.go（Group
                StringMeta 槽——官方 G(L)->mt[LUA_TSTRING]，leaf 包 → any
                承载 + 文档）、internal/runtime/state.go（StringMetatable/
@@ -374,12 +320,20 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                gcfin.go 87.9% 维持。**COR-008 登记维持**：stdlib/coroutine
                80.3% < 85%（SEC-001）；TD-003 同步债仍登记）
 Blocking Issues: 无
-Next Action: STD-003 Table 库（ltablelib.c 逐字：concat/insert/move/
-               pack/remove/sort/unpack；sort 稳定性——官方 qsort 非稳定，
-               探针钉序；验证 = 官方 table 探针电池（goldens 先捕获）+
-               差分）。STD-001 顺延项（registry/tostring/print/warn/
-               ipairs/load·dofile）随各自依赖机制（TD-005(6)/host 输出
-               通道/warnf 协议/vm metamethod-aware get/STD-006）。
+Next Action: STD-004 Math 库（lmathlib.c 逐字：常量 maxinteger/
+               mininteger/pi/huge + abs/ceil/floor/max/min/fmod/ult/
+               tointeger/type + 自有 RNG 逐字镜像——4×64 位状态、
+               res=rotl(state[1]*5,7)*9、无偏拒绝采样投影、setseed
+               16 轮扩散、randomseed(n1,n2) 确定可复现；goldens 先捕获
+               官方探针再核对；验证 = 官方 math 电池 + RNG 种子序列
+               探针 + 差分）。**登记顺延（新增）**：(1) ipairs 注册——
+               GetIndexed seam 已存在（STD-003），harness/base 注册即可
+               （非机制缺口，见 harness 文档）；(2) gsub 表替换 raw Get
+               → GetIndexed——官方 lua_gettable 元方法感知（lstrlib.c:
+               916-918），seam 已就绪，gsub.go 偏差注记已更新（先官方
+               探针 __index 表替换形态再改）。STD-001 其余顺延项
+               （registry/tostring/print/warn/load·dofile）随各自依赖
+               机制（TD-005(6)/host 输出通道/warnf 协议/STD-006）。
                COR-008（P3）随 SEC-001。Phase 7 已签核（2026-12-15）；
                Phase 6 已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
 ```

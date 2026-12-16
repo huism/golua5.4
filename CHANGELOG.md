@@ -10,6 +10,36 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-003 table library — DONE (76e106f + 2e38189 + f8cbb76 +
+  a98caae) — all seven ltablib.c functions verbatim (concat/insert/
+  pack/unpack/remove/move/sort in the official registration order), the
+  metamethod-aware C-API seams (GetIndexed/SetIndexed/ObjLen/Compare,
+  wired through vm hooks), the checktab/aux_getn capability gates
+  (the macro's TAB_L OR — strings carrying the official STRING
+  metatable are rejected by every length-reading function), and the
+  full sort engine (sort_comp/partition/auxsort/choosePivot stack
+  protocol verbatim; the official quicksort is unstable and its
+  unstable orderings are golden-pinned: all-equal permutations, the
+  22-comparison fingerprint, the LCG(42) n=100 exact order).
+  randomizePivot substitutes the wall clock (registered deviation —
+  clock() is libc, unavailable without cgo). The err1 error-
+  propagation battery (captured from the official 5.4.9 first) pins
+  every seam-failure type propagating unswallowed, the argument-check
+  arms (no-value/default/string/non-integral-float), the funcName
+  registered-name arm with its Where(1) decoration from Lua caller
+  frames, and the move-on-string shapes (a string source with a table
+  destination SUCCEEDS — the official's nil-read + nil-store-noop
+  semantics). testdata/scripts/table_lib carries the 9-program
+  official battery (tb00-tb07 + err1, 18 md5s in GOLDENS.md5) driving
+  byte-exact end-to-end runs through the real compiler+VM+harness and
+  a live differential gate against the official binary. Table
+  coverage 88.4% (merged self + cross-package -coverpkg measurement;
+  the remaining 46 statements are defensive stack-bound arms, dead
+  branches, fidelity guards and structurally-identical engine-internal
+  propagation arms — registered in TASKS). Registered follow-ups:
+  ipairs registration (the GetIndexed seam now exists) and the gsub
+  table-replacement raw-Get deviation (the official uses metamethod-
+  aware lua_gettable — seam ready).
 - Phase 8: STD-002 commit E — live differential gate + task completion
   (STD-002 → DONE) — new tests/differential/string_diff_test.go: the
   t03.lua pack/packsize/unpack corpus (231 lines) runs against BOTH the
