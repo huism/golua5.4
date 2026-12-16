@@ -1,0 +1,19 @@
+true	2,3,4	3
+true	1,2,3
+1,2,1,2,3
+1,2,3,4,5,1,2,3
+2,3,3
+true	1,2,3	1,2,3
+nil	1	2	3
+true	1,2,3
+false	bad argument #3 to 'table.move' (too many elements to move)
+false	bad argument #3 to 'table.move' (too many elements to move)
+nil	nil	nil
+false	bad argument #4 to 'table.move' (destination wrap around)
+1	2	3
+false	bad argument #1 to 'table.move' (table expected, got number)
+false	bad argument #5 to 'table.move' (table expected, got number)
+true	1	nil
+1	2
+7	8
+false	bad argument #3 to 'table.move' (too many elements to move)

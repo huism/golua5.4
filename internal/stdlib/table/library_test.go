@@ -1303,3 +1303,321 @@ func TestNewLib(t *testing.T) {
 	}
 	wantSeq(t, sorted, value.Int(1), value.Int(2), value.Int(3))
 }
+
+// ---- error-propagation battery (err1, official capture 2026-12-16) ----
+
+// failWith builds a native that raises msg — the bare-state shape of the
+// official probe's `boom(s)` closure. The official metamethods are Lua
+// frames, so their errors carry "err1.lua:N: " decoration (pinned by the
+// err1 end-to-end battery); bare-state natives raise bare. What this
+// section pins is the propagation contract: every C-API seam failure
+// surfaces through the library native unswallowed, message unchanged.
+func failWith(msg string) value.Value {
+	return fnOf(func(L *runtime.State) (int, error) {
+		return 0, L.Raise(value.Str(msg))
+	})
+}
+
+// noopFn builds a native that succeeds doing nothing (the presence-only
+// metamethod slot the official probes carry).
+func noopFn() value.Value {
+	return fnOf(func(L *runtime.State) (int, error) { return 0, nil })
+}
+
+// sideIndex builds an __index reading the official probe's side array
+// {[1]=7,[2]=8,[3]=9} — the duck's own raw part stays empty, so every
+// access goes through the metamethod (the raw-hit short-circuit would
+// otherwise bypass it).
+func sideIndex(t *testing.T) value.Value {
+	t.Helper()
+	side := luaTable.New()
+	for i := int64(1); i <= 3; i++ {
+		if err := side.Set(value.Int(i), value.Int(i+6)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return indexBy(func(k value.Value) value.Value { return side.Get(k) })
+}
+
+// failOn builds an __index that raises msg for key and falls back through f
+// otherwise (the official probes' conditional-error __index shape:
+// err1's idxR2/idxS3/idxU).
+func failOn(key value.Value, msg string, fallback func(k value.Value) value.Value) value.Value {
+	return fnOf(func(L *runtime.State) (int, error) {
+		k := L.Get(L.Ci().Func + 2)
+		if value.Equal(k, key) {
+			return 0, L.Raise(value.Str(msg))
+		}
+		return 1, L.Push(fallback(k))
+	})
+}
+
+// intKey extracts an integer key or 0.
+func intKey(k value.Value) int64 {
+	if k.Kind() == value.KindInt {
+		return k.Int()
+	}
+	return 0
+}
+
+// valsIndex builds an __index mapping integer keys through vals (the
+// probes' `{[1]=..., ...}[k]` shape).
+func valsIndex(vals map[int64]int64) value.Value {
+	return indexBy(func(k value.Value) value.Value { return value.Int(vals[intKey(k)]) })
+}
+
+// TestArgCheckErrorArms pins the official argument-check messages the err1
+// battery captured: checkInteger's no-value arm (move's mandatory f/e/t —
+// insert's pos is checked only in the 3-arg form), checkIntegerVal's
+// default arm (table/boolean), the Str2Num-fail arm (string), and the
+// non-integral float arm.
+func TestArgCheckErrorArms(t *testing.T) {
+	cases := []struct {
+		name string
+		fn   runtime.NativeFunc
+		args []value.Value
+		msg  string
+	}{
+		{"insert pos string", InsertNative, []value.Value{seqI(t, 1), value.Str("x"), value.Int(1)},
+			"bad argument #2 to 'table.insert' (number expected, got string)"},
+		{"insert pos table", InsertNative, []value.Value{seqI(t, 1), seq(t), value.Int(1)},
+			"bad argument #2 to 'table.insert' (number expected, got table)"},
+		{"insert pos float", InsertNative, []value.Value{seqI(t, 1), value.Float(2.5), value.Int(1)},
+			"bad argument #2 to 'table.insert' (number has no integer representation)"},
+		{"move f missing", MoveNative, nil,
+			"bad argument #2 to 'table.move' (number expected, got no value)"},
+		{"move table only", MoveNative, []value.Value{seqI(t, 1, 2, 3)},
+			"bad argument #2 to 'table.move' (number expected, got no value)"},
+		{"move e missing", MoveNative, []value.Value{seqI(t, 1, 2, 3), value.Int(1)},
+			"bad argument #3 to 'table.move' (number expected, got no value)"},
+		{"move f string", MoveNative, []value.Value{seqI(t, 1, 2, 3), value.Str("x"), value.Int(1), value.Int(1)},
+			"bad argument #2 to 'table.move' (number expected, got string)"},
+		{"move e boolean", MoveNative, []value.Value{seqI(t, 1, 2, 3), value.Int(1), value.Bool(true), value.Int(1)},
+			"bad argument #3 to 'table.move' (number expected, got boolean)"},
+		{"move t table", MoveNative, []value.Value{seqI(t, 1, 2, 3), value.Int(1), value.Int(1), seq(t)},
+			"bad argument #4 to 'table.move' (number expected, got table)"},
+		{"concat i string", ConcatNative, []value.Value{seqI(t, 1, 2), value.Str("-"), value.Str("x"), value.Int(2)},
+			"bad argument #3 to 'table.concat' (number expected, got string)"},
+		{"concat last boolean", ConcatNative, []value.Value{seqI(t, 1, 2), value.Str("-"), value.Int(1), value.Bool(true)},
+			"bad argument #4 to 'table.concat' (number expected, got boolean)"},
+		{"unpack i string", UnpackNative, []value.Value{seqI(t, 1), value.Str("x")},
+			"bad argument #2 to 'table.unpack' (number expected, got string)"},
+		{"unpack e table", UnpackNative, []value.Value{seqI(t, 1), value.Int(1), seq(t)},
+			"bad argument #3 to 'table.unpack' (number expected, got table)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := callRuns(t, tc.fn, tc.args...)
+			wantLuaErr(t, err, tc.msg)
+		})
+	}
+}
+
+// TestSeamFailurePropagation pins the err1 battery's metamethod-failure
+// probes in bare state: every C-API seam (GetIndexed/SetIndexed/ObjLen/
+// Compare) failure propagates through the library natives unswallowed. All
+// ducks are tables carrying metatables (the official setmetatable({}, ...)
+// shape) — checktab's first arm passes them without inspecting any
+// metamethod, and the seams consult them at access time.
+func TestSeamFailurePropagation(t *testing.T) {
+	t.Run("concat __index", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), failWith("idxC"), value.Nil(), lenTo(value.Int(2)))
+		_, err := callRuns(t, ConcatNative, d, value.Str(","))
+		wantLuaErr(t, err, "idxC")
+	})
+
+	t.Run("insert shift read", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), failWith("idxI"), noopFn(), lenTo(value.Int(2)))
+		_, err := callRuns(t, InsertNative, d, value.Int(1), value.Int(9))
+		wantLuaErr(t, err, "idxI")
+	})
+
+	t.Run("insert shift write", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), sideIndex(t), failWith("nwI"), lenTo(value.Int(2)))
+		_, err := callRuns(t, InsertNative, d, value.Int(1), value.Int(9))
+		wantLuaErr(t, err, "nwI")
+	})
+
+	t.Run("insert append write", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), noopFn(), failWith("nwI2"), lenTo(value.Int(0)))
+		_, err := callRuns(t, InsertNative, d, value.Int(9))
+		wantLuaErr(t, err, "nwI2")
+	})
+
+	t.Run("remove result read", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), failWith("idxR"), noopFn(), lenTo(value.Int(1)))
+		_, err := callRuns(t, RemoveNative, d)
+		wantLuaErr(t, err, "idxR")
+	})
+
+	t.Run("remove shift read", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(),
+			failOn(value.Int(2), "idxR2", func(k value.Value) value.Value {
+				if intKey(k) == 1 {
+					return value.Int(1)
+				}
+				return value.Nil()
+			}),
+			noopFn(), lenTo(value.Int(2)))
+		_, err := callRuns(t, RemoveNative, d, value.Int(1))
+		wantLuaErr(t, err, "idxR2")
+	})
+
+	t.Run("remove shift write", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), sideIndex(t), failWith("nwR"), lenTo(value.Int(2)))
+		_, err := callRuns(t, RemoveNative, d, value.Int(1))
+		wantLuaErr(t, err, "nwR")
+	})
+
+	t.Run("remove final clear", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), sideIndex(t), failWith("nwR2"), lenTo(value.Int(1)))
+		_, err := callRuns(t, RemoveNative, d)
+		wantLuaErr(t, err, "nwR2")
+	})
+
+	t.Run("move __eq", func(t *testing.T) {
+		// The official equalobj consults p1's __eq then p2's: the source is
+		// a plain table, so the destination's failing __eq fires — the
+		// overlap decision needs Compare before the copy loops (t in
+		// (f, e], tt != 1).
+		dst := luaTable.New().Wrap()
+		mt := luaTable.New()
+		if err := mt.Set(value.Str("__eq"), failWith("eqM")); err != nil {
+			t.Fatal(err)
+		}
+		if err := mt.Set(value.Str("__newindex"), noopFn()); err != nil {
+			t.Fatal(err)
+		}
+		asTable(t, dst).SetMetatable(mt)
+		_, err := callRuns(t, MoveNative, seqI(t, 1, 2, 3),
+			value.Int(1), value.Int(3), value.Int(2), dst)
+		wantLuaErr(t, err, "eqM")
+	})
+
+	t.Run("move source read", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), failWith("idxM"), value.Nil(), lenTo(value.Int(3)))
+		_, err := callRuns(t, MoveNative, d, value.Int(1), value.Int(2), value.Int(1), seqI(t, 4, 5, 6))
+		wantLuaErr(t, err, "idxM")
+	})
+
+	t.Run("move destination write forward", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), value.Nil(), failWith("nwM"), value.Nil())
+		_, err := callRuns(t, MoveNative, seqI(t, 1, 2, 3), value.Int(1), value.Int(2), value.Int(1), d)
+		wantLuaErr(t, err, "nwM")
+	})
+
+	t.Run("move destination write reverse", func(t *testing.T) {
+		// Same-table overlapping move (tt == 1, t in (f, e]): the reverse
+		// copy loop — the destination's failing __newindex fires there.
+		d := withMt(t, luaTable.New().Wrap(), sideIndex(t), failWith("nwM2"), lenTo(value.Int(3)))
+		_, err := callRuns(t, MoveNative, d, value.Int(1), value.Int(3), value.Int(2))
+		wantLuaErr(t, err, "nwM2")
+	})
+
+	t.Run("unpack __len", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), value.Nil(), value.Nil(), failWith("lenU"))
+		_, err := callRuns(t, UnpackNative, d)
+		wantLuaErr(t, err, "lenU")
+	})
+
+	t.Run("unpack loop read", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(),
+			failOn(value.Int(2), "idxU", func(k value.Value) value.Value {
+				if intKey(k) == 1 {
+					return value.Int(5)
+				}
+				return value.Nil()
+			}),
+			value.Nil(), lenTo(value.Int(2)))
+		_, err := callRuns(t, UnpackNative, d)
+		wantLuaErr(t, err, "idxU")
+	})
+
+	t.Run("unpack loop-site read", func(t *testing.T) {
+		// e=3: the loop reads key 2 before the final-element read (the
+		// err1 battery's idxU2 shape — the loop-site seam failure; the
+		// idxU shape above fires the final-element site).
+		d := withMt(t, luaTable.New().Wrap(),
+			failOn(value.Int(2), "idxU2", func(k value.Value) value.Value {
+				switch intKey(k) {
+				case 1:
+					return value.Int(5)
+				case 3:
+					return value.Int(7)
+				}
+				return value.Nil()
+			}),
+			value.Nil(), lenTo(value.Int(3)))
+		_, err := callRuns(t, UnpackNative, d)
+		wantLuaErr(t, err, "idxU2")
+	})
+}
+
+// TestMoveStringShapes pins the official move-on-string shapes (err1
+// battery section D): move's checktab flags differ from the length
+// readers' — TAB_R only for the source (a string passes: the official
+// STRING metatable carries __index), TAB_W for the destination (a string
+// fails: the STRING metatable carries no __newindex). A string source with
+// a table destination SUCCEEDS: the source read goes through the string's
+// __index (the string library table) yielding nil for integer keys, and
+// storing nil into an absent destination key is a no-op — the official
+// returns the destination table unchanged ("true	table" in the battery).
+func TestMoveStringShapes(t *testing.T) {
+	newStrLib := func(t *testing.T) *runtime.State {
+		t.Helper()
+		L := runtime.NewState()
+		if _, err := strlib.NewLib(L); err != nil {
+			t.Fatal(err)
+		}
+		return L
+	}
+
+	t.Run("string source, three-arg form", func(t *testing.T) {
+		L := newStrLib(t)
+		if err := L.PushMany([]value.Value{value.Str("hello"), value.Int(1), value.Int(1), value.Int(1)}); err != nil {
+			t.Fatal(err)
+		}
+		// tt defaults to 1: checktab(1, TAB_W) — the STRING metatable has
+		// no __newindex.
+		if _, err := MoveNative(L); err == nil {
+			t.Fatal("call succeeded, want checktab failure")
+		} else {
+			wantLuaErr(t, err, "bad argument #1 to 'table.move' (table expected, got string)")
+		}
+	})
+
+	t.Run("string source, table destination", func(t *testing.T) {
+		L := newStrLib(t)
+		dst := luaTable.New().Wrap()
+		if err := L.PushMany([]value.Value{value.Str("hello"), value.Int(1), value.Int(1), value.Int(1), dst}); err != nil {
+			t.Fatal(err)
+		}
+		n, err := MoveNative(L)
+		if err != nil {
+			t.Fatalf("move on a string source: %v", err)
+		}
+		if n != 1 {
+			t.Fatalf("nresults = %d, want 1 (the destination table)", n)
+		}
+		got := L.Get(L.Top() - 1)
+		if _, ok := luaTable.AsTable(got); !ok {
+			t.Fatalf("result = %v (%s), want table", got, got.TypeName())
+		}
+		// The destination is unchanged: the string read yielded nil and the
+		// nil store into an absent key is a no-op.
+		wantSeq(t, got)
+	})
+
+	t.Run("string destination", func(t *testing.T) {
+		L := newStrLib(t)
+		if err := L.PushMany([]value.Value{seqI(t, 1, 2, 3), value.Int(1), value.Int(1), value.Int(1), value.Str("hello")}); err != nil {
+			t.Fatal(err)
+		}
+		// checktab(5, TAB_W) — argument #5.
+		if _, err := MoveNative(L); err == nil {
+			t.Fatal("call succeeded, want checktab failure")
+		} else {
+			wantLuaErr(t, err, "bad argument #5 to 'table.move' (table expected, got string)")
+		}
+	})
+}

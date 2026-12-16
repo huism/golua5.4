@@ -1,0 +1,39 @@
+1	2	3
+a	b	c
+1	1.5	2.5
+1.0	1	2.0	2
+-5	-2	0	3
+3	2	1
+false	attempt to compare string with number
+false	attempt to compare number with string
+false	attempt to compare number with nil
+true
+0
+false	bad argument #2 to 'table.sort' (function expected, got string)
+false	bad argument #2 to 'table.sort' (function expected, got number)
+false	bad argument #2 to 'table.sort' (function expected, got table)
+1	2
+0	0
+5
+false	bad argument #1 to 'table.sort' (table expected, got number)
+false	bad argument #1 to 'table.sort' (table expected, got nil)
+false	bad argument #1 to 'table.sort' (table expected, got string)
+1	2
+1	2	3
+true	2
+true	2
+1	2	3	true
+true	2	3	1
+false	invalid order function for sorting
+false	invalid order function for sorting
+true	1	2
+false	invalid order function for sorting
+3	1	2
+false	tb06.lua:108: boom
+false	attempt to yield across a C-call boundary
+1
+true
+3	nil	1	1
+2
+1	2	8	9
+0

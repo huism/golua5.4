@@ -1,0 +1,20 @@
+1	1	2	nil	2
+2	1	3	nil	2
+3	1	2	2
+1	true	1	2	2
+1	true	nil	true
+false	bad argument #2 to 'table.remove' (position out of bounds)
+false	bad argument #2 to 'table.remove' (position out of bounds)
+false	bad argument #2 to 'table.remove' (position out of bounds)
+1	nil	true
+7	0
+2	2
+false	bad argument #2 to 'table.remove' (number has no integer representation)
+2	1
+false	bad argument #1 to 'table.remove' (table expected, got number)
+false	bad argument #1 to 'table.remove' (table expected, got no value)
+1	2	3	2
+b
+nil	string	nil	1
+true	nil
+3	2	2

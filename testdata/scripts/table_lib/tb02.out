@@ -1,0 +1,23 @@
+0	1,2,3	3
+1,x,2,3	4
+y,1,2,3	4
+1,z,2
+true	1,2,3,x
+true
+false	bad argument #2 to 'table.insert' (position out of bounds)
+false	bad argument #2 to 'table.insert' (position out of bounds)
+1,x,2
+false	bad argument #2 to 'table.insert' (number has no integer representation)
+1,x,2
+false	wrong number of arguments to 'insert'
+false	bad argument #1 to 'table.insert' (table expected, got no value)
+false	wrong number of arguments to 'insert'
+false	bad argument #1 to 'table.insert' (table expected, got number)
+false	bad argument #1 to 'table.insert' (table expected, got nil)
+X	b	true	true	true
+true	1	x
+false	bad argument #1 to 'table.insert' (table expected, got function)
+1,2,x	9	3
+2	1.5
+true
+1	x

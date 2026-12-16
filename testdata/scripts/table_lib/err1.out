@@ -1,0 +1,41 @@
+false	bad argument #2 to 'table.insert' (number expected, got string)
+false	bad argument #2 to 'table.insert' (number expected, got table)
+false	bad argument #2 to 'table.insert' (number has no integer representation)
+false	bad argument #2 to 'table.move' (number expected, got no value)
+false	bad argument #2 to 'table.move' (number expected, got no value)
+false	bad argument #3 to 'table.move' (number expected, got no value)
+false	bad argument #2 to 'table.move' (number expected, got string)
+false	bad argument #3 to 'table.move' (number expected, got boolean)
+false	bad argument #4 to 'table.move' (number expected, got table)
+false	bad argument #3 to 'table.concat' (number expected, got string)
+false	bad argument #4 to 'table.concat' (number expected, got boolean)
+false	bad argument #2 to 'table.unpack' (number expected, got string)
+false	bad argument #3 to 'table.unpack' (number expected, got table)
+false	err1.lua:3: idxC
+false	err1.lua:3: idxI
+false	err1.lua:3: nwI
+false	err1.lua:3: nwI2
+false	err1.lua:3: idxR
+false	err1.lua:27: idxR2
+false	err1.lua:3: nwR
+false	err1.lua:3: nwR2
+false	err1.lua:3: eqM
+false	err1.lua:3: idxM
+false	err1.lua:3: nwM
+false	err1.lua:3: nwM2
+false	err1.lua:3: idxS
+false	err1.lua:3: nwS
+false	err1.lua:37: cmpS
+false	err1.lua:38: idxS3
+false	err1.lua:3: nwS2
+false	err1.lua:3: lenU
+false	err1.lua:41: idxU
+false	err1.lua:46: bad argument #1 to 'sort' (table expected, got number)
+false	err1.lua:47: bad argument #2 to 'insert' (number expected, got string)
+false	err1.lua:48: bad argument #3 to 'move' (number expected, got no value)
+false	err1.lua:49: bad argument #2 to 'unpack' (number expected, got string)
+false	err1.lua:50: bad argument #3 to 'concat' (number expected, got string)
+false	bad argument #1 to 'table.move' (table expected, got string)
+true	table
+false	bad argument #5 to 'table.move' (table expected, got string)
+false	err1.lua:59: idxU2

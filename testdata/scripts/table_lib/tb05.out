@@ -1,0 +1,36 @@
+3	1	2	3
+3	1	nil	3
+1,3,n
+0
+2	x	true
+1
+2	1.5	2
+10	20	30
+20	30
+10	20
+0
+10	20	30	nil	nil
+4
+nil	10	20	30
+5
+20
+1
+0
+false	too many results to unpack
+false	too many results to unpack
+false	bad argument #3 to 'table.unpack' (number has no integer representation)
+false	bad argument #3 to 'table.unpack' (number expected, got string)
+20	30
+true	nil	nil	nil	nil	nil
+false	attempt to get length of a number value
+100	200	300
+a
+false	object length is not an integer
+1	2
+1	2	3
+false	object length is not an integer
+false	object length is not an integer
+false	object length is not an integer
+10	20	30
+6
+10	20	30

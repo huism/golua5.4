@@ -818,3 +818,54 @@ func TestSortPivotHelpers(t *testing.T) {
 		}
 	})
 }
+
+// ---- sort error propagation (err1 battery, official capture 2026-12-16) ----
+
+// TestSortErrorPropagation pins the err1 battery's sort probes in bare
+// state: the engine's seam failures (the first getiPush read, the pivot and
+// median-placement writes, a raising comparator) propagate through
+// SortNative unswallowed. The ducks are tables carrying metatables (the
+// official setmetatable({}, ...) shape — checktab's first arm passes them);
+// the official Lua-frame decorations ("err1.lua:N: msg") are pinned by the
+// err1 end-to-end battery.
+func TestSortErrorPropagation(t *testing.T) {
+	t.Run("__index read", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(), failWith("idxS"), value.Nil(), lenTo(value.Int(3)))
+		_, err := callRuns(t, SortNative, d)
+		wantLuaErr(t, err, "idxS")
+	})
+
+	t.Run("__newindex write", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(),
+			valsIndex(map[int64]int64{1: 2, 2: 3, 3: 1}), failWith("nwS"), lenTo(value.Int(3)))
+		_, err := callRuns(t, SortNative, d)
+		wantLuaErr(t, err, "nwS")
+	})
+
+	t.Run("comparator raises", func(t *testing.T) {
+		// The native comparator arm of sort_comp: the error surfaces through
+		// CallNoYield unguarded (the official's Lua-closure shape is
+		// decorated "err1.lua:N: cmpS" — the e2e battery pins that).
+		_, err := callRuns(t, SortNative, seqI(t, 3, 1, 2), failWith("cmpS"))
+		wantLuaErr(t, err, "cmpS")
+	})
+
+	t.Run("pivot placement read", func(t *testing.T) {
+		// n=4 sorted input: the engine reaches the up-1 read (key 3) during
+		// the median placement — the official probe's exact shape.
+		d := withMt(t, luaTable.New().Wrap(),
+			failOn(value.Int(3), "idxS3", func(k value.Value) value.Value {
+				return value.Int(map[int64]int64{1: 1, 2: 2, 3: 3, 4: 4}[intKey(k)])
+			}),
+			noopFn(), lenTo(value.Int(4)))
+		_, err := callRuns(t, SortNative, d)
+		wantLuaErr(t, err, "idxS3")
+	})
+
+	t.Run("median placement write", func(t *testing.T) {
+		d := withMt(t, luaTable.New().Wrap(),
+			valsIndex(map[int64]int64{1: 1, 2: 4, 3: 3, 4: 2}), failWith("nwS2"), lenTo(value.Int(4)))
+		_, err := callRuns(t, SortNative, d)
+		wantLuaErr(t, err, "nwS2")
+	})
+}

@@ -5,8 +5,11 @@
 // rawset, select, setmetatable, tonumber, type, _G, _VERSION), the
 // remaining harness fixtures (print/tostring/error/pcall/xpcall — the
 // STD-001 deferrals, reasons in the base package doc), the real coroutine
-// library (COR-006), and a compile+execute helper that runs a program
-// through the REAL compiler and VM end-to-end inside a protection boundary.
+// library (COR-006), the real string library (STD-002 — strlib.NewLib,
+// the luaopen_string surface plus createmetatable's string metatable),
+// the real table library (STD-003 — tblib.NewLib, the luaopen_table
+// surface), and a compile+execute helper that runs a program through the
+// REAL compiler and VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -23,16 +26,20 @@
 //     the base-library globals. Since STD-001 (2026-12-15) the
 //     setmetatable/type/collectgarbage the corpus needs are the REAL
 //     base-library mirrors, and pairs/next/select/raw*/assert/tonumber/
-//     getmetatable are available through base.OpenBase. Still absent:
-//     ipairs (needs the metamethod-aware get — base package doc),
-//     string.*/math.*/table.* (STD-002/003/004), load/loadfile/dofile
-//     (STD-006), warn (warnf protocol). Generic-for programs hand-build
-//     their iterator closures.
-//   - No string arithmetic (the official string-metatable arithmetic path
-//     is a Phase 8 boundary — KI-020). getmetatable on a string reports
-//     nil until the string metatable lands with STD-002 (the official
-//     returns its non-nil string metatable) — a registered fidelity gap,
-//     not a corpus expectation.
+//     getmetatable are available through base.OpenBase. The string
+//     library (STD-002, 2026-12-16) and the table library (STD-003,
+//     2026-12-16) are registered as real mirrors too. Still absent:
+//     ipairs (needs the metamethod-aware get — base package doc; the
+//     STD-003 C-API seams now exist, so the deferral is a registration
+//     follow-up, not a mechanism gap), math.* (STD-004),
+//     load/loadfile/dofile (STD-006), warn (warnf protocol). Generic-for
+//     programs hand-build their iterator closures.
+//   - String arithmetic and getmetatable(string) are the official shapes
+//     since STD-002 (KI-020 closed): the string metatable carries the
+//     eight arithmetic natives + the __index library chain, and numeric
+//     strings coerce in arithmetic. Before STD-002 this was a registered
+//     fidelity gap (Phase 8 boundary) — corpus programs authored in that
+//     window avoid the shapes; newer batteries may use them.
 //   - <close> IS supported (CMP-008 codegen + VM-008 execution) and covered
 //     by the p39-p63 corpus batch. goto/label IS supported (CMP-007) and
 //     covered by the p19-p30 corpus batch.
@@ -56,6 +63,7 @@ import (
 	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
 	strlib "golua54/internal/stdlib/string"
+	tblib "golua54/internal/stdlib/table"
 	"golua54/internal/table"
 	"golua54/internal/token"
 	"golua54/internal/value"
@@ -131,10 +139,13 @@ func LuaError(err error) *runtime.Error {
 // NewEnv builds a fresh _ENV table: the REAL base library (STD-001 —
 // base.OpenBase registers the luaopen_base globals), then the remaining
 // fixtures (print/tostring/error/pcall/xpcall — the STD-001 deferrals; see
-// the base package doc), the real coroutine library (COR-006) and the real
+// the base package doc), the real coroutine library (COR-006), the real
 // string library (STD-002 — strlib.NewLib registers the luaopen_string
 // surface; the State L carries the string type's default metatable slot the
-// createmetatable mirror installs, lstrlib.c:1851-1863).
+// createmetatable mirror installs, lstrlib.c:1851-1863) and the real table
+// library (STD-003 — tblib.NewLib registers the luaopen_table surface,
+// ltablib.c:404-415; its natives read the string metatable slot at call
+// time, so it follows the string library).
 //
 // Context note on collectgarbage (GC-003, now registered through OpenBase):
 // the official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
@@ -194,6 +205,19 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("string"), slib); err != nil {
 		return nil, fmt.Errorf("harness: set string: %w", err)
+	}
+	// STD-003: the table library — the REAL internal/stdlib/table mirror
+	// of ltablib.c (NewLib = the luaopen_table surface: concat, insert,
+	// pack, unpack, remove, move, sort in the official tab_funcs[] order).
+	// Registration order matters only for the string metatable slot the
+	// natives read at CALL time (checktab's string arm — L.StringMetatable),
+	// so the table library follows the string library here.
+	tlib, err := tblib.NewLib()
+	if err != nil {
+		return nil, fmt.Errorf("harness: table library: %w", err)
+	}
+	if err := env.Set(value.Str("table"), tlib); err != nil {
+		return nil, fmt.Errorf("harness: set table: %w", err)
 	}
 	return env, nil
 }
