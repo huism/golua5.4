@@ -18,9 +18,6 @@
 //     (print needs the host output channel; error/pcall/xpcall are complete
 //     fixtures awaiting the move; tostring's reference-kind rendering needs
 //     the __tostring path).
-//   - ipairs: ipairsaux reads through lua_geti, which respects __index
-//     (luaV_finishget, lapi.c) — the metamethod-aware get lives in the vm
-//     package and is not exposed to stdlib yet.
 //   - load / loadfile / dofile: chunk-loading machinery -> STD-006.
 //   - warn: the warnf host channel (GC-006 deferral).
 //   - registry (l_registry + LUA_REGISTRYINDEX pseudo-index): the registry is
@@ -615,6 +612,62 @@ func PairsNative(L *runtime.State) (int, error) {
 	return 3, nil
 }
 
+// ---- luaB_ipairs / ipairsaux (lbaselib.c:302-320) ----
+
+// IpairsAuxNative is the ipairsaux mirror — the iteration function ipairs
+// returns. It advances the control integer by one and reads t[i] through
+// lua_geti (State.GetIndexed), which respects __index (luaV_finishget).
+// Official fidelity points (probe /tmp/ipairsp/p2.lua, 2026-12-16):
+//   - the increment is luaL_intop(+, i, 1) (lauxlib.h:158-161): an unsigned
+//     wrap-around, so maxinteger + 1 becomes mininteger with NO overflow
+//     error (Go's two's-complement int64 addition wraps identically);
+//   - the official pushes i, then lua_geti leaves t[i] on top and returns
+//     its type; golua54's GetIndexed restores top, so the result is pushed
+//     explicitly — two results (i, t[i]) while t[i] is non-nil, one result
+//     (the nil) once it is: the generic for stops on a nil first result;
+//   - a non-indexable state (number, nil, ...) raises the official
+//     "attempt to index a X value" through the same finishGet/typeerror
+//     path the VM opcodes take — ipairs(42) itself succeeds, the first
+//     iterator call raises;
+//   - the checkinteger name is the official '?' (lauxlib.c:186-190:
+//     ipairsaux is an unnamed C function, so getinfo "n" yields nothing and
+//     the pushglobalfuncname scan fails — probe: "bad argument #2 to '?'").
+func IpairsAuxNative(L *runtime.State) (int, error) {
+	i, err := checkInteger(L, 2, "?") // luaL_checkinteger(L, 2)
+	if err != nil {
+		return 0, err
+	}
+	i = i + 1                                    // luaL_intop(+, i, 1): unsigned wrap-around (no overflow error)
+	if err := L.Push(value.Int(i)); err != nil { // lua_pushinteger(L, i)
+		return 0, err
+	}
+	v, err := L.GetIndexed(1, value.Int(i)) // lua_geti(L, 1, i): frame-relative
+	if err != nil {
+		return 0, err
+	}
+	if err := L.Push(v); err != nil { // mirror lua_geti leaving the result on top
+		return 0, err
+	}
+	if v.IsNil() {
+		return 1, nil // lua_geti == LUA_TNIL: one result (the nil stops the for)
+	}
+	return 2, nil // two results: the index and the value
+}
+
+// IpairsNative is the luaB_ipairs mirror: checkany(1) — nil passes (probe),
+// a missing argument is "value expected" — then the three results
+// (ipairsaux, t, 0): the iteration function, the state, and the initial
+// control value (an INTEGER 0, not nil).
+func IpairsNative(L *runtime.State) (int, error) {
+	const fname = "ipairs"
+	if err := checkAny(L, 1, fname); err != nil {
+		return 0, err
+	}
+	v1, _ := stackArg(L, 1)
+	iter := runtime.WrapFunction(&runtime.Function{Native: IpairsAuxNative})
+	return 3, L.PushMany([]value.Value{iter, v1, value.Int(0)})
+}
+
 // ---- luaopen_base (lbaselib.c:537-548) ----
 
 // openBaseRegs is the base_funcs registration list for the globals this
@@ -628,6 +681,7 @@ var openBaseRegs = []struct {
 	{"assert", AssertNative},
 	{"collectgarbage", CollectgarbageNative},
 	{"getmetatable", GetmetatableNative},
+	{"ipairs", IpairsNative}, // lbaselib.c:512, between getmetatable and next
 	{"next", NextNative},
 	{"pairs", PairsNative},
 	{"rawequal", RawequalNative},
@@ -643,9 +697,11 @@ var openBaseRegs = []struct {
 // OpenBase is the luaopen_base mirror (lbaselib.c:537-548): register the
 // base globals into the environment table, then set _G to the table itself
 // and _VERSION to the official version literal. The loaders (dofile/load/
-// loadfile), print/tostring/error/pcall/xpcall/warn and ipairs are not yet
+// loadfile) and print/tostring/error/pcall/xpcall/warn are not yet
 // registered here (see the package doc deferrals); the harness keeps those
-// as fixtures until they move.
+// as fixtures until they move. ipairs landed with the STD-003 table-access
+// seams (runtime.GetIndexed), which expose the metamethod-aware get the
+// iterator needs.
 func OpenBase(env *table.Table) error {
 	for _, r := range openBaseRegs {
 		if err := env.Set(value.Str(r.name),

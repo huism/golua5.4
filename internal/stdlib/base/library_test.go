@@ -10,11 +10,16 @@ package base
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"golua54/internal/runtime"
 	"golua54/internal/table"
 	"golua54/internal/value"
+	// ipairsaux reads through runtime.GetIndexed, whose metamethod-aware
+	// implementation the vm package registers at init (wire.go STD-003
+	// seams) — the blank import wires the hook for the bare-state tests.
+	_ "golua54/internal/vm"
 )
 
 // callBase runs the native on a fresh bare state with the given arguments and
@@ -534,6 +539,157 @@ func TestPairsNativeDefault(t *testing.T) {
 	}
 }
 
+// ---- luaB_ipairs / ipairsaux (lbaselib.c:302-320) ----
+
+func TestIpairsNativeShape(t *testing.T) {
+	// probe p2: ipairs(t) yields exactly three values (ipairsaux, t, 0) —
+	// the iteration function, the state, and the initial control value as an
+	// INTEGER 0 (not nil). ipairs(nil) passes checkany (nil is a value).
+	tbl := mkTable(t, value.Int(1), value.Int(10))
+	got := callBase(t, IpairsNative, tbl.Wrap())
+	if len(got) != 3 {
+		t.Fatalf("ipairs(t) = %d results, want 3", len(got))
+	}
+	if got[0].Kind() != value.KindFunction {
+		t.Errorf("ipairs(t)[0] = %s, want a function (ipairsaux)", got[0].TypeName())
+	}
+	if !value.Equal(got[1], tbl.Wrap()) {
+		t.Errorf("ipairs(t)[1] = %v, want the table", got[1])
+	}
+	if got[2].Kind() != value.KindInt || got[2].Int() != 0 {
+		t.Errorf("ipairs(t)[2] = %v (%s), want integer 0", got[2], got[2].TypeName())
+	}
+	// probe p2: ipairs(nil) -> (function, nil, 0).
+	got = callBase(t, IpairsNative, value.Nil())
+	if len(got) != 3 || got[0].Kind() != value.KindFunction ||
+		!got[1].IsNil() || got[2].Kind() != value.KindInt || got[2].Int() != 0 {
+		t.Errorf("ipairs(nil) = %v, want (function, nil, 0)", got)
+	}
+	// probe p2: ipairs() missing argument -> checkany "value expected".
+	if msg := callBaseErr(t, IpairsNative); msg != "bad argument #1 to 'ipairs' (value expected)" {
+		t.Errorf("ipairs() = %q", msg)
+	}
+}
+
+func TestIpairsAuxIteration(t *testing.T) {
+	// probe p1/p2: over {10,20,30} the iterator yields (1,10) (2,20) (3,30)
+	// and then a SINGLE nil — the generic for stops on a nil first result.
+	tbl := mkTable(t, value.Int(1), value.Int(10), value.Int(2), value.Int(20), value.Int(3), value.Int(30))
+	tw := tbl.Wrap()
+	cases := []struct {
+		name string
+		ctrl value.Value
+		want []value.Value
+	}{
+		{"ctrl 0", value.Int(0), []value.Value{value.Int(1), value.Int(10)}},
+		{"ctrl 1", value.Int(1), []value.Value{value.Int(2), value.Int(20)}},
+		{"ctrl 2", value.Int(2), []value.Value{value.Int(3), value.Int(30)}},
+		{"ctrl 3 exhausted", value.Int(3), []value.Value{value.Nil()}},
+		// probe p10: ctrl -1 -> i = 0 -> t[0] is nil (arrays are 1-based).
+		{"ctrl -1", value.Int(-1), []value.Value{value.Nil()}},
+		// probe p9: checkinteger coerces the string control ("2" -> 2).
+		{`ctrl "2"`, value.Str("2"), []value.Value{value.Int(3), value.Int(30)}},
+		// probe p2: maxinteger wraps to mininteger (luaL_intop unsigned
+		// addition, lauxlib.h:158-161 — NO overflow error); t[mininteger]
+		// is nil, so one nil result.
+		{"ctrl maxinteger wrap", value.Int(math.MaxInt64), []value.Value{value.Nil()}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := callBase(t, IpairsAuxNative, tw, c.ctrl)
+			if len(got) != len(c.want) {
+				t.Fatalf("ipairsaux(t, %v) = %d results %v, want %d %v",
+					c.ctrl, len(got), got, len(c.want), c.want)
+			}
+			for i := range got {
+				if !value.Equal(got[i], c.want[i]) {
+					t.Errorf("ipairsaux(t, %v)[%d] = %v, want %v", c.ctrl, i, got[i], c.want[i])
+				}
+			}
+		})
+	}
+	// probe p12: string keys are NOT integer keys — {["1"]="x"} iterates
+	// zero entries (lua_geti looks up the RAW integer key; the table layer
+	// keeps int and string keys distinct, ADR-0003).
+	strKey := mkTable(t, value.Str("1"), value.Str("x"))
+	got := callBase(t, IpairsAuxNative, strKey.Wrap(), value.Int(0))
+	if len(got) != 1 || !got[0].IsNil() {
+		t.Errorf(`ipairsaux({["1"]="x"}, 0) = %v, want a single nil`, got)
+	}
+	// probe p2: an empty table exhausts immediately.
+	got = callBase(t, IpairsAuxNative, table.New().Wrap(), value.Int(0))
+	if len(got) != 1 || !got[0].IsNil() {
+		t.Errorf("ipairsaux({}, 0) = %v, want a single nil", got)
+	}
+}
+
+func TestIpairsAuxIndexMetamethod(t *testing.T) {
+	// probe p3: __index as a TABLE — ipairs walks the chain (lua_geti ->
+	// luaV_finishget), so iteration covers entries reachable only through
+	// the metamethod.
+	idx := mkTable(t, value.Int(1), value.Str("a"), value.Int(2), value.Str("b"), value.Int(3), value.Str("c"))
+	mt := table.New()
+	if err := mt.Set(value.Str("__index"), idx.Wrap()); err != nil {
+		t.Fatal(err)
+	}
+	t3 := table.New()
+	callBase(t, SetmetatableNative, t3.Wrap(), mt.Wrap())
+	for i, want := range []string{"a", "b", "c"} {
+		got := callBase(t, IpairsAuxNative, t3.Wrap(), value.Int(int64(i)))
+		if len(got) != 2 || got[0].Kind() != value.KindInt || got[0].Int() != int64(i)+1 ||
+			!value.Equal(got[1], value.Str(want)) {
+			t.Errorf("ipairsaux(t3, %d) = %v, want (%d, %q)", i, got, i+1, want)
+		}
+	}
+	// exhaustion past the chain: idx has no [4] -> one nil.
+	got := callBase(t, IpairsAuxNative, t3.Wrap(), value.Int(3))
+	if len(got) != 1 || !got[0].IsNil() {
+		t.Errorf("ipairsaux(t3, 3) = %v, want a single nil", got)
+	}
+	// The FUNCTION __index arm calls a Lua closure — it needs a real call
+	// frame (the bare state cannot L.Call; the __pairs note above) and is
+	// covered end to end in tests/integration (std001 s06).
+}
+
+func TestIpairsAuxErrors(t *testing.T) {
+	// probe p2: a non-indexable state raises the official typeerror through
+	// the same finishGet path the VM opcodes take — ipairs(42) itself
+	// succeeds, the FIRST iterator call raises.
+	tbl := mkTable(t, value.Int(1), value.Int(10))
+	if msg := callBaseErr(t, IpairsAuxNative, value.Int(42), value.Int(0)); msg != "attempt to index a number value" {
+		t.Errorf("ipairsaux(42, 0) = %q", msg)
+	}
+	if msg := callBaseErr(t, IpairsAuxNative, value.Nil(), value.Int(0)); msg != "attempt to index a nil value" {
+		t.Errorf("ipairsaux(nil, 0) = %q", msg)
+	}
+	// probe p2: the control-value check carries the official '?' name —
+	// ipairsaux is an unnamed C function, so luaL_argerror's
+	// pushglobalfuncname scan fails (lauxlib.c:186-190).
+	cases := []struct {
+		name string
+		arg  value.Value
+		msg  string
+	}{
+		{"float control", value.Float(1.5),
+			"bad argument #2 to '?' (number has no integer representation)"},
+		{"string control", value.Str("x"),
+			"bad argument #2 to '?' (number expected, got string)"},
+		{"boolean control", value.Bool(true),
+			"bad argument #2 to '?' (number expected, got boolean)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if msg := callBaseErr(t, IpairsAuxNative, tbl.Wrap(), c.arg); msg != c.msg {
+				t.Errorf("ipairsaux(t, %v) = %q, want %q", c.arg, msg, c.msg)
+			}
+		})
+	}
+	// a missing control argument reads "no value" (LUA_TNONE).
+	if msg := callBaseErr(t, IpairsAuxNative, tbl.Wrap()); msg != "bad argument #2 to '?' (number expected, got no value)" {
+		t.Errorf("ipairsaux(t) = %q", msg)
+	}
+}
+
 // ---- luaopen_base ----
 
 func TestOpenBase(t *testing.T) {
@@ -544,7 +700,7 @@ func TestOpenBase(t *testing.T) {
 	// every base_funcs entry this increment lands is a function (the
 	// registration order mirrors lbaselib.c:506-534, minus deferrals).
 	for _, name := range []string{
-		"assert", "collectgarbage", "getmetatable", "next", "pairs",
+		"assert", "collectgarbage", "getmetatable", "ipairs", "next", "pairs",
 		"rawequal", "rawlen", "rawget", "rawset", "select",
 		"setmetatable", "tonumber", "type",
 	} {

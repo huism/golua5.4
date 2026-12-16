@@ -1,7 +1,7 @@
 // Package harness is the shared support package for the end-to-end Lua
 // program tests (VM-005): a test _ENV built from the REAL base library
 // (STD-001 — base.OpenBase, the luaopen_base surface: assert,
-// collectgarbage, getmetatable, next, pairs, rawequal, rawlen, rawget,
+// collectgarbage, getmetatable, ipairs, next, pairs, rawequal, rawlen, rawget,
 // rawset, select, setmetatable, tonumber, type, _G, _VERSION), the
 // remaining harness fixtures (print/tostring/error/pcall/xpcall — the
 // STD-001 deferrals, reasons in the base package doc), the real coroutine
@@ -28,12 +28,13 @@
 //     base-library mirrors, and pairs/next/select/raw*/assert/tonumber/
 //     getmetatable are available through base.OpenBase. The string
 //     library (STD-002, 2026-12-16) and the table library (STD-003,
-//     2026-12-16) are registered as real mirrors too. Still absent:
-//     ipairs (needs the metamethod-aware get — base package doc; the
-//     STD-003 C-API seams now exist, so the deferral is a registration
-//     follow-up, not a mechanism gap), math.* (STD-004),
-//     load/loadfile/dofile (STD-006), warn (warnf protocol). Generic-for
-//     programs hand-build their iterator closures.
+//     2026-12-16) are registered as real mirrors too, and ipairs landed
+//     with base.OpenBase as well (2026-12-16 — the STD-003 C-API seams
+//     expose the metamethod-aware get the iterator needs, so the
+//     registration follow-up is closed, not a mechanism gap). Still
+//     absent: math.* (STD-004), load/loadfile/dofile (STD-006), warn
+//     (warnf protocol). Generic-for programs hand-build their iterator
+//     closures.
 //   - String arithmetic and getmetatable(string) are the official shapes
 //     since STD-002 (KI-020 closed): the string metatable carries the
 //     eight arithmetic natives + the __index library chain, and numeric

@@ -3,17 +3,19 @@ package integration
 // STD-001 — the base library end-to-end through the REAL compiler + VM +
 // harness: the luaopen_base globals that STD-001 lands (type, tonumber,
 // select, assert, getmetatable, setmetatable, rawequal/rawlen/rawget/rawset,
-// next, pairs, _G, _VERSION) exercised as Lua programs against the harness
-// NewEnv, which now registers the real internal/stdlib/base mirror via
+// next, pairs, ipairs, _G, _VERSION) exercised as Lua programs against the
+// harness NewEnv, which now registers the real internal/stdlib/base mirror via
 // base.OpenBase (lbaselib.c:537-548). The battery complements the bare-state
 // unit tests in internal/stdlib/base/library_test.go: it pins the FULL
 // frame geometry (the VM call site, the __pairs metamethod's L.Call path, the
-// generic-for driving of a pairs result) that a bare state cannot reach.
+// generic-for driving of a pairs result, the ipairs iterator's generic-for
+// driving incl. the __index-function metamethod call) that a bare state
+// cannot reach.
 //
 // Golden discipline (CLAUDE.md §6): every expectation below was captured
 // FIRST from the official Lua 5.4.9 reference build
-// (~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua, capture 2026-12-15,
-// probes /tmp/std001 b01-b09 + /tmp/std001e2e s01-s05) and the implementation
+// (~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua, capture 2026-12-15/16,
+// probes /tmp/std001 b01-b09 + /tmp/std001e2e s01-s06) and the implementation
 // was never bent to fit them. Two official/golua54 divergences are deliberately
 // kept OUT of these goldens and registered instead:
 //   - getmetatable(string): the official returns its non-nil string metatable
@@ -39,6 +41,12 @@ package integration
 //     (L.Call returns the iterator triple; the generic-for then drives it).
 //   - s05: the luaopen_base globals _VERSION ("Lua 5.4") and _G (the global
 //     table itself).
+//   - s06: ipairs (lbaselib.c:302-320) — the iterator triple, plain and
+//     hole-truncated iteration under a generic-for, both __index arms (the
+//     table chain AND the function call a bare state cannot make), string
+//     control coercion, the maxinteger wrap-around, the non-indexable-state
+//     typeerror, and the checkinteger vocabulary (the official '?' name for
+//     the unnamed ipairsaux frame).
 
 import (
 	"bytes"
@@ -153,6 +161,65 @@ print(type(type), type(setmetatable))`,
 			golden: "Lua 5.4\n" +
 				"table\ttrue\n" +
 				"function\tfunction\n",
+		},
+		{
+			name: "s06.lua",
+			src: `-- STD-001 s06: ipairs / ipairsaux (lbaselib.c:302-320) — the iterator
+-- triple, plain iteration, the nil-hole stop, both __index arms (table
+-- chain + function call), the wrap-around control increment, the
+-- non-indexable-state typeerror, and the checkinteger vocabulary (the
+-- official '?' name for the unnamed ipairsaux frame).
+local t = {10, 20, 30}
+local iter, st, ctrl = ipairs(t)
+print(type(iter), st == t, ctrl)
+print(select("#", ipairs(t)))
+local s = ""
+for i, v in ipairs(t) do s = s .. i .. ":" .. v .. " " end
+print("[" .. s .. "]")
+-- nil hole: iteration stops at the first nil (t[2] absent)
+local t2 = {10, nil, 30}
+s = ""
+for i, v in ipairs(t2) do s = s .. i .. ":" .. v .. " " end
+print("[" .. s .. "]")
+-- __index as a table: ipairs walks the chain
+local idx = {[1] = "a", [2] = "b", [3] = "c"}
+local t3 = setmetatable({}, {__index = idx})
+s = ""
+for i, v in ipairs(t3) do s = s .. i .. ":" .. v .. " " end
+print("[" .. s .. "]")
+-- __index as a function: called with (chain object, raw key)
+local t4 = setmetatable({}, {__index = function(_, i) if i <= 2 then return i * 100 end end})
+s = ""
+for i, v in ipairs(t4) do s = s .. i .. ":" .. v .. " " end
+print("[" .. s .. "]")
+-- string control coerces; wrap-around maxinteger + 1 -> mininteger (no
+-- overflow error): the lookup misses and iteration ends. The literal is
+-- math.maxinteger (the battery stays self-contained of the math library).
+print(iter(st, "2"))
+print(pcall(iter, t, 9223372036854775807))
+-- non-indexable state: ipairs itself succeeds, the first iterator call
+-- raises the official typeerror
+local i42, s42, c42 = ipairs(42)
+print(pcall(i42, s42, c42))
+local inil, snil, cnil = ipairs(nil)
+print(pcall(inil, snil, cnil))
+-- error vocabulary
+print(pcall(ipairs))
+print(pcall(iter, t, 1.5))
+print(pcall(iter, t, "x"))`,
+			golden: "function\ttrue\t0\n" +
+				"3\n" +
+				"[1:10 2:20 3:30 ]\n" +
+				"[1:10 ]\n" +
+				"[1:a 2:b 3:c ]\n" +
+				"[1:100 2:200 ]\n" +
+				"3\t30\n" +
+				"true\tnil\n" +
+				"false\tattempt to index a number value\n" +
+				"false\tattempt to index a nil value\n" +
+				"false\tbad argument #1 to 'ipairs' (value expected)\n" +
+				"false\tbad argument #2 to '?' (number has no integer representation)\n" +
+				"false\tbad argument #2 to '?' (number expected, got string)\n",
 		},
 	}
 	for _, p := range probes {
