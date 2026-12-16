@@ -56,8 +56,17 @@
 // derives the argument-error name from the caller frame (a Lua caller yields the
 // bare registered name; any other caller yields "math."+registered — the
 // package.loaded-scan fallback). The method arg-- and from-Lua-local-alias
-// shapes are not reproduced (registered deviation, KI-026 family); atan2 shares
-// math_atan's body, so an atan2 argument error reports 'atan' (same family).
+// shapes are not reproduced (registered deviation, KI-028); atan2 shares
+// math_atan's body — the official registers the SAME C function under both
+// names (lmathlib.c:726/745) — so a math.atan2 argument error reports 'atan'.
+// The official name is caller-dependent and PROCESS-NONDETERMINISTIC at the C
+// boundary: from a Lua frame it is the call-site name ('atan2' when called as
+// math.atan2), while the C-boundary fallback scans package.loaded for the
+// function value and returns whichever of the two identical-value keys the
+// per-process lua_next order hits first — probes measured 'math.atan' in 6/8
+// runs and 'math.atan2' in 2/8 (the raw pairs(math) order itself varies
+// across processes). golua54's deterministic "math.atan" is one of the two
+// valid official outputs; no deterministic mirror can match both.
 //
 // # Registered deviations
 //

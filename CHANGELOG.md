@@ -10,6 +10,45 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-004 math library — DONE (f9d25c8 + 44f9da4 + d7757ef) —
+  lmathlib.c verbatim: the 21 core + 8 LUA_COMPAT_5_3 functions in the
+  official mathlib[] registration order, the pi/huge/maxinteger/
+  mininteger constants, and the xoshiro256** RNG (nextrand/i2d/project/
+  setseed verbatim — the draw happens BEFORE math.random's argument
+  switch, so even a failed call advances the state, a fidelity point
+  the m06 golden pins; RanState is closure-captured instead of the
+  official full-upvalue userdata — registered deviation KI-030, streams
+  bit-identical). NaN-sign corrections for the Go-vs-glibc libm
+  divergences (trigCorr/logCorr/log10Corr/fmodCorr/powCorr/coshCorr/
+  atan2Corr) verified against official corr.lua probes first. The
+  shared lauxlib.c mirrors (libError/funcName/check* family) reproduce
+  the official two-channel decoration rule. testdata/scripts/math_lib
+  carries the 10-program official battery (m00-m08 + err1, 20 md5s in
+  GOLDENS.md5, captured from the official 5.4.9 FIRST) driving
+  byte-exact end-to-end runs through the real compiler+VM+harness and a
+  live differential gate. Coverage: math 93.0%, base 90.2%, global
+  90.9% (all ≥85%). Registered: KI-028 (argument-error name channel —
+  the official C-boundary atan2 name is process-nondeterministic,
+  measured 6/8 'math.atan' vs 2/8 'math.atan2' because the same C
+  function is registered under both names; golua54's deterministic
+  "math.atan" is one of the two valid official outputs), KI-029 (Go
+  libm 1-ulp residual risk, invisible at the %.14g display precision;
+  tan(π/4)/tan(1)/cos(π/3) measured), KI-030 (RanState backing —
+  debug.getupvalue observability until STD-009).
+- Phase 8: STD-001 ipairs — closed (3f53a5d) — ipairsaux/luaB_ipairs
+  verbatim (lbaselib.c:302-320): the luaL_intop unsigned wrap-around
+  increment (maxinteger + 1 becomes mininteger, no overflow error), the
+  lua_geti read through the STD-003 GetIndexed seam (__index-aware),
+  the 1-vs-2 result protocol (a nil first result stops the generic
+  for), the official '?' error name for the unnamed C-function frame
+  (pushglobalfuncname failure arm), and the "attempt to index a X
+  value" typeerror for non-indexable states (ipairs(42) itself
+  succeeds; the first iterator call raises). Registered between
+  getmetatable and next in openBaseRegs (lbaselib.c:512). This closes
+  the registered STD-001 deferral (the GetIndexed seam now exists) and
+  unblocked the STD-004 m00 battery program. New s06 e2e probe
+  (official-captured, byte-exact) covers the __index-function arm and
+  the generic-for driving a bare state cannot reach.
 - Phase 8: STD-003 table library — DONE (76e106f + 2e38189 + f8cbb76 +
   a98caae) — all seven ltablib.c functions verbatim (concat/insert/
   pack/unpack/remove/move/sort in the official registration order), the
@@ -37,9 +76,9 @@ Project versioning is independent from the Lua language version targeted
   the remaining 46 statements are defensive stack-bound arms, dead
   branches, fidelity guards and structurally-identical engine-internal
   propagation arms — registered in TASKS). Registered follow-ups:
-  ipairs registration (the GetIndexed seam now exists) and the gsub
-  table-replacement raw-Get deviation (the official uses metamethod-
-  aware lua_gettable — seam ready).
+  ipairs registration (now CLOSED — 3f53a5d, see the entry above) and
+  the gsub table-replacement raw-Get deviation (the official uses
+  metamethod-aware lua_gettable — seam ready, KI-027).
 - Phase 8: STD-002 commit E — live differential gate + task completion
   (STD-002 → DONE) — new tests/differential/string_diff_test.go: the
   t03.lua pack/packsize/unpack corpus (231 lines) runs against BOTH the
