@@ -2,9 +2,10 @@ package integration
 
 // STD-002 — the string library end-to-end through the REAL compiler + VM +
 // harness: the call-form observable shapes of the official string battery
-// (t01/t02/t04/t05/t06/t07, goldens captured FIRST from the official Lua
-// 5.4.9 reference build /tmp/std002/e2e/*.out on 2026-12-16, bare file-name
-// invocation so the chunk name matches the "@<name>.lua" decoration).
+// (t01-t08, goldens captured FIRST from the official Lua 5.4.9 reference
+// build — /tmp/std002/e2e/*.out and /tmp/std002/t03h.out, 2026-12-16, bare
+// file-name invocation so the chunk name matches the "@<name>.lua"
+// decoration).
 //
 // s01/s02/s04-s07 adapt the raw probe battery to CALL form (("abc"):sub(2) ->
 // string.sub("abc", 2)): they were captured before the string METATABLE
@@ -29,6 +30,17 @@ package integration
 // All error shapes are pcall-direct (C caller -> bare libError/argerror
 // messages, no "file:line: " decoration).
 //
+// s03 is t03.lua VERBATIM (STD-002 commit D: string.pack/packsize/unpack,
+// chunk name "t03.lua" so the golden's baked-in "t03.lua:N: " decorations
+// match — the closure-caller decorated shapes vs the pcall-direct bare
+// shapes fall out of the frame walk). The nil MARK of str_pack
+// (lstrlib.c:1607) pins the "got nil" vs "got no value" rendering split for
+// missing arguments (golden 83/89/90/118), and supp M runs the 1000005-item
+// stack-limit probe end to end ("stack overflow (too many results)" through
+// the real VM). Its golden embeds platform facts, so TestStringPackProgram
+// skips with the reason on any host but the x86-64 LE LP64 capture
+// environment — never a silent pass, never a false failure (ADR-0009).
+//
 // What this battery pins beyond the package unit tests (internal/stdlib/
 // string/library_test.go): the harness env wiring (string global), error
 // decoration geometry through real Lua caller frames (s04 "s04.lua:25: ...",
@@ -44,8 +56,6 @@ package integration
 //   - function-value prints (t06:29-32 "function: 0x...") — reference
 //     addresses are not comparable between runs; s06 pins type() and the
 //     iterator-call shapes instead;
-//   - pack/packsize/unpack — STD-002 commit D (TASKS.md); string.format is
-//     covered by s02;
 //   - string.dump — BC-001 (ErrUnimplemented until the bytecode serializer).
 //
 // Golden discipline (CLAUDE.md §6): every expectation below was captured
@@ -54,8 +64,10 @@ package integration
 
 import (
 	"bytes"
+	stdruntime "runtime"
 	"testing"
 
+	"golua54/internal/platform"
 	"golua54/tests/harness"
 )
 
@@ -387,5 +399,279 @@ func TestStringLibraryPrograms(t *testing.T) {
 				t.Errorf("stdout = %q,\nwant %q", got, p.wantStdout)
 			}
 		})
+	}
+}
+
+// ---- s03: string.pack/packsize/unpack (t03.lua VERBATIM, STD-002 commit D) ----
+
+// s03 is t03.lua verbatim (231 lines) with its official golden captured
+// byte-identical: the chunk name "t03.lua" makes the golden's baked-in
+// "t03.lua:N: " decorations match (closure-caller decorated shapes vs
+// pcall-direct bare shapes fall out of the frame walk), and the nil MARK of
+// str_pack (lstrlib.c:1607) pins the "got nil" vs "got no value" rendering
+// split for missing arguments (golden 83/89/90/118). Supp M (script line
+// 230) runs the 1000005-item stack-limit probe end to end: "stack overflow
+// (too many results)" through the real VM.
+//
+// Platform binding: the golden embeds platform facts — the packsize 'l'/'L'/
+// 'T' widths (8 on the LP64 matrix; 4 under Windows LLP64), the native-LE
+// byte orders, and the x86-64 0.0/0.0 NaN payloads (golden 130-131:
+// "0000c0ff" / "000000000000f8ff"). TestStringPackProgram runs only where
+// those hold (x86-64 LE LP64, the linux/amd64 capture host) and otherwise
+// SKIPS with the reason printed — never a silent pass, never a false failure
+// (ADR-0009; docs/compatibility/platform.md).
+//
+// Transcription: /tmp/std002/gen3 emits these consts from md5-verified
+// bytes only (script cd0618b98af975521d0d4ceb8272bbf8 — the 231-line
+// original with lines 141-142's math.huge replaced by (1/0)/(-1/0), the
+// harness env having no math library (STD-004); the substitution is proven
+// output-identical by an official re-capture diff, GOLDENS.txt. Golden
+// 132de330689e5ccae2b5e4ad00655710 / 6763 bytes, unchanged) — never from
+// rendered output (CLAUDE.md golden discipline).
+const s03PackSrc = `-- STD-002 t03: string.pack/packsize/unpack — binary roundtrips via a hex
+-- helper (no table library yet), sizes, endianness, alignment, and errors. (141-142 use (1/0) for math.huge — harness env has no math lib; see GOLDENS.txt.)
+local function hex(s)
+  local r = ""
+  for i = 1, #s do r = r .. string.format("%02x", s:byte(i)) end
+  return r
+end
+print(hex(string.pack("i1", -1)))
+print(hex(string.pack("I1", 255)))
+print(hex(string.pack("i2", -2)))
+print(hex(string.pack("i4", -1000)))
+print(hex(string.pack("<i4", -1000)))
+print(hex(string.pack(">i4", -1000)))
+print(hex(string.pack("=i4", 1)))
+print(hex(string.pack("i8", -1)))
+print(hex(string.pack("i16", -1)))
+print(hex(string.pack("i12", -1)))
+print(hex(string.pack("i8i1", 1, 2)))
+print(hex(string.pack("f", 1.5)))
+print(hex(string.pack("d", 1.5)))
+print(hex(string.pack("n", 1.5)))
+print(hex(string.pack("c4", "ab")))
+print(hex(string.pack("s2", "hi")))
+print(hex(string.pack("s", "hi")))
+print(hex(string.pack("z", "hi")))
+print(hex(string.pack("x")))
+print(hex(string.pack("!2i1", 1, 2)))
+print(hex(string.pack("!4i1i4", 1, 2)))
+print(hex(string.pack("!8i1Xi4", 1, 2)))
+print(hex(string.pack(" j", 5)))
+print(hex(string.pack("s2", 42)))
+print(hex(string.pack("<d", 1)) .. hex(string.pack(">d", 1)))
+print(string.packsize("i4i4"), string.packsize("<d"), string.packsize("!4i1i4"))
+print(string.packsize("i8"), string.packsize("c4"), string.packsize("!8i1"))
+print(string.unpack("c2i1", string.pack("c2i1", "ab", 7)))
+print(string.unpack("i1i1", string.pack("i1i1", 1, 2), 1))
+local s = string.pack(">i2", -5)
+print(string.unpack("i2", s, 1))
+print(string.unpack("i16", string.pack("i16", -12345)))
+print(string.unpack("i12", string.pack("i12", -7)))
+print(string.unpack("i2", string.pack("<i4", -1000), 2))
+print(pcall(function() return string.pack("i0", 1) end))
+print(pcall(function() return string.pack("i17", 1) end))
+print(pcall(function() return string.pack("b", 300) end))
+print(pcall(function() return string.pack("B", -1) end))
+print(pcall(function() return string.pack("c2", "abc") end))
+print(pcall(function() return string.pack("z", "a\0b") end))
+print(pcall(function() return string.pack("c", "x") end))
+print(pcall(function() return string.pack("x3", 1) end))
+print(pcall(function() return string.pack("i1X", 1) end))
+print(pcall(function() return string.pack("i1Xc", 1, "y") end))
+print(pcall(function() return string.pack("!3i4", 1) end))
+print(pcall(function() return string.pack("i1..", 1) end))
+print(pcall(string.packsize, "c3s2"))
+print(pcall(string.packsize, "z"))
+print(pcall(function() return string.unpack("i1", "ab", 99) end))
+print(pcall(function() return string.unpack("i4", "ab") end))
+print(pcall(function() return string.unpack("zz", string.pack("z", "a")) end))
+local s12 = string.pack("i12", -1)
+print(pcall(function() return string.unpack("i12", s12:sub(1, 8) .. "\0" .. s12:sub(10)) end))
+-- === STD-002 commit D supplementary battery (appended 2026-12-16;
+-- === original lines untouched; no table library — STD-003 pending) ===
+print("-- supp A: option sizes ==")
+print(string.packsize("b"), string.packsize("B"), string.packsize("h"), string.packsize("H"))
+print(string.packsize("l"), string.packsize("L"), string.packsize("j"), string.packsize("J"), string.packsize("T"))
+print(string.packsize("i"), string.packsize("i4"), string.packsize("I"), string.packsize("f"), string.packsize("n"), string.packsize("d"))
+print(string.packsize("c4"), string.packsize("x"), string.packsize("bBx"), pcall(string.packsize, "s2"), pcall(string.packsize, "z"))
+print("-- supp B: endianness ==")
+print(hex(string.pack("<i2", -2)), hex(string.pack(">i2", -2)), hex(string.pack("i4", -2)))
+print(hex(string.pack("<i8", -2)), hex(string.pack(">i8", -2)))
+print(tostring(string.pack("=i4", 7) == string.pack("<i4", 7)))
+print(hex(string.pack("><=> i2", 5)))
+print("-- supp C: integer edges ==")
+print(hex(string.pack("i1", 127)), hex(string.pack("i1", -128)))
+print(hex(string.pack("<i8", -9223372036854775807 - 1)), hex(string.pack(">i8", 9223372036854775807)))
+print(hex(string.pack("<i16", -1)), hex(string.pack("<i9", -1)))
+print(hex(string.pack("<J", -1)), hex(string.pack("<I16", -1)))
+print(hex(string.pack("<h", -2)), hex(string.pack("<l", -2)), hex(string.pack("<j", -2)), hex(string.pack("<T", -1)))
+print(hex(string.pack("B", 255)))
+print(string.unpack("i16", string.pack("<i16", -300)))
+print(string.unpack("i9", string.pack("<i9", -1)))
+print(string.unpack("<J", string.pack("<J", -1)))
+print("-- supp D: overflow/coercion ==")
+print(pcall(function() return string.pack("i1", 128) end))
+print(pcall(function() return string.pack("i1", -129) end))
+print(pcall(function() return string.pack("i4", 2147483648) end))
+print(pcall(function() return string.pack("i4", -2147483649) end))
+print(pcall(function() return string.pack("B", 256) end))
+print(pcall(function() return string.pack("h", 32768) end))
+print(pcall(function() return string.pack("i2i2", 1, 40000) end))
+print(pcall(function() return string.pack("i1", 1.5) end))
+print(hex(string.pack("i1", 1.0)), hex(string.pack("i1", "2")), hex(string.pack("i1", "2.0")))
+print(pcall(function() return string.pack("i1", "abc") end))
+print(pcall(function() return string.pack("i1") end))
+print(pcall(function() return string.pack("n", "abc") end))
+print(string.pack("c2", 65))
+print(hex(string.pack("n", 3)))
+print(hex(string.pack("f", "2.5")))
+print(pcall(function() return string.pack(123) end))
+print(pcall(function() return string.pack(nil) end))
+print(pcall(function() return string.pack() end))
+print(pcall(string.packsize, nil))
+print("-- supp E: strings ==")
+print(hex(string.pack("c4", "ab")), hex(string.pack("c0", "")), hex(string.pack("c3", "a\0b")))
+print(pcall(function() return string.pack("c0", "x") end))
+print(pcall(function() return string.pack("c3", "abcdef") end))
+print(hex(string.pack("s2", "abc")), hex(string.pack("s8", "hi")))
+print(#string.pack("s1", string.rep("x", 255)))
+print(pcall(function() return string.pack("s1", string.rep("x", 256)) end))
+print(#string.pack("s2", string.rep("x", 65535)))
+print(pcall(function() return string.pack("s2", string.rep("x", 65536)) end))
+print(hex(string.pack("z", "")), hex(string.pack("z", "ab")))
+print(pcall(function() return string.pack("z", "a\0b") end))
+print(hex(string.pack("s2", 65)))
+print("-- supp F: alignment ==")
+print(#string.pack("i1i4", 1, 2))
+print(hex(string.pack("i1Xi2", 1, 2)))
+print(string.packsize("!bXi4"))
+print(hex(string.pack("!b!8i8", 1, 2)))
+print(hex(string.pack("!4b!4i8", 1, 2)))
+print(#string.pack("!1i4", 1), #string.pack("!5i2", 1), #string.pack("!16i8", 1))
+print(pcall(function() return string.pack("!3i4", 1) end))
+print(pcall(function() return string.pack("!6i8", 1) end))
+print(pcall(function() return string.pack("!0i2", 1) end))
+print(pcall(function() return string.pack("!17i2", 1) end))
+print(hex(string.pack("i1Xi4i2", 1, 2, 3)))
+print(hex(string.pack("!bXi4i2", 1, 2, 3)))
+print(hex(string.pack("Xx")), hex(string.pack("Xi")))
+print(pcall(function() return string.pack("i4X") end))
+print(pcall(function() return string.pack("X i4", 1, 1) end))
+print(pcall(function() return string.pack("X<i4", 1) end))
+print(pcall(function() return string.pack("Xc4", "ab") end))
+print(pcall(function() return string.pack("Xz", "ab") end))
+print(pcall(string.packsize, "i4X"))
+print(pcall(function() return string.unpack("i4X") end))
+print(hex(string.pack("bxc2", 1, "y")), hex(string.pack("x")))
+print(string.packsize("b!4i8"))
+print(pcall(function() return string.pack("!bX!4i4", 1, 2) end))
+print("-- supp G: floats ==")
+print(hex(string.pack("f", 1.0)), hex(string.pack("f", 0.1)), hex(string.pack("f", -0.0)))
+print(hex(string.pack("f", (1/0))), hex(string.pack("f", (-1/0))), hex(string.pack("f", 0/0)))
+print(hex(string.pack("n", (1/0))), hex(string.pack("n", (-1/0))), hex(string.pack("n", 0/0)), hex(string.pack("n", -0.0)))
+print(hex(string.pack("n", 0.1)), hex(string.pack("d", 2.5)))
+print(string.format("%.17g", string.unpack("f", string.pack("f", 0.1))))
+do local v = string.unpack("f", string.pack("f", 0/0)) print(tostring(v ~= v)) end
+do local v = string.unpack("n", string.pack("n", 0/0)) print(tostring(v ~= v)) end
+print(hex(string.pack("n", 9007199254740993)))
+print(string.format("%.0f", string.unpack("n", string.pack("n", 9007199254740993))))
+print(hex(string.pack(">f", 2.5)), string.format("%.17g", string.unpack("f", string.pack(">f", 2.5))))
+print("-- supp H: packsize errors ==")
+print(pcall(string.packsize, "s"))
+print(pcall(string.packsize, "c99999999"))
+print(pcall(string.packsize, "c999999999"))
+print(pcall(string.packsize, "c999999999c999999999c999999999"))
+print(pcall(string.packsize, "i17"))
+print(pcall(string.packsize, "i0"))
+print(pcall(string.packsize, "s0"))
+print(pcall(string.packsize, "c"))
+print(pcall(string.packsize, "c99999999999"))
+print(pcall(string.packsize, "i2147483638"))
+print(pcall(string.packsize, "i9999999999"))
+print("-- supp I: unpack positions ==")
+print(string.unpack("i1i1", "\1\2"))
+print(select("#", string.unpack("i1i1", "\1\2")))
+print(string.unpack("i2", "\1\0\2\0", -3))
+print(string.unpack("i2", "\1\0", 0))
+print(string.unpack("i1", "ab", 2))
+print(pcall(function() return string.unpack("i1", "ab", 4) end))
+print(pcall(function() return string.unpack("i1", "ab", -4) end))
+print(string.unpack("i1", "\9", 1.0))
+print(pcall(function() return string.unpack("i1", "\9", 1.5) end))
+print(string.unpack("", "ab", 3))
+print(string.unpack("i1", "ab", "1"))
+print("-- supp J: unpack data ==")
+print(pcall(function() return string.unpack("i4", "\1\2") end))
+print(pcall(function() return string.unpack("!b!4i8", "\1") end))
+print(pcall(function() return string.unpack("s2", "\5\0ab") end))
+print(string.unpack("z", "ab\0cd\0"))
+print(string.unpack("z", "ab\0"))
+print(pcall(function() return string.unpack("z", "ab") end))
+print(string.unpack("z", "\0xy"))
+print(hex(string.unpack("c3", "abcdef")))
+print(hex(string.unpack("c3", "a\0bXX")))
+print(string.unpack(">s2", "\0\3abc"))
+print(string.unpack("<s2", "\3\0abc"))
+print(string.unpack("s2", "\3\0abcXYZ"))
+print(pcall(function() return string.unpack("i16", string.pack("i8", 1) .. "\0\0\0\0\0\0\0\1") end))
+print(string.unpack("i16", string.pack("<i16", -1)))
+print(pcall(function() return string.unpack("i9", "\1" .. string.rep("\0", 7) .. "\255") end))
+print(pcall(function() return string.unpack("I9", "\1" .. string.rep("\0", 7) .. "\255") end))
+print(pcall(function() return string.unpack("i16", string.pack("<i16", -1):sub(1, 8) .. "\1\0\0\0\0\0\0\0") end))
+print(string.unpack("i1Xi1", "\1\0\2"))
+print(string.unpack("i1Xi1i1", "\1\0\2\3"))
+print(string.unpack("i1 i1", "\1\2"))
+print(string.unpack("i1\0i1", "\1\2"))
+print("-- supp K: alignment roundtrips ==")
+print(hex(string.pack("!b!4i8", 1, 2)))
+print(string.unpack("!b!4i8", string.pack("!b!4i8", 1, 2)))
+print(pcall(function() return string.unpack("!b!4i8", string.pack("!b!4i8", 1, 2), 2) end))
+print(hex(string.pack("!b!8i8", 5, 6)))
+print(string.unpack("!b!8i8", string.pack("!b!8i8", 5, 6)))
+print("-- supp L: misc roundtrips ==")
+print(string.unpack("b", string.pack("b", -100)))
+print(string.unpack("B", string.pack("B", 200)))
+print(string.unpack("<h", string.pack("<h", -30000)))
+print(string.unpack(">H", string.pack(">H", 60000)))
+print(string.unpack("i", string.pack("i", -123456)))
+print(string.unpack(">i4", string.pack(">i4", -2147483648)))
+print(string.unpack("<i8", string.pack("<i8", -9223372036854775807 - 1)))
+print(string.unpack("<T", string.pack("<T", 12345)))
+print(string.unpack("<l", string.pack("<l", -99)))
+print(string.format("%.9g", string.unpack("f", string.pack("f", 0.5))))
+print(string.format("%.17g", string.unpack("n", string.pack("n", 0.1))))
+print(string.format("%.17g", string.unpack("d", string.pack("d", 1/3))))
+print(string.unpack("c3", string.pack("c3", "lua")))
+print(string.unpack("s2", string.pack("s2", "hello")))
+print(string.unpack("z", string.pack("z", "term")))
+do
+  local d = string.pack("<i1i2i4", 1, 2, 3)
+  local a, b, c, p = string.unpack("<i1i2i4", d)
+  print(a, b, c, p)
+end
+do
+  local d = string.pack(">s2z", 3, "abc")
+  local n, s, p = string.unpack(">s2z", d)
+  print(n, s, p)
+end
+print(string.unpack("z", string.pack("z", "a") .. "tail\0"))
+print("-- supp M: stack limit ==")
+print(pcall(function() return string.unpack(string.rep("i1", 1000005), string.rep("\1", 1000005)) end))
+print("-- supp done ==")
+`
+const s03PackWant = "ff\nff\nfeff\n18fcffff\n18fcffff\nfffffc18\n01000000\nffffffffffffffff\nffffffffffffffffffffffffffffffff\nffffffffffffffffffffffff\n010000000000000002\n0000c03f\n000000000000f83f\n000000000000f83f\n61620000\n02006869\n02000000000000006869\n686900\n00\n01\n0100000002000000\n01000000\n0500000000000000\n02003432\n000000000000f03f3ff0000000000000\n8\t8\t8\n8\t4\t1\nab\t7\t4\n1\t2\t3\n-1025\t3\n-12345\t17\n-7\t13\n-4\t4\nfalse\tt03.lua:42: integral size (0) out of limits [1,16]\nfalse\tt03.lua:43: integral size (17) out of limits [1,16]\nfalse\tt03.lua:44: bad argument #2 to 'pack' (integer overflow)\nfalse\tt03.lua:45: bad argument #2 to 'pack' (unsigned overflow)\nfalse\tt03.lua:46: bad argument #2 to 'pack' (string longer than given size)\nfalse\tt03.lua:47: bad argument #2 to 'pack' (string contains zeros)\nfalse\tt03.lua:48: missing size for format option 'c'\nfalse\tt03.lua:49: invalid format option '3'\nfalse\tt03.lua:50: bad argument #1 to 'pack' (invalid next option for option 'X')\nfalse\tt03.lua:51: missing size for format option 'c'\nfalse\tt03.lua:52: bad argument #1 to 'pack' (format asks for alignment not power of 2)\nfalse\tt03.lua:53: invalid format option '.'\nfalse\tbad argument #1 to 'string.packsize' (variable-length format)\nfalse\tbad argument #1 to 'string.packsize' (variable-length format)\nfalse\tt03.lua:56: bad argument #3 to 'unpack' (initial position out of string)\nfalse\tt03.lua:57: bad argument #2 to 'unpack' (data string too short)\nfalse\tt03.lua:58: bad argument #2 to 'unpack' (unfinished string for format 'z')\nfalse\tt03.lua:60: 12-byte integer does not fit into Lua Integer\n-- supp A: option sizes ==\n1\t1\t2\t2\n8\t8\t8\t8\t8\n4\t4\t4\t4\t8\t8\n4\t1\t3\tfalse\tfalse\tbad argument #1 to 'string.packsize' (variable-length format)\n-- supp B: endianness ==\nfeff\tfffe\tfeffffff\nfeffffffffffffff\tfffffffffffffffe\ntrue\n0005\n-- supp C: integer edges ==\n7f\t80\n0000000000000080\t7fffffffffffffff\nffffffffffffffffffffffffffffffff\tffffffffffffffffff\nffffffffffffffff\tffffffffffffffff0000000000000000\nfeff\tfeffffffffffffff\tfeffffffffffffff\tffffffffffffffff\nff\n-300\t17\n-1\t10\n-1\t9\n-- supp D: overflow/coercion ==\nfalse\tt03.lua:84: bad argument #2 to 'pack' (integer overflow)\nfalse\tt03.lua:85: bad argument #2 to 'pack' (integer overflow)\nfalse\tt03.lua:86: bad argument #2 to 'pack' (integer overflow)\nfalse\tt03.lua:87: bad argument #2 to 'pack' (integer overflow)\nfalse\tt03.lua:88: bad argument #2 to 'pack' (unsigned overflow)\nfalse\tt03.lua:89: bad argument #2 to 'pack' (integer overflow)\nfalse\tt03.lua:90: bad argument #3 to 'pack' (integer overflow)\nfalse\tt03.lua:91: bad argument #2 to 'pack' (number has no integer representation)\n01\t02\t02\nfalse\tt03.lua:93: bad argument #2 to 'pack' (number expected, got string)\nfalse\tt03.lua:94: bad argument #2 to 'pack' (number expected, got nil)\nfalse\tt03.lua:95: bad argument #2 to 'pack' (number expected, got string)\n65\n0000000000000840\n00002040\nfalse\tt03.lua:99: invalid format option '1'\nfalse\tt03.lua:100: bad argument #1 to 'pack' (string expected, got nil)\nfalse\tt03.lua:101: bad argument #1 to 'pack' (string expected, got no value)\nfalse\tbad argument #1 to 'string.packsize' (string expected, got nil)\n-- supp E: strings ==\n61620000\t\t610062\nfalse\tt03.lua:105: bad argument #2 to 'pack' (string longer than given size)\nfalse\tt03.lua:106: bad argument #2 to 'pack' (string longer than given size)\n0300616263\t02000000000000006869\n256\nfalse\tt03.lua:109: bad argument #2 to 'pack' (string length does not fit in given size)\n65537\nfalse\tt03.lua:111: bad argument #2 to 'pack' (string length does not fit in given size)\n00\t616200\nfalse\tt03.lua:113: bad argument #2 to 'pack' (string contains zeros)\n02003635\n-- supp F: alignment ==\n5\n01\n4\n01000000000000000200000000000000\n010000000200000000000000\n4\t2\t8\nfalse\tt03.lua:122: bad argument #1 to 'pack' (format asks for alignment not power of 2)\nfalse\tt03.lua:123: bad argument #1 to 'pack' (format asks for alignment not power of 2)\nfalse\tt03.lua:124: integral size (0) out of limits [1,16]\nfalse\tt03.lua:125: integral size (17) out of limits [1,16]\n010200\n010000000200\n\t\nfalse\tt03.lua:129: bad argument #2 to 'pack' (number expected, got nil)\nfalse\tt03.lua:130: bad argument #1 to 'pack' (invalid next option for option 'X')\nfalse\tt03.lua:131: bad argument #1 to 'pack' (invalid next option for option 'X')\nfalse\tt03.lua:132: bad argument #1 to 'pack' (invalid next option for option 'X')\nfalse\tt03.lua:133: bad argument #1 to 'pack' (invalid next option for option 'X')\nfalse\tbad argument #1 to 'string.packsize' (invalid next option for option 'X')\nfalse\tt03.lua:135: bad argument #2 to 'unpack' (string expected, got no value)\n01007900\t00\n12\nfalse\tt03.lua:138: bad argument #1 to 'pack' (invalid next option for option 'X')\n-- supp G: floats ==\n0000803f\tcdcccc3d\t00000080\n0000807f\t000080ff\t0000c0ff\n000000000000f07f\t000000000000f0ff\t000000000000f8ff\t0000000000000080\n9a9999999999b93f\t0000000000000440\n0.10000000149011612\ntrue\ntrue\n0000000000004043\n9007199254740992\n40200000\t1.156912012146569e-41\n-- supp H: packsize errors ==\nfalse\tbad argument #1 to 'string.packsize' (variable-length format)\ntrue\t99999999\ntrue\t999999999\nfalse\tbad argument #1 to 'string.packsize' (format result too large)\nfalse\tintegral size (17) out of limits [1,16]\nfalse\tintegral size (0) out of limits [1,16]\nfalse\tintegral size (0) out of limits [1,16]\nfalse\tmissing size for format option 'c'\nfalse\tinvalid format option '9'\nfalse\tintegral size (2147483638) out of limits [1,16]\nfalse\tintegral size (999999999) out of limits [1,16]\n-- supp I: unpack positions ==\n1\t2\t3\n3\n512\t4\n1\t3\n98\t3\nfalse\tt03.lua:168: bad argument #3 to 'unpack' (initial position out of string)\ntrue\t97\t2\n9\t2\nfalse\tt03.lua:171: bad argument #3 to 'unpack' (number has no integer representation)\n3\n97\t2\n-- supp J: unpack data ==\nfalse\tt03.lua:175: bad argument #2 to 'unpack' (data string too short)\nfalse\tt03.lua:176: bad argument #2 to 'unpack' (data string too short)\nfalse\tt03.lua:177: bad argument #2 to 'unpack' (data string too short)\nab\t4\nab\t4\nfalse\tt03.lua:180: bad argument #2 to 'unpack' (unfinished string for format 'z')\n\t2\n616263\n610062\nabc\t6\nabc\t6\nabc\t6\nfalse\tt03.lua:187: 16-byte integer does not fit into Lua Integer\n-1\t17\nfalse\tt03.lua:189: 9-byte integer does not fit into Lua Integer\nfalse\tt03.lua:190: 9-byte integer does not fit into Lua Integer\nfalse\tt03.lua:191: 16-byte integer does not fit into Lua Integer\n1\t2\n1\t0\t3\n1\t2\t3\n1\t2\n-- supp K: alignment roundtrips ==\n010000000200000000000000\n1\t2\t13\ntrue\t0\t2\t13\n05000000000000000600000000000000\n5\t6\t17\n-- supp L: misc roundtrips ==\n-100\t2\n200\t2\n-30000\t3\n60000\t3\n-123456\t5\n-2147483648\t5\n-9223372036854775808\t9\n12345\t9\n-99\t9\n0.5\n0.10000000000000001\n0.33333333333333331\nlua\t4\nhello\t8\nterm\t6\n1\t2\t3\t8\n3\tabc\t8\na\t3\n-- supp M: stack limit ==\nfalse\tt03.lua:230: stack overflow (too many results)\n-- supp done ==\n"
+
+func TestStringPackProgram(t *testing.T) {
+	if !platform.NativeLittleEndian || platform.SizeLong != 8 || platform.SizeSizeT != 8 || stdruntime.GOARCH != "amd64" {
+		t.Skipf("t03 golden bound to the x86-64 LE LP64 capture host; got %s/%s (LE=%v, SizeLong=%d, SizeSizeT=%d)",
+			stdruntime.GOOS, stdruntime.GOARCH, platform.NativeLittleEndian, platform.SizeLong, platform.SizeSizeT)
+	}
+	var out bytes.Buffer
+	if err := harness.Run("t03.lua", s03PackSrc, &out); err != nil {
+		t.Fatalf("harness error: %v", err)
+	}
+	if got := out.String(); got != s03PackWant {
+		t.Errorf("stdout = %q,\nwant %q", got, s03PackWant)
 	}
 }

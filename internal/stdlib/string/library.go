@@ -1,7 +1,8 @@
 // Package string implements the Lua 5.4 string library (lstrlib.c) as a
 // function-by-function port: len, sub, reverse, lower, upper, rep, byte,
-// char, dump, find, match, gmatch, gsub, format (STD-002 commits A-C), then
-// pack/packsize/unpack (commit D; TASKS.md).
+// char, dump, find, match, gmatch, gsub, format, pack, packsize, unpack
+// (STD-002 commits A-D; dump's serializer is BC-001 and reports
+// ErrUnimplemented).
 //
 // Pattern matching goes through internal/pattern — the verbatim port of the
 // lstrlib.c pattern core. The Go regexp package is deliberately NOT used:
@@ -231,10 +232,11 @@ func getendpos(L *runtime.State, arg int, def int64, length int, fname string) (
 
 // ---- luaopen_string (lstrlib.c:1873-1875) ----
 
-// strlibRegs is the implemented subset of the official strlib[] registration
-// table (lstrlib.c:1826-1846) in official order. pack/packsize/unpack join
-// the list in STD-002 commit D; until then they are not registered
-// (TASKS.md STD-002).
+// strlibRegs is the official strlib[] registration table (lstrlib.c:1829-1848)
+// in official order — the complete set (pack/packsize/unpack landed in
+// STD-002 commit D, appended after "upper" exactly as the official does; the
+// table is NOT alphabetical). dump is registered but reports
+// ErrUnimplemented (BC-001).
 var strlibRegs = []struct {
 	name string
 	fn   runtime.NativeFunc
@@ -253,6 +255,9 @@ var strlibRegs = []struct {
 	{"reverse", ReverseNative},
 	{"sub", SubNative},
 	{"upper", UpperNative},
+	{"pack", PackNative},
+	{"packsize", PacksizeNative},
+	{"unpack", UnpackNative},
 }
 
 // NewLib mirrors luaopen_string (lstrlib.c:1868-1872): luaL_newlib(strlib)

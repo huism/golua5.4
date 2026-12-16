@@ -145,6 +145,16 @@ func valueString(v value.Value) string {
 
 // ---- luaopen_string registration ----
 
+// officialStrlibNames is the official strlib[] registration order
+// (lstrlib.c:1829-1848): byte, char, dump, find, format, gmatch, gsub, len,
+// lower, match, rep, reverse, sub, upper, pack, packsize, unpack. The table
+// is NOT alphabetical; pinning the order catches drift in strlibRegs.
+var officialStrlibNames = []string{
+	"byte", "char", "dump", "find", "format", "gmatch", "gsub",
+	"len", "lower", "match", "rep", "reverse", "sub", "upper",
+	"pack", "packsize", "unpack",
+}
+
 func TestNewLib(t *testing.T) {
 	L := runtime.NewState()
 	lib, err := NewLib(L)
@@ -155,19 +165,15 @@ func TestNewLib(t *testing.T) {
 	if !ok {
 		t.Fatalf("NewLib = %v, want table", lib)
 	}
-	// The registered subset (strlibRegs): every name resolves to a function.
-	for _, r := range strlibRegs {
+	// The official strlib[] set (lstrlib.c:1829-1848), complete as of STD-002
+	// commit D: every name resolves to a function, in official order.
+	for i, r := range strlibRegs {
 		v := tbl.Get(value.Str(r.name))
 		if v.Kind() != value.KindFunction {
 			t.Errorf("string.%s = %v (%s), want function", r.name, v, v.TypeName())
 		}
-	}
-	// Not yet registered (STD-002 commit D): pack, packsize, unpack. The
-	// official table carries them; until they land they must be ABSENT, not
-	// faked (CLAUDE.md §6).
-	for _, name := range []string{"pack", "packsize", "unpack"} {
-		if v := tbl.Get(value.Str(name)); v.Kind() != value.KindNil {
-			t.Errorf("string.%s = %v, want nil (not yet registered)", name, v)
+		if want := officialStrlibNames[i]; r.name != want {
+			t.Errorf("strlibRegs[%d] = %q, want %q (official order)", i, r.name, want)
 		}
 	}
 	// createmetatable (lstrlib.c:1851-1863): the type-default slot carries
