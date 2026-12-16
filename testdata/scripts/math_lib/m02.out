@@ -1,0 +1,25 @@
+1	-1	1	-1
+integer	float
+0	0
+-nan
+false	bad argument #2 to 'math.fmod' (zero)
+-nan	2.0
+-nan	-nan	-nan
+false	bad argument #2 to 'math.fmod' (zero)
+false	bad argument #2 to 'math.fmod' (zero)
+1.5	1.5
+1	-2
+0	0
+2	0.5
+-2	-0.5
+2	0.0
+0	0.0
+3	0.0
+integer
+inf	0.0
+-inf	0.0
+-nan	-nan
+1e+300	0.0
+float
+2	0.5
+9223372036854775807	integer

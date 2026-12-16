@@ -1,0 +1,23 @@
+false	err1.lua:3: bad argument #1 to 'abs' (number expected, got string)
+false	err1.lua:4: bad argument #1 to 'sqrt' (number expected, got no value)
+false	err1.lua:5: bad argument #1 to 'tointeger' (value expected)
+false	err1.lua:6: bad argument #1 to 'type' (value expected)
+false	err1.lua:7: bad argument #1 to 'min' (value expected)
+false	err1.lua:8: bad argument #2 to 'ult' (number expected, got no value)
+false	err1.lua:9: bad argument #2 to 'fmod' (zero)
+false	err1.lua:10: wrong number of arguments
+false	err1.lua:11: bad argument #1 to 'random' (interval is empty)
+false	attempt to compare number with string
+false	bad argument #1 to 'math.abs' (number expected, got string)
+false	bad argument #1 to 'math.sqrt' (number expected, got no value)
+false	bad argument #1 to 'math.tointeger' (value expected)
+false	bad argument #1 to 'math.min' (value expected)
+false	bad argument #2 to 'math.fmod' (zero)
+false	wrong number of arguments
+false	attempt to compare number with string
+false	err1.lua:22: bad argument #1 to 'ult' (number has no integer representation)
+false	err1.lua:23: bad argument #1 to 'random' (number has no integer representation)
+false	err1.lua:24: bad argument #2 to 'randomseed' (number has no integer representation)
+false	err1.lua:25: bad argument #2 to 'random' (number expected, got string)
+false	err1.lua:26: bad argument #1 to 'ult' (number has no integer representation)
+false	err1.lua:27: bad argument #1 to 'random' (number has no integer representation)

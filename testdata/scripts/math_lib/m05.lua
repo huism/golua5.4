@@ -1,0 +1,11 @@
+-- m05: ult battery
+print(math.ult(0, 1), math.ult(1, 0), math.ult(-1, 0), math.ult(0, -1))
+print(math.ult(math.maxinteger, math.mininteger), math.ult(math.mininteger, math.maxinteger))
+print(math.ult(5, 5), math.ult(-5, -10), math.ult(-10, -5))
+print(math.ult("3", 4), math.ult(4, "3"))
+print(pcall(math.ult, 1.5, 2))
+print(pcall(math.ult, "x", 1))
+print(pcall(math.ult, 1))
+print(pcall(math.ult))
+print(math.ult(math.maxinteger, math.maxinteger))
+print(math.ult(math.mininteger, math.mininteger))

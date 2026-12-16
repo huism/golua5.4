@@ -1,0 +1,22 @@
+3	3
+-1	3
+2	2
+2	integer
+1	1.5	1
+-nan	1	-nan	1
+-inf	inf
+-9223372036854775808	9223372036854775807
+false	bad argument #1 to 'math.min' (value expected)
+false	bad argument #1 to 'math.max' (value expected)
+true	nil
+false	attempt to compare number with nil
+false	attempt to compare two nil values
+false	attempt to compare number with string
+false	attempt to compare string with number
+a	a	b	b
+lt:	number	table
+5	number
+lt2:	table	number
+true	table
+false	m03.lua:24: from __lt
+true	table

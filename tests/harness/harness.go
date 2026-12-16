@@ -8,8 +8,9 @@
 // library (COR-006), the real string library (STD-002 — strlib.NewLib,
 // the luaopen_string surface plus createmetatable's string metatable),
 // the real table library (STD-003 — tblib.NewLib, the luaopen_table
-// surface), and a compile+execute helper that runs a program through the
-// REAL compiler and VM end-to-end inside a protection boundary.
+// surface), the real math library (STD-004 — mathlib.NewLib, the
+// luaopen_math surface), and a compile+execute helper that runs a program
+// through the REAL compiler and VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
 // corpus programs (which may only use the harness natives — no stdlib
@@ -27,14 +28,14 @@
 //     setmetatable/type/collectgarbage the corpus needs are the REAL
 //     base-library mirrors, and pairs/next/select/raw*/assert/tonumber/
 //     getmetatable are available through base.OpenBase. The string
-//     library (STD-002, 2026-12-16) and the table library (STD-003,
-//     2026-12-16) are registered as real mirrors too, and ipairs landed
-//     with base.OpenBase as well (2026-12-16 — the STD-003 C-API seams
-//     expose the metamethod-aware get the iterator needs, so the
-//     registration follow-up is closed, not a mechanism gap). Still
-//     absent: math.* (STD-004), load/loadfile/dofile (STD-006), warn
-//     (warnf protocol). Generic-for programs hand-build their iterator
-//     closures.
+//     library (STD-002, 2026-12-16), the table library (STD-003,
+//     2026-12-16) and the math library (STD-004, 2026-12-16) are
+//     registered as real mirrors too. ipairs landed with base.OpenBase
+//     as well (2026-12-16 — the STD-003 C-API seams expose the
+//     metamethod-aware get the iterator needs; registration follow-up
+//     closed, not a mechanism gap). Still absent: load/loadfile/dofile
+//     (STD-006), warn (warnf protocol). Generic-for programs hand-build
+//     their iterator closures.
 //   - String arithmetic and getmetatable(string) are the official shapes
 //     since STD-002 (KI-020 closed): the string metatable carries the
 //     eight arithmetic natives + the __index library chain, and numeric
@@ -63,6 +64,7 @@ import (
 	"golua54/internal/runtime"
 	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
+	mathlib "golua54/internal/stdlib/math"
 	strlib "golua54/internal/stdlib/string"
 	tblib "golua54/internal/stdlib/table"
 	"golua54/internal/table"
@@ -143,10 +145,13 @@ func LuaError(err error) *runtime.Error {
 // the base package doc), the real coroutine library (COR-006), the real
 // string library (STD-002 — strlib.NewLib registers the luaopen_string
 // surface; the State L carries the string type's default metatable slot the
-// createmetatable mirror installs, lstrlib.c:1851-1863) and the real table
+// createmetatable mirror installs, lstrlib.c:1851-1863), the real table
 // library (STD-003 — tblib.NewLib registers the luaopen_table surface,
 // ltablib.c:404-415; its natives read the string metatable slot at call
-// time, so it follows the string library).
+// time, so it follows the string library) and the real math library
+// (STD-004 — mathlib.NewLib registers the luaopen_math surface,
+// lmathlib.c:782-800; like the string library it takes the State, which
+// seeds the xoshiro256** RNG).
 //
 // Context note on collectgarbage (GC-003, now registered through OpenBase):
 // the official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
@@ -156,8 +161,9 @@ func LuaError(err error) *runtime.Error {
 func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	env := table.New()
 	// STD-001: the real base library (luaopen_base, lbaselib.c:537-548) —
-	// assert, collectgarbage, getmetatable, next, pairs, rawequal, rawlen,
-	// rawget, rawset, select, setmetatable, tonumber, type, _G, _VERSION.
+	// assert, collectgarbage, getmetatable, ipairs, next, pairs, rawequal,
+	// rawlen, rawget, rawset, select, setmetatable, tonumber, type, _G,
+	// _VERSION.
 	if err := base.OpenBase(env); err != nil {
 		return nil, fmt.Errorf("harness: base library: %w", err)
 	}
@@ -219,6 +225,21 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("table"), tlib); err != nil {
 		return nil, fmt.Errorf("harness: set table: %w", err)
+	}
+	// STD-004: the math library — the REAL internal/stdlib/math mirror of
+	// lmathlib.c (NewLib = the luaopen_math surface: the 21 core + 8
+	// LUA_COMPAT_5_3 functions in the official mathlib[] order, the
+	// pi/huge/maxinteger/mininteger constants, and the xoshiro256** RNG
+	// random/randomseed). Like the string library it takes the State (L
+	// seeds the RNG from time + the State address); the RanState is captured
+	// by the random/randomseed closures (a registered deviation — see the
+	// math package doc).
+	mlib, err := mathlib.NewLib(L)
+	if err != nil {
+		return nil, fmt.Errorf("harness: math library: %w", err)
+	}
+	if err := env.Set(value.Str("math"), mlib); err != nil {
+		return nil, fmt.Errorf("harness: set math: %w", err)
 	}
 	return env, nil
 }

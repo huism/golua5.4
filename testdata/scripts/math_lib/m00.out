@@ -1,0 +1,6 @@
+3.1415926535898
+inf	-inf	true
+9223372036854775807	-9223372036854775808
+integer	float	float
+missing	0
+true

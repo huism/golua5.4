@@ -1,0 +1,13 @@
+-- m07: RNG error shapes
+print(pcall(math.random, 1, 2, 3))
+print(pcall(math.random, -5))
+print(pcall(math.random, 0, -1))
+print(pcall(math.random, "x"))
+print(pcall(math.random, 1.5))
+print(pcall(math.random, 1, "x"))
+print(pcall(math.random, 1, 2.5))
+print(pcall(math.randomseed, "x"))
+print(pcall(math.randomseed, 1.5))
+print(pcall(math.randomseed, 1, 2.5))
+print(pcall(math.random, math.maxinteger+1))
+print(math.randomseed(1, 2))
