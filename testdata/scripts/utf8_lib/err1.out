@@ -1,0 +1,19 @@
+false	err1.lua:16: bad argument #1 to 'char' (value out of range)
+false	err1.lua:17: bad argument #1 to 'len' (string expected, got boolean)
+false	err1.lua:18: bad argument #2 to 'len' (number has no integer representation)
+false	err1.lua:19: bad argument #2 to 'codepoint' (out of bounds)
+false	err1.lua:20: bad argument #3 to 'offset' (position out of bounds)
+false	err1.lua:21: bad argument #1 to 'codes' (string expected, got boolean)
+false	err1.lua:22: bad argument #1 to 'codes' (invalid UTF-8 code)
+false	err1.lua:23: invalid UTF-8 code
+false	err1.lua:24: initial position is a continuation byte
+false	bad argument #1 to 'utf8.char' (value out of range)
+false	bad argument #1 to 'utf8.len' (string expected, got boolean)
+false	bad argument #2 to 'utf8.len' (number has no integer representation)
+false	bad argument #2 to 'utf8.codepoint' (out of bounds)
+false	bad argument #3 to 'utf8.offset' (position out of bounds)
+false	bad argument #1 to 'utf8.codes' (string expected, got boolean)
+false	bad argument #1 to 'utf8.codes' (invalid UTF-8 code)
+false	invalid UTF-8 code
+false	initial position is a continuation byte
+false	bad argument #1 to '?' (string expected, got boolean)

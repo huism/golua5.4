@@ -9,7 +9,8 @@
 // the luaopen_string surface plus createmetatable's string metatable),
 // the real table library (STD-003 — tblib.NewLib, the luaopen_table
 // surface), the real math library (STD-004 — mathlib.NewLib, the
-// luaopen_math surface), and a compile+execute helper that runs a program
+// luaopen_math surface), the real utf8 library (STD-005 — utf8lib.NewLib,
+// the luaopen_utf8 surface), and a compile+execute helper that runs a program
 // through the REAL compiler and VM end-to-end inside a protection boundary.
 //
 // The natives are test scaffolding, not production code: they exist so the
@@ -29,8 +30,8 @@
 //     base-library mirrors, and pairs/next/select/raw*/assert/tonumber/
 //     getmetatable are available through base.OpenBase. The string
 //     library (STD-002, 2026-12-16), the table library (STD-003,
-//     2026-12-16) and the math library (STD-004, 2026-12-16) are
-//     registered as real mirrors too. ipairs landed with base.OpenBase
+//     2026-12-16), the math library (STD-004, 2026-12-16) and the utf8
+//     library (STD-005, 2026-12-16) are registered as real mirrors too. ipairs landed with base.OpenBase
 //     as well (2026-12-16 — the STD-003 C-API seams expose the
 //     metamethod-aware get the iterator needs; registration follow-up
 //     closed, not a mechanism gap). Still absent: load/loadfile/dofile
@@ -67,6 +68,7 @@ import (
 	mathlib "golua54/internal/stdlib/math"
 	strlib "golua54/internal/stdlib/string"
 	tblib "golua54/internal/stdlib/table"
+	utf8lib "golua54/internal/stdlib/utf8"
 	"golua54/internal/table"
 	"golua54/internal/token"
 	"golua54/internal/value"
@@ -148,10 +150,12 @@ func LuaError(err error) *runtime.Error {
 // createmetatable mirror installs, lstrlib.c:1851-1863), the real table
 // library (STD-003 — tblib.NewLib registers the luaopen_table surface,
 // ltablib.c:404-415; its natives read the string metatable slot at call
-// time, so it follows the string library) and the real math library
+// time, so it follows the string library), the real math library
 // (STD-004 — mathlib.NewLib registers the luaopen_math surface,
 // lmathlib.c:782-800; like the string library it takes the State, which
-// seeds the xoshiro256** RNG).
+// seeds the xoshiro256** RNG) and the real utf8 library (STD-005 —
+// utf8lib.NewLib registers the luaopen_utf8 surface, lutf8lib.c:287-292;
+// state-free like the table library).
 //
 // Context note on collectgarbage (GC-003, now registered through OpenBase):
 // the official CLI starts GENERATIONAL (lua.c:645-646 GCRESTART+GCGEN)
@@ -240,6 +244,18 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("math"), mlib); err != nil {
 		return nil, fmt.Errorf("harness: set math: %w", err)
+	}
+	// STD-005: the utf8 library — the REAL internal/stdlib/utf8 mirror of
+	// lutf8lib.c (NewLib = the luaopen_utf8 surface: offset/codepoint/char/
+	// len/codes in the official funcs[] order plus the charpattern constant;
+	// state-free like the table library). Registered after math, matching
+	// the official openlibs order (linit.c:42-54).
+	ulib, err := utf8lib.NewLib()
+	if err != nil {
+		return nil, fmt.Errorf("harness: utf8 library: %w", err)
+	}
+	if err := env.Set(value.Str("utf8"), ulib); err != nil {
+		return nil, fmt.Errorf("harness: set utf8: %w", err)
 	}
 	return env, nil
 }
