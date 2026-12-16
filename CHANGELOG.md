@@ -10,6 +10,57 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: string.pack / string.packsize / string.unpack / STD-002
+  commit D (IN_PROGRESS) — the lstrlib.c:1385-1824 binary packing core
+  ported verbatim: the format-option engine (getnum/getnumlimit with the
+  numGuard=(maxSize-9)/10 digit guard, getoption's full switch — 'x'
+  consumes no numerals, 'X' takes the next option as its padding, '!'
+  reads a getnumlimit-bounded alignment — and getdetails' 'X'
+  consumption of the following option including its numerals, with the
+  C short-circuit order preserved), packint/unpackint with the wide-
+  integer sign correction (size > SZINT && neg: bytes SZINT..size-1 set
+  to 0xFF) and the fit checks (limit = min(size, SZINT); sign extension
+  below SZINT; overflow mask above, bare "%d-byte integer does not fit
+  into Lua Integer"), and the three natives. The str_pack nil MARK
+  (lstrlib.c:1607) is ported exactly: pack pushes a nil slot before the
+  option loop, so a missing pack argument resolves to a real nil and
+  renders "number expected, got nil" where packsize/unpack (no mark)
+  render "got no value" — pinned by golden lines 83/89/90/118 and the
+  pn1/pn2 probes; checkstring(1) runs before the mark, so pack()/
+  packsize() with a missing first argument error "no value" while an
+  explicit nil says "got nil". Float bytes travel through
+  math.Float32/64bits + encoding/binary — the copywithendian
+  equivalence: the net effect is islittle-ordered bytes on any host,
+  no unsafe (ADR-0002). New internal/platform package per ADR-0009
+  build-tag isolation (branch-free common path): SizeLong ('l'/'L': 8
+  on the LP64 matrix, 4 on Windows LLP64 — the official C build
+  behaves identically under MSVC), SizeSizeT ('T' and the 's' default:
+  8 across the matrix), MaxAlignDefault (offsetof(struct cD, u) =
+  LUAI_MAXALIGN = 8 — the bare '!' default and cap; initheader's
+  maxalign stays 1), NativeLittleEndian (the nativeendian union probe);
+  out-of-matrix targets carry documented best-effort values. Cross-
+  compilation verified for the whole matrix plus s390x/ppc64/mips/
+  mips64/riscv64/386/arm/wasm/aix. Registration follows the official
+  strlib[] order (pack/packsize/unpack appended after "upper",
+  lstrlib.c:1844-1846); TestNewLib pins the complete 17-name table and
+  its order. Golden discipline: t03.lua (231 lines, md5 cd0618b9...)
+  captured from official Lua 5.4.9 BEFORE the implementation ->
+  t03h.out (md5 132de330..., 6763 bytes, exit 0); lines 141-142 use
+  (1/0) for math.huge (the harness env has no math library — STD-004),
+  proven output-identical by an official re-capture diff. e2e s03 runs
+  t03.lua verbatim through the real compiler+VM (chunk name "t03.lua"
+  so the golden's baked-in decorations match; supp M's 1000005-item
+  stack-limit probe included); the golden embeds platform facts
+  (x86-64 LE LP64: 'l'/'L'/'T' widths, LE byte orders, 0/0 NaN
+  payloads), so TestStringPackProgram skips with the reason on any
+  other host — never a silent pass. Platform differences registered in
+  the new docs/compatibility/platform.md. Tests: pack_test.go (15 test
+  functions: golden hex matrix, nil-mark rendering matrix, getnum
+  guard messages, ~37 error cases, alignment/'X'-consumption, BE/
+  subnormal/NaN float edges, MinInt64 via strconv); string package
+  coverage 92.4% (>=85%), global 91.0%; go test ./... 0 FAIL (20
+  packages); race clean; gofmt/vet clean. Remaining STD-002 commits:
+  E docs + differential + coverage.
 - Phase 8: string.format / STD-002 commit C (IN_PROGRESS) — str_format
   (lstrlib.c:1255-1384) ported with the exact per-conversion check
   ordering ('c' validates flags before the integer; d/i/u/o/x/X check
