@@ -37,4 +37,15 @@ func init() {
 	// luaV_finishOp, lvm.c:822-885) — the fifth seam; runtime.unroll
 	// consults it when resuming into a Lua frame (resumeop.go).
 	runtime.SetLuaFinishOp(finishOp)
+	// STD-003: the C-API table-access seams (official lua_geti/lua_seti/
+	// lua_len/lua_compare, lapi.c) — the sixth through ninth seams;
+	// runtime.State.GetIndexed/SetIndexed/ObjLen/Compare consult them so
+	// the stdlib layer reaches the metamethod machinery (api_table.go).
+	// The synthetic frame they run under keeps the official C-caller
+	// shapes: bare varinfo (ldebug.c:736) and CallNoYield metamethod
+	// calls (lapi.c:1020).
+	runtime.SetTableGet(tableGetImpl)
+	runtime.SetTableSet(tableSetImpl)
+	runtime.SetTableLen(tableLenImpl)
+	runtime.SetTableCompare(compareImpl)
 }

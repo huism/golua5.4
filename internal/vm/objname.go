@@ -276,7 +276,19 @@ func (x *execCtx) inStack(o value.Value) int {
 // ldebug.c:732-745): upvalue cell match first (getupvalname), else register
 // scan (instack) + getobjname(currentpc). currentpc = the erroring
 // instruction (golua54's SavedPc).
+//
+// The official gates the whole lookup on isLua(ci) (ldebug.c:736): a C frame
+// yields no description. STD-003's C-API seams (api_table.go) run under a
+// synthetic CistC ctx with no prototype or upvalues — the gate keeps them
+// off the register scan (which would read the native frame's slots and, for
+// a synthetic ctx, dereference a nil proto) and reproduces the official
+// bare-C-frame shape ("attempt to get length of a number value", probe
+// tb05). In the VM context x.ci is always a Lua frame, so the gate is a
+// no-op there.
 func (x *execCtx) varInfo(o value.Value) string {
+	if !x.ci.IsLua() {
+		return ""
+	}
 	var kind, name string
 	if n, ok := x.getUpvalName(o); ok {
 		kind, name = "upvalue", n
