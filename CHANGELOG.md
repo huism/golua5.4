@@ -10,6 +10,35 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-005 utf8 library — DONE (c1b0f29 + 322cebd + ee316fb) —
+  lutf8lib.c verbatim: offset/codepoint/char/len/codes in the official
+  funcs[] registration order plus the 14-byte charpattern constant
+  (embedded NUL). The decoder ports utf8_decode verbatim (the limits[]
+  table is mode-independent — lax relaxes only the >U+10FFFF range gate,
+  the structural limits stay; 0xFE/0xFF leads are rejected outright;
+  five/six-byte forms decode up to 0x7FFFFFFF in lax mode, probe-verified
+  before the implementation ran) and utf8Esc ports luaO_utf8esc (not Go
+  unicode/utf8). offset walks verbatim incl. the pushfail tail (n != 0 →
+  nil) and one-past-end results yielded as-is. The codes iterator mirrors
+  iter_aux/iter_codes (initial control = integer 0; the control read goes
+  through lua_tointeger semantics — the official LUA_FLOORN2I default is
+  F2Ieq, exact-integral, so a failed conversion reads 0 and restarts the
+  walk). The shared lauxlib mirrors follow the STD-004 precedent;
+  u_posrelat does NOT clamp positives (lutf8lib.c:47-51).
+  testdata/scripts/utf8_lib carries the 9-program official battery
+  (u00-u07 + err1, 18 md5s in GOLDENS.md5, captured from the official
+  5.4.9 FIRST) driving byte-exact end-to-end runs through the real
+  compiler+VM+harness and a live differential gate — first run 9/9 on
+  both (TFORCALL line attribution for mid-iteration iterator errors,
+  charpattern through the STD-002 pattern engine incl. the conditional
+  gsub roundtrip caído→caîdo, and both error-decoration channels all
+  match). Function values are never printed by the battery (the official
+  renders them as pointer addresses); the protocol is pinned through
+  type()/select("#"). Coverage: utf8 96.9%, global 91.0% (both ≥85%).
+  Registered: KI-028(4) (the utf8 codes iterator's Lua-frame call-site
+  name — the official prints the call-site local name there while
+  golua54 always prints "?" at both channels; the C-boundary "?" matches
+  the official exactly; closes with the Phase 10 funcnamefromcode).
 - Phase 8: STD-004 math library — DONE (f9d25c8 + 44f9da4 + d7757ef) —
   lmathlib.c verbatim: the 21 core + 8 LUA_COMPAT_5_3 functions in the
   official mathlib[] registration order, the pi/huge/maxinteger/

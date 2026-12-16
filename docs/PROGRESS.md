@@ -5,183 +5,143 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 8（标准库）进行中——**STD-004 DONE**（2026-12-16：
-               lmathlib.c 全表面逐字 + xoshiro256** RNG + NaN 符号修正
-               助手组 + m00-m08/err1 电池 e2e/差分，f9d25c8 + 44f9da4 +
-               d7757ef；math 覆盖 93.0% ≥85%）；**ipairs 闭合**（3f53a5d，
-               STD-001 范围——ipairsaux 逐字 + s06 e2e，解锁 m00）；
+Current Phase: Phase 8（标准库）进行中——**STD-005 DONE**（2026-12-16：
+               lutf8lib.c 全表面逐字 + utf8_decode/utf8Esc 逐字 + codes
+               迭代器 + u00-u07/err1 电池 e2e/差分，c1b0f29 + 322cebd +
+               ee316fb；utf8 覆盖 96.9% ≥85%，全局 91.0%）；**STD-004
+               DONE**（2026-12-16：f9d25c8 + 44f9da4 + d7757ef；math
+               覆盖 93.0%）；**ipairs 闭合**（3f53a5d，STD-001 范围）；
                **STD-003 DONE**（2026-12-16：76e106f + 2e38189 + f8cbb76 +
                a98caae）；**STD-002 DONE**（KI-020 闭合；dump → BC-001
                登记顺延）；STD-001 Base 核心子集（IN_PROGRESS——剩余顺延
-               项随各自机制）；剩余 utf8/package/io/os/debug → STD-005..009
-Current Task: STD-005 UTF-8 库（TODO——lutf8lib.c 逐字：char/charpattern/
-               codes/codepoint/len/offset；码点范围校验 + UTF-8 编码边界；
-               验证 = 官方 utf8 探针电池 + 非法码点/边界 + 差分；按 §9
+               项随各自机制）；剩余 package/io/os/debug → STD-006..009
+Current Task: STD-006 Package 库 + chunk 加载（TODO——lpplib.c +
+               lauxlib.c lua_load/luaL_loadbuffer 逐字：require 搜索器链/
+               package.loaded 缓存/模块返回与 true 语义/循环 require 报错 +
+               loaded/preload/path/cpath/searchers/searchpath/config +
+               loadlib 明确错误（KI-001/ADR-0010，不伪造成功）+ base 的
+               load/loadfile/dofile 落地（chunk 加载机制消费方）；按 §9
                会话启动时展开）
-Last Completed Task: STD-004 Math 库（DONE，2026-12-16——全链见 TASKS
-               «Phase 8» STD-004 行：提交 A f9d25c8（lauxlib.go 14 共享
-               镜像 + rand.go xoshiro256** 引擎逐字——先抽签后参数 switch
-               （失败调用亦推进状态——m06 golden 钉死）+ rand_test.go
-               10 测试函数位级钉）+ 提交 B 44f9da4（library.go 29 natives
-               + NewLib luaopen_math 表面 + NaN 符号修正助手组（corr.lua
-               官方探针先捕获）+ min/max Compare seam 帧相对索引修复 +
-               library_test.go 272 subtests，math 覆盖 93.0%）+ ipairs
-               闭合 3f53a5d（STD-001 范围——ipairsaux/luaB_ipairs 逐字：
-               luaL_intop 无符号回绕/lua_geti→GetIndexed __index 感知/
-               1·2 结果协议/'?' 错误名/非索引 typeerror；s06 e2e 官方捕获
-               字节一致（含 __index 函数臂）；解锁 m00）+ 提交 C d7757ef
-               （harness 注册 + testdata/scripts/math_lib 官方电池
-               m00-m08+err1（20 md5 GOLDENS.md5，goldens 官方先捕获）+
-               e2e 10 程序字节一致 + live 差分 10 程序字节一致）。新 KI：
-               KI-028（参数错误名通道——官方 C 边界 atan2 名进程级非确定
-               实测 6/8 vs 2/8）、KI-029（Go libm 1-ulp 残余风险，%.14g
-               不可观测）、KI-030（RanState 闭包捕获 vs userdata upvalue
-               ——STD-009 观测缺口）
-Last Commit: d7757ef（test(stdlib): STD-004 harness registration +
-             batteries + differential (commit C)；此前 3f53a5d ipairs
-             闭合、44f9da4 提交 B natives、f9d25c8 提交 A RNG+mirrors；
+Last Completed Task: STD-005 UTF-8 库（DONE，2026-12-16——全链见 TASKS
+               «Phase 8» STD-005 行：提交 A c1b0f29（library.go 全表面
+               逐字——utf8_decode limits[] 模式无关/五·六字节 lax 至
+               0x7FFFFFFF（u10 探针先钉）+ utf8Esc = luaO_utf8esc 移植 +
+               len fail+position + codepoint 区间语义/INT_MAX 守卫/
+               checkstack + offset 游走逐字（pushfail 尾 n≠0/one-past-end
+               原样/续字节裸错误）+ codes 迭代器（初始控制 = 整数 0/控制
+               F2Ieq 精确整型 = 官方 LUA_FLOORN2I 默认 lvm.h:35-36/
+               cont-skip）+ lauxlib.go 共享镜像（u_posrelat 逐字：正值
+               不钳制 lutf8lib.c:47-51）+ library_test.go（解码器算术
+               ~30 例/错误词表/迭代器协议/checkstack 1.1M））+ 提交 B
+               322cebd（harness 注册（math 之后 = 官方 openlibs 序
+               linit.c:42-54）+ testdata/scripts/utf8_lib 官方电池
+               u00-u07+err1（18 md5 GOLDENS.md5，goldens 官方先捕获，
+               全 exit 0）+ e2e 9/9 首跑字节一致）+ 提交 C ee316fb
+               （live 差分 9/9 首跑字节一致）。新 KI：KI-028 增补(4)
+               （utf8 codes 迭代器 Lua 帧调用点名通道——官方得调用点
+               局部名 'it'（u09 探针钉），golua54 恒 '?'；C 边界 '?'
+               完全一致；Phase 10 funcnamefromcode 前不可复现，电池仅
+               探 C 边界形态）
+Last Commit: ee316fb（test(differential): STD-005 utf8 live differential
+             (commit C)；此前 322cebd 提交 B 电池、c1b0f29 提交 A 核心；
              docs 批 = 本快照所属提交）
-Files Changed: docs 批（本提交）：docs/TASKS.md（STD-004 → DONE + 证据、
-               STD-001 行 ipairs 闭合更新）、docs/PROGRESS.md（本快照）、
-               CHANGELOG.md（STD-004 + ipairs 条目）、docs/compatibility/
-               language.md（标准库行 STD-004 DONE + ipairs 闭合）、
-               docs/KNOWN_ISSUES.md（KI-028/029/030）、internal/stdlib/
-               math/library.go（包文档 atan2 错误名偏差注记更新——
-               进程级非确定实测 + 双注册源码引注）
-               （前一提交 d7757ef，24 文件，+794/-14）：tests/harness/
-               harness.go（math 库注册 mathlib.NewLib(L) + 包文档/corpus
-               约束更新——ipairs 闭合 + math 注册 + 表面枚举）、
-               tests/integration/std004_math_test.go（新：m00-m08+err1
-               10 程序 e2e，md5 防漂移守卫 + 首差异行诊断）、
-               tests/differential/math_lib_diff_test.go（新：10 程序 live
-               差分——官方 5.4.9 同 chunk 名同跑，stdout 字节一致 +
-               exit/backstop）、testdata/scripts/math_lib/（新 20 文件：
-               10 .lua + 10 .out + GOLDENS.md5，md5sum -c 原位验证全 OK）
-               （前一提交 3f53a5d，4 文件，+298/-18）：internal/stdlib/
-               base/library.go（IpairsAuxNative/IpairsNative 逐字
-               lbaselib.c:302-320 + openBaseRegs 注册 getmetatable/next
-               之间（lbaselib.c:512）+ 包文档 ipairs 顺延闭合）、
-               internal/stdlib/base/library_test.go（+~160 行：
-               TestIpairsNativeShape/TestIpairsAuxIteration/
-               TestIpairsAuxIndexMetamethod/TestIpairsAuxErrors +
-               TestOpenBase 表面 + vm 空白导入（tableGetHook 接线））、
-               tests/integration/std001_base_test.go（+s06 探针官方捕获
-               字节一致——含 __index 函数臂）、tests/harness/harness.go
-               （corpus 约束 ipairs 闭合 + 表面枚举）
-               （前一提交 44f9da4，2 文件，+1325）：internal/stdlib/math/
-               library.go（新：29 natives + NewLib + NaN 修正助手组 +
-               常量 + mathFuncs/compatFuncs 官方注册序）、library_test.go
-               （新：31 名表 + m01-m08 golden 钉 + TestCorrections +
-               TestMissingArgErrors 19 例）
-               （前一提交 f9d25c8，3 文件，+724）：internal/stdlib/math/
-               lauxlib.go（新：14 共享镜像——libError/funcName/argError/
-               typeError/stackArg/checkAny/toNumberValue/toIntegerValue/
-               isNumberValue/checkNumber/checkInteger/optNumber/optInteger/
-               pushNumInt）、rand.go（新：xoshiro256** 引擎 + RNG natives）、
-               rand_test.go（新：10 测试函数 golden 位级钉）
-Tests Executed: 2026-12-16 实测（提交 A-D 全门重跑）：
-               go build ./...；go vet ./...；gofmt -l（清洁）；CGO_ENABLED=0
-               CLI 构建；go test ./... 全绿（**0 FAIL**，22 包——提交 1
-               树态 + 最终树态双验证；中间态 math 电池 untracked 暂移
-               /tmp/c1stash 后全量跑，证明提交 1 树独立绿）；go test
-               -race base/math/tests exit 0（0 DATA RACE）；
-               **TestMathLibraryPrograms 10/10 PASS**（e2e 字节一致）、
-               **TestMathLibraryDifferential 10/10 PASS**（live 官方
-               5.4.9 同 chunk 名同跑）、**TestStd001BaseLibraryBattery
-               6/6 PASS**（s01-s06）、base/math 包单测全绿（math 272
-               subtests）；覆盖率：internal/stdlib/math **93.0%** ≥85%、
-               internal/stdlib/base **90.2%** ≥85%、全局 **90.9%** ≥85%；
-               官方探针（全部 5.4.9 参考实现真实运行、先于实现捕获）：
-               /tmp/ipairsp p1-p13（ipairs 语义：迭代/洞停/__index 表+
-               函数臂/非索引 typeerror/'?' 错误名/maxinteger 回绕/字符串
-               控制/字符串键/select#3）、/tmp/std001e2e s06 + s06b
-               （maxinteger 字面量变体——输出 IDENTICAL）、/tmp/nanchk
-               atan*.lua（错误名通道：Lua 帧→调用点名 'atan2'/'atan'；
-               C 边界→package.loaded scan 'math.atan'）、order.lua
-               （pairs(math) 原始序 5 跑 5 异序——进程级非确定实测）、
-               atan.lua 8 跑（'math.atan' 6 次 + 'math.atan2' 2 次）、
-               tan.lua（%.17g 三角对照：tan(π/4) 官方 ...989 vs Go 1、
-               tan(1) ...023 vs ...021、cos(π/3) ...011 vs ...994——
-               两侧均偏离真值 0.5 方向相反）+ math 电池 m00-m08+err1
-               （/tmp/std004，20 md5 GOLDENS.md5）
+Files Changed: docs 批（本提交）：docs/TASKS.md（STD-005 → DONE + 证据）、
+               docs/PROGRESS.md（本快照）、CHANGELOG.md（STD-005 条目）、
+               docs/compatibility/language.md（标准库行 STD-005 DONE +
+               剩余列表更新）、docs/KNOWN_ISSUES.md（KI-028 增补(4)）
+               （前一提交 ee316fb，1 文件，+143）：tests/differential/
+               utf8_lib_diff_test.go（新：9 程序 live 差分——官方 5.4.9
+               同 chunk 名同跑，stdout 字节一致 + exit/backstop）
+               （前一提交 322cebd，21 文件，+802/-5）：tests/harness/
+               harness.go（utf8 库注册 utf8lib.NewLib + 包文档/corpus
+               约束更新）、testdata/scripts/utf8_lib/（新 19 文件：
+               9 .lua + 9 .out + GOLDENS.md5，md5sum -c 原位验证全 OK）、
+               tests/integration/std005_utf8_test.go（新：9 程序 e2e，
+               md5 防漂移守卫 + 首差异行诊断）
+               （前一提交 c1b0f29，4 文件，+1594）：internal/stdlib/utf8/
+               library.go（新：全表面逐字）、lauxlib.go（新：共享镜像）、
+               library_test.go（新：单元电池）、.gitkeep 删除
+Tests Executed: 2026-12-16 实测（提交 A-C 全门重跑）：
+               go build ./...；go vet ./...；gofmt -l（清洁）；
+               CGO_ENABLED=0 CLI 构建；go test ./... 全绿（**0 FAIL**，
+               23 包——提交 A 树态隔离验证（B/C 文件暂移 /tmp/std005split
+               + harness.go 回退 HEAD 版后全量跑，证明提交 A 树独立绿）+
+               最终树态双验证）；go test -race utf8/harness exit 0
+               （0 DATA RACE）；**TestUTF8LibraryPrograms 9/9 PASS**
+               （e2e 字节一致，首跑）、**TestUTF8LibraryDifferential
+               9/9 PASS**（live 官方 5.4.9 同 chunk 名同跑，首跑）；
+               utf8 包单测全绿；覆盖率：internal/stdlib/utf8 **96.9%**
+               ≥85%、全局 **91.0%** ≥85%；官方探针（全部 5.4.9 参考实现
+               真实运行、先于实现捕获）：/tmp/std005p u01-u10（char 矩阵/
+               len 矩阵/codepoint 矩阵/offset 36 例/codes 迭代 + 手动协议
+               + 中途错误装饰/名称通道 u08/控制强制 + checkstack + 浮点
+               强制 u09/五·六字节 lax u10）+ 电池 u00-u07+err1 官方重捕
+               （18 md5 GOLDENS.md5，全 exit 0/stderr 空）
 Actual Test Results: 全部通过（2026-12-16 实测）。golden 纪律：官方
                探针/电池**先于实现捕获**再核对。**提交 A 首跑全绿**
-               （RNG 引擎位级一次匹配——nextrand/i2d/project/setseed
-               逐字 port；NaN 符号修正助手组经 corr.lua 官方探针逐个
-               钉死）。**提交 B 开发期间捕获并修复 Compare 帧相对索引
-               缺陷**（官方 lua_compare 语义核实：Compare 内部加
-               Ci().Func——调用方传 1-based 伪索引；裸态 Ci().Func=0
-               恰好掩盖错误，真实 VM 帧会双偏移——min/max 推送保持
-               绝对索引、比较传伪索引，注释钉死两约定）。**提交 C 首跑
-               m00 FAIL → ipairs 闭合**：m00 首个 ipairs 消费方暴露
-               base 库缺口（"m00.lua:10: attempt to call a nil value
-               (global 'ipairs')"）——非 math 缺陷而是真实 base 缺口；
-               按 §10 不静默跳过，选择正规闭合：官方源码逐字
-               （lbaselib.c:302-320 + lauxlib.h:158-161 luaL_intop
-               回绕语义核实——无溢出错）+ 探针 p1-p13 先捕获再实现，
-               s06 e2e 首跑字节一致 → m00-m08/err1 全 10/10。**探针
-               方法论教训（复核再验证）**：frexp「缺陷」为探针自身
-               sb() 标签错误（+inf 误标 "+nan"）——显式 isNaN/Signbit
-               重探证实 Frexp(inf)=(+Inf,0) 与 golden 一致，代码零
-               改动；探针标签不得预设输入 kind。**atan2 错误名
-               非确定发现**：library.go 偏差注记原记「reports 'atan'
-               (KI-026 族)」——文档批期间官方源码 + 探针核实发现官方
-               行为更复杂：同一 C 函数双注册（lmathlib.c:726/745）→
-               C 边界 package.loaded scan（findfield lua_rawequal
-               函数值比较）按每进程 lua_next 序命中两同值键之一 →
-               **进程级非确定**（8 跑 6×'math.atan' vs 2×'math.atan2'；
-               pairs(math) 原始序 5 跑 5 异序）；Lua 帧臂官方 = 调用点
-               名（funcnamefromcode 指令追踪）。golua54 共享 native
-               （官方结构的忠实镜像）确定性输出 "math.atan" = 两合法
-               输出之一——无代码改动，KI-028 登记 + library.go 注记
-               更新。电池不触发 atan2 参数错误（m00 存在性/m08 合法
-               调用/err1 无 atan）——golden 不受影响。**提交拆分
-               纪律**：ipairs（STD-001 范围）与 math 注册（STD-004
-               范围）混于同一 harness.go——文件态重构（HEAD 版本 +
-               仅 ipairs 注记 = 提交 1 态）+ 中间态全量套件验证
-               （提交 1 树态绿）+ 最终态恢复，确保每提交可构建可测试
-               且范围单一。**s06 自足性**：回绕行原用 math.maxinteger
-               ——提交 1 树态无 math 库 → 改字面量 9223372036854775807，
-               官方变体重捕输出 IDENTICAL（golden 纪律：改动脚本须
-               重捕而非推定）。
+               （解码器算术一次匹配——五/六字节 lax 形态 0xFC/0xFD/0xF8/
+               0xF5 前导逐位移位推导经 u10 探针复核（134217728/
+               2147483647/2097152/1310720）；toIntegerValue 源码核实 =
+               官方 lua_tointeger（LUA_FLOORN2I=F2Ieq 默认 lvm.h:35-36）；
+               iter_aux 控制位核实 = 参数 2（iter_codes 推整数 0 初始
+               控制 lutf8lib.c:266——泛型 for 以 f(s,ctrl) 调用））。
+               **开发期间三处预期修正**（先重推导后跑）：MAXUTF 需六字节
+               0xFD 前导（FD→FA→F4→E8→D0→A0 逐位追踪，count=5）非五字节；
+               0xFC 前导 + 进位续字节 lax 解码 0x8000000（≥limits[5]）；
+               0xF5=245<0xFE → 三续字节四字节前导（res=0x140000 lax 合法/
+               strict 非法）——模式无关截断仅 0xFE/0xFF。**提交 B/C 首跑
+               9/9 全绿**：TFORCALL 行归属一致（u05.lua:37/39/45 = for
+               语句行——迭代器在真实 Lua 帧调用的 C 函数内 raise，Where(1)
+               取调用方帧 currentline）；charpattern 经 STD-002 pattern
+               引擎（NUL + 高字节类区间）字节一致；err1 双通道装饰一致
+               （Lua 帧注册名臂/C 边界 'utf8.X' 臂/裸 luaL_error/'?'
+               迭代器名）。**电池编写纪律**：函数值永不打印（官方指针
+               渲染非确定——u10 实测 "function: 0x..."）→ 协议以
+               type()/select# 钉；两已知偏差通道（迭代器 Lua 帧调用点名/
+               局部别名调用点——KI-026/028 族）不入语料；非 ASCII 字面量
+               字节级 NFC 核验（ž=U+017E/€=U+20AC/中=U+4E2D/文=U+6587/
+               caído í=U+00ED——python 解码核验，与探针字节一致）。
+               **u05/u07 代理用例修正**：初稿误用字面量 "ž"（合法 UTF-8，
+               lax/strict 差异不可观测）→ 改回 "\xED\xA0\x80"/
+               "\xF4\x90\x80\x80" 转义（u09/u06 探针形态）后官方捕获。
+               **offset("abc",4)=4 复核**：初读 pushfail 尾疑与捕获矛盾 →
+               官方源码逐字重读（n-- 后 while(posi<len) 三轮走满 n=0 →
+               push posi+1=4；(5) 才 nil）——u05 探针 36 例全对齐，
+               golua54 OffsetNative 零改动。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..030、TD-001..005；
-               **STD-004 文档批登记（2026-12-16）**：KI-028（参数错误
-               名通道——method arg--/local 别名/调用点名 Phase 10
-               funcnamefromcode 前不复现；math.atan2 C 边界名官方
-               进程级非确定实测 6/8 vs 2/8——golua54 确定 "math.atan"
-               为两合法官方输出之一）、KI-029（math Go libm vs glibc
-               1-ulp 残余风险——tan(π/4)/tan(1)/cos(π/3) %.17g 实测，
-               %.14g 显示精度不可观测；m04 电池为门；KI-010 同族）、
-               KI-030（RanState 闭包捕获 vs 官方 full-upvalue userdata
-               ——debug.getupvalue 观测缺口随 STD-009；流位级一致；
-               randseed = time+reflect 地址无 unsafe）。**ipairs 闭合
-               （3f53a5d）**：STD-001 顺延项「ipairs（需 metamethod-
-               aware get）」闭合——GetIndexed seam（STD-003）提供机制，
-               属注册 follow-up 非机制缺口。**既有登记维持**：gsub 表
-               替换 raw Get（KI-027——官方 lua_gettable 元方法感知，
-               GetIndexed seam 就绪，先探针 __index 替换表形态再改）；
-               string.dump → BC-001；COR-008（stdlib/coroutine 80.3%
-               < 85%，SEC-001）；TD-003 同步债；STD-001 剩余顺延
-               （registry TD-005(6)/tostring+print host 输出通道/warn
-               warnf 协议/load·dofile→STD-006）
+               **STD-005 文档批登记（2026-12-16）**：KI-028 增补(4)——
+               utf8 codes 迭代器 checkstring 名通道：官方 Lua 帧臂得
+               调用点局部名（u09 实测 "u09.lua:12: bad argument #1 to
+               'it' ..."），C 边界臂 '?'；golua54 恒 '?'（C 边界完全
+               一致，Lua 帧臂不可复现——Phase 10 funcnamefromcode）；
+               电池仅探 C 边界形态。**既有登记维持**：KI-027 gsub 表
+               替换 raw Get（官方 lua_gettable 元方法感知 lstrlib.c:916-
+               918，GetIndexed seam 就绪，先探针 __index 替换表形态再改）；
+               KI-029 Go libm 1-ulp 残余风险（m04 电池为门）；KI-030
+               RanState backing（随 STD-009）；string.dump → BC-001；
+               COR-008（stdlib/coroutine 80.3% < 85%，SEC-001）；TD-003
+               同步债；STD-001 剩余顺延（registry TD-005(6)/tostring+
+               print host 输出通道/warn warnf 协议/load·dofile→STD-006）
 Blocking Issues: 无
-Next Action: STD-005 UTF-8 库（lutf8lib.c 逐字：char（码点→UTF-8 +
-               范围校验——>0x10FFFF/代理区 0xD800-0xDFFF 非法）/
-               charpattern/codes（迭代器）/codepoint/len/offset（码点
-               边界 + 偏移语义）；goldens 先捕获官方探针再核对；验证 =
-               官方 utf8 电池 + 非法码点/边界 + 差分）。**登记顺延
-               （follow-ups）**：(1) gsub 表替换 raw Get → GetIndexed
-               （KI-027——官方 lua_gettable 元方法感知 lstrlib.c:916-
-               918，seam 就绪，先官方探针 __index 替换表形态再改）；
-               (2) RanState userdata backing（KI-030——随 STD-009
-               debug.getupvalue 落地）；(3) atan2 错误名通道（KI-028
-               ——Phase 10 funcnamefromcode）。STD-001 其余顺延项
-               （registry/tostring/print/warn/load·dofile）随各自依赖
-               机制（TD-005(6)/host 输出通道/warnf 协议/STD-006）。
-               COR-008（P3）随 SEC-001。Phase 7 已签核（2026-12-15）；
-               Phase 6 已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
+Next Action: STD-006 Package 库 + chunk 加载（lpplib.c + lauxlib.c
+               lua_load/luaL_loadbuffer 逐字：require 搜索器链/package.
+               loaded 缓存/模块返回与 true 语义/循环 require 报错 +
+               loaded/preload/path/cpath/searchers/searchpath/config +
+               loadlib 明确错误（KI-001/ADR-0010，不伪造成功）+ base 的
+               load/loadfile/dofile 落地（chunk 加载机制消费方）。
+               goldens 先捕获官方探针再核对；验证 = 官方 package 探针
+               电池 + 加载器错误形态 + 差分）。**登记顺延（follow-ups）**：
+               (1) gsub 表替换 raw Get → GetIndexed（KI-027——官方
+               lua_gettable 元方法感知 lstrlib.c:916-918，seam 就绪，
+               先官方探针 __index 替换表形态再改）；(2) RanState userdata
+               backing（KI-030——随 STD-009 debug.getupvalue 落地）；
+               (3) atan2/迭代器错误名通道（KI-028——Phase 10
+               funcnamefromcode）。STD-001 其余顺延项（registry/tostring/
+               print/warn）随各自依赖机制（TD-005(6)/host 输出通道/
+               warnf 协议/STD-006）。COR-008（P3）随 SEC-001。
+               Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
+               Phase 5 已签核（2026-12-14）。
 ```
-
 ## 环境事实（2026-12-12 实测）
 
 - Go 1.25.6 linux/amd64；Git 2.43.0（身份 huism 已配置）；
