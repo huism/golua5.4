@@ -1,8 +1,6 @@
 // Package table implements the Lua 5.4 table library (ltablib.c) as a
 // function-by-function port: concat, insert, pack, unpack, remove, move,
-// sort (STD-003). sort lands in commit C — until then SortNative keeps the
-// explicit ErrUnimplemented boundary (the same incremental pattern as
-// string.dump / BC-001).
+// sort (STD-003; the quicksort engine lives in sort.go).
 //
 // NOTE: docs/TASKS.md registered this task as "ltablelib.c"; the official
 // file is ltablib.c (verified against lua-5.4.9-src, the file header and
@@ -64,11 +62,11 @@
 //     The stored children arrive already chained from the caller's context,
 //     and the fresh table is not weak, so the store-time registration seam
 //     (RegisterTableStore — weak-table dead-key coloring) does not apply.
-//   - l_randomizePivot will substitute the wall clock (time.Now): clock()
-//     is libc and unavailable without cgo; the observable class is
-//     identical (a non-reproducible uint32 re-randomizing pivot choice,
-//     consulted only for imbalanced partitions of arrays larger than
-//     RANLIMIT). Lands with the sort engine (commit C).
+//   - l_randomizePivot substitutes the wall clock (time.Now): clock() is
+//     libc and unavailable without cgo; the observable class is identical
+//     (a non-reproducible uint32 re-randomizing pivot choice, consulted
+//     only for imbalanced partitions of arrays larger than RANLIMIT) —
+//     see sort.go's randomizePivot.
 package table
 
 import (
@@ -274,12 +272,16 @@ func checktab(L *runtime.State, arg, what int, fname string) error {
 	return nil
 }
 
-// auxGetn is the official macro (ltablib.c:30): checktab for the required
-// capabilities plus luaL_len — the metamethod-aware length through the
-// ObjLen seam (F2Ieq integer conversion; the bare "object length is not an
-// integer" on failure).
+// auxGetn is the official macro (ltablib.c:33): checktab for the required
+// capabilities PLUS TAB_L, then luaL_len — the metamethod-aware length
+// through the ObjLen seam (F2Ieq integer conversion; the bare "object
+// length is not an integer" on failure). The TAB_L OR is the macro's own:
+// every length-reading function requires __len on non-table objects, so a
+// string carrying the official STRING metatable (__index present, __len
+// absent — probe auxprobe2 against lua 5.4.9) is rejected by all four with
+// "table expected, got <type>" instead of reaching the length call.
 func auxGetn(L *runtime.State, arg, what int, fname string) (int64, error) {
-	if err := checktab(L, arg, what, fname); err != nil {
+	if err := checktab(L, arg, what|tabL, fname); err != nil {
 		return 0, err
 	}
 	return L.ObjLen(arg)
@@ -630,14 +632,6 @@ func UnpackNative(L *runtime.State) (int, error) {
 }
 
 // ---- luaopen_table (ltablib.c:404-415) ----
-
-// SortNative is the sort entry point (sort, ltablib.c:390-402); commit C
-// replaces the body with the quicksort engine (auxsort/partition/
-// choosePivot). Until then it keeps the explicit ErrUnimplemented boundary
-// (CLAUDE.md §6: unimplemented features fail loudly, never silently).
-func SortNative(L *runtime.State) (int, error) {
-	return 0, &runtime.ErrUnimplemented{What: "table.sort"}
-}
 
 // tabFuncs is the official tab_funcs[] registration table (ltablib.c:404-412)
 // in official order — concat, insert, pack, unpack, remove, move, sort (NOT

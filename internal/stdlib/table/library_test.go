@@ -340,6 +340,49 @@ func TestConcatTypeErrors(t *testing.T) {
 	}
 }
 
+// TestChecktabStringMetatable pins the aux_getn TAB_L requirement (the
+// official macro, ltablib.c:33, ORs TAB_L into every checktab): with the
+// string library loaded a string carries the official STRING metatable
+// (eight arithmetic fields + __index; __len and __newindex ABSENT — the
+// field list verified against lua 5.4.9 by probe, and mirrored by the
+// string library's createMetatable), so all four length-reading functions
+// reject it. The bare-state goldens can't see this shape (no STRING
+// metatable without the library); probe auxprobe2.lua pinned the official
+// behavior: every call below fails with "table expected, got string".
+func TestChecktabStringMetatable(t *testing.T) {
+	cases := []struct {
+		name string
+		fn   runtime.NativeFunc
+		args []value.Value
+		msg  string
+	}{
+		{"concat", ConcatNative, []value.Value{value.Str("hello"), value.Str("-")},
+			"bad argument #1 to 'table.concat' (table expected, got string)"},
+		{"insert", InsertNative, []value.Value{value.Str("hello"), value.Int(99)},
+			"bad argument #1 to 'table.insert' (table expected, got string)"},
+		{"remove", RemoveNative, []value.Value{value.Str("hello")},
+			"bad argument #1 to 'table.remove' (table expected, got string)"},
+		{"sort", SortNative, []value.Value{value.Str("hello")},
+			"bad argument #1 to 'table.sort' (table expected, got string)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			L := runtime.NewState()
+			if _, err := strlib.NewLib(L); err != nil {
+				t.Fatal(err)
+			}
+			if err := L.PushMany(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tc.fn(L); err == nil {
+				t.Fatal("call succeeded, want checktab failure")
+			} else {
+				wantLuaErr(t, err, tc.msg)
+			}
+		})
+	}
+}
+
 // ---- insert (tb02) ----
 
 func TestInsertAppend(t *testing.T) {
@@ -1249,11 +1292,14 @@ func TestNewLib(t *testing.T) {
 			t.Errorf("table.%s = %v (%s), want function", name, v, v.TypeName())
 		}
 	}
-	// sort keeps the explicit unimplemented boundary until commit C.
-	sortFn, _ := runtime.AsFunction(tbl.Get(value.Str("sort")))
-	_, err = sortFn.Native(runtime.NewState())
-	var unimpl *runtime.ErrUnimplemented
-	if !errors.As(err, &unimpl) {
-		t.Errorf("table.sort err = %v (%T), want *ErrUnimplemented", err, err)
+	// sort is registered like the rest (the engine lives in sort.go).
+	sorted := seqI(t, 3, 1, 2)
+	out, err := callRuns(t, SortNative, sorted)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if len(out) != 0 {
+		t.Errorf("sort nresults = %d, want 0", len(out))
+	}
+	wantSeq(t, sorted, value.Int(1), value.Int(2), value.Int(3))
 }
