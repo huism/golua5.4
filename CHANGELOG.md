@@ -10,6 +10,26 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-002 commit E — live differential gate + task completion
+  (STD-002 → DONE) — new tests/differential/string_diff_test.go: the
+  t03.lua pack/packsize/unpack corpus (231 lines) runs against BOTH the
+  official Lua 5.4.9 interpreter and golua54 through the real pipeline
+  (harness), comparing stdout byte-for-byte plus the exit class /
+  decorated first stderr line as a backstop (every error probe is
+  pcall-wrapped). Same-host equivalence by design: both sides observe
+  the platform facts live (sizeof(long), nativeendian, hardware-
+  division NaN payloads), so unlike the platform-guarded golden e2e
+  this gate covers non-capture hosts (ADR-0009). The script is
+  extracted byte-exact from the integration sibling const under a
+  runtime md5 guard (divergence fails loudly). supp M's stack-limit
+  probe exercises UnpackNative's MaxStack budget branch on both sides
+  live — PASS 0.10s. Coverage re-measured on this tree: global 91.0%,
+  string 92.4%, pattern 94.4%. STD-002 marked DONE after the DoD
+  checklist: 16 functions verbatim + string metatable + independent
+  pattern engine; string.dump stays an explicit ErrUnimplemented
+  registered deferral → BC-001. docs/compatibility/platform.md wired
+  into the KNOWN_ISSUES platform-difference section; language.md
+  standard-library row updated.
 - Phase 8: string.pack / string.packsize / string.unpack / STD-002
   commit D (IN_PROGRESS) — the lstrlib.c:1385-1824 binary packing core
   ported verbatim: the format-option engine (getnum/getnumlimit with the

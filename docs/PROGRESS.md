@@ -5,20 +5,26 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 8（标准库）进行中 — STD-002 pattern 引擎 + string
-               库核心 + 字符串元表 + format + pack 全落地（2026-12-16，
-               f80c2ad + ca5ce2a + 33f978b + 206fd1f + 0a48095，
-               KI-020 闭合）；STD-001 Base 核心子集（b3ec4a7）；
-               剩余 STD-002 提交 E 文档+差分+覆盖收尾 +
-               table/math/utf8/package/io/os/debug → STD-003..009
-Current Task: STD-002 String 库 + 独立 Lua Pattern 引擎（IN_PROGRESS —
+Current Phase: Phase 8（标准库）进行中——**STD-002 DONE**（2026-12-16：
+               pattern 引擎 + string 库核心 + 字符串元表 + format +
+               pack + 差分门，f80c2ad + ca5ce2a + 33f978b + 206fd1f +
+               0a48095 + 49b718f，KI-020 闭合；dump → BC-001 登记顺延）；
+               STD-001 Base 核心子集（b3ec4a7，IN_PROGRESS——顺延项随
+               各自机制）；剩余 table/math/utf8/package/io/os/debug →
+               STD-003..009
+Current Task: STD-003 Table 库（TODO——ltablelib.c 逐字：concat/insert/
+               move/pack/remove/sort（官方 qsort 非稳定——探针钉序）/
+               unpack；不消费 STD-001 顺延项，依赖由核心子集 b3ec4a7
+               满足；按 §9 会话启动时展开）
+Last Completed Task: STD-002 String 库 + 独立 Lua Pattern 引擎
+               （DONE，2026-12-16——全链见 TASKS «Phase 8» STD-002 行：
                pattern 引擎 f80c2ad + 核心提交 A ca5ce2a + 元表提交 B
-               33f978b（KI-020 闭合）+ format 提交 C 206fd1f +
-               pack 提交 D 0a48095 落地：lstrlib.c:1385-1824 逐字镜像 +
-               nil MARK 机制 + internal/platform（ADR-0009）+ t03 逐字
-               e2e（平台守卫 skip），包覆盖 92.4% ≥85%；
-               剩余提交 E 文档+差分+覆盖收尾 → STD-002 DONE 评估）
-Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引擎
+               33f978b（KI-020 闭合）+ format 提交 C 206fd1f + pack
+               提交 D 0a48095（nil MARK + internal/platform ADR-0009）+
+               差分门提交 E 49b718f；string 92.4%/pattern 94.4%/全局
+               91.0%；dump → BC-001 登记顺延（ErrUnimplemented 明确
+               报错））。
+               （前一任务 GC-007（State close + 验证矩阵收尾：gclos.go 新引擎
                ——CloseState（lua_close lstate.c:424-428 重定向镜像：
                L = G(L)->mainthread）/ closeState（close_state 完全构建
                分支镜像：ci=0 + errfunc=slotNone + CloseProtected(1,nil)
@@ -53,10 +59,19 @@ Last Completed Task: GC-007（State close + 验证矩阵收尾：gclos.go 新引
                (3) 应急收集顺延 → restartCollection markBeingFnz 拾遗留；
                (4) 弱键于 clearbykeys 时为黑 → 条目未清。完整证据见 TASKS
                «Phase 7» GC-006 行。
-Last Commit: 0a48095（feat(stdlib): STD-002 string.pack/packsize/unpack
-             (commit D)；此前 0a2280d docs batch C、206fd1f string.format、
-             43575ed docs batch B、33f978b string metatable）
-Files Changed: 0a48095（11 文件，+2043/-20）：internal/platform/（新 6 文件：
+Last Commit: 49b718f（test(differential): STD-002 t03 live differential vs
+             official 5.4.9；此前 e6cedf1 docs batch D、0a48095 string.pack、
+             0a2280d docs batch C、206fd1f string.format）
+Files Changed: 49b718f（1 文件，+369）：tests/differential/string_diff_test.go
+               （t03 live 差分门——官方 5.4.9 + golua54 harness 同跑对比，
+               stdout 字节级 + exit class backstop；脚本字节级提取自
+               s03PackSrc + 运行时 md5 守卫；无平台守卫（同宿主等价）=
+               非捕获宿主差分面）；docs 批（本提交）：docs/TASKS.md
+               （STD-002 → DONE + 提交 E 证据 + BC-001 dump 顺延登记）、
+               docs/compatibility/language.md（标准库行 STD-002 完成）、
+               docs/KNOWN_ISSUES.md（平台差异节 → platform.md 指向）、
+               docs/PROGRESS.md、CHANGELOG.md
+               （前一提交 0a48095，11 文件，+2043/-20）：internal/platform/（新 6 文件：
                platform.go 包文档 + size_matrix64.go（linux/darwin×
                amd64/arm64 LP64：SizeLong=8/SizeSizeT=8/MaxAlignDefault=8）
                + size_windows.go（LLP64：SizeLong=4；windows/386 分歧注记）
@@ -161,26 +176,30 @@ Files Changed: 0a48095（11 文件，+2043/-20）：internal/platform/（新 6 �
                增量证据）、docs/compatibility/language.md（标准库 ⬜→🚧）、
                docs/PROGRESS.md、docs/KNOWN_ISSUES.md（KI-020 增补）、
                CHANGELOG.md
-Tests Executed: 2026-12-16 实测（全部 -count=1，提交 D 后全门重跑）：
+Tests Executed: 2026-12-16 实测（全部 -count=1，提交 E 后全门重跑）：
                go build ./...；go vet ./...；gofmt -l（清洁）；CGO_ENABLED=0
                CLI 构建；go test ./... 全绿（**0 FAIL**，20 包）；
-               go test -race string/integration exit 0（0 DATA RACE）；
+               go test -race string/integration/differential exit 0（0 DATA RACE）；
+               **t03 live 差分门 TestStringPackDifferential PASS 0.10s**
+               （官方 5.4.9 vs golua54 stdout 字节一致，参考实现在位）；
                覆盖率：internal/stdlib/string **92.4%** ≥85%（§7 stdlib 门）、
-               全局 **91.0%** ≥85%；internal/platform 无测试文件（纯常量
-               包，经 string 测试驱动）；table/vm 自测 79.4%/89.9%——归因：
-               GC-002/GC-005 GC 机器（GCSize/Traverse 等）由 gc/vm/runtime/
-               integration 测试二进制驱动，table 自测不覆盖；vm 为签核后
-               GC 提交 + 提交 B 改动；COR-008 联合口径（coverpkg=被测包，
-               测试包 = table/gc/vm/runtime/stdlib×3/integration/
+               internal/pattern **94.4%**、全局 **91.0%** ≥85%；internal/platform
+               无测试文件（纯常量包，经 string 测试驱动）；PackNative 93.3%/
+               PacksizeNative 95.0%/UnpackNative 83.6%（MaxStack 预算分支 =
+               e2e s03 + 差分 supp M live 覆盖）；table/vm 自测 79.4%/89.9%——
+               归因：GC-002/GC-005 GC 机器（GCSize/Traverse 等）由 gc/vm/
+               runtime/integration 测试二进制驱动，table 自测不覆盖；vm 为
+               签核后 GC 提交 + 提交 B 改动；COR-008 联合口径（coverpkg=
+               被测包，测试包 = table/gc/vm/runtime/stdlib×3/integration/
                differential）table **99.0%** / vm **90.3%** 均 ≥90% →
-               无需新登记（206fd1f 树复测确认；提交 D 未触 table/vm 包——
-               改动面仅 string/platform/integration，git show --stat
-               核实；vm 仅增（s03 e2e 增触达），均 ≥90% 维持）；交叉编译
-               核实：windows/amd64、windows/arm64、windows/386、
-               darwin/amd64、darwin/arm64、linux/arm64、linux/386、
-               linux/arm、js/wasm、linux/s390x、linux/ppc64、linux/mips、
-               linux/mips64、linux/riscv64、aix/ppc64 + 全模块 ./...
-               交叉编译；官方 goldens t01-t08 + format 探针 pfmt10
+               无需新登记（206fd1f 树复测确认；提交 D/E 未触 table/vm 包——
+               改动面仅 string/platform/integration/differential/docs，git
+               show --stat 核实；vm 仅增（s03 e2e + 差分 supp M 增触达），
+               均 ≥90% 维持）；交叉编译核实：windows/amd64、windows/arm64、
+               windows/386、darwin/amd64、darwin/arm64、linux/arm64、
+               linux/386、linux/arm、js/wasm、linux/s390x、linux/ppc64、
+               linux/mips、linux/mips64、linux/riscv64、aix/ppc64 + 全模块
+               ./... 交叉编译；官方 goldens t01-t08 + format 探针 pfmt10
                （297 行，md5 07769262502b09f4911dbb1a11ff590b）/pfmt11/
                pa1/pa2 + t03.lua（231 行，md5 cd0618b98af975521d0d4ceb
                8272bbf8）→ t03h.out（md5 132de330689e5ccae2b5e4ad0065710，
@@ -191,9 +210,10 @@ Tests Executed: 2026-12-16 实测（全部 -count=1，提交 D 后全门重跑�
                （s03 TestStringPackProgram 0.07s 通过，含 supp M
                1000005 项栈限探针；s02 golden 1200 字节 md5
                8c215a23671808aef16c360b30eb7529；s03 src/want 经 gen3
-               md5/长度/反引号/CR/非 ASCII 五重守卫字节级核验）。差分
-               语料（t01-t07 脚本子集）与官方输出一致——登记分歧除外
-               （见 Known Issues）
+               md5/长度/反引号/CR/非 ASCII 五重守卫字节级核验）。差分：
+               t01-t07 脚本子集 + format 探针手工 live 对比与官方一致
+               （登记分歧除外）+ t03 live 门（49b718f，首跑 PASS——
+               非捕获宿主差分面）
 Actual Test Results: 全部通过（2026-12-16 实测）。golden 纪律：官方
                t01-t07 探针输出**先于实现捕获**再核对。**探针捕获一处
                真缺陷并修复**：gmatch 捕获泄漏——golua54 初版把
@@ -291,6 +311,18 @@ Actual Test Results: 全部通过（2026-12-16 实测）。golden 纪律：官�
                NaN-ness roundtrip 全宿主。**CLI 边界**：cmd/lua 未实现
                （Phase 10 CLI-*）→ e2e 经 harness.Run 为端到端路径
                （诚实登记边界，非 STD-002 组成部分，无伪造冒烟）。
+               **提交 E 通过（2026-12-16 实测，STD-002 → DONE）**：
+               t03 live 差分门首跑 PASS（0.10s）——官方 5.4.9 与
+               golua54 同脚本 stdout 字节一致（231 行语料含 supp M
+               栈限探针）；脚本提取字节级核验链：s03PackSrc →
+               extracted md5 cd0618b9... = /tmp/std002/t03.lua diff
+               IDENTICAL（never re-typed——转写纪律）；组装过程捕获
+               一处语法错误（footer 尾逗号——独立 const 声明不容
+               trailing comma；兄弟副本收尾为裸反引号 od 核实）+
+               一处 gofmt 缺尾换行——修复后全门重跑绿；运行时 md5
+               守卫确保本副本分歧 → 立即 Fatalf。覆盖复测：全局
+               91.0%/string 92.4%/pattern 94.4%。DoD 逐项核对见
+               TASKS STD-002 行提交 E 证据。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                **STD-002 提交 A 登记（2026-12-16）**：(1) method-call
                arg--（官方 "calling 'sub' on bad self" 臂）与 from-Lua
@@ -321,6 +353,11 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                平台绑定 → TestStringPackProgram 非 x86-64-LE-LP64 宿主
                skip（带原因，不静默过）；(3) cmd/lua CLI 未实现（Phase
                10）→ e2e 经 harness.Run（诚实边界）。
+               **提交 E 无新增 KI 登记**：KNOWN_ISSUES 平台差异节更新
+               指向 docs/compatibility/platform.md（原「暂无」已过时）；
+               dump 顺延显式登记入 BC-001..00n 行（ErrUnimplemented
+               明确报错，§1 合规）；language.md 标准库行 STD-002 完成
+               证据同步。
                **STD-001 登记（2026-12-15）**：getmetatable(字符串) 官方
                非 nil 字符串元表 vs golua54 nil——KI-020 增补，随 STD-002
                字符串元表闭合；顺延项登记依赖机制：registry（TD-005(6)
@@ -337,15 +374,14 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..026、TD-001..005；
                gcfin.go 87.9% 维持。**COR-008 登记维持**：stdlib/coroutine
                80.3% < 85%（SEC-001）；TD-003 同步债仍登记）
 Blocking Issues: 无
-Next Action: STD-002 提交 E——收尾：差分测试（t03 语料 live 对比官方
-               5.4.9 参考二进制：stdout/exit code/错误类别）+ 覆盖复查
-               （全局 ≥85% + 分包目标）+ KNOWN_ISSUES 检查 + TASKS
-               STD-002 → DONE 评估（全函数已移植；dump=ErrUnimplemented
-               BC-001 登记；平台差异已登记 platform.md）+ 文档收尾。
-               STD-001 顺延项（registry/tostring/print/warn/ipairs）随各自
-               依赖机制落地。COR-008（P3）随 SEC-001。Phase 7 已签核
-               （2026-12-15）；Phase 6 已签核（2026-12-15）；Phase 5 已签核
-               （2026-12-14）。
+Next Action: STD-003 Table 库（ltablelib.c 逐字：concat/insert/move/
+               pack/remove/sort/unpack；sort 稳定性——官方 qsort 非稳定，
+               探针钉序；验证 = 官方 table 探针电池（goldens 先捕获）+
+               差分）。STD-001 顺延项（registry/tostring/print/warn/
+               ipairs/load·dofile）随各自依赖机制（TD-005(6)/host 输出
+               通道/warnf 协议/vm metamethod-aware get/STD-006）。
+               COR-008（P3）随 SEC-001。Phase 7 已签核（2026-12-15）；
+               Phase 6 已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -360,6 +396,17 @@ Next Action: STD-002 提交 E——收尾：差分测试（t03 语料 live 对�
 
 ## 最近完成
 
+- Phase 8 STD-002 差分门 + 任务收尾（49b718f + 文档批，2026-12-16，
+  提交 E，**STD-002 → DONE**）：tests/differential/string_diff_test.go
+  ——t03 语料（231 行）官方 5.4.9 + golua54 harness 同跑 live 对比
+  （stdout 字节级 + exit class backstop），首跑 PASS 0.10s。同宿主
+  等价设计（两侧 live 观察平台事实）→ 无需平台守卫 = 非捕获宿主
+  差分面（与 golden e2e 互补）。脚本字节级提取自 s03PackSrc + 运行时
+  md5 守卫（分歧 → Fatalf）。覆盖复测：全局 91.0%/string 92.4%/
+  pattern 94.4%。DoD 逐项核对 → DONE（dump → BC-001 登记顺延，明确
+  报错）；文档收尾：TASKS/language.md（标准库行）/KNOWN_ISSUES
+  （平台节 → platform.md）/PROGRESS/CHANGELOG。证据：TASKS «Phase 8»
+  STD-002 行提交 E。
 - Phase 8 STD-002 string.pack/packsize/unpack（0a48095，2026-12-16，
   提交 D）：lstrlib.c:1385-1824 逐字镜像——packCursor 格式引擎（getnum
   numGuard=(maxSize-9)/10 逐字守卫、getOption 全 switch、getDetails 'X'

@@ -40,7 +40,7 @@
 
 ## 平台差异记录
 
-（暂无。随标准库/OS 模块开发记录，如 `os.execute`、文件锁、路径分隔符等。）
+（string.pack 数据模型事实已登记于 **docs/compatibility/platform.md**——SizeLong/SizeSizeT/MaxAlignDefault/NativeLittleEndian 四项平台事实 + 数据模型矩阵（Windows LLP64 'l'/'L'=4）+ 矩阵外目标分歧注记 + t03h.out golden 的 x86-64-LE-LP64 绑定与 skip 守卫策略（2026-12-16，STD-002 提交 D/E，ADR-0009 指定）。本节继续登记 OS 模块类差异，如 `os.execute`、文件锁、路径分隔符等。）
 
 ## 性能问题
 
