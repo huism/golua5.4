@@ -1,0 +1,316 @@
+// Package loader implements golua54's chunk-loading mechanism: the official
+// lua_load (lapi.c:1087-1108), luaL_loadbufferx (lauxlib.c:856-862),
+// luaL_loadfilex (lauxlib.c:797-837), the protected parser (checkmode /
+// f_parser / luaD_protectedparser, ldo.c:1009-1052) and the generic reader
+// protocol (lbaselib.c:370-384). It is the single chunk-compilation path
+// consumed by base's load/loadfile/dofile (STD-006) and package's
+// searcher_Lua.
+//
+// Architecture — drain-then-parse: golua54's lexer and parser are one-shot
+// over a complete source slice (internal/lexer, internal/parser), whereas the
+// official lexer streams chunks from the reader/ZIO on demand (luaZ_fill,
+// lio.c). The reader protocol is therefore implemented as DRAIN-THEN-PARSE:
+// the reader function is called repeatedly until it returns nil (EOF) or
+// raises, the chunks are concatenated, and the concatenated source is compiled
+// once. Probe p22 pinned the official's observable behavior for this:
+//
+//   - a well-behaved reader (terminates with nil) is drained to EOF before the
+//     main chunk completes — the official also reads every chunk (the main
+//     chunk needs EOF), so concatenation is observationally identical;
+//   - a reader that raises becomes the load error object (the official's
+//     luaD_protectedparser catches it; p22 case 2: a valid first chunk then
+//     error("late") -> load returns nil + the raised object);
+//   - the ONE divergence is the interleaving of reader side effects with a
+//     parse error and the reader-call count after a parse error in a reader
+//     that never returns nil: the official stops calling the reader at the
+//     parse error (the parser drives the lexer), while drain-then-parse keeps
+//     draining. Registered deviation (docs/compatibility/package.md, KI family).
+//
+// Error contract: every entry point returns (fn, errObj, err) where
+//
+//	fn     the loaded callable (a wrapped closure) on success, nil on failure;
+//	errObj the Lua error object on failure (the official's error value: usually
+//	       a string, but error() accepts any value — the object passes through
+//	       unchanged); nil value on success;
+//	err    a Go-level failure (nil unless something other than a Lua error
+//	       occurred — internal-invariant violations only).
+//
+// The load family (load_aux, lbaselib.c:323-337) turns a failure into the
+// two results (nil, errObj); the caller owns that rendering.
+package loader
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"golua54/internal/compiler"
+	"golua54/internal/lexer"
+	"golua54/internal/parser"
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
+
+// ModeNil is the sentinel for the official's NULL mode argument (the
+// luaL_optstring(L, n, NULL) default of loadfile/dofile/searcher_Lua):
+// checkmode is skipped entirely (ldo.c:1010 "if (mode && ...)"). It is a
+// distinct value from the empty string, which the official REJECTS
+// (strchr("", 't') == NULL -> "attempt to load a text chunk (mode is ”)").
+// A Lua program passing "\x00" as the mode is indistinguishable from NULL here
+// — a pathological, documented edge.
+const ModeNil = "\x00"
+
+// ModeDefault is luaB_load's default mode (lbaselib.c:391
+// luaL_optstring(L, 3, "bt")): both binary and text accepted.
+const ModeDefault = "bt"
+
+// binarySignature is LUA_SIGNATURE[0] (ldo.c:1022): the first byte of a
+// precompiled chunk. golua54 has no undumper (BC-001); a chunk with this
+// signature that passes the binary mode check hits the explicit boundary
+// error below rather than a fake success (CLAUDE.md §6, KI-001 family).
+const binarySignature = 0x1b
+
+// Load compiles src (already-collected source text) as a chunk named
+// chunkname and returns the wrapped closure with its _ENV upvalue bound to
+// env. This is the core of the official lua_load (lapi.c:1087) minus the
+// streaming reader (the source is collected by the caller).
+//
+// chunkname follows the official convention ('@file', '=name', or a plain
+// string); it is the proto source and the parse-error decoration prefix
+// (runtime.ChunkID). mode is the official mode string (ModeNil = no check,
+// ModeDefault = "bt"). env is the value bound as the chunk's _ENV upvalue —
+// the caller passes L.Globals().Wrap() for the default (lua_load binds
+// getGtable, lapi.c:1100-1103) or an explicit load(..., env) argument.
+func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value.Value, value.Value, error) {
+	// f_parser first-character dispatch (ldo.c:1021-1029): 0x1b selects the
+	// binary path, anything else (including EOF on an empty source) the text
+	// path.
+	if len(src) > 0 && src[0] == binarySignature {
+		if msg, bad := checkmode(mode, 'b', "binary"); bad {
+			return value.Nil(), value.Str(msg), nil
+		}
+		// BC-001 boundary: the undumper is not implemented. The official would
+		// luaU_undump here (and succeed for a valid chunk); golua54 must not
+		// fake success or simulate, so it reports the boundary explicitly as a
+		// Lua-level error (pcall-catchable, clearly non-official).
+		return value.Nil(), value.Str("cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)"), nil
+	}
+	if msg, bad := checkmode(mode, 't', "text"); bad {
+		return value.Nil(), value.Str(msg), nil
+	}
+
+	// luaY_parser (the official parse+codegen, lparser.c): golua54 splits it
+	// into lexer -> parser -> compiler over the collected source.
+	block, perr := parser.Parse(lexer.NewString(src))
+	if perr != nil {
+		return value.Nil(), value.Str(formatError(chunkname, perr)), nil
+	}
+	main, cerr := compiler.New(chunkname).CompileMain(block)
+	if cerr != nil {
+		return value.Nil(), value.Str(formatError(chunkname, cerr)), nil
+	}
+	// The main chunk captures exactly one upvalue: _ENV as an instack upvalue
+	// at index 0 (the compiler's contract, compiler.go CompileMain; the harness
+	// Run asserts the same). lua_load binds it to the global table
+	// (lapi.c:1098-1104: "if (f->nupvalues >= 1) ... setobj(f->upvals[0]->v.p,
+	// getGtable(L))"); golua54 binds the caller-supplied env (the default is
+	// L.Globals()).
+	if len(main.Upvalues) != 1 || !main.Upvalues[0].InStack || main.Upvalues[0].Idx != 0 {
+		return value.Nil(), value.Nil(), fmt.Errorf("loader: main chunk upvalue set = %v, want the single _ENV (instack, idx 0)", main.Upvalues)
+	}
+	envUp := runtime.NewClosedUpvalue(env)
+	fn := runtime.WrapFunction(&runtime.Function{
+		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
+	})
+	return fn, value.Nil(), nil
+}
+
+// LoadReader drains a reader function (the generic_reader protocol,
+// lbaselib.c:370-384) and loads the concatenated source. The reader is called
+// repeatedly until it returns nil (EOF) or raises; a string result is taken
+// verbatim, a number is coerced exactly as lua_tolstring does (luaO_tostring
+// -> tostringbuff, value.NumberToString), and any other kind raises the
+// official "reader function must return a string" (luaL_error: decorated with
+// luaL_where(L, 1) — the frame above load — then thrown through lua_error ->
+// luaG_errormsg, lapi.c:1248; golua54's L.Raise mirrors that, applying the
+// errfunc at the raise site).
+func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, env value.Value) (value.Value, value.Value, error) {
+	var src []byte
+	for {
+		funcIdx := L.Top()
+		if err := L.Push(reader); err != nil {
+			return value.Nil(), value.Nil(), err
+		}
+		// The official generic_reader calls the reader with lua_call(L, 0, 1)
+		// (lbaselib.c:376) — luaD_callnoyield, so the reader runs non-yieldable
+		// (TD-002/ADR-0005: a yield inside a reader raises the boundary error).
+		if err := L.CallNoYield(funcIdx, 1); err != nil {
+			// A Lua error raised by the reader becomes the load error object
+			// (the official's luaD_protectedparser catches it). errfunc was
+			// already applied at the raise site (applyErrfunc <- luaG_errormsg).
+			var luaErr *runtime.Error
+			if errors.As(err, &luaErr) {
+				return value.Nil(), luaErr.Value, nil
+			}
+			return value.Nil(), value.Nil(), err // Go-level failure
+		}
+		v := L.Get(funcIdx)
+		if err := L.SetTop(funcIdx); err != nil { // pop the result (stack balanced)
+			return value.Nil(), value.Nil(), err
+		}
+		if v.IsNil() {
+			break // EOF: the reader returned nil (generic_reader: *size = 0, NULL)
+		}
+		switch {
+		case v.IsString():
+			src = append(src, v.Str()...)
+		case v.IsNumber():
+			// lua_isstring is true for numbers; lua_tolstring coerces them
+			// (probe p10c pinned the coercion + termination-on-nil).
+			src = append(src, value.ToString(v)...)
+		default:
+			// luaL_error "reader function must return a string" (lbaselib.c:381):
+			// luaL_where(L, 1) decorates with the frame above load's C frame
+			// (a Lua caller decorates "src:line: "; a pcall/C caller yields the
+			// bare message — probe p10d vs p10b), then lua_error throws it
+			// through the errfunc mechanism.
+			msg := L.Where(1) + "reader function must return a string"
+			err := L.Raise(value.Str(msg))
+			var luaErr *runtime.Error
+			if errors.As(err, &luaErr) {
+				return value.Nil(), luaErr.Value, nil
+			}
+			return value.Nil(), value.Nil(), err
+		}
+	}
+	return Load(L, string(src), chunkname, mode, env)
+}
+
+// LoadFile reads filename and loads it as "@filename" (the official
+// luaL_loadfilex, lauxlib.c:797-837): an optional UTF-8 BOM and a leading '#'
+// shebang line are stripped (skipBOM/skipcomment, lauxlib.c:768-794; the
+// shebang line collapses to a single '\n' so line numbers stay correct). A
+// missing/unreadable file yields the official errfile shape "cannot open
+// <name>: <reason>" (lauxlib.c:750-759). mode is the official mode string
+// (ModeNil for loadfile/dofile's NULL default).
+func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.Value, value.Value, error) {
+	chunkname := "@" + filename
+	src, err := os.Open(filename)
+	if err != nil {
+		// errfile(L, "open", ...) (lauxlib.c:811): the filename in the message
+		// is the bare name (the official reads lua_tostring(fnameindex)+1,
+		// skipping the '@' the chunkname pushed).
+		return value.Nil(), value.Str("cannot open " + filename + ": " + strerror(err)), nil
+	}
+	defer src.Close()
+	data, rerr := io.ReadAll(src)
+	if rerr != nil {
+		// errfile(L, "read", ...) (lauxlib.c:833).
+		return value.Nil(), value.Str("cannot read " + filename + ": " + strerror(rerr)), nil
+	}
+	return Load(L, string(skipComment(data)), chunkname, mode, env)
+}
+
+// LoadStdin reads the process stdin and loads it as "=stdin" (the official
+// luaL_loadfilex NULL-filename path, lauxlib.c:803-806: chunkname "=stdin",
+// lf.f = stdin). skipComment applies exactly as for a file (the official runs
+// skipcomment on the stdin stream too, lauxlib.c:813), and the binary
+// signature hits the same BC-001 boundary (no freopen — the filename is NULL).
+// A stdin read failure is a Go-level error: the official's errfile("read")
+// path needs a real file to name, and a stdin read error has no Lua file
+// behind it (registered deviation — pathological; in practice stdin is /dev/null,
+// a pipe, or an interactive terminal, none of which fail ReadAll).
+func LoadStdin(L *runtime.State, mode string, env value.Value) (value.Value, value.Value, error) {
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return value.Nil(), value.Nil(), err
+	}
+	return Load(L, string(skipComment(data)), "=stdin", mode, env)
+}
+
+// checkmode mirrors the official checkmode (ldo.c:1009-1015): when a mode is
+// present and does not contain the wanted kind character, the official pushes
+// "attempt to load a %s chunk (mode is '%s')" and throws. The NULL mode
+// (ModeNil sentinel) skips the check. Returns the message and whether the
+// check failed.
+func checkmode(mode string, kind byte, kindName string) (string, bool) {
+	if mode == ModeNil {
+		return "", false // NULL mode: no check (ldo.c:1010 "if (mode && ...)")
+	}
+	if strings.IndexByte(mode, kind) < 0 {
+		return fmt.Sprintf("attempt to load a %s chunk (mode is '%s')", kindName, mode), true
+	}
+	return "", false
+}
+
+// formatError renders a parse/compile error with the official chunk decoration
+// "chunkID:LINE: MSG[ near X]" (the chunkID is runtime.ChunkID of the chunk
+// name; parser.Error.FormatChunked and the compiler semantic-error family both
+// compose it). The decoration is what the official luaX_syntaxerror /
+// codegen-error path produces (probe p09: load("x =") ->
+// `[string "x ="]:1: unexpected symbol near <eof>`).
+func formatError(chunkname string, err error) string {
+	cid := runtime.ChunkID(chunkname)
+	var perr *parser.Error
+	if errors.As(err, &perr) {
+		return perr.FormatChunked(cid)
+	}
+	var cerr *compiler.Error
+	if errors.As(err, &cerr) {
+		if cerr.Line > 0 {
+			return cid + ":" + strconv.Itoa(cerr.Line) + ": " + cerr.Msg
+		}
+		return cerr.Msg
+	}
+	return err.Error()
+}
+
+// skipComment mirrors skipBOM + skipcomment + the loadfilex line-number
+// correction (lauxlib.c:768-826): strip an optional UTF-8 BOM (0xEF 0xBB 0xBF)
+// and, if the first valid character is '#', collapse the shebang line to a
+// single '\n'. An incomplete BOM (0xEF not followed by 0xBB 0xBF) is left in
+// place so the parser rejects it (the official forces the error — no chunk can
+// start with 0xEF).
+func skipComment(src []byte) []byte {
+	i := 0
+	if len(src) >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
+		i = 3 // consume the BOM; the first valid character is src[3]
+	}
+	if i < len(src) && src[i] == '#' {
+		// Shebang: skip to (and past) the first '\n'; the corrected source
+		// starts with the '\n' placeholder (loadfilex:814-815) followed by the
+		// rest of the file.
+		j := i
+		for j < len(src) && src[j] != '\n' {
+			j++
+		}
+		if j < len(src) {
+			return append([]byte{'\n'}, src[j+1:]...)
+		}
+		return []byte{'\n'} // shebang line ran to EOF
+	}
+	return src[i:] // no BOM/comment: the first valid character is kept
+}
+
+// strerror maps a file-open/read failure onto the official strerror(errno)
+// rendering used by errfile (lauxlib.c:754). The common cases match glibc's
+// strings (the reference build's); rarer errnos fall back to the Go error text
+// — a documented deviation (docs/compatibility/package.md).
+func strerror(err error) string {
+	switch {
+	case os.IsNotExist(err):
+		return "No such file or directory"
+	case os.IsPermission(err):
+		return "Permission denied"
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		if fi, serr := os.Stat(pathErr.Path); serr == nil && fi.IsDir() {
+			return "Is a directory"
+		}
+	}
+	return err.Error()
+}

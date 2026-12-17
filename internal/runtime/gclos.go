@@ -69,7 +69,8 @@ import (
 //     GC's job: once the host drops the closed State the L <-> Group reference
 //     cycle is unreachable and Go reclaims it. The ledger mirror of
 //     gettotalbytes(g) == sizeof(LG) is freeAllObjects returning the ledger to
-//     its NewState baseline (every object but the main thread de-accounted).
+//     the main thread's own footprint (every object but the main thread
+//     de-accounted — the registry and global tables (STD-006) included).
 //   - luai_userstateclose (lstate.c) is a user macro — no golua54 counterpart.
 //   - the official's lua_assert(g->finobj == NULL) (lgc.c:1520/:1523) are
 //     documented invariants, not panicked (the gc.go:377 convention; ADR-0008
@@ -125,8 +126,10 @@ func (L *State) closeState() {
 	// and the now-closed upvalue/tbc lists. Without this a still-referenced
 	// closed State would pin every freed object's Go carrier through its stale
 	// stack links. freeAllObjects has already unlinked + de-accounted every
-	// object but the main thread, so the ledger is back to its NewState
-	// baseline (the gettotalbytes == sizeof(LG) mirror).
+	// object but the main thread — the registry and global tables (STD-006)
+	// included, they are ordinary allgc objects the official deletelist frees
+	// too — so the ledger is back to the main thread's own footprint (the
+	// gettotalbytes == sizeof(LG) mirror).
 	L.frames = L.frames[:1] // keep the base sentinel; drop the call frames
 	L.openupvals = nil
 	L.tbcList = nil

@@ -18,12 +18,13 @@
 //     (print needs the host output channel; error/pcall/xpcall are complete
 //     fixtures awaiting the move; tostring's reference-kind rendering needs
 //     the __tostring path).
-//   - load / loadfile / dofile: chunk-loading machinery -> STD-006.
+//   - load / loadfile / dofile: landed with STD-006 (load.go — the chunk
+//     loader is internal/loader; see that package's drain-then-parse note).
 //   - warn: the warnf host channel (GC-006 deferral).
-//   - registry (l_registry + LUA_REGISTRYINDEX pseudo-index): the registry is
-//     a group-shared root table; a leaf package cannot own it without a
-//     careful GC-root design (TD-005(6)). No function landed here consumes
-//     it yet (package.loaded arrives with STD-006).
+//   - registry: the registry (l_registry) landed with STD-006 — the State
+//     owns it (runtime.initRegistry, GC-joined root). No base function here
+//     consumes it yet (package.loaded / package.preload do, via the package
+//     library).
 package base
 
 import (
@@ -680,8 +681,11 @@ var openBaseRegs = []struct {
 }{
 	{"assert", AssertNative},
 	{"collectgarbage", CollectgarbageNative},
+	{"dofile", DofileNative}, // STD-006, lbaselib.c:509 order
 	{"getmetatable", GetmetatableNative},
-	{"ipairs", IpairsNative}, // lbaselib.c:512, between getmetatable and next
+	{"ipairs", IpairsNative},     // lbaselib.c:512, between getmetatable and next
+	{"loadfile", LoadfileNative}, // STD-006, lbaselib.c:513-514 (loadfile, load)
+	{"load", LoadNative},
 	{"next", NextNative},
 	{"pairs", PairsNative},
 	{"rawequal", RawequalNative},
@@ -697,11 +701,11 @@ var openBaseRegs = []struct {
 // OpenBase is the luaopen_base mirror (lbaselib.c:537-548): register the
 // base globals into the environment table, then set _G to the table itself
 // and _VERSION to the official version literal. The loaders (dofile/load/
-// loadfile) and print/tostring/error/pcall/xpcall/warn are not yet
-// registered here (see the package doc deferrals); the harness keeps those
-// as fixtures until they move. ipairs landed with the STD-003 table-access
-// seams (runtime.GetIndexed), which expose the metamethod-aware get the
-// iterator needs.
+// loadfile, STD-006 — load.go) are registered here; print/tostring/error/
+// pcall/xpcall/warn are not yet (see the package doc deferrals); the harness
+// keeps those as fixtures until they move. ipairs landed with the STD-003
+// table-access seams (runtime.GetIndexed), which expose the metamethod-aware
+// get the iterator needs.
 func OpenBase(env *table.Table) error {
 	for _, r := range openBaseRegs {
 		if err := env.Set(value.Str(r.name),

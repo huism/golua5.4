@@ -297,16 +297,17 @@ func (L *State) singlestep() int {
 }
 
 // restartCollection mirrors restartcollection (lgc.c:399-410): clear the
-// gray lists and mark the root set. The official also marks the registry,
-// the global-metatable array (markmt) and being-finalized objects
-// (markbeingfnz, lgc.c:408 — "mark any finalizing object left from previous
-// cycle"): golua54 has no registry yet (Phase 8) and the stdlib metatables
-// are host-owned Go objects outside the chain, but the tobefnz carry-over
-// is real — a cycle that parked at GCSpause with finalizers still pending
-// (the checkMinStack or gcemergency gate of GCScallfin) leaves them for the
-// next cycle's restart to mark. The running thread is NOT a root here — the
-// official marks it inside atomic() (lgc.c:1538), and atomicPhase mirrors
-// that split.
+// gray lists and mark the root set. The official marks the main thread, the
+// registry (markvalue(g, &g->l_registry), lgc.c:406), the global-metatable
+// array (markmt) and being-finalized objects (markbeingfnz, lgc.c:408 —
+// "mark any finalizing object left from previous cycle"). golua54 now has the
+// registry (STD-006) and marks it; the stdlib metatables are host-owned Go
+// objects outside the chain (the StringMeta slot is marked by atomicPhase's
+// markmt arm instead), but the tobefnz carry-over is real — a cycle that
+// parked at GCSpause with finalizers still pending (the checkMinStack or
+// gcemergency gate of GCScallfin) leaves them for the next cycle's restart to
+// mark. The running thread is NOT a root here — the official marks it inside
+// atomic() (lgc.c:1538), and atomicPhase mirrors that split.
 func (L *State) restartCollection() {
 	g := L.gc
 	// cleargraylists (lgc.c:394-397): reset every gray list. The weak tables
@@ -320,7 +321,13 @@ func (L *State) restartCollection() {
 	g.AllWeak = nil
 	g.Ephemeron = nil
 	L.markObject(L.mainthread.threadObj) // markobject(g, g->mainthread)
-	L.markBeingFnz()                     // markbeingfnz: finalizers left over (GC-006)
+	// markvalue(g, &g->l_registry) (lgc.c:406, STD-006): the registry is a
+	// group-level root — marking it roots the global table, package.loaded /
+	// package.preload and the _CLIBS list against every collection.
+	if reg := L.Registry(); reg != nil {
+		L.markObject(reg.Wrap().Object())
+	}
+	L.markBeingFnz() // markbeingfnz: finalizers left over (GC-006)
 }
 
 // propagateMark mirrors propagatemark (lgc.c:664-677): pop the gray-list
@@ -384,6 +391,13 @@ func (L *State) atomicPhase() int {
 	// propagate blackened it (or it sits gray on grayagain) — never white.
 	g.GcState = gc.GCSatomic
 	L.markObject(L.threadObj) // mark running thread (lgc.c:1538)
+	// markvalue(g, &g->l_registry) (lgc.c:1540, STD-006 — "registry and global
+	// metatables may be changed by API"): the registry table is a group-level
+	// root; marking it roots the global table, package.loaded/preload and the
+	// _CLIBS list. The official marks it BEFORE markmt (lgc.c:1540-1541).
+	if reg := L.Registry(); reg != nil {
+		L.markObject(reg.Wrap().Object())
+	}
 	// markmt (lgc.c:335-339, called at :1541 — "registry and global
 	// metatables may be changed by API"): the official marks every per-type
 	// default metatable G(L)->mt[]. golua54's populated slot is the string

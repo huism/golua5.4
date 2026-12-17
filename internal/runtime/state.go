@@ -42,7 +42,7 @@
 //	luaD_throw/seterrorobj          *Error channel       + boundary error object
 //	luaL_where (lauxlib.c) +        Where                level → frame decision table
 //	lua_getstack (ldebug.c:163)
-//	luaO_chunkid (lobject.c:567)    chunkID              60-byte cap, '='/'@'/plain
+//	luaO_chunkid (lobject.c:567)    ChunkID              60-byte cap, '='/'@'/plain
 //	luaD_shrinkstack (ldo.c:990)    — (KI-017)           boundaries never shrink
 //	L->status (lua.h:48-54)         status/ThreadStatus  thread codes (COR-001)
 //	lua_newthread (lstate.c:293)    NewThread            coroutine thread (COR-001)
@@ -268,6 +268,16 @@ func newState(parent *State) *State {
 	L.threadObj = value.NewRefObject(value.KindThread, L)
 	L.gc.Link(&L.threadObj.GC, L.threadGCSize(), L.threadObj)
 	if parent == nil {
+		// init_registry (lstate.c:221-230, STD-006): the group's registry
+		// table with its two predefined array slots — registry[LUA_RIDX_MAINTHREAD]
+		// = the main thread object (lstate.c:227), registry[LUA_RIDX_GLOBALS] = a
+		// fresh empty global table (lstate.c:229) that the harness adopts as the
+		// program _ENV and the standard libraries fill. loadlib adds the
+		// "_LOADED"/"_PRELOAD"/"_CLIBS" string keys and "LUA_NOENV" on top.
+		// Coroutines inherit the registry through the shared group (the
+		// parent!=nil branch shares gc and never rebuilds it — lua_newthread
+		// does not re-run init_registry, lstate.c:293-317).
+		initRegistry(L)
 		// f_luaopen mirror (lstate.c:244, GC-002): newstate starts the
 		// collector stopped (GcStp = GCSTPGC, lstate.c:411); construction
 		// completion lifts the stop so the first CheckGC can run steps.
@@ -276,6 +286,49 @@ func newState(parent *State) *State {
 		L.gc.GcStp = 0
 	}
 	return L
+}
+
+// RidxMainthread is LUA_RIDX_MAINTHREAD (lua.h:84): the registry array index
+// of the main thread object (the official stores it at array[RidxMainthread-1],
+// lstate.c:227).
+const RidxMainthread = 1
+
+// RidxGlobals is LUA_RIDX_GLOBALS (lua.h:85): the registry array index of the
+// global (environment) table (the official stores it at array[RidxGlobals-1],
+// lstate.c:229; LUA_RIDX_LAST = LUA_RIDX_GLOBALS, lua.h:86).
+const RidxGlobals = 2
+
+// initRegistry builds the group's registry table (the official init_registry,
+// lstate.c:221-230): registry[LUA_RIDX_MAINTHREAD] = the main thread object,
+// registry[LUA_RIDX_GLOBALS] = a fresh empty global table. Called once for the
+// main thread (newState's parent==nil branch); coroutines inherit the shared
+// group's registry and never rebuild it. The two Set calls cannot fail on a
+// freshly created table (integer keys, Go-backed storage) — a failure here is
+// an internal-invariant violation and panics per ADR-0008 case (a).
+//
+// GC integration: the registry table and the global table are Lua GC objects
+// (the official G(L)->l_registry is a traversed TValue, lstate.h:262; the
+// global table is lua_createtable's product, lstate.c:229). Both are Join'd
+// into the group so the collector chains them into allgc, traverses their
+// contents (traversetable) and tracks them in the ledger; Wrap allocates and
+// links the objects NOW (Wrap with gc!=nil Links), so the registry is accounted
+// from construction exactly like the main thread (linked just above in
+// newState) — a fresh state's ledger baseline includes it, and exact-reclamation
+// goldens (g02) keep holding because the registry survives every cycle as a root.
+func initRegistry(L *State) {
+	reg := table.New()
+	reg.Join(L.gc)
+	globals := table.New()
+	globals.Join(L.gc)
+	reg.Wrap()                   // allocate + link the registry object into the ledger
+	globalsVal := globals.Wrap() // allocate + link the global object; reuse for the slot
+	if err := reg.Set(value.Int(RidxMainthread), value.Ref(L.threadObj)); err != nil {
+		panic("runtime: init_registry: " + err.Error())
+	}
+	if err := reg.Set(value.Int(RidxGlobals), globalsVal); err != nil {
+		panic("runtime: init_registry: " + err.Error())
+	}
+	L.gc.Registry = reg
 }
 
 // --- stack accessors ------------------------------------------------------
@@ -390,6 +443,46 @@ func (L *State) StringMetatable() *table.Table {
 // atomicPhase; the install happens at library-open time, before any
 // collection).
 func (L *State) SetStringMetatable(mt *table.Table) { L.gc.StringMeta = mt }
+
+// --- registry accessors (the official G(L)->l_registry, STD-006) ---
+
+// Registry returns the group's registry table — the official G(L)->l_registry
+// (lstate.h:262), built by init_registry (lstate.c:221-230). It is the
+// per-group root for the predefined array slots (RidxMainthread, RidxGlobals)
+// and the loadlib string keys ("_LOADED", "_PRELOAD", "_CLIBS", "LUA_NOENV";
+// loadlib.c:53/278/603/651/727). The gc package is a leaf, so the slot rides
+// the group typed `any` (StringMeta precedent) and this accessor owns the typed
+// view. Never nil for a constructed state (newState builds it for the main
+// thread; coroutines inherit the shared group).
+func (L *State) Registry() *table.Table {
+	reg, _ := L.gc.Registry.(*table.Table)
+	return reg
+}
+
+// Globals returns the global (environment) table — the official getGtable
+// (lapi.c:662-663: &hvalue(&G(L)->l_registry)->array[LUA_RIDX_GLOBALS-1]):
+// registry[RidxGlobals], the table _ENV resolves against and the closure env
+// upvalue lua_load binds to a freshly loaded chunk (lapi.c:1098-1104). All
+// threads of a group share it (the registry is group-level), so a coroutine's
+// loaded chunks see the same environment.
+func (L *State) Globals() *table.Table {
+	reg := L.Registry()
+	if reg == nil {
+		return nil
+	}
+	tbl, _ := table.AsTable(reg.Get(value.Int(RidxGlobals)))
+	return tbl
+}
+
+// SetGlobals installs the global table — the official writes registry[RidxGlobals]
+// once at init_registry (lstate.c:229) and has no setter; golua54 exposes this
+// seam so an embedder (Phase 10) can adopt a custom environment table. The
+// harness instead adopts the registry slot directly via Globals.
+func (L *State) SetGlobals(g *table.Table) {
+	if reg := L.Registry(); reg != nil {
+		_ = reg.Set(value.Int(RidxGlobals), g.Wrap())
+	}
+}
 
 // --- stack growth ---------------------------------------------------------
 

@@ -1,8 +1,10 @@
 // Package harness is the shared support package for the end-to-end Lua
-// program tests (VM-005): a test _ENV built from the REAL base library
-// (STD-001 — base.OpenBase, the luaopen_base surface: assert,
-// collectgarbage, getmetatable, ipairs, next, pairs, rawequal, rawlen, rawget,
-// rawset, select, setmetatable, tonumber, type, _G, _VERSION), the
+// program tests (VM-005): a test _ENV — the State's global table (STD-006) —
+// built from the REAL base library (STD-001 — base.OpenBase, the
+// luaopen_base surface: assert, collectgarbage, dofile, getmetatable, ipairs,
+// loadfile, load, next, pairs, rawequal, rawlen, rawget, rawset, select,
+// setmetatable, tonumber, type, _G, _VERSION), the REAL package library
+// (STD-006 — pkglib.NewLib, the luaopen_package surface plus require), the
 // remaining harness fixtures (print/tostring/error/pcall/xpcall — the
 // STD-001 deferrals, reasons in the base package doc), the real coroutine
 // library (COR-006), the real string library (STD-002 — strlib.NewLib,
@@ -34,8 +36,10 @@
 //     library (STD-005, 2026-12-16) are registered as real mirrors too. ipairs landed with base.OpenBase
 //     as well (2026-12-16 — the STD-003 C-API seams expose the
 //     metamethod-aware get the iterator needs; registration follow-up
-//     closed, not a mechanism gap). Still absent: load/loadfile/dofile
-//     (STD-006), warn (warnf protocol). Generic-for programs hand-build
+//     closed, not a mechanism gap). The loaders (load/loadfile/dofile) and
+//     the package library (require + the package table) landed with STD-006
+//     (2026-12-17); the program _ENV is now the State's global table itself.
+//     Still absent: warn (warnf protocol). Generic-for programs hand-build
 //     their iterator closures.
 //   - String arithmetic and getmetatable(string) are the official shapes
 //     since STD-002 (KI-020 closed): the string metatable carries the
@@ -66,6 +70,7 @@ import (
 	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
 	mathlib "golua54/internal/stdlib/math"
+	pkglib "golua54/internal/stdlib/package"
 	strlib "golua54/internal/stdlib/string"
 	tblib "golua54/internal/stdlib/table"
 	utf8lib "golua54/internal/stdlib/utf8"
@@ -141,16 +146,19 @@ func LuaError(err error) *runtime.Error {
 	return nil
 }
 
-// NewEnv builds a fresh _ENV table: the REAL base library (STD-001 —
-// base.OpenBase registers the luaopen_base globals), then the remaining
-// fixtures (print/tostring/error/pcall/xpcall — the STD-001 deferrals; see
-// the base package doc), the real coroutine library (COR-006), the real
-// string library (STD-002 — strlib.NewLib registers the luaopen_string
-// surface; the State L carries the string type's default metatable slot the
-// createmetatable mirror installs, lstrlib.c:1851-1863), the real table
-// library (STD-003 — tblib.NewLib registers the luaopen_table surface,
-// ltablib.c:404-415; its natives read the string metatable slot at call
-// time, so it follows the string library), the real math library
+// NewEnv builds the program _ENV: the State's GLOBAL table (STD-006 — the
+// official main chunk's _ENV is the global table reached through the
+// registry), populated with the REAL base library (STD-001 — base.OpenBase
+// registers the luaopen_base globals), the REAL package library (STD-006 —
+// pkglib.NewLib registers the luaopen_package surface and require), then the
+// remaining fixtures (print/tostring/error/pcall/xpcall — the STD-001
+// deferrals; see the base package doc), the real coroutine library (COR-006),
+// the real string library (STD-002 — strlib.NewLib registers the
+// luaopen_string surface; the State L carries the string type's default
+// metatable slot the createmetatable mirror installs, lstrlib.c:1851-1863),
+// the real table library (STD-003 — tblib.NewLib registers the luaopen_table
+// surface, ltablib.c:404-415; its natives read the string metatable slot at
+// call time, so it follows the string library), the real math library
 // (STD-004 — mathlib.NewLib registers the luaopen_math surface,
 // lmathlib.c:782-800; like the string library it takes the State, which
 // seeds the xoshiro256** RNG) and the real utf8 library (STD-005 —
@@ -163,13 +171,33 @@ func LuaError(err error) *runtime.Error {
 // need an explicit collectgarbage("incremental") prefix (probe cg05 pinned
 // the CLI-side alternation for the Phase 10 registration).
 func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
-	env := table.New()
+	// STD-006: the program _ENV is the State's GLOBAL table (the registry's
+	// LUA_RIDX_GLOBALS slot), not a fresh table.New() — the official main
+	// chunk's _ENV IS the global table (lua_pushglobaltable in luaopen_base /
+	// luaopen_package, lbaselib.c:539 / loadlib.c:752), and the package
+	// library registers require on it. Wrap is idempotent (runtime.initRegistry
+	// already wrapped it once for the registry slot), so the chunk's single
+	// _ENV upvalue binds this same table.
+	env := L.Globals()
 	// STD-001: the real base library (luaopen_base, lbaselib.c:537-548) —
-	// assert, collectgarbage, getmetatable, ipairs, next, pairs, rawequal,
-	// rawlen, rawget, rawset, select, setmetatable, tonumber, type, _G,
-	// _VERSION.
+	// assert, collectgarbage, dofile, getmetatable, ipairs, loadfile, load,
+	// next, pairs, rawequal, rawlen, rawget, rawset, select, setmetatable,
+	// tonumber, type, _G, _VERSION.
 	if err := base.OpenBase(env); err != nil {
 		return nil, fmt.Errorf("harness: base library: %w", err)
+	}
+	// STD-006: the package library — the REAL internal/stdlib/package mirror of
+	// loadlib.c (pkglib.NewLib = the luaopen_package surface: the package table
+	// with loadlib/searchpath/searchers/path/cpath/config/loaded/preload, plus
+	// require registered on the global table — the official luaL_setfuncs on
+	// lua_pushglobaltable, loadlib.c:752-754). Registered right after base,
+	// matching the official openlibs order (linit.c:42-44: base, package).
+	plib, err := pkglib.NewLib(L)
+	if err != nil {
+		return nil, fmt.Errorf("harness: package library: %w", err)
+	}
+	if err := env.Set(value.Str("package"), plib); err != nil {
+		return nil, fmt.Errorf("harness: set package: %w", err)
 	}
 	set := func(name string, f runtime.NativeFunc) error {
 		return env.Set(value.Str(name), runtime.WrapFunction(&runtime.Function{Native: f}))

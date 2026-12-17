@@ -324,7 +324,7 @@ func TestChunkID(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := chunkID(tt.source); got != tt.want {
+			if got := ChunkID(tt.source); got != tt.want {
 				t.Errorf("chunkID(%q) = %q, want %q", tt.source, got, tt.want)
 			}
 		})
@@ -341,7 +341,7 @@ func TestChunkIDAgainstOfficial(t *testing.T) {
 		strings.Repeat("S", 80) + "\nmore", "", "a\nb\n" + strings.Repeat("z", 100),
 	}
 	for _, src := range sources {
-		got := chunkID(src)
+		got := ChunkID(src)
 		if len(got) > luaIDSize {
 			t.Errorf("chunkID(%q) length %d exceeds LUA_IDSIZE %d: %q", src, len(got), luaIDSize, got)
 		}

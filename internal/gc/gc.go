@@ -456,6 +456,22 @@ type Group struct {
 	// table/userdata slots of mt[] arrive with their libraries (tables carry
 	// per-object metatables traversed by traversetable; userdata is ahead).
 	StringMeta any
+
+	// --- STD-006: the registry table (the official g->l_registry, lstate.h:262
+	// "TValue l_registry") ---
+	//
+	// Registry mirrors G(L)->l_registry: the per-group root table created by
+	// init_registry (lstate.c:221-230) with its predefined array slots
+	// (LUA_RIDX_MAINTHREAD=1 -> the main thread object, LUA_RIDX_GLOBALS=2 ->
+	// the global table; lua.h:84-86). It is a GC root marked in atomicPhase
+	// (lgc.c:1540 markvalue(g, &g->l_registry)) and restartCollection
+	// (lgc.c:406). The loadlib string keys "_LOADED", "_PRELOAD", "_CLIBS" and
+	// the "LUA_NOENV" boolean live here (loadlib.c:53/278/603/651/727). The gc
+	// package is a LEAF (imports nothing from the project), so the slot is
+	// typed `any` with the StringMeta precedent: runtime owns the typed view
+	// (State.Registry / Globals / SetGlobals, *table.Table). nil until the main
+	// thread's newState builds it (coroutines inherit the shared group).
+	Registry any
 }
 
 // NewGroup returns a group with the official newstate initial values

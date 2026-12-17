@@ -187,11 +187,13 @@ func (L *State) applyErrfunc(e *Error) error {
 // length used by chunkid.
 const luaIDSize = 60
 
-// chunkID mirrors luaO_chunkid (lobject.c:567-600): the official source
-// name formatting behind every "src:line: " decoration. The official C
-// copies rely on NUL-terminated string content (createstrobj,
-// lstring.c:152); this port builds Go strings with the same observable
-// results (probe p45):
+// ChunkID mirrors luaO_chunkid (lobject.c:567-600): the official source
+// name formatting behind every "src:line: " decoration. Exported (STD-006)
+// for the chunk loader, which formats parse/compile errors of a dynamically
+// loaded chunk with the same rule (lua_load's chunkname -> the decoration
+// prefix). The official C copies rely on NUL-terminated string content
+// (createstrobj, lstring.c:152); this port builds Go strings with the same
+// observable results (probe p45):
 //
 //   - '=' prefix (literal source): the content after '='; when the full
 //     source length exceeds LUA_IDSIZE the content truncates to
@@ -201,7 +203,7 @@ const luaIDSize = 60
 //   - otherwise: [string "<content>"] with the content cut at the first
 //     newline or at LUA_IDSIZE-15 characters, "..." appended when cut
 //     (p45 C/E).
-func chunkID(source string) string {
+func ChunkID(source string) string {
 	const pre, rets, pos = "[string \"", "...", "\"]"
 	switch {
 	case strings.HasPrefix(source, "="):
@@ -245,7 +247,7 @@ func addInfo(msg, src string, line int) string {
 	if src == "" {
 		return "?:" + strconv.Itoa(line) + ": " + msg
 	}
-	return chunkID(src) + ":" + strconv.Itoa(line) + ": " + msg
+	return ChunkID(src) + ":" + strconv.Itoa(line) + ": " + msg
 }
 
 // Where mirrors luaL_where (lauxlib.c:228-236) on top of lua_getstack

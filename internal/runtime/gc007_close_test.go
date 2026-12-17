@@ -14,9 +14,11 @@ package runtime
 //
 // The robust invariant across every test: freeAllObjects frees EVERY chained
 // object but the main thread (deletelist(allgc, mainthread)), so the ledger
-// returns to its NewState baseline and the allgc chain holds only the main
-// thread — the golua54 mirror of the official gettotalbytes(g) == sizeof(LG)
-// assert (lgc.c / close_state).
+// returns to the main thread's own footprint and the allgc chain holds only the
+// main thread — the golua54 mirror of the official gettotalbytes(g) ==
+// sizeof(LG) assert (lgc.c / close_state). Since STD-006 the registry and
+// global tables are ordinary allgc objects too, so close frees them with
+// everything else; the surviving footprint is the main thread ALONE.
 
 import (
 	"testing"
@@ -26,10 +28,15 @@ import (
 	"golua54/internal/value"
 )
 
-// gc007Baseline captures the ledger total right after NewState — the baseline
-// every CloseState test compares against (the main thread's own accounting,
-// the gettotalbytes == sizeof(LG) mirror).
-func gc007Baseline(L *State) int64 { return L.GCGroup().Ledger.Total() }
+// gc007Baseline returns the main thread's linked footprint — the ledger value
+// freeAllObjects targets (it frees every chained object but the main thread,
+// so the post-close ledger is exactly the main thread's own size; the ledger
+// Total() is the sum of every linked object's Size, gc.go). It is deliberately
+// NOT the NewState ledger total: since STD-006 NewState also chains the
+// registry + global tables, but those are freed at close like any other object,
+// so the post-close baseline is the main thread's size (the gettotalbytes ==
+// sizeof(LG) mirror), not NewState's full accounting.
+func gc007Baseline(L *State) int64 { return int64(L.mainthread.threadObj.GC.Size) }
 
 // gc007AssertCleanTeardown pins the two end-state invariants every CloseState
 // must reach: the ledger is back to baseline and the allgc chain holds ONLY the
