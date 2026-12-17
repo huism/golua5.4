@@ -3,8 +3,7 @@ package iolib
 // The open family: io_open/io_tmpfile (liolib.c:270-308), the mode grammars
 // (l_checkmode liolib.c:40-44, l_checkmodep liolib.c:90-92), opencheck
 // (liolib.c:263-268), the lines family (aux_lines/f_lines/io_lines, liolib.c:
-// 345-421) and io_popen (liolib.c:291-300 — A2 registers the boundary; A3
-// replaces it with the exec spawn).
+// 345-421) and io_popen (liolib.c:291-300 — the POSIX popen spawn, Stream.lPopen).
 
 import (
 	"fmt"
@@ -184,16 +183,17 @@ func auxLines(L *runtime.State, toclose bool, fb string) (int, error) {
 }
 
 // ioPopenNative mirrors io_popen (liolib.c:291-300): checkstring(1) +
-// optstring(2, "r") + the modep argcheck, then the spawn. A2 registers the
-// boundary: popen(3) has no pure-Go counterpart yet — the official's ISO C
-// fallback (liolib.c:76-79) raises "'popen' not supported", but golua54
-// reports the registered boundary instead of mimicking a platform that does
-// not apply (CLAUDE.md §6: unimplemented surfaces fail loudly). A3 replaces
-// this with the exec.Command("sh", "-c", cmd) spawn (the official's POSIX
-// popen(3) semantics).
+// optstring(2, "r") + the modep argcheck, then the POSIX popen spawn
+// (lPopen: "sh -c cmd" + a pipe end). A spawn failure fileresults with the
+// filename (the official's fileresult(0, filename) arm — popen returning
+// NULL). The official checks the mode AFTER newprefile (liolib.c:294-296) —
+// the handle exists (closed) before the check; golua54 checks first (the
+// error path discards the handle either way — unobservable, same note as
+// io_open).
 func ioPopenNative(L *runtime.State) (int, error) {
 	const fb = "io.popen"
-	if _, err := checkString(L, 1, fb); err != nil {
+	filename, err := checkString(L, 1, fb)
+	if err != nil {
 		return 0, err
 	}
 	mode, err := optString(L, 2, "r", fb)
@@ -203,5 +203,10 @@ func ioPopenNative(L *runtime.State) (int, error) {
 	if !checkModep(mode) {
 		return 0, argError(L, 2, fb, "invalid mode")
 	}
-	return 0, &runtime.ErrUnimplemented{What: "io.popen"}
+	f, proc, en := lPopen(filename, mode)
+	if f == nil {
+		return fileResult(L, false, filename, en)
+	}
+	s := &Stream{file: f, proc: proc, closeKind: closePopen}
+	return 1, L.Push(newFileHandle(L, s))
 }

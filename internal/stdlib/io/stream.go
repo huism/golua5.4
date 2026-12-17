@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 
@@ -17,13 +18,15 @@ import (
 // channels are host-owned (the official's FILE* is process-global C stdio),
 // so the payload carries:
 //
-//   - file: the *os.File for regular/tmpfile handles (nil for the standard
-//     handles and, in A3, popen handles);
+//   - file: the *os.File for regular/tmpfile handles and — as one pipe end —
+//     popen handles (nil for the standard handles);
 //   - host: the standard handles' channel resolver — reads the owning
 //     State's stdin/stdout/stderr slots AT ACCESS TIME (the official's FILE*
 //     slots are process-global and re-pointable by the host; the per-State
 //     injection keeps coroutines and test harnesses honest — a coroutine
 //     inherits the creator's channels at creation, newState's copy arm);
+//   - proc: the popen child process (io_pclose waits on it after closing the
+//     pipe end); nil for every other handle kind;
 //   - closeKind: the closef mirror (which close routine the handle carries);
 //   - the read-side mechanics: the ungetc pushback slot, the ferror latch
 //     (readErr), the setvbuf record, the tmpfile path.
@@ -33,9 +36,14 @@ import (
 // ordering contract depends on it), so flush is a no-op success and setvbuf
 // validates + records only (registered deviations — see the package doc).
 type Stream struct {
-	// file is the backing *os.File for regular/tmpfile handles; nil for
-	// standard handles (host channels) and popen handles (A3).
+	// file is the backing *os.File for regular/tmpfile handles and — as one
+	// pipe end — popen handles; nil for standard handles (host channels).
 	file *os.File
+
+	// proc is the popen child process (io.popen, liolib.c:291-300). nil for
+	// every other handle kind. io_pclose (auxClose's closePopen arm) closes
+	// the pipe end first, then waits on this (the official's fclose+waitpid).
+	proc *exec.Cmd
 
 	// host resolves a standard handle's channels through the owning State
 	// at access time. nil for file handles (file is used instead).
@@ -82,7 +90,7 @@ const (
 	closeNone  closeKind = iota // closed (the official's closef == NULL)
 	closeFile                   // io_fclose (liolib.c:246-250)
 	closeStd                    // io_noclose (liolib.c:810-816)
-	closePopen                  // io_pclose (liolib.c:285-289; A3)
+	closePopen                  // io_pclose (liolib.c:284-289)
 )
 
 // Standard-handle selectors for newStdStream.
@@ -328,6 +336,46 @@ func tmpFile() (*os.File, string, int) {
 		return nil, "", errnoOf(err)
 	}
 	return f, f.Name(), 0
+}
+
+// lPopen mirrors the POSIX l_popen (liolib.c:56-57): fflush(NULL) +
+// popen(cmd, mode). golua54 spawns "sh -c cmd" and keeps one end of a pipe
+// (the *os.File the Stream carries — the read/write directions ride the same
+// file-channel path, so the wrong direction fails with EBADF exactly like
+// the official's read-only/write-only popen FILE*); the child holds the
+// dup'd other end, which the parent closes right after Start (the official's
+// popen never holds both ends). Mode "r" reads the child's stdout; "w"
+// writes to the child's stdin (l_checkmodep admits exactly these two,
+// liolib.c:90-92). fflush is unobservable — golua54's channels are
+// unbuffered.
+//
+// A spawn failure returns the errno (0 = success): the official's
+// fileresult(0, filename) arm keys off popen returning NULL. On a host
+// without sh the spawn fails through the same channel (the official's ISO C
+// arm instead raises "'popen' not supported" — golua54 fails loudly rather
+// than mimicking a platform that does not apply; registered deviation).
+func lPopen(cmd, mode string) (*os.File, *exec.Cmd, int) {
+	c := exec.Command("sh", "-c", cmd)
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, nil, errnoOf(err)
+	}
+	if mode == "r" {
+		c.Stdout = w
+	} else {
+		c.Stdin = r
+	}
+	if err := c.Start(); err != nil {
+		r.Close()
+		w.Close()
+		return nil, nil, errnoOf(err)
+	}
+	if mode == "r" {
+		w.Close() // the child holds the write end; the parent reads r
+		return r, c, 0
+	}
+	r.Close() // the child holds the read end; the parent writes w
+	return w, c, 0
 }
 
 // errnoOf extracts the errno from a Go filesystem error (syscall.Errno

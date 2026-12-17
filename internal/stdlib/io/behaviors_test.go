@@ -10,7 +10,8 @@ package iolib_test
 
 import (
 	"bytes"
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"golua54/tests/harness"
@@ -157,27 +158,131 @@ print(getmetatable(f).__tostring(f))
 }
 
 func TestIOPopenValidation(t *testing.T) {
-	// A2: io.popen validates arguments (the official l_checkmodep grammar)
-	// then raises the registered boundary (runtime.ErrUnimplemented — A3
-	// replaces it with the exec spawn). The invalid-mode case raises a Lua
-	// argerror BEFORE the boundary (catchable); a valid mode reaches the
-	// boundary, which is a Go-level error that aborts the program (the
-	// established unimplemented-surface pattern — string.dump and siblings).
+	// io.popen validates arguments (the official l_checkmodep grammar —
+	// exactly "r"/"w", liolib.c:90-92) before spawning. The invalid-mode case
+	// raises a Lua argerror (catchable under a C-boundary pcall); a valid
+	// mode spawns "sh -c cmd" and returns the handle.
 	got := runIO(t, `
 print(pcall(io.popen, "ls", "bogus"))
+print(pcall(io.popen, "ls", "a"))
+local h = io.popen("exit 0")
+print(io.type(h))
+print(h:close())
 `)
-	if got != "false\tbad argument #2 to 'io.popen' (invalid mode)\n" {
-		t.Errorf("popen invalid-mode mismatch:\ngot:\n%q", got)
+	want := "false\tbad argument #2 to 'io.popen' (invalid mode)\n" +
+		"false\tbad argument #2 to 'io.popen' (invalid mode)\n" +
+		"file\ntrue\texit\t0\n"
+	if got != want {
+		t.Errorf("popen validation mismatch:\ngot:\n%q\nwant:\n%q", got, want)
 	}
-	// A valid mode aborts with the registered boundary (a Go error, not a Lua
-	// error — harness.Run surfaces it).
-	var out bytes.Buffer
-	err := harness.Run("io_popen.lua", `io.popen("echo hi")`, &out)
-	if err == nil {
-		t.Fatal("io.popen valid mode did not raise the unimplemented boundary")
+}
+
+func TestIOPopen(t *testing.T) {
+	// Capture i10 (official 5.4.9): read mode, write mode, the execresult
+	// close results, invalid modes, a failing command and a stderr-only
+	// command. Children's inherited stdout is NOT asserted (it rides the test
+	// binary's fd 1, not the harness buffer — the official capture shares one
+	// descriptor; e.g. "cat" echoes "piped" there officially).
+	got := runIO(t, `
+local p = io.popen("echo hello")
+print(p ~= nil, io.type(p))
+print(p:read("a"))
+print(p:close())
+local q = io.popen("cat", "w")
+q:write("piped\n")
+print(q:close())
+print(pcall(io.popen, "echo x", "a"))
+print(pcall(io.popen, "echo x", "rw"))
+local r = io.popen("exit 3")
+print(r:close())
+local s = io.popen("echo err 1>&2")
+print(s:read("a"))
+print(s:close())
+`)
+	want := "true\tfile\n" +
+		"hello\n" + // read("a") -> "hello\n" + print's newline
+		"\n" +
+		"true\texit\t0\n" +
+		"true\texit\t0\n" + // cat consumed "piped" (echoed to the inherited stdout)
+		"false\tbad argument #2 to 'io.popen' (invalid mode)\n" +
+		"false\tbad argument #2 to 'io.popen' (invalid mode)\n" +
+		"nil\texit\t3\n" +
+		"\n" + // s:read("a") -> "" (stdout empty; "err" went to stderr)
+		"true\texit\t0\n"
+	if got != want {
+		t.Errorf("popen mismatch:\ngot:\n%q\nwant:\n%q", got, want)
 	}
-	if !strings.Contains(err.Error(), "io.popen") {
-		t.Errorf("popen boundary error = %v, want it to name io.popen", err)
+}
+
+func TestIOPopenEdges(t *testing.T) {
+	// Probe zz8 (official 5.4.9): signal termination, the EBADF directions,
+	// seek, tostring, closed-handle reads, lines and a failing command. The
+	// "w"-mode interaction (the child sees what we write) uses a file
+	// side-channel: the official probe let the child echo to the inherited
+	// stdout, which the harness buffer does not capture.
+	sink := filepath.Join(t.TempDir(), "got.txt")
+	got := runIO(t, `
+-- 1. signal termination (the shell kills itself -> WIFSIGNALED)
+local p = io.popen("kill -TERM $$")
+print(p:close())
+-- 2. read from a "w" popen (EBADF latches through ferror -> fileresult)
+local q = io.popen("cat", "w")
+print(pcall(q.read, q, "a"))
+print(io.type(q))
+q:close()
+-- 3. write to an "r" popen (the g_write status arm -> fileresult)
+local r = io.popen("echo x")
+print(pcall(r.write, r, "y"))
+print(io.type(r))
+r:close()
+-- 4. seek on popen (ESPIPE — the pipe end is not seekable)
+local s = io.popen("echo x")
+print(pcall(s.seek, s))
+s:close()
+-- 5. tostring on popen handle (pointer normalized)
+local t = io.popen("echo x")
+print((getmetatable(t).__tostring(t):gsub("0x%x+", "PTR")))
+t:close()
+-- 6. read after close (the bare tofile raise)
+local u = io.popen("echo x")
+u:close()
+print(pcall(u.read, u, "a"))
+-- 7. lines on popen (f:lines does not close)
+local v = io.popen("printf 'a\\nb\\n'")
+for line in v:lines() do io.write(line, "|") end
+print()
+v:close()
+-- 8. failing command exit code
+local w = io.popen("false")
+print(w:close())
+-- 9. "w" mode: the child reads what we write (file side-channel)
+local z = io.popen("read x; echo $x > `+sink+`", "w")
+z:write("hello\n")
+print(z:close())
+`)
+	want := "nil\tsignal\t15\n" +
+		"true\tnil\tBad file descriptor\t9\n" +
+		"file\n" +
+		"true\tnil\tBad file descriptor\t9\n" +
+		"file\n" +
+		"true\tnil\tIllegal seek\t29\n" +
+		"file (PTR)\n" +
+		"false\tattempt to use a closed file\n" +
+		"a|b|\n" +
+		"nil\texit\t1\n" +
+		"true\texit\t0\n"
+	if got != want {
+		t.Errorf("popen edges mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+	// The "w"-mode child saw the write (zz8 #9: "got hello" via the official's
+	// inherited stdout; here the child echoed it to the sink file instead —
+	// echo appends the newline).
+	data, err := os.ReadFile(sink)
+	if err != nil {
+		t.Fatalf("read sink: %v", err)
+	}
+	if string(data) != "hello\n" {
+		t.Errorf("w-mode child saw %q, want %q", data, "hello\n")
 	}
 }
 

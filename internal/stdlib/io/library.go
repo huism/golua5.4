@@ -10,10 +10,12 @@
 // access time through the Stream.host closure — a coroutine inherits the
 // creator's channels at creation, newState's copy arm; the harness swaps
 // buffers per test through State.SetStreams). Regular/tmpfile handles wrap an
-// *os.File. The official's FILE buffering has no golua54 counterpart: the
-// channels are unbuffered by construction (writes go straight through), so
-// flush is a no-op success and setvbuf validates + records only (registered
-// deviations — see docs/KNOWN_ISSUES.md).
+// *os.File; popen handles wrap one end of a pipe to a spawned "sh -c cmd"
+// child (the other end belongs to the child; io_pclose closes the parent's
+// end and waits — Stream.proc). The official's FILE buffering has no golua54
+// counterpart: the channels are unbuffered by construction (writes go
+// straight through), so flush is a no-op success and setvbuf validates +
+// records only (registered deviations — see docs/KNOWN_ISSUES.md).
 //
 // The name channel for argument errors rides the STD-007 A1 seam
 // (runtime.State.ArgName): the "method" kind drives the official luaL_argerror
@@ -30,9 +32,12 @@
 //     channels are unbuffered, so the call validates + records + succeeds.
 //   - read_number's decimal point: the official reads it from the locale
 //     (lua_getlocaledecpoint); golua54 accepts '.' only (no locale layer).
-//   - io.popen: A2 registers the boundary (runtime.ErrUnimplemented); A3
-//     replaces it with the exec.Command("sh", "-c") spawn (the official's
-//     POSIX popen(3) semantics).
+//   - io.popen spawns "sh -c cmd" (the official's POSIX popen(3) arm). A
+//     host without sh fails the spawn through the fileresult channel; the
+//     official's ISO C arm instead raises "'popen' not supported" (liolib.c:
+//     76-79) — golua54 fails loudly rather than mimicking a platform that
+//     does not apply. The Windows mode grammar ([rw][bt]?, liolib.c:63-66)
+//     is not mirrored (the POSIX l_checkmodep gates everywhere).
 package iolib
 
 import (

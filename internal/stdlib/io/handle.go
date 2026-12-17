@@ -7,8 +7,11 @@ package iolib
 // f_seek/f_setvbuf (liolib.c:699-733).
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os/exec"
+	"syscall"
 
 	"golua54/internal/runtime"
 	"golua54/internal/value"
@@ -66,11 +69,74 @@ func (s *Stream) auxClose(L *runtime.State) (int, error) {
 		}
 		return 2, L.Push(value.Str("cannot close standard file"))
 	case closePopen:
-		return 0, &runtime.ErrUnimplemented{What: "io.pclose"} // A3
+		return ioPClose(L, s)
 	case closeNone:
 		return 0, nil // defensive: the official NULL-calls (unreachable)
 	}
 	return 0, nil
+}
+
+// ioPClose mirrors io_pclose (liolib.c:284-289): errno = 0 +
+// luaL_execresult(pclose(p->f)). pclose is fclose + waitpid (glibc): the
+// pipe end closes FIRST — a child blocked on the pipe then terminates
+// (SIGPIPE/EOF) instead of deadlocking the wait — and the wait status maps
+// through l_inspectstat (lauxlib.c:276-277): WIFEXITED -> the exit code
+// ("exit"), WIFSIGNALED -> the signal number ("signal"). execresult's tail:
+// exit-0 -> true, anything else -> fail (nil); then (true|nil, what, stat).
+func ioPClose(L *runtime.State, s *Stream) (int, error) {
+	// A fclose failure is the pclose error arm (stat != 0 && errno != 0 ->
+	// fileresult(0, NULL)); pipe-end closes do not fail in practice.
+	if en := s.closeFileRaw(); en != 0 {
+		return fileResult(L, false, "", en)
+	}
+	stat, what, err := waitStatus(s.proc)
+	if err != nil {
+		return fileResultErr(L, err) // the pclose error arm
+	}
+	if what == "exit" && stat == 0 {
+		if err := L.Push(value.Bool(true)); err != nil {
+			return 0, err
+		}
+	} else {
+		if err := L.Push(value.Nil()); err != nil {
+			return 0, err
+		}
+	}
+	if err := L.Push(value.Str(what)); err != nil {
+		return 0, err
+	}
+	return 3, L.Push(value.Int(int64(stat)))
+}
+
+// waitStatus mirrors l_inspectstat (lauxlib.c:276-277) over Go's wait
+// channel: a clean wait is exit 0; *exec.ExitError maps WIFEXITED -> the
+// exit code ("exit") and WIFSIGNALED -> the signal number ("signal"). Any
+// other wait failure is the pclose error arm (a Go error without an errno
+// renders "(no extra info)" — errnoOf's 0 arm).
+func waitStatus(proc *exec.Cmd) (int, string, error) {
+	if proc == nil {
+		return 0, "exit", nil // defensive: a popen handle always carries one
+	}
+	err := proc.Wait()
+	if err == nil {
+		return 0, "exit", nil
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return 0, "exit", err
+	}
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
+		switch {
+		case ws.Exited():
+			return ws.ExitStatus(), "exit", nil
+		case ws.Signaled():
+			return int(ws.Signal()), "signal", nil
+		}
+	}
+	// Stopped/continued cannot occur without job control, and non-Unix wait
+	// statuses carry no signal number; ExitCode's -1 mirrors l_inspectstat
+	// leaving an uninterpretable raw status (unobservable).
+	return ee.ExitCode(), "exit", nil
 }
 
 // ioFClose mirrors io_fclose (liolib.c:246-250): errno = 0; fclose;
