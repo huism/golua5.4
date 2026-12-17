@@ -1,0 +1,7 @@
+false	module 'x' not found:
+	no field package.preload['x']
+	no file '42'
+	no file '/usr/local/lib/lua/5.4/x.so'
+	no file '/usr/local/lib/lua/5.4/loadall.so'
+	no file './x.so'
+42

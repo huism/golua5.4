@@ -157,4 +157,19 @@ func TestStd006EnvPath(t *testing.T) {
 			t.Errorf("package.path = %q, the unversioned variable leaked in", got)
 		}
 	})
+
+	t.Run("plain-env-no-splice", func(t *testing.T) {
+		// An env value WITHOUT the ";;" marker is used verbatim — the default
+		// path is NOT spliced in (setpath, loadlib.c:288-318; the official prints
+		// exactly "only" for LUA_PATH=only). The ";;" placeholder is what marks
+		// where the default goes; without it the env value stands alone.
+		t.Setenv("LUA_PATH", "only")
+		var out bytes.Buffer
+		if err := harness.Run("p15_plain.lua", `print(package.path)`, &out); err != nil {
+			t.Fatalf("harness error: %v", err)
+		}
+		if got := strings.TrimRight(out.String(), "\n"); got != "only" {
+			t.Errorf("package.path = %q, want %q (no default splice without ';;')", got, "only")
+		}
+	})
 }

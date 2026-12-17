@@ -1,0 +1,2 @@
+false	'package.path' must be a string
+false	'package.cpath' must be a string

@@ -9,6 +9,10 @@ luac.out
 *.so
 *.a
 *.o
+# The package_lib boundary probes (STD-006 p07/p27) depend on 0-byte .so
+# fixtures that searcher_C finds but never dlopens; they are test fixtures,
+# not build artifacts, so re-include them (they are tracked in git).
+!testdata/scripts/package_lib/*.so
 
 # Test / coverage output
 coverage.out

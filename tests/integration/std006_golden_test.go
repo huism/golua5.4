@@ -49,11 +49,6 @@ package integration
 //     that never returns nil after a parse error makes the official stop at
 //     the error while golua54 keeps draining (internal/loader doc); running
 //     it here would hang. The deviation is documented, not papered over.
-//   - p23_argname/p24_argname2: the funcname-derivation probes — their golden
-//     captures came out empty (a capture defect in /tmp/std006p); the
-//     funcnamefromcode machinery they probe is Phase 10 territory, and the
-//     require paths that exist today are exercised by TestStd006Smoke and
-//     this battery (p02/p05/p06/p16/p18).
 //   - p20_errfunc: case 1 (a load parse error inside xpcall) matches, but
 //     case 2's golden is internally inconsistent with p10d's caught-reader
 //     shape and the harness print refuses the function value it surfaces; the
@@ -107,6 +102,18 @@ var pkgScriptMD5 = map[string]string{
 	"p18_loaderdata.lua":     "5135bf5690715bc05f0145795f666037",
 	"p19_binary.lua":         "cdefa720fcab39d97becfaf0fe034fa5",
 	"p20_errfunc.lua":        "688ab6439130260fc02e9177d8e5ab3f",
+	"p23_argname.lua":        "999a0aa0b30fe673e8c347fa9348964b",
+	"p24_argname2.lua":       "51e2e7fa4157217466c4a7d9d28a5738",
+	"p25_checkload.lua":      "97e229e73092fbd95d6dd7b4dea1dbe3",
+	"p26_croot.lua":          "51a1d691331a86280981776391eecceb",
+	"p27_crootfound.lua":     "9849f571668fb92158b19b21ef19b793",
+	"p28_pathkind.lua":       "72157b150eb6fe1a636fbb9154d65b19",
+	"p29_reqbool.lua":        "af4e62c43f1ec827aec10e7d8e4bc37a",
+	"p30_separgs.lua":        "605417b7814b3846a1df71c59bebdc3c",
+	"p31_reader_raise.lua":   "187ff96c5abc5d89eff71d700014145c",
+	"p32_reader_number.lua":  "935f04c2a1f294497101cc848a1184f5",
+	"p33_pathnum.lua":        "5bc7cf2bef2973b0d927e6e3086165fb",
+	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
 }
 
 // pkgGoldenMD5 are the canonical golden-output hashes (the capture's stdout
@@ -131,6 +138,16 @@ var pkgGoldenMD5 = map[string]string{
 	"p18_loaderdata.out":     "272c41b3dcd4aa42ac596643c15a5f7f",
 	"p19_binary.out":         "f0e10c89fa848221f05da22212088dd8",
 	"p20_errfunc.out":        "9981e4cee88cd6f3fd54d0db00c7fd77",
+	"p24_argname2.out":       "6a000329fd7aca8615d691d4f82b32a4",
+	"p25_checkload.out":      "3ef911b01886c42f9f513519e632e14e",
+	"p26_croot.out":          "27a364bf0afda91676453049e3f44e1c",
+	"p28_pathkind.out":       "4bd06b2732f325aa44479a0175c0fdb1",
+	"p29_reqbool.out":        "a048116ad90b8666181828adb87dce47",
+	"p30_separgs.out":        "f73f8855a438d6b8796a7f3a331b2011",
+	"p31_reader_raise.out":   "9a21643625a5c7fe81d4bbd892368f32",
+	"p32_reader_number.out":  "a06e5fc840605b657f02afe5f36e07d6",
+	"p33_pathnum.out":        "d310b1165f0fc4ce7a0cb8ee4bda5e15",
+	"p34_searchersbad.out":   "714e190b518187ed6026d1d8f833f31a",
 }
 
 // wantPkgHash asserts data's md5 matches want (the provenance-guard shape of
@@ -202,6 +219,17 @@ var goldenProbes = []string{
 	"p05_circular", "p06_file", "p09_load", "p10d", "p11_env",
 	"p12_file", "p13_searchpath", "p16_customsearcher", "p17_badname",
 	"p18_loaderdata",
+	// Verification-expansion batch (p23-p34): the funcName-derivation arms
+	// (p24), the require checkload error shape (p25), the Croot root-miss
+	// search chain (p26), the package.path/cpath/searchers kind guards (p28/
+	// p34), require's string check (p29), searchpath's separator replacement +
+	// number coercion (p30), the reader-raise stack balance (p31), the reader
+	// number coercion (p32), package.path number coercion (p33). p23/p27 are
+	// NOT here: they diverge at the registered KI-001 C-boundary and live in
+	// TestStd006CBoundary below.
+	"p24_argname2", "p25_checkload", "p26_croot", "p28_pathkind",
+	"p29_reqbool", "p30_separgs", "p31_reader_raise", "p32_reader_number",
+	"p33_pathnum", "p34_searchersbad",
 }
 
 func TestStd006GoldenProbes(t *testing.T) {
@@ -260,6 +288,62 @@ func TestStd006CBoundary(t *testing.T) {
 		// three-result shape (loadlib.c:402-410) with the KI-001 message in
 		// place of the dlopen error.
 		want := "nil\t" + cBoundaryMsg + "\topen\n"
+		if got := out.String(); got != want {
+			diffLines(t, got, want)
+		}
+	})
+	// p23 mixes the funcName-derivation arms with the C-boundary: line 1
+	// (package.loadlib with a numeric libname) hits the KI-001 boundary where
+	// the official dlopens ("42: cannot open shared object file"), while the
+	// remaining lines (searchpath/require argument checks, the "module '42' not
+	// found" chain, and the C-frame funcName "package.loadlib" decoration on
+	// line 3) match the official byte-for-byte. The full expected stdout is
+	// pinned here so ANY drift — boundary or funcName — fails loudly.
+	t.Run("p23_argname", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join(pkgLibDir, "p23_argname.lua"))
+		if err != nil {
+			t.Fatalf("read script: %v", err)
+		}
+		wantPkgHash(t, "script", "p23_argname.lua", raw, pkgScriptMD5["p23_argname.lua"])
+		var out bytes.Buffer
+		if err := harness.Run("p23_argname.lua", string(raw), &out); err != nil {
+			t.Fatalf("harness error: %v", err)
+		}
+		want := "true\tnil\t" + cBoundaryMsg + "\topen\n" +
+			"true\tnil\tno file 'x'\n" +
+			"false\tbad argument #2 to 'package.loadlib' (string expected, got no value)\n" +
+			"false\tbad argument #1 to 'require' (string expected, got no value)\n" +
+			"false\tmodule '42' not found:\n" +
+			"\tno field package.preload['42']\n" +
+			"\tno file '/usr/local/share/lua/5.4/42.lua'\n" +
+			"\tno file '/usr/local/share/lua/5.4/42/init.lua'\n" +
+			"\tno file '/usr/local/lib/lua/5.4/42.lua'\n" +
+			"\tno file '/usr/local/lib/lua/5.4/42/init.lua'\n" +
+			"\tno file './42.lua'\n" +
+			"\tno file './42/init.lua'\n" +
+			"\tno file '/usr/local/lib/lua/5.4/42.so'\n" +
+			"\tno file '/usr/local/lib/lua/5.4/loadall.so'\n" +
+			"\tno file './42.so'\n" +
+			"true\tnil\tno file '42'\n"
+		if got := out.String(); got != want {
+			diffLines(t, got, want)
+		}
+	})
+	// p27: the Croot searcher FINDS the root (a.so present on a "./?.so;"
+	// cpath), so require "a.b" reaches the load stage — the official dlopens the
+	// 0-byte a.so ("./a.so: file too short"); golua54 reports the KI-001 boundary
+	// in the same checkload shape. Never a fake success.
+	t.Run("p27_crootfound", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join(pkgLibDir, "p27_crootfound.lua"))
+		if err != nil {
+			t.Fatalf("read script: %v", err)
+		}
+		wantPkgHash(t, "script", "p27_crootfound.lua", raw, pkgScriptMD5["p27_crootfound.lua"])
+		var out bytes.Buffer
+		if err := harness.Run("p27_crootfound.lua", string(raw), &out); err != nil {
+			t.Fatalf("harness error: %v", err)
+		}
+		want := "false\nerror loading module 'a.b' from file './a.so':\n\t" + cBoundaryMsg + "\n"
 		if got := out.String(); got != want {
 			diffLines(t, got, want)
 		}

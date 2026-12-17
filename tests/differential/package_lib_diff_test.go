@@ -92,6 +92,18 @@ var pkgDiffScriptMD5 = map[string]string{
 	"p18_loaderdata.lua":     "5135bf5690715bc05f0145795f666037",
 	"p19_binary.lua":         "cdefa720fcab39d97becfaf0fe034fa5",
 	"p20_errfunc.lua":        "688ab6439130260fc02e9177d8e5ab3f",
+	"p23_argname.lua":        "999a0aa0b30fe673e8c347fa9348964b",
+	"p24_argname2.lua":       "51e2e7fa4157217466c4a7d9d28a5738",
+	"p25_checkload.lua":      "97e229e73092fbd95d6dd7b4dea1dbe3",
+	"p26_croot.lua":          "51a1d691331a86280981776391eecceb",
+	"p27_crootfound.lua":     "9849f571668fb92158b19b21ef19b793",
+	"p28_pathkind.lua":       "72157b150eb6fe1a636fbb9154d65b19",
+	"p29_reqbool.lua":        "af4e62c43f1ec827aec10e7d8e4bc37a",
+	"p30_separgs.lua":        "605417b7814b3846a1df71c59bebdc3c",
+	"p31_reader_raise.lua":   "187ff96c5abc5d89eff71d700014145c",
+	"p32_reader_number.lua":  "935f04c2a1f294497101cc848a1184f5",
+	"p33_pathnum.lua":        "5bc7cf2bef2973b0d927e6e3086165fb",
+	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
 }
 
 // pkgDiffGoldenMD5 are the stored stdout goldens the C-boundary channel
@@ -120,6 +132,11 @@ var pkgDiffComparable = []string{
 	"p05_circular", "p06_file", "p09_load", "p10d", "p11_env",
 	"p12_file", "p13_searchpath", "p16_customsearcher", "p17_badname",
 	"p18_loaderdata",
+	// Verification-expansion batch (the byte-exact subset of p23-p34; p23/p27
+	// diverge at the KI-001 C-boundary and are not live-comparable).
+	"p24_argname2", "p25_checkload", "p26_croot", "p28_pathkind",
+	"p29_reqbool", "p30_separgs", "p31_reader_raise", "p32_reader_number",
+	"p33_pathnum", "p34_searchersbad",
 }
 
 // pkgDiffSetup writes the md5-guarded probe script + the fixture set into a
