@@ -10,6 +10,49 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-008 os library — DONE (4827d62 + 5295979 + 5ba0d03) —
+  loslib.c verbatim: the os table (11 names in the official syslib[]
+  registration order — clock/date/difftime/execute/exit/getenv/remove/
+  rename/setlocale/time/tmpname) as standalone native functions (no
+  userdata metatable family, no registry slots). Date/time core mirrors
+  loslib.c's struct-tm layer: getfield/getboolfield/setallfields/
+  checkoption/l_checktime, the strftime specifier engine (the C99
+  LUA_STRFTIMEOPTIONS set — the 1-char block plus the E/O two-char
+  blocks, identity with the base in the C locale) and the int32 tm_year
+  representability boundary behind the "date result cannot be
+  represented" error. os_date ports the strftime loop (!format selects
+  UTC/gmtime, the "*t" form builds the nine-field table); os_time reads
+  the nine tm fields (lua_tointegerx coercion: exact-integral floats +
+  numeric strings), runs the mktime equivalent in the local zone and
+  writes the normalized fields BACK into the input table (setallfields —
+  probe o14); os_difftime pushes the difference as a lua_Number. System
+  surface: os_execute spawns "sh -c cmd" with inherited stdio and maps
+  the wait status through the same l_inspectstat/execresult channel io's
+  popen uses; os_remove/os_rename through fileresult (remove prefixes
+  the filename, rename passes NULL — the bare strerror); os_tmpname via
+  os.CreateTemp (the official's mkstemp shape); os_getenv (the NULL →
+  nil arm); os_clock via Getrusage/GetProcessTimes (build-tagged, no
+  unsafe of its own); os_setlocale validates the category but golua54
+  has no locale layer; os_exit computes the status, optionally closes
+  the State, then os.Exit. The argument-error name channel rides the
+  STD-007 A1 seam (the os functions resolve to 'os.<name>' as fields of
+  the global os table); the getfield field errors are bare luaL_error.
+  Verification: testdata/scripts/os_lib carries the official 5.4.9
+  battery (o1-o18 goldens captured FIRST, md5-guarded in twin
+  integration/differential maps) — 16 probes byte-exact end-to-end on
+  first run, a 16-probe live differential byte-exact on both sides, and
+  the os.exit exit-code channel (0/0/1/3/3/255) compared via subprocess
+  re-exec (a successful exit terminates the process). Two probes carry a
+  documented reshaping (o7's isdst="x" → isdst=false, o13's tmpname → a
+  deterministic shape check — each a determinism/host constraint).
+  Coverage: oslib 89.1% (union, 336/377), global 93.4% (≥85%, §7).
+  Registered: KI-036 (os.setlocale no locale layer), KI-037 (os.time
+  isdst DST-zone divergence — glibc mktime forces the offset while Go's
+  time.Date resolves DST from the location), KI-038 (os.tmpname suffix
+  shape + TMPDIR vs the official's hardcoded /tmp), KI-039 (os.execute
+  platform form — the Windows cmd.exe divergence), KI-011 family
+  consistency (locale rendering).
+
 - Phase 8: STD-007 io library — DONE (fee16cf + 4a68041 + 21ece78 +
   79c1b77 + 21048b5 + 9c43ff1) — liolib.c verbatim: the io table (11
   names in the official iolib[] registration order), the FILE*

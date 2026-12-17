@@ -42,6 +42,10 @@
 | KI-033 | 偏差（huge-n 读取，机器相关） | 官方 io.read(n)（n 超出可用内存）经 luaL_prepbuffsize 报 "not enough memory"（探针 zz5——机器相关：官方在受限堆上 OOM 失败，大内存机器上可能成功返回巨串）。golua54 流式读取（lualBufferSize 块读至 EOF）——不 OOM、返回实际内容。文档化选择（iolib 包文档 + docs/compatibility/io.md）：官方行为本身机器相关，不可作 golden 钉；zz5 因此不入电池/差分（登记于 std007_io_test.go 头部裁定）。常见 n 两侧字节一致。 | 登记（2026-12-17，STD-007 文档批） |
 | KI-034 | 偏差（缓冲语义，仅资源枯竭路径可观测） | 官方 FILE* 有 C stdio 缓冲：flush/setvbuf 可能失败（分配错误等）。golua54 通道构造上无缓冲（写直通宿主通道/os.File）：flush 为 no-op 成功、setvbuf 校验+记录+成功（不模拟缓冲分配失败）。合法参数下两侧返回值同为 true；差异仅在资源枯竭路径（官方可失败，golua54 不会）。文档化选择（iolib 包文档 + docs/compatibility/io.md）。 | 登记（2026-12-17，STD-007 文档批） |
 | KI-035 | 偏差（popen 平台形态） | 官方 POSIX popen(3) 臂经 libc popen（shell = /bin/sh）；ISO C 构建臂 raise "'popen' not supported"（liolib.c:76-79）。golua54 经 exec.Command("sh","-c",cmd) + os.Pipe（iolib lPopen）：无 sh 的宿主经 fileresult 通道明确失败（不伪造成功、不模拟 ISO C 臂——平台不适用即明确报错）。Windows mode 语法 [rw][bt]?（liolib.c:63-66）未镜像——POSIX l_checkmodep（恰好 "r"/"w"）处处生效（登记偏差：Windows 目标上 popen 模式面窄于官方 Windows 构建）。spawn 的 fd 放置（子进程继承 stdin/stdout/stderr）与官方一致。 | 登记（2026-12-17，STD-007 文档批） |
+| KI-036 | 偏差（os.setlocale 无 locale 层） | golua54 无 locale 层（同 KI-011 族根因）——os.setlocale 校验 category（checkoption，"invalid option '<name>'" 形一致）但无法兑现非 C locale：optstring(1,NULL) 后 nil/"C" → "C"，其他 → nil（官方 setlocale 失败臂——lua_pushstring(setlocale(...)) 的 NULL → nil）。locale 相关渲染（strftime 月/weekday 名 %B/%b/%a/%A/%c/%x/%X、数字小数点）恒 C locale。官方实际经 setlocale(3) 改进程 locale 并影响后续渲染。C locale 宿主两侧字节一致（o15 + 差分钉——os.setlocale()/("C")/("C","time") → "C"，(42) → nil，("C","bogus")/非字符串 → argerror）。专矩阵 docs/compatibility/os.md。 | 登记（2026-12-17，STD-008 文档批） |
+| KI-037 | 偏差（os.time isdst DST-zone 分歧） | 官方经 glibc mktime 消费 tm_isdst（getboolfield：nil → -1 从 zone 解析，>0 强制 DST 偏移，<0 强制标准时间）；golua54 的 time.Date 仅从 location 解析 DST，**读 isdst（getboolfield）但丢弃**。无 DST 宿主（Asia/Shanghai，UTC+8 无夏令时）两侧一致（isdst=false/缺失臂）；DST zone 真值 isdst 分歧一个 DST 偏移——官方 os.time({2023-01-01,isdst="x"}) → 1672498800（强制历史 CDT+9），golua54 → 1672502400（自然 +8）。o7 电池末行重塑为 isdst=false（两侧一致）；TestOSTimeIsdstIgnored 钉 golua54 自然值（isdst 真/假/缺失全等——host-independent，不依赖 zone）。修复方向为镜像 glibc __mktime_internal 的 isdst 强制重试环（未实施；time.go + os.md 登记）。 | 登记（2026-12-17，STD-008 文档批） |
+| KI-038 | 偏差（os.tmpname 后缀形态） | 官方 POSIX 臂经 mkstemp(LUA_TMPNAMTEMPLATE="/tmp/lua_XXXXXX")（**硬编码 /tmp**，6 随机字符）+ close（文件留）；golua54 经 os.CreateTemp("","lua_") → os.TempDir()（**尊重 TMPDIR**，默认 /tmp）+ "lua_" + 更长随机后缀（Go 熵）。前缀 + 位置 + 存在性钉（o9/o13——type/n:match("lua")/remove）；确切后缀长度 + TMPDIR 兑现不钉（形态类匹配——官方 mkstemp 后缀随机不可作 golden 字节钉）。失败 → "unable to generate a unique filename"（两侧一致）。 | 登记（2026-12-17，STD-008 文档批） |
+| KI-039 | 偏差（os.execute 平台形态） | 官方 system(3)（POSIX shell = /bin/sh，继承 stdio）；golua54 经 exec.Command("sh","-c",cmd) + 继承 os.Stdin/Stdout/Stderr（Go exec 默认 /dev/null——显式继承镜像 system(3)）+ luaL_execresult 镜像（WIFEXITED→exit/WIFSIGNALED→signal 经 syscall.WaitStatus）。无 sh 宿主经 fileresult 明确失败（不伪造成功）。**Windows 分歧**：官方 Windows system() 用 cmd.exe /c，golua54 恒 "sh -c"（sys.go 无 build tag——Windows 目标上模式面窄于官方，同 KI-035 popen 族；测试宿主 Linux/WSL2，Windows 交叉编译核实）。NULL cmd → shell 可用性布尔（官方 system(NULL)；golua54 exec.LookPath("sh")）。 | 登记（2026-12-17，STD-008 文档批） |
 
 ## 缺陷
 
@@ -49,7 +53,19 @@
 
 ## 平台差异记录
 
-（string.pack 数据模型事实已登记于 **docs/compatibility/platform.md**——SizeLong/SizeSizeT/MaxAlignDefault/NativeLittleEndian 四项平台事实 + 数据模型矩阵（Windows LLP64 'l'/'L'=4）+ 矩阵外目标分歧注记 + t03h.out golden 的 x86-64-LE-LP64 绑定与 skip 守卫策略（2026-12-16，STD-002 提交 D/E，ADR-0009 指定）。本节继续登记 OS 模块类差异，如 `os.execute`、文件锁、路径分隔符等。）
+（string.pack 数据模型事实已登记于 **docs/compatibility/platform.md**——SizeLong/SizeSizeT/MaxAlignDefault/NativeLittleEndian 四项平台事实 + 数据模型矩阵（Windows LLP64 'l'/'L'=4）+ 矩阵外目标分歧注记 + t03h.out golden 的 x86-64-LE-LP64 绑定与 skip 守卫策略（2026-12-16，STD-002 提交 D/E，ADR-0009 指定）。本节继续登记 OS 模块类差异，如 `os.execute`、文件锁、路径分隔符等。
+
+**os.execute shell 形态（2026-12-17，STD-008，KI-039）**：官方 `system(3)`
+在 POSIX 经 /bin/sh、在 Windows 经 cmd.exe /c；golua54 恒 `exec.Command("sh",
+"-c", cmd)`（sys.go 无 build tag，继承 stdio 镜像 system(3) 的 fd 放置）。
+POSIX 宿主（Linux/WSL2，测试平台）两侧字节一致（o9 + 差分钉：true/false/
+exit N → execresult 三结果形 + NULL cmd shell 可用性布尔）；**Windows 目标
+分歧**——golua54 依赖 sh（Git Bash/WSL 在 PATH 时可用，否则经 fileresult
+明确失败），官方用 cmd.exe（恒可用）。os.clock 平台通道（Unix Getrusage /
+Windows GetProcessTimes 原始 100ns 计数和）build-tagged 且自身无 unsafe，
+windows/darwin 交叉编译核实；os.tmpname 位置差异（官方硬编码 /tmp vs
+golua54 尊重 TMPDIR）见 KI-038。文件锁/路径分隔符无 os 库观测面（os 库
+不暴露）。）
 
 ## 性能问题
 
