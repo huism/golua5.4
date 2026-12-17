@@ -60,6 +60,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 
@@ -69,6 +70,7 @@ import (
 	"golua54/internal/runtime"
 	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
+	iolib "golua54/internal/stdlib/io"
 	mathlib "golua54/internal/stdlib/math"
 	pkglib "golua54/internal/stdlib/package"
 	strlib "golua54/internal/stdlib/string"
@@ -90,6 +92,19 @@ import (
 // Parse/compile failures are returned as plain errors (not *runtime.Error),
 // so callers can tell a malformed corpus program from a Lua-level error.
 func Run(chunkName, src string, out *bytes.Buffer) error {
+	return runChunk(chunkName, src, nil, out)
+}
+
+// RunWithStdin is Run with stdin injection: the io library's standard input
+// handle wraps L.Stdin() (resolved at access time through the Stream.host
+// closure), and the differential probes (i12-style) feed it. A nil stdin keeps
+// NewEnv's safe empty default (a clean EOF — a program that reads stdin without
+// injection gets nil, never the test process's stdin).
+func RunWithStdin(chunkName, src string, stdin io.Reader, out *bytes.Buffer) error {
+	return runChunk(chunkName, src, stdin, out)
+}
+
+func runChunk(chunkName, src string, stdin io.Reader, out *bytes.Buffer) error {
 	block, err := parser.Parse(lexer.NewString(src))
 	if err != nil {
 		return fmt.Errorf("harness: parse %s: %w", chunkName, err)
@@ -111,6 +126,10 @@ func Run(chunkName, src string, out *bytes.Buffer) error {
 	env, err := NewEnv(out, L)
 	if err != nil {
 		return err
+	}
+	if stdin != nil {
+		// STD-007: override the safe empty-stdin default NewEnv installed.
+		L.SetStreams(stdin, out, out)
 	}
 	envUp := runtime.NewClosedUpvalue(env.Wrap())
 	fn := runtime.WrapFunction(&runtime.Function{
@@ -284,6 +303,28 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("utf8"), ulib); err != nil {
 		return nil, fmt.Errorf("harness: set utf8: %w", err)
+	}
+	// STD-007: the io library — the REAL internal/stdlib/io mirror of liolib.c
+	// (NewLib = the luaopen_io surface: the io table in iolib[] order + the
+	// FILE* metatable family + the three standard handles). The official
+	// openlibs order puts io between table and os (linit.c:47); the harness
+	// registers it last because the existing string/table order deviation
+	// (documented above) is load-bearing for the string metatable slot, and io
+	// has no such dependency (it reads the registry at call time).
+	//
+	// Stream wiring: the io library's standard handles wrap the State's
+	// stdin/stdout/stderr slots (resolved at access time). stdout/stderr route
+	// to the test's output buffer — the same channel print writes to, so
+	// ordering is preserved; stdin defaults to an empty reader (a clean EOF —
+	// a safe default; tests that feed stdin use RunWithStdin, which overrides
+	// it after NewEnv).
+	L.SetStreams(strings.NewReader(""), out, out)
+	lib, err = iolib.NewLib(L)
+	if err != nil {
+		return nil, fmt.Errorf("harness: io library: %w", err)
+	}
+	if err := env.Set(value.Str("io"), lib); err != nil {
+		return nil, fmt.Errorf("harness: set io: %w", err)
 	}
 	return env, nil
 }

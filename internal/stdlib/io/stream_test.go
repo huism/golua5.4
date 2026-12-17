@@ -1,0 +1,335 @@
+package iolib
+
+// STD-007 commit A2 unit tests: the pure helpers (mode grammars, number
+// formatting, errno/strerror, digit predicates), the Stream channel mechanics
+// (getc/ungetc/read/write/seek/close, the ferror latch) and the read_number
+// numeral grammar. Every expected value/message below was derived from the
+// official Lua 5.4.9 FIRST (golden captures i03/i04/i05/i07 in /tmp/std007p,
+// captured from ~/code/lua-ref on 2026-12-17; md5-verified), then encoded
+// here; the implementation was matched to them, never the reverse.
+
+import (
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
+
+// nopWriter is an io.Writer that discards (for host-channel tests).
+type nopWriter struct{}
+
+func (nopWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+// hostStream builds a Stream whose channels resolve to the given reader/
+// writer (the standard-handle shape — resolved at access time).
+func hostStream(r io.Reader, w io.Writer) *Stream {
+	return &Stream{host: func() (io.Reader, io.Writer) { return r, w }, closeKind: closeFile}
+}
+
+// ---- pure helpers ----
+
+func TestCheckMode(t *testing.T) {
+	valid := []string{"r", "w", "a", "r+", "w+", "a+", "rb", "r+b", "ab", "a+b", "rbb", "wb"}
+	// l_checkmode allows exactly one '+' (right after r/w/a) and only 'b'
+	// extensions after it — a second '+' ("w+b+b", "r++") or a non-'b'
+	// extension ("w+b+x") is invalid.
+	invalid := []string{"", "x", "r++", "w+b+x", "w+b+b", "+r", "r a", "Ra", "rw", "ar"}
+	for _, m := range valid {
+		if !checkMode(m) {
+			t.Errorf("checkMode(%q) = false, want true", m)
+		}
+	}
+	for _, m := range invalid {
+		if checkMode(m) {
+			t.Errorf("checkMode(%q) = true, want false", m)
+		}
+	}
+}
+
+func TestCheckModep(t *testing.T) {
+	if !checkModep("r") || !checkModep("w") {
+		t.Error("checkModep rejected r/w")
+	}
+	for _, m := range []string{"", "a", "r+", "w+", "rb", "rw", "x"} {
+		if checkModep(m) {
+			t.Errorf("checkModep(%q) = true, want false", m)
+		}
+	}
+}
+
+func TestFormatFloat(t *testing.T) {
+	// Probe zz5 + the official's %.14g channel: the special-value mappings
+	// and the integer-looking-float rendering (no ".0" append — that is the
+	// tostringbuff contract, value.NumberToString, NOT g_write's path).
+	tests := []struct {
+		in   float64
+		want string
+	}{
+		{3.0, "3"},
+		{100.0 / 3.0, "33.333333333333"},
+		{1e14, "1e+14"},
+		{1e13, "10000000000000"},
+		{math.Inf(1), "inf"},
+		{math.Inf(-1), "-inf"},
+		{math.NaN(), "nan"},          // positive NaN
+		{-math.Copysign(0, 1), "-0"}, // negative zero (Signbit)
+		{0.0, "0"},
+	}
+	for _, tt := range tests {
+		if got := formatFloat(tt.in); got != tt.want {
+			t.Errorf("formatFloat(%v) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+	// -nan: golua54's 0/0 carries Signbit (glibc's "-nan").
+	zz := 0.0
+	if got := formatFloat(zz / zz); got != "-nan" {
+		t.Errorf("formatFloat(0/0) = %q, want %q", got, "-nan")
+	}
+	// 2^62 as a float takes %.14g (probe zz5: "4.6116860184274e+18").
+	if got := formatFloat(math.Pow(2, 62)); got != "4.6116860184274e+18" {
+		t.Errorf("formatFloat(2^62) = %q", got)
+	}
+}
+
+func TestFormatNumberValue(t *testing.T) {
+	if got := formatNumberValue(value.Int(-7)); got != "-7" {
+		t.Errorf("int -7 = %q", got)
+	}
+	if got := formatNumberValue(value.Int(9223372036854775807)); got != "9223372036854775807" {
+		t.Errorf("maxint = %q", got)
+	}
+	if got := formatNumberValue(value.Float(3.0)); got != "3" {
+		t.Errorf("float 3.0 = %q", got)
+	}
+}
+
+func TestStrerrorAndErrnoOf(t *testing.T) {
+	// The captures pin these glibc C-locale messages.
+	if got := strerror(2); got != "No such file or directory" {
+		t.Errorf("strerror(2) = %q", got)
+	}
+	if got := strerror(21); got != "Is a directory" {
+		t.Errorf("strerror(21) = %q", got)
+	}
+	if got := strerror(22); got != "Invalid argument" {
+		t.Errorf("strerror(22) = %q", got)
+	}
+	if got := strerror(29); got != "Illegal seek" {
+		t.Errorf("strerror(29) = %q", got)
+	}
+	if got := strerror(9); got != "Bad file descriptor" {
+		t.Errorf("strerror(9) = %q", got)
+	}
+	if got := strerror(999); got != "Unknown error 999" {
+		t.Errorf("strerror(999) = %q", got)
+	}
+	if got := errnoOf(nil); got != 0 {
+		t.Errorf("errnoOf(nil) = %d", got)
+	}
+	if got := errnoOf(syscall.ENOENT); got != 2 {
+		t.Errorf("errnoOf(ENOENT) = %d", got)
+	}
+	// A *fs.PathError wrapping an errno unwraps through errors.As.
+	pe := &os.PathError{Op: "open", Path: "x", Err: syscall.EISDIR}
+	if got := errnoOf(pe); got != 21 {
+		t.Errorf("errnoOf(PathError EISDIR) = %d", got)
+	}
+}
+
+func TestDigitPredicates(t *testing.T) {
+	if !isSpaceC(' ') || !isSpaceC('\t') || !isSpaceC('\n') || !isSpaceC('\v') || !isSpaceC('\f') || !isSpaceC('\r') {
+		t.Error("isSpaceC missed a C-locale space")
+	}
+	if isSpaceC('a') || isSpaceC('0') || isSpaceC(eofC) {
+		t.Error("isSpaceC over-matched")
+	}
+	if !isdigitC('0') || !isdigitC('9') || isdigitC('a') || isdigitC(eofC) {
+		t.Error("isdigitC wrong")
+	}
+	if !isxdigitC('a') || !isxdigitC('F') || !isxdigitC('0') || isxdigitC('g') || isxdigitC(eofC) {
+		t.Error("isxdigitC wrong")
+	}
+}
+
+// ---- Stream channel mechanics ----
+
+func TestStreamGetcUngetc(t *testing.T) {
+	// Exercise getc/ungetc through a real temp file (the file-backed path).
+	p := writeTemp(t, "abc")
+	f, en := openFile(p, "r")
+	if en != 0 {
+		t.Fatal(en)
+	}
+	s := &Stream{file: f, closeKind: closeFile}
+	if b, ok := s.getc(); !ok || b != 'a' {
+		t.Errorf("getc = (%q, %v), want ('a', true)", b, ok)
+	}
+	s.ungetc('a', true)
+	if b, ok := s.getc(); !ok || b != 'a' {
+		t.Errorf("getc after ungetc = (%q, %v), want ('a', true)", b, ok)
+	}
+	// Drain; EOF returns ok=false.
+	for range 2 {
+		if _, ok := s.getc(); !ok {
+			t.Fatal("unexpected EOF")
+		}
+	}
+	if _, ok := s.getc(); ok {
+		t.Error("getc past EOF returned ok=true")
+	}
+}
+
+func TestStreamReadEBADFOnWriteOnly(t *testing.T) {
+	// Probe zz7: reading a write-only channel latches EBADF through ferror.
+	s := hostStream(nil, nopWriter{})
+	if _, ok := s.getc(); ok {
+		t.Error("getc on write-only channel returned ok=true")
+	}
+	if s.readErr == nil {
+		t.Error("readErr not latched")
+	} else if errnoOf(s.readErr) != int(syscall.EBADF) {
+		t.Errorf("readErr errno = %d, want EBADF", errnoOf(s.readErr))
+	}
+}
+
+func TestStreamSeekESPIPEOnHost(t *testing.T) {
+	// Probe zz6: seeking a non-file (pipe/host) channel fails with ESPIPE.
+	s := hostStream(strings.NewReader("x"), nopWriter{})
+	if _, en := s.seek(0, 0); en != int(syscall.ESPIPE) {
+		t.Errorf("seek errno = %d, want ESPIPE", en)
+	}
+}
+
+func TestStreamSeekNegativeEINVAL(t *testing.T) {
+	// Probe i07/zz5: seeking a regular file to a negative offset -> EINVAL.
+	p := writeTemp(t, "0123456789")
+	f, en := openFile(p, "r")
+	if en != 0 {
+		t.Fatal(en)
+	}
+	s := &Stream{file: f, closeKind: closeFile}
+	if _, en := s.seek(-1, 0); en != int(syscall.EINVAL) {
+		t.Errorf("seek(-1) errno = %d, want EINVAL", en)
+	}
+	// Valid seek + ftell semantics.
+	if pos, en := s.seek(6, 0); en != 0 || pos != 6 {
+		t.Errorf("seek(6, set) = (%d, %d), want (6, 0)", pos, en)
+	}
+}
+
+func TestStreamCloseRemovesTmpfile(t *testing.T) {
+	f, path, en := tmpFile()
+	if en != 0 || f == nil {
+		t.Fatalf("tmpFile: %d", en)
+	}
+	if _, err := f.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Stream{file: f, tmpPath: path, closeKind: closeFile}
+	if en := s.closeFileRaw(); en != 0 {
+		t.Errorf("closeFileRaw = %d", en)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Error("tmpfile path survived close (not removed)")
+	}
+}
+
+// ---- read_number grammar (capture i04-pinned) ----
+
+func TestReadNumberGrammar(t *testing.T) {
+	tests := []struct {
+		name   string
+		input  string
+		want   value.Value
+		wantOK bool
+	}{
+		{"int", "42", value.Int(42), true},
+		{"float", "3.14", value.Float(3.14), true},
+		{"neg int", "-7", value.Int(-7), true},
+		{"hex", "0x1F", value.Int(31), true},
+		{"exp float", "1e3", value.Float(1000), true},
+		{"hex float", "-0x1p4", value.Float(-16), true},
+		{"neg exp", "1E-2", value.Float(0.01), true},
+		{"plus int", "+99", value.Int(99), true},
+		{"leading zeros", "007", value.Int(7), true},
+		{"prefix stop", "12abc", value.Int(12), true},
+		{"leading spaces", "   42", value.Int(42), true},
+		{"empty invalid", "abc", value.Nil(), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			L := runtime.NewState()
+			s := hostStream(strings.NewReader(tt.input), nopWriter{})
+			ok, err := readNumber(L, s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != tt.wantOK {
+				t.Fatalf("readNumber ok = %v, want %v", ok, tt.wantOK)
+			}
+			got := L.Get(L.Top() - 1)
+			if !value.Equal(got, tt.want) {
+				t.Errorf("readNumber = %v (%s), want %v (%s)", got, got.TypeName(), tt.want, tt.want.TypeName())
+			}
+		})
+	}
+}
+
+func TestReadNumberOverflow(t *testing.T) {
+	// i04: a >200-digit numeral overflows the RN buffer -> invalid -> nil.
+	L := runtime.NewState()
+	big := strings.Repeat("9", 201)
+	s := hostStream(strings.NewReader(big), nopWriter{})
+	ok, err := readNumber(L, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Error("readNumber on 201-digit numeral succeeded, want nil/invalid")
+	}
+	if got := L.Get(L.Top() - 1); !got.IsNil() {
+		t.Errorf("overflow result = %v, want nil", got)
+	}
+}
+
+func TestReadNumberSequence(t *testing.T) {
+	// i04 nums.txt: "42 3.14 -7 0x1F 1e3\n" read in sequence, then EOF -> nil.
+	L := runtime.NewState()
+	s := hostStream(strings.NewReader("42 3.14 -7 0x1F 1e3\n"), nopWriter{})
+	wants := []value.Value{value.Int(42), value.Float(3.14), value.Int(-7), value.Int(31), value.Float(1000)}
+	for i, want := range wants {
+		ok, err := readNumber(L, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			t.Fatalf("read %d failed", i)
+		}
+		got := L.Get(L.Top() - 1)
+		if !value.Equal(got, want) {
+			t.Errorf("read %d = %v, want %v", i, got, want)
+		}
+	}
+	// The 6th read hits the trailing newline (skipped) then EOF -> nil.
+	ok, _ := readNumber(L, s)
+	if ok {
+		t.Error("6th readNumber succeeded at EOF, want nil")
+	}
+}
+
+// ---- helpers ----
+
+func writeTemp(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "f.txt")
+	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

@@ -1,0 +1,273 @@
+package iolib
+
+// The handle operations: io_type/f_tostring (liolib.c:163-185), the close
+// family (aux_close/f_close/io_close/f_gc/io_fclose/io_noclose, liolib.c:
+// 214-250, 810-816), the default-handle channel (getiofile/g_iofile/io_input/
+// io_output, liolib.c:311-335), the flush pair (liolib.c:736-745) and
+// f_seek/f_setvbuf (liolib.c:699-733).
+
+import (
+	"fmt"
+	"io"
+
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
+
+// ioTypeNative mirrors io_type (liolib.c:163-175): checkany, then the
+// testudata probe — "file"/"closed file"/nil (pushfail, "not a file").
+func ioTypeNative(L *runtime.State) (int, error) {
+	const fb = "io.type"
+	if err := checkAny(L, 1, fb); err != nil {
+		return 0, err
+	}
+	v, _ := stackArg(L, 1)
+	s, ok := filePayload(L, v)
+	if !ok {
+		return 1, L.Push(value.Nil()) // pushfail — not a file
+	}
+	if s.isClosed() {
+		return 1, L.Push(value.Str("closed file"))
+	}
+	return 1, L.Push(value.Str("file"))
+}
+
+// fToStringNative mirrors f_tostring (liolib.c:177-185): "file (closed)" or
+// "file (%p)". The official prints the FILE* address; golua54 prints the
+// *Stream address (non-deterministic — differential captures normalize it).
+func fToStringNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	s, err := checkFile(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	if s.isClosed() {
+		return 1, L.Push(value.Str("file (closed)"))
+	}
+	return 1, L.Push(value.Str(fmt.Sprintf("file (%p)", s)))
+}
+
+// auxClose mirrors aux_close (liolib.c:214-219): read the close routine, mark
+// the stream closed (closef = NULL), then run it — the official's ordering
+// (re-entrancy sees the closed state). The results are the caller's (f_close
+// returns them; f_gc and io_readline's toclose arm discard them).
+func (s *Stream) auxClose(L *runtime.State) (int, error) {
+	ck := s.closeKind
+	s.closeKind = closeNone
+	switch ck {
+	case closeFile:
+		return ioFClose(L, s)
+	case closeStd:
+		// io_noclose restores the routine (the handle stays open — the
+		// official's p->closef = &io_noclose, liolib.c:812).
+		s.closeKind = closeStd
+		if err := L.Push(value.Nil()); err != nil {
+			return 0, err
+		}
+		return 2, L.Push(value.Str("cannot close standard file"))
+	case closePopen:
+		return 0, &runtime.ErrUnimplemented{What: "io.pclose"} // A3
+	case closeNone:
+		return 0, nil // defensive: the official NULL-calls (unreachable)
+	}
+	return 0, nil
+}
+
+// ioFClose mirrors io_fclose (liolib.c:246-250): errno = 0; fclose;
+// fileresult(fclose == 0, NULL).
+func ioFClose(L *runtime.State, s *Stream) (int, error) {
+	en := s.closeFileRaw()
+	return fileResult(L, en == 0, "", en)
+}
+
+// fCloseNative mirrors f_close (liolib.c:221-224): tofile validates, then
+// aux_close's results are the return.
+func fCloseNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	s, err := tofile(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	return s.auxClose(L)
+}
+
+// ioCloseNative mirrors io_close (liolib.c:226-230): a missing argument uses
+// the default output (the getfield lands at index 1), then f_close's body.
+func ioCloseNative(L *runtime.State) (int, error) {
+	const fb = "io.close"
+	if _, ok := stackArg(L, 1); !ok {
+		if err := L.Push(L.Registry().Get(value.Str(ioOutput))); err != nil {
+			return 0, err
+		}
+	}
+	s, err := tofile(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	return s.auxClose(L)
+}
+
+// fGcNative mirrors f_gc (liolib.c:232-237): the __gc/__close metamethod —
+// close an open handle (ignore the results), return nothing. The finalization
+// registration rides SetUserdataMetatable's checkfinalizer seam (A1).
+func fGcNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	s, err := checkFile(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	if !s.isClosed() {
+		_, _ = s.auxClose(L) // ignore closed and incompletely open files
+	}
+	return 0, nil
+}
+
+// getIoFile mirrors getiofile (liolib.c:311-318): the registry's default
+// handle — pushed onto the stack (the official's lua_getfield; the geometry
+// g_read/g_write's nargs arithmetic relies on) — and validated. A closed one
+// raises "default %s file is closed" (the registry key minus the IO_PREFIX —
+// "input"/"output"). The official's lua_touserdata raw-cast is defensive here:
+// a non-file payload reads as closed (the slot is always a handle in practice).
+func getIoFile(L *runtime.State, key string) (*Stream, error) {
+	v := L.Registry().Get(value.Str(key))
+	s, ok := filePayload(L, v)
+	if !ok || s.isClosed() {
+		return nil, raiseIoError(L, "default "+key[len(ioPrefix):]+" file is closed")
+	}
+	if err := L.Push(v); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// gIoFile mirrors g_iofile (liolib.c:321-335): io_input/io_output's shared
+// body. A string/number argument re-points the registry slot (names go through
+// opencheck — RAISES "cannot open file '%s' (%s)" on failure; a file handle
+// passes tofile validation); a missing/nil argument leaves the slot alone. The
+// current handle is always returned (1 result).
+func gIoFile(L *runtime.State, key, mode, fb string) (int, error) {
+	v, ok := stackArg(L, 1)
+	if ok && !v.IsNil() {
+		var handle value.Value
+		if name, isName := coerceName(v); isName {
+			h, err := opencheck(L, name, mode)
+			if err != nil {
+				return 0, err
+			}
+			handle = h
+		} else {
+			if _, err := tofile(L, 1, fb); err != nil {
+				return 0, err
+			}
+			handle = v
+		}
+		if err := L.Registry().Set(value.Str(key), handle); err != nil {
+			return 0, err
+		}
+	}
+	return 1, L.Push(L.Registry().Get(value.Str(key)))
+}
+
+// coerceName mirrors the lua_tostring coercion g_iofile applies to argument 1
+// (liolib.c:323): strings pass, numbers render through the official's
+// tostringbuff (value.NumberToString — probe: io.input(42) -> "42",
+// io.input(3.0) -> "3.0"); anything else is not a name.
+func coerceName(v value.Value) (string, bool) {
+	switch v.Kind() {
+	case value.KindString:
+		return v.Str(), true
+	case value.KindInt, value.KindFloat:
+		return value.NumberToString(v), true
+	default:
+		return "", false
+	}
+}
+
+// ioInputNative mirrors io_input (liolib.c:337-339).
+func ioInputNative(L *runtime.State) (int, error) {
+	return gIoFile(L, ioInput, "r", "io.input")
+}
+
+// ioOutputNative mirrors io_output (liolib.c:341-343).
+func ioOutputNative(L *runtime.State) (int, error) {
+	return gIoFile(L, ioOutput, "w", "io.output")
+}
+
+// ioFlushNative mirrors io_flush (liolib.c:736-741): getiofile validates the
+// default output, then fileresult. golua54's channels are unbuffered — nothing
+// is pending — so the flush is a no-op success (registered deviation).
+func ioFlushNative(L *runtime.State) (int, error) {
+	if _, err := getIoFile(L, ioOutput); err != nil {
+		return 0, err
+	}
+	return fileResult(L, true, "", 0)
+}
+
+// fFlushNative mirrors f_flush (liolib.c:743-745): tofile validates, then the
+// no-op-success flush.
+func fFlushNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	if _, err := tofile(L, 1, fb); err != nil {
+		return 0, err
+	}
+	return fileResult(L, true, "", 0)
+}
+
+// fSeekNative mirrors f_seek (liolib.c:699-720): checkoption(2, "cur",
+// {set,cur,end}) + optinteger(3, 0), then the seek. The official's range
+// argcheck (l_seeknum round-trip, liolib.c:706-707) is a no-op on 64-bit
+// off_t == lua_Integer; golua54's offset is int64 throughout, so the
+// round-trip is the identity. Success pushes ftell; failure fileresults.
+func fSeekNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	s, err := tofile(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	op, err := checkOption(L, 2, "cur", true, []string{"set", "cur", "end"}, fb)
+	if err != nil {
+		return 0, err
+	}
+	p3, err := optInteger(L, 3, 0, fb)
+	if err != nil {
+		return 0, err
+	}
+	var whence int
+	switch op {
+	case 0:
+		whence = io.SeekStart
+	case 1:
+		whence = io.SeekCurrent
+	case 2:
+		whence = io.SeekEnd
+	}
+	pos, en := s.seek(p3, whence)
+	if en != 0 {
+		return fileResult(L, false, "", en)
+	}
+	return 1, L.Push(value.Int(pos))
+}
+
+// fSetvbufNative mirrors f_setvbuf (liolib.c:723-733): checkoption(2, NULL,
+// {no,full,line}) + optinteger(3, LUAL_BUFFERSIZE), then setvbuf. The
+// buffering effect is host-owned (golua54's channels are unbuffered), so the
+// call validates + records + succeeds (registered deviation — the official's
+// setvbuf can fail on allocation).
+func fSetvbufNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	s, err := tofile(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	op, err := checkOption(L, 2, "", false, []string{"no", "full", "line"}, fb)
+	if err != nil {
+		return 0, err
+	}
+	sz, err := optInteger(L, 3, lualBufferSize, fb)
+	if err != nil {
+		return 0, err
+	}
+	s.vbufMode = []string{"no", "full", "line"}[op]
+	s.vbufSize = int(sz)
+	return fileResult(L, true, "", 0)
+}

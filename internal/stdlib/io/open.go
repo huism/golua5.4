@@ -1,0 +1,207 @@
+package iolib
+
+// The open family: io_open/io_tmpfile (liolib.c:270-308), the mode grammars
+// (l_checkmode liolib.c:40-44, l_checkmodep liolib.c:90-92), opencheck
+// (liolib.c:263-268), the lines family (aux_lines/f_lines/io_lines, liolib.c:
+// 345-421) and io_popen (liolib.c:291-300 — A2 registers the boundary; A3
+// replaces it with the exec spawn).
+
+import (
+	"fmt"
+
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
+
+// ioOpenNative mirrors io_open (liolib.c:270-276): checkstring(1) +
+// optstring(2, "r") + the mode argcheck + fopen. Failure fileresults with the
+// filename ("fname: msg"). The official checks the mode AFTER newfile
+// (liolib.c:272-274) — the handle exists (closed) before the check; golua54
+// checks first (the error path discards the handle either way — unobservable).
+func ioOpenNative(L *runtime.State) (int, error) {
+	const fb = "io.open"
+	fname, err := checkString(L, 1, fb)
+	if err != nil {
+		return 0, err
+	}
+	mode, err := optString(L, 2, "r", fb)
+	if err != nil {
+		return 0, err
+	}
+	if !checkMode(mode) {
+		return 0, argError(L, 2, fb, "invalid mode")
+	}
+	f, en := openFile(fname, mode)
+	if f == nil {
+		return fileResult(L, false, fname, en)
+	}
+	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile}))
+}
+
+// ioTmpfileNative mirrors io_tmpfile (liolib.c:303-308): tmpfile(); failure
+// fileresults WITHOUT a filename (the official's fileresult(L, 0, NULL)).
+func ioTmpfileNative(L *runtime.State) (int, error) {
+	const fb = "io.tmpfile"
+	f, path, en := tmpFile()
+	if f == nil {
+		return fileResult(L, false, "", en)
+	}
+	return 1, L.Push(newFileHandle(L, &Stream{file: f, tmpPath: path, closeKind: closeFile}))
+}
+
+// checkMode mirrors l_checkmode (liolib.c:40-44): the mode grammar
+// [rwa] + optional '+' + [b]* (L_MODEEXT "b"). 'b' is inert on Linux (the
+// official's fopen treats it as a no-op).
+func checkMode(mode string) bool {
+	if mode == "" {
+		return false
+	}
+	switch mode[0] {
+	case 'r', 'w', 'a':
+	default:
+		return false
+	}
+	rest := mode[1:]
+	if len(rest) > 0 && rest[0] == '+' {
+		rest = rest[1:]
+	}
+	for i := 0; i < len(rest); i++ {
+		if rest[i] != 'b' {
+			return false
+		}
+	}
+	return true
+}
+
+// checkModep mirrors l_checkmodep (liolib.c:90-92): popen accepts only exactly
+// "r" or "w" (the default POSIX arm).
+func checkModep(mode string) bool {
+	return mode == "r" || mode == "w"
+}
+
+// opencheck mirrors opencheck (liolib.c:263-268): open the file (RAISES
+// "cannot open file '%s' (%s)" on failure — note this is a bare raise, NOT
+// fileresult). Used by g_iofile (io.input/io.output names) and io.lines.
+func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
+	f, en := openFile(fname, mode)
+	if f == nil {
+		return value.Nil(), raiseIoError(L, fmt.Sprintf("cannot open file '%s' (%s)", fname, strerror(en)))
+	}
+	return newFileHandle(L, &Stream{file: f, closeKind: closeFile}), nil
+}
+
+// fLinesNative mirrors f_lines (liolib.c:383-386): tofile validates, then
+// aux_lines with toclose=false (1 result — the iterator).
+func fLinesNative(L *runtime.State) (int, error) {
+	const fb = "?"
+	if _, err := tofile(L, 1, fb); err != nil {
+		return 0, err
+	}
+	if _, err := auxLines(L, false, fb); err != nil {
+		return 0, err
+	}
+	return 1, nil
+}
+
+// ioLinesNative mirrors io_lines (liolib.c:392-414): the generic-for entry.
+// A missing/nil argument uses the default input (getfield + replace, toclose=
+// false); a name opens a new file (opencheck, toclose=true). The toclose arm
+// returns the to-be-closed protocol: (iterator, nil state, nil control, file)
+// — 4 results, the file as the 4th (the to-be-closed variable; the VM's
+// TFORPREP registers it).
+func ioLinesNative(L *runtime.State) (int, error) {
+	const fb = "io.lines"
+	if _, ok := stackArg(L, 1); !ok {
+		// lua_isnone: guarantee the index-1 slot (the official's pushnil).
+		if err := L.Push(value.Nil()); err != nil {
+			return 0, err
+		}
+	}
+	v := L.Get(L.Ci().Func + 1)
+	var toclose bool
+	if v.IsNil() {
+		// Default input: getfield + replace (the official's IO_INPUT arm).
+		cur := L.Registry().Get(value.Str(ioInput))
+		L.Set(L.Ci().Func+1, cur)
+		if _, err := tofile(L, 1, fb); err != nil {
+			return 0, err
+		}
+		toclose = false
+	} else {
+		fname, err := checkString(L, 1, fb)
+		if err != nil {
+			return 0, err
+		}
+		h, err := opencheck(L, fname, "r")
+		if err != nil {
+			return 0, err
+		}
+		L.Set(L.Ci().Func+1, h)
+		toclose = true
+	}
+	if _, err := auxLines(L, toclose, fb); err != nil {
+		return 0, err
+	}
+	if toclose {
+		if err := L.Push(value.Nil()); err != nil { // state
+			return 0, err
+		}
+		if err := L.Push(value.Nil()); err != nil { // control
+			return 0, err
+		}
+		if err := L.Push(L.Get(L.Ci().Func + 1)); err != nil { // file (to-be-closed)
+			return 0, err
+		}
+		return 4, nil
+	}
+	return 1, nil
+}
+
+// auxLines mirrors aux_lines (liolib.c:357-368): build the io_readline
+// closure with upvalues [file, n, toclose, formats...]. The official pushes
+// the three fixed upvalues then lua_rotate; golua54 builds the upvalue slice
+// directly (no rotate needed). n = gettop - 1 (index 1 = file, the rest are
+// formats). MAXARGLINE caps the format count.
+func auxLines(L *runtime.State, toclose bool, fb string) (int, error) {
+	n := L.GetTop() - 1
+	if n > maxArgLine {
+		return 0, argError(L, maxArgLine+2, fb, "too many arguments")
+	}
+	uvs := make([]*runtime.Upvalue, 0, 3+n)
+	uvs = append(uvs,
+		runtime.NewClosedUpvalue(L.Get(L.Ci().Func+1)), // file
+		runtime.NewClosedUpvalue(value.Int(int64(n))),  // number of arguments to read
+		runtime.NewClosedUpvalue(value.Bool(toclose)),  // close/not close when finished
+	)
+	for i := 2; i <= n+1; i++ {
+		uvs = append(uvs, runtime.NewClosedUpvalue(L.Get(L.Ci().Func+i)))
+	}
+	iter := runtime.WrapFunction(&runtime.Function{
+		Native:  ioReadline,
+		Closure: &runtime.Closure{Upvalues: uvs},
+	})
+	return 1, L.Push(iter)
+}
+
+// ioPopenNative mirrors io_popen (liolib.c:291-300): checkstring(1) +
+// optstring(2, "r") + the modep argcheck, then the spawn. A2 registers the
+// boundary: popen(3) has no pure-Go counterpart yet — the official's ISO C
+// fallback (liolib.c:76-79) raises "'popen' not supported", but golua54
+// reports the registered boundary instead of mimicking a platform that does
+// not apply (CLAUDE.md §6: unimplemented surfaces fail loudly). A3 replaces
+// this with the exec.Command("sh", "-c", cmd) spawn (the official's POSIX
+// popen(3) semantics).
+func ioPopenNative(L *runtime.State) (int, error) {
+	const fb = "io.popen"
+	if _, err := checkString(L, 1, fb); err != nil {
+		return 0, err
+	}
+	mode, err := optString(L, 2, "r", fb)
+	if err != nil {
+		return 0, err
+	}
+	if !checkModep(mode) {
+		return 0, argError(L, 2, fb, "invalid mode")
+	}
+	return 0, &runtime.ErrUnimplemented{What: "io.popen"}
+}

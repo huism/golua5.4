@@ -59,6 +59,9 @@
 package runtime
 
 import (
+	"io"
+	"os"
+
 	"golua54/internal/gc"
 	"golua54/internal/table"
 	"golua54/internal/value"
@@ -176,6 +179,21 @@ type State struct {
 	// docs/TASKS.md GC-001).
 	gc *gc.Group
 
+	// stdin/stdout/stderr are the host I/O channels the io library's
+	// standard handles wrap (STD-007). The official's stdin/stdout/stderr
+	// FILE* are process-global C stdio (stdio.h) — one set for every
+	// lua_State; golua54 injects them per State because a pure-Go build has
+	// no process-global stdio contract to piggyback on (the harness swaps
+	// bytes.Buffers per test; embedders redirect I/O through the public API
+	// when it lands). Defaults are os.Stdin/os.Stdout/os.Stderr (newState);
+	// coroutines inherit the creator's channels through newState(parent) —
+	// the official's single process-global set is shared by every thread of
+	// a group, and a coroutine created before any host swap sees the same
+	// channels the creator does. SetStreams is the host injection point.
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+
 	// Lua globals live here from Phase 4/8 onward (the official
 	// global_State fields); Phase 3 exercises the call machinery with
 	// native functions only, so they are not needed yet.
@@ -246,10 +264,22 @@ func newState(parent *State) *State {
 		L.mainthread = parent.mainthread
 		L.gc = parent.gc
 		L.nCCalls = 0
+		// STD-007: the host I/O channels are process-global in the
+		// official (stdio.h) — every thread sees the same FILE*. The
+		// per-State slots inherit the creator's, so a coroutine shares the
+		// main thread's channels unless the host re-points them later.
+		L.stdin = parent.stdin
+		L.stdout = parent.stdout
+		L.stderr = parent.stderr
 	} else {
 		L.gc = gc.NewGroup()
 		L.nCCalls = incnnyInc // incnny(L): main is always non-yieldable (lstate.c:382)
 		// mainthread set below, once L exists.
+		// STD-007: the default host channels (the official's process-global
+		// stdio stand-ins).
+		L.stdin = os.Stdin
+		L.stdout = os.Stdout
+		L.stderr = os.Stderr
 	}
 	// Base sentinel frame: func slot 0 holds nil, frame top = 1 + MinStack
 	// (official base_ci: callstatus CIST_C, func = top, top = top+MINSTACK).
@@ -457,6 +487,32 @@ func (L *State) SetStringMetatable(mt *table.Table) { L.gc.StringMeta = mt }
 func (L *State) Registry() *table.Table {
 	reg, _ := L.gc.Registry.(*table.Table)
 	return reg
+}
+
+// --- host I/O channels (STD-007) --------------------------------------------
+
+// Stdin/Stdout/Stderr return the host I/O channels the io library's
+// standard handles wrap (the official's process-global stdin/stdout/stderr
+// FILE*). The io library resolves them at access time — a host swap after
+// NewLib is visible to every standard handle.
+func (L *State) Stdin() io.Reader  { return L.stdin }
+func (L *State) Stdout() io.Writer { return L.stdout }
+func (L *State) Stderr() io.Writer { return L.stderr }
+
+// SetStreams re-points the host I/O channels (the harness swaps bytes
+// buffers per test; embedders redirect I/O). Passing nil for any channel
+// keeps the current one — a partially-specified swap must not nil out a
+// channel the io library would then write through.
+func (L *State) SetStreams(in io.Reader, out, errOut io.Writer) {
+	if in != nil {
+		L.stdin = in
+	}
+	if out != nil {
+		L.stdout = out
+	}
+	if errOut != nil {
+		L.stderr = errOut
+	}
 }
 
 // Globals returns the global (environment) table — the official getGtable
