@@ -1,0 +1,272 @@
+package oslib_test
+
+// STD-008 native-behavior battery: the os library surfaces the smoke test does
+// not reach — the date/time/difftime/exit error channels, the getfield field
+// errors, the strftime specifier engine (one-char + E/O two-char blocks), the
+// int32 tm_year representability boundary, the os.time isdst deviation, and the
+// os.exit exit-code channel (subprocess re-exec, since a successful os.exit
+// terminates the process). Expected values follow the official loslib.c contract
+// (captures o4/o5/o6/o7/o8/o13/o15/o16/o17/o18); the arg-name channel decorates
+// C-boundary errors as 'os.<name>' while the getfield field errors are bare
+// luaL_error.
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"testing"
+
+	"golua54/tests/harness"
+)
+
+func runOSB(t *testing.T, src string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := harness.Run("os_behaviors.lua", src, &out); err != nil {
+		t.Fatalf("run: %v\noutput so far:\n%s", err, out.String())
+	}
+	return out.String()
+}
+
+func TestOSDateErrors(t *testing.T) {
+	// o6: the invalid-specifier message carries ALL remaining format chars after
+	// the bad '%'; the representability error is bare (no arg decoration) under
+	// pcall; a float/string time argument rides the checkinteger channel.
+	got := runOSB(t, `
+print(pcall(os.date, "!%Q", 1700000000))
+print(pcall(os.date, "%c", 2^62))
+print(pcall(os.date, "%c", -2^62))
+print(pcall(os.date, "%c", "notanumber"))
+print(pcall(os.date, "%c", 1.5))
+print(pcall(os.date, "!", 1700000000))   -- empty format after '!' -> ""
+`)
+	want := "false\tbad argument #1 to 'os.date' (invalid conversion specifier '%Q')\n" +
+		"false\tdate result cannot be represented in this installation\n" +
+		"false\tdate result cannot be represented in this installation\n" +
+		"false\tbad argument #2 to 'os.date' (number expected, got string)\n" +
+		"false\tbad argument #2 to 'os.date' (number has no integer representation)\n" +
+		"true\t\n"
+	if got != want {
+		t.Errorf("date errors mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOSTimeFieldErrors(t *testing.T) {
+	// o7/o13: month is required (getfield d=-1); a non-table arg is a type error;
+	// a non-integer field is a BARE field error (no arg decoration).
+	got := runOSB(t, `
+print(pcall(os.time, {year=2023}))
+print(pcall(os.time, 42))
+print(pcall(os.time, {year="x", month=1, day=1}))
+print(pcall(os.time, {year=2023, month=1, day=1, hour="z", min=0, sec=0}))
+`)
+	want := "false\tfield 'month' missing in date table\n" +
+		"false\tbad argument #1 to 'os.time' (table expected, got number)\n" +
+		"false\tfield 'year' is not an integer\n" +
+		"false\tfield 'hour' is not an integer\n"
+	if got != want {
+		t.Errorf("time field errors mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOSTimeMutatesTable(t *testing.T) {
+	// o14: os.time writes the normalized fields BACK into the input table
+	// (setallfields); month 13 normalizes to next January.
+	got := runOSB(t, `
+local t = {year=2023, month=13, day=1, hour=0, min=0, sec=0}
+local r = os.time(t)
+print(t.year, t.month, t.day, t.hour, t.min, t.sec, t.yday, t.wday, t.isdst)
+print(type(r))
+`)
+	// 2024-01-01: yday=1, wday=2 (Monday -> tm_wday+1), isdst=false. The
+	// returned time_t is host-zone dependent; pin only its type here (the exact
+	// value is pinned by the differential / golden battery on this host).
+	wantPrefix := "2024\t1\t1\t0\t0\t0\t1\t2\tfalse\nnumber\n"
+	if got != wantPrefix {
+		t.Errorf("time mutation mismatch:\ngot:\n%q\nwant:\n%q", got, wantPrefix)
+	}
+}
+
+func TestOSTimeIsdstIgnored(t *testing.T) {
+	// Registered deviation: golua54's os.time reads isdst (getboolfield) but
+	// DISCARDS it — Go's time.Date resolves DST from the location only, while
+	// glibc's mktime forces the DST offset from tm_isdst. So in golua54 the
+	// isdst field never changes the result: true/false/absent all agree. (In a
+	// DST zone the official's isdst=true diverges by the DST offset; on this
+	// no-DST host the official's isdst=false/absent agree with golua54.)
+	got := runOSB(t, `
+local base = {year=2023, month=1, day=1, hour=0, min=0, sec=0}
+local truthy = os.time({year=2023, month=1, day=1, hour=0, min=0, sec=0, isdst=true})
+local falsy  = os.time({year=2023, month=1, day=1, hour=0, min=0, sec=0, isdst=false})
+local absent = os.time({year=2023, month=1, day=1, hour=0, min=0, sec=0})
+print(truthy == falsy, falsy == absent)
+`)
+	want := "true\ttrue\n"
+	if got != want {
+		t.Errorf("isdst deviation mismatch:\ngot:\n%q\nwant:\n%s", got, want)
+	}
+}
+
+func TestOSDifftimeErrors(t *testing.T) {
+	// o8: missing arg / string / non-integral float all ride the checkinteger
+	// channel ("number expected, got X" / "number has no integer representation").
+	got := runOSB(t, `
+print(pcall(os.difftime, 100))
+print(pcall(os.difftime, "x", 50))
+print(pcall(os.difftime, 1.5, 50))
+`)
+	want := "false\tbad argument #2 to 'os.difftime' (number expected, got no value)\n" +
+		"false\tbad argument #1 to 'os.difftime' (number expected, got string)\n" +
+		"false\tbad argument #1 to 'os.difftime' (number has no integer representation)\n"
+	if got != want {
+		t.Errorf("difftime errors mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOSMiscErrorChannel(t *testing.T) {
+	// o13: getenv/remove/execute reject a boolean; rename with a missing arg 2;
+	// setlocale with a non-string locale / invalid category.
+	got := runOSB(t, `
+print(pcall(os.getenv, true))
+print(pcall(os.remove, true))
+print(pcall(os.rename, "a"))
+print(pcall(os.execute, true))
+print(pcall(os.setlocale, true))
+`)
+	want := "false\tbad argument #1 to 'os.getenv' (string expected, got boolean)\n" +
+		"false\tbad argument #1 to 'os.remove' (string expected, got boolean)\n" +
+		"false\tbad argument #2 to 'os.rename' (string expected, got no value)\n" +
+		"false\tbad argument #1 to 'os.execute' (string expected, got boolean)\n" +
+		"false\tbad argument #1 to 'os.setlocale' (string expected, got boolean)\n"
+	if got != want {
+		t.Errorf("misc error channel mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOSExitErrorChannel(t *testing.T) {
+	// o18: every failing os.exit form RAISES before the exit (pcall catches it,
+	// in-process safe); a successful exit terminates the process (subprocess-only,
+	// pinned by TestOSExitCodes below).
+	got := runOSB(t, `
+print(pcall(os.exit, "x"))
+print(pcall(os.exit, {}))
+print(pcall(os.exit, 1.5))
+`)
+	want := "false\tbad argument #1 to 'os.exit' (number expected, got string)\n" +
+		"false\tbad argument #1 to 'os.exit' (number expected, got table)\n" +
+		"false\tbad argument #1 to 'os.exit' (number has no integer representation)\n"
+	if got != want {
+		t.Errorf("exit error channel mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOSStrftimeSpecs(t *testing.T) {
+	// o4/o5 spot-checks: the one-char block + the E/O two-char blocks (identity
+	// with the base in the C locale). 1700000000 = 2023-11-14 22:13:20 UTC.
+	got := runOSB(t, `
+local t = 1700000000
+io.write(os.date("!%a|%A|%b|%B|%c", t), "\n")
+io.write(os.date("!%C|%d|%D|%e|%F", t), "\n")
+io.write(os.date("!%g|%G|%H|%I|%j", t), "\n")
+io.write(os.date("!%m|%M|%p|%R|%S", t), "\n")
+io.write(os.date("!%T|%u|%U|%V|%w", t), "\n")
+io.write(os.date("!%W|%x|%X|%y|%Y|%z|%Z", t), "\n")
+io.write(os.date("!%Ec|%EC|%Ex|%EX|%Ey|%EY", t), "\n")
+io.write(os.date("!%Od|%Oe|%OH|%OI|%Om|%OM|%OS", t), "\n")
+io.write(os.date("!%Ou|%OU|%OV|%Ow|%OW|%Oy", t), "\n")
+`)
+	want := "Tue|Tuesday|Nov|November|Tue Nov 14 22:13:20 2023\n" +
+		"20|14|11/14/23|14|2023-11-14\n" +
+		"23|2023|22|10|318\n" +
+		"11|13|PM|22:13|20\n" +
+		"22:13:20|2|46|46|2\n" +
+		"46|11/14/23|22:13:20|23|2023|+0000|GMT\n" +
+		"Tue Nov 14 22:13:20 2023|20|11/14/23|22:13:20|23|2023\n" +
+		"14|14|22|10|11|13|20\n" +
+		"2|46|46|2|46|23\n"
+	if got != want {
+		t.Errorf("strftime specs mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestOSRepresentability(t *testing.T) {
+	// o17: the int32 tm_year boundary. 6.5e16 -> year 2059769972 (tm_year
+	// 2059768072 < INT_MAX, OK); 6.8e16 overflows; -6e16 -> -1901322341 (OK);
+	// -7e16 overflows.
+	got := runOSB(t, `
+for _, tc in ipairs({
+  {6.5e16, true}, {6.8e16, false}, {-6e16, true}, {-7e16, false},
+}) do
+  local t, okWant = tc[1], tc[2]
+  local ok, r = pcall(os.date, "!%Y", math.floor(t))
+  print(ok == okWant, ok and r or r)
+end
+`)
+	// The boolean + the rendered year (or the bare representability error).
+	want := "true\t2059769972\n" +
+		"true\tdate result cannot be represented in this installation\n" +
+		"true\t-1901322341\n" +
+		"true\tdate result cannot be represented in this installation\n"
+	if got != want {
+		t.Errorf("representability mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+// TestOSExitCodes pins the os.exit exit-code channel via subprocess re-exec (a
+// successful os.exit terminates the process, so it cannot run in-process). The
+// expected codes are the official reference build's own (EXIT_SUCCESS=0,
+// EXIT_FAILURE=1, and the (int)luaL_optinteger value for the numeric forms),
+// captured from the 5.4.9 binary. This keeps the exit coverage independent of
+// the differential's reference-binary availability.
+func TestOSExitCodes(t *testing.T) {
+	forms := []struct {
+		script string
+		want   int
+	}{
+		{"os.exit()", 0},
+		{"os.exit(true)", 0},
+		{"os.exit(false)", 1},
+		{"os.exit(3)", 3},
+		{"os.exit(3, true)", 3},
+		{"os.exit(255)", 255},
+	}
+	for _, f := range forms {
+		t.Run(f.script, func(t *testing.T) {
+			if got := runOSExitChild(t, f.script+"\n"); got != f.want {
+				t.Errorf("os.exit %s: exit %d, want %d", f.script, got, f.want)
+			}
+		})
+	}
+}
+
+// TestOSExitUnitChild is the CHILD side of TestOSExitCodes (re-exec'd with the
+// marker env): it runs the exit probe through the harness so os.exit fires for
+// real. The parent reads the child's exit code.
+func TestOSExitUnitChild(t *testing.T) {
+	script := os.Getenv("GOLUA54_OS_EXIT_UNIT_SCRIPT")
+	if script == "" {
+		t.Skip("subprocess helper: not re-exec'd")
+	}
+	var out bytes.Buffer
+	_ = harness.Run("os_exit.lua", script, &out)
+	t.Fatalf("os.exit probe did not terminate the child; harness buffer: %q", out.String())
+}
+
+func runOSExitChild(t *testing.T, script string) int {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=TestOSExitUnitChild")
+	cmd.Env = append(os.Environ(), "GOLUA54_OS_EXIT_UNIT_SCRIPT="+script)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	switch e := err.(type) {
+	case nil:
+		return 0
+	case *exec.ExitError:
+		return e.ExitCode()
+	default:
+		t.Fatalf("os.exit child: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+		return -1
+	}
+}

@@ -72,6 +72,7 @@ import (
 	"golua54/internal/stdlib/coroutine"
 	iolib "golua54/internal/stdlib/io"
 	mathlib "golua54/internal/stdlib/math"
+	oslib "golua54/internal/stdlib/os"
 	pkglib "golua54/internal/stdlib/package"
 	strlib "golua54/internal/stdlib/string"
 	tblib "golua54/internal/stdlib/table"
@@ -325,6 +326,19 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("io"), lib); err != nil {
 		return nil, fmt.Errorf("harness: set io: %w", err)
+	}
+	// STD-008: the os library — the REAL internal/stdlib/os mirror of loslib.c
+	// (NewLib = the luaopen_os surface: the os table in syslib[] order —
+	// clock/date/difftime/execute/exit/getenv/remove/rename/setlocale/time/
+	// tmpname). The official openlibs order puts os right after io (linit.c:47);
+	// it is state-free (no metatable family, no registry slots), so it registers
+	// after io with no ordering dependency.
+	oslibVal, err := oslib.NewLib(L)
+	if err != nil {
+		return nil, fmt.Errorf("harness: os library: %w", err)
+	}
+	if err := env.Set(value.Str("os"), oslibVal); err != nil {
+		return nil, fmt.Errorf("harness: set os: %w", err)
 	}
 	return env, nil
 }
