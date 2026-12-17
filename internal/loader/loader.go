@@ -147,15 +147,33 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 		// The official generic_reader calls the reader with lua_call(L, 0, 1)
 		// (lbaselib.c:376) — luaD_callnoyield, so the reader runs non-yieldable
 		// (TD-002/ADR-0005: a yield inside a reader raises the boundary error).
-		if err := L.CallNoYield(funcIdx, 1); err != nil {
+		//
+		// The call runs inside a protection boundary mirroring the official
+		// luaD_protectedparser (ldo.c:1009-1052), which wraps the parser region
+		// and lets a reader raise unwind cleanly. A raise from the reader's Lua
+		// frame would otherwise leak four fields, because this function catches
+		// the error and converts it to a return value BEFORE any outer boundary
+		// runs: the failed frame stays on L.frames with L.ci pointing at it
+		// (vm.PrecallLua PushFrame, nothing pops it on the error path), L.top
+		// keeps the frame's register window, and the nyci-marked nCCalls
+		// increment leaks (ccall's longjmp rule, call.go:156-193). LoadReader
+		// must normalize all of it itself — Pcall restores exactly those four
+		// (pcall.go:81-99) and runs CloseProtected on the unwound region.
+		// Without this the p31 probe (pcall(load, function() error("late",0)
+		// end)) returned corrupted extra results: the official returns the two
+		// results (nil, "late") with a balanced stack.
+		if cerr := L.Pcall(func() error { return L.CallNoYield(funcIdx, 1) }); cerr != nil {
+			// Pcall restored top to funcIdx+1 (the pushed reader slot); pop it so
+			// the stack is balanced exactly as the success path leaves it below.
+			_ = L.SetTop(funcIdx)
 			// A Lua error raised by the reader becomes the load error object
 			// (the official's luaD_protectedparser catches it). errfunc was
 			// already applied at the raise site (applyErrfunc <- luaG_errormsg).
 			var luaErr *runtime.Error
-			if errors.As(err, &luaErr) {
+			if errors.As(cerr, &luaErr) {
 				return value.Nil(), luaErr.Value, nil
 			}
-			return value.Nil(), value.Nil(), err // Go-level failure
+			return value.Nil(), value.Nil(), cerr // Go-level failure
 		}
 		v := L.Get(funcIdx)
 		if err := L.SetTop(funcIdx); err != nil { // pop the result (stack balanced)
