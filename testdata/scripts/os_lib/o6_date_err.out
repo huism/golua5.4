@@ -1,0 +1,9 @@
+false	bad argument #1 to 'os.date' (invalid conversion specifier '%Q')
+false	bad argument #1 to 'os.date' (invalid conversion specifier '%q')
+false	bad argument #1 to 'os.date' (invalid conversion specifier '%1')
+true	
+true	+0000+0000
+false	date result cannot be represented in this installation
+false	date result cannot be represented in this installation
+false	bad argument #2 to 'os.date' (number expected, got string)
+false	bad argument #2 to 'os.date' (number has no integer representation)

@@ -1,0 +1,7 @@
+true	C
+true	C
+true	C
+false	bad argument #2 to 'os.setlocale' (invalid option 'bogus')
+true	nil
+false	bad argument #1 to 'os.setlocale' (string expected, got boolean)
+false	bad argument #2 to 'os.setlocale' (invalid option '42')

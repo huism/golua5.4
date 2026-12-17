@@ -1,0 +1,10 @@
+6e+16	true	1901326280
+6.5e+16	true	2059769972
+6.8e+16	false	date result cannot be represented in this installation
+7e+16	false	date result cannot be represented in this installation
+1e+17	false	date result cannot be represented in this installation
+1.1e+12	true	36812
+1.126e+15	true	35680317
+-6e+16	true	-1901322341
+-7e+16	false	date result cannot be represented in this installation
+-1e+17	false	date result cannot be represented in this installation

@@ -1,0 +1,12 @@
+clock	function
+date	function
+difftime	function
+execute	function
+exit	function
+getenv	function
+remove	function
+rename	function
+setlocale	function
+time	function
+tmpname	function
+extra:	nil	nil
