@@ -90,8 +90,13 @@ type Debug struct {
 	// --- introspection fields (auxgetinfo 'S'/'n'/'u'/'t'/'l'; zero
 	// during hook dispatch) ---
 
-	Name            string // (n) function name (getfuncname, ldebug.c:249-256)
-	NameWhat        string // (n) name kind (the argname resolver vocabulary)
+	// Name / NameWhat are the 'n' option (getfuncname, ldebug.c:361-367).
+	// The official carries a NULL const char* name; golua54 uses "" for NULL,
+	// and the invariant name == NULL <=> namewhat == "" (auxgetinfo sets both
+	// together) lets the stdlib recover the nil (debug.getinfo pushes nil for
+	// an absent name, "" for the empty namewhat).
+	Name            string // (n) function name
+	NameWhat        string // (n) name kind (the argname resolver vocabulary; "" = NULL)
 	What            string // (S) "Lua" / "C" / "main" (funcinfo, ldebug.c:257-283)
 	Source          string // (S) short_src content source (raw chunk name)
 	SrcLen          int    // (S) official srclen (the chunkid length)

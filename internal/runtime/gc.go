@@ -1154,7 +1154,7 @@ func (L *State) markProto(p ProtoInfo) int {
 // only KGC_INC demotes the parent (makewhite); KGC_GEN does NOTHING — its
 // sweep does not distinguish whites from deads (the official's comment).
 //
-// Sites (the official matrix): OP_SETUPVAL (lvm.c:1254 — SetUpvalue),
+// Sites (the official matrix): OP_SETUPVAL (lvm.c:1254 — WriteUpvalue),
 // luaF_closeupval (lfunc.c:204 — CloseUpvalues), pushclosure's defensive
 // per-upvalue barrier (lvm.c:814 — a no-op in golua54: the new closure is
 // white and no step site runs inside the fill loop), luaF_initupvals
@@ -1189,4 +1189,31 @@ func (L *State) barrierForward(parent *gc.Header, child value.Value) {
 	}
 	// KGC_GEN sweep phase: NOTHING — its sweep does not distinguish whites
 	// from deads (lgc.c:222 comment).
+}
+
+// barrierUpvalue is the object-child sibling of barrierForward: the official
+// luaC_objbarrier (lgc.c) for a write whose child is a GC object rather than
+// a TValue. Its one site is debug.upvaluejoin's `*up1 = *up2;
+// luaC_objbarrier(L, f1, *up1)` (lapi.c:1460-1461) — a black closure taking
+// in a white upvalue. Same black-parent / white-child gating, the same
+// keepinvariant mark and GC-004 generational arm; the mark is markUpvalue
+// (the reallymarkobject UPVAL arm) instead of markObject. An unlinked child
+// (Marked == 0) reads as non-white and skips, exactly as in barrierForward.
+func (L *State) barrierUpvalue(parent *gc.Header, uv *Upvalue) {
+	g := L.gc
+	if g == nil || !gc.IsBlack(parent) {
+		return
+	}
+	h := &uv.GC
+	if !gc.IsWhite(h) {
+		return
+	}
+	if gc.KeepInvariant(g.GcState) {
+		L.markUpvalue(uv) // restore the invariant
+		if gc.IsOld(parent) {
+			gc.SetAge(h, gc.GOld0) // GC-004: age the young child G_OLD0
+		}
+	} else if g.GcKind == gc.KGCInc {
+		gc.SetWhite(parent, g.CurWhite) // makewhite: avoid other barriers
+	}
 }

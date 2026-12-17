@@ -83,6 +83,18 @@ type Upvalue struct {
 	// upvalues that the collector's lazy net registers on first sight
 	// (registered deviation, docs/TASKS.md GC-001).
 	GC gc.Header
+
+	// idObj caches the lightuserdata identity token that debug.upvalueid
+	// hands back (STD-009): the official lua_upvalueid returns the UpVal
+	// POINTER as a lightuserdata (lapi.c:1432-1452), and the identity
+	// contract (official suite closure.lua:253-259 — two closures sharing an
+	// upvalue yield EQUAL tokens, distinct upvalues distinct tokens) needs a
+	// stable token per *Upvalue. Created lazily on first request
+	// (State.UpvalueID); the token is never chained into the Lua-layer GC
+	// (LightUserData's no-trace contract), so reclamation rides the Go GC
+	// through this owning Upvalue. The zero Value is nil — IsNil() is the
+	// "not yet created" check.
+	idObj value.Value
 }
 
 // GCProto is the GC-facing view of a prototype (GC-001). The runtime cannot

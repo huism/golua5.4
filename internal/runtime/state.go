@@ -451,6 +451,74 @@ func (L *State) Args() []value.Value {
 // the relative count — see coro.go's header for the probe-pinned geometry.
 func (L *State) GetTop() int { return L.top - (L.frames[L.ci].Func + 1) }
 
+// --- stack manipulation (the C-API rotation primitives, STD-009) ----------
+//
+// The official stack API reorders the top of the stack through lua_rotate
+// (lapi.c:241-252) and the two macros built on it — lua_insert =
+// lua_rotate(L, idx, 1) and lua_remove = lua_rotate(L, idx, -1) + lua_pop
+// (lua.h:401-403). The debug library is their main consumer (db_getlocal's
+// result re-order, auxupvalue's name/value swap, db_gethook's table removal,
+// treatstackoption's object/table exchange); Phase 10's public stack API
+// maps onto the same primitives. Index caliber: negative = from top
+// (top + idx), positive = frame-relative (ci.Func + idx - 1) — the official
+// index2stack (lapi.c).
+
+// Rotate mirrors lua_rotate (lapi.c:241-252): rotate the stack segment from
+// index idx up to the top by n slots (n > 0 moves the segment's head toward
+// the top, n < 0 toward the segment's start). The three-reverse form is the
+// official's verbatim (reverse prefix, reverse suffix, reverse whole).
+func (L *State) Rotate(idx, n int) {
+	t := L.top - 1          // end of stack segment being rotated (lapi.c:244)
+	p := L.index2stack(idx) // start of segment (lapi.c:245)
+	m := t - n              // end of prefix (lapi.c:247)
+	if n < 0 {
+		m = p - n - 1
+	}
+	L.reverse(p, m)   // reverse the prefix (lapi.c:248)
+	L.reverse(m+1, t) // reverse the suffix (lapi.c:249)
+	L.reverse(p, t)   // reverse the entire segment (lapi.c:250)
+}
+
+// Insert mirrors the lua_insert macro (lua.h:401): lua_rotate(L, idx, 1) —
+// move the top element to index idx, shifting the segment above it up.
+func (L *State) Insert(idx int) { L.Rotate(idx, 1) }
+
+// Remove mirrors the lua_remove macro (lua.h:403): lua_rotate(L, idx, -1)
+// then lua_pop(L, 1) — drop the slot at idx, shifting the segment above it
+// down.
+func (L *State) Remove(idx int) {
+	L.Rotate(idx, -1)
+	L.Pop(1)
+}
+
+// Pop discards the top n slots (the official lua_pop, lapi.c): pure
+// truncation — no nil-fill (the official leaves the stale values above top;
+// they are outside the root scan, so the collector never sees them and the
+// Go GC owns their reclamation). n must satisfy 0 <= n <= Top(); callers are
+// the debug library and the C-API call machinery.
+func (L *State) Pop(n int) { L.top -= n }
+
+// index2stack converts a C-API stack index to an absolute stack slot — the
+// official index2stack (lapi.c): negative counts from the top (top + idx),
+// positive is frame-relative (ci.Func + idx - 1, 1-based above the frame's
+// function slot — the same caliber stackArg uses).
+func (L *State) index2stack(i int) int {
+	if i < 0 {
+		return L.top + i
+	}
+	return L.frames[L.ci].Func + i - 1
+}
+
+// reverse swaps the stack slots [from, to] inclusive (the official reverse,
+// lapi.c) — the inner loop of Rotate's three-reverse form.
+func (L *State) reverse(from, to int) {
+	for from < to {
+		L.stack[from], L.stack[to] = L.stack[to], L.stack[from]
+		from++
+		to--
+	}
+}
+
 // HasFrames reports whether any call frame exists above the base sentinel —
 // the truth value of the official lua_getstack(co, 0, &ar) (ldebug.c:163-
 // 177: level 0 resolves iff L->ci != &L->base_ci; negative levels never

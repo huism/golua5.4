@@ -140,7 +140,7 @@ func (x *execCtx) execGetupval(i bytecode.Instruction) error {
 
 // execSetupval runs OP_SETUPVAL (lvm.c:1250-1256): UpValue[B] := R[A]
 // (setobj through uv->v.p — an open upvalue writes its stack slot, a closed
-// one its stored value; runtime.SetUpvalue). The write barrier
+// one its stored value; runtime.WriteUpvalue). The write barrier
 // (luaC_barrier, lvm.c:1255) is Phase 7.
 func (x *execCtx) execSetupval(i bytecode.Instruction) error {
 	ra, err := x.regIdx(i.A(), "A")
@@ -151,7 +151,7 @@ func (x *execCtx) execSetupval(i bytecode.Instruction) error {
 	if err != nil {
 		return err
 	}
-	x.L.SetUpvalue(uv, x.L.Get(ra))
+	x.L.WriteUpvalue(uv, x.L.Get(ra))
 	return nil
 }
 

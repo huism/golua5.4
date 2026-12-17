@@ -33,13 +33,27 @@ func SetArgNameResolver(fn func(L *State, ci *CallInfo) (string, string)) {
 	argNameResolver = fn
 }
 
+// getFuncName resolves the (name, kind) of the function that frame ci calls —
+// the official getfuncname -> funcnamefromcall -> funcnamefromcode chain
+// (ldebug.c:324-329 / 664-678 / 617-660). Two consumers share it:
+// luaL_argerror's "n" query (ArgName, lauxlib.c:181) and debug.getinfo's 'n'
+// option (GetInfo, ldebug.c:361-367). The frame walk and the CIST_TAIL /
+// CIST_HOOKED / CIST_FIN guards live in the registered resolver — the vm
+// package implements funcnamefromcode's opcode switch, which needs the
+// bytecode knowledge the runtime cannot import (the dependency direction).
+// Without a resolver (a runtime-only embedder) this reports the NULL arm
+// ("", "").
+func (L *State) getFuncName(ci *CallInfo) (name, kind string) {
+	if argNameResolver == nil {
+		return "", ""
+	}
+	return argNameResolver(L, ci)
+}
+
 // ArgName queries the resolver for the current frame. The method kind drives
 // the arg-- adjustment ("do not count 'self'", lauxlib.c:185) and the
 // bad-self message; the name fills "bad argument #N to '<name>' (...)"
 // verbatim when non-empty.
 func (L *State) ArgName() (name, kind string) {
-	if argNameResolver == nil {
-		return "", ""
-	}
-	return argNameResolver(L, L.Ci())
+	return L.getFuncName(L.Ci())
 }

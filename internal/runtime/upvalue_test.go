@@ -93,7 +93,7 @@ func TestSetUpvalueOpenAndClosed(t *testing.T) {
 	uv := L.FindUpvalue(2)
 	// Open: the write lands on the stack slot (official setobj(uv->v.p, v)
 	// with v.p pointing into the stack).
-	L.SetUpvalue(uv, value.Int(7))
+	L.WriteUpvalue(uv, value.Int(7))
 	if got := L.Get(2); got.Int() != 7 {
 		t.Errorf("slot 2 = %v, want 7 (open write through slot)", got)
 	}
@@ -102,7 +102,7 @@ func TestSetUpvalueOpenAndClosed(t *testing.T) {
 	}
 	// Closed: the write lands on the stored value.
 	L.CloseUpvalues(2)
-	L.SetUpvalue(uv, value.Int(9))
+	L.WriteUpvalue(uv, value.Int(9))
 	if uv.Value.Int() != 9 {
 		t.Errorf("closed uv Value = %v, want 9", uv.Value)
 	}
@@ -169,7 +169,7 @@ func TestUpvalueCrossThreadOwnerDeref(t *testing.T) {
 	}
 	// Write through the coroutine thread: lands on main's slot (official
 	// setobj(uv->v.p, v) — the write follows the pointer like the read).
-	co.SetUpvalue(uv, value.Int(77))
+	co.WriteUpvalue(uv, value.Int(77))
 	if got := main.Get(3); got.Int() != 77 {
 		t.Errorf("main slot 3 = %v, want 77 (write through the owner)", got)
 	}

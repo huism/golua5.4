@@ -101,7 +101,7 @@ func (L *State) CloseUpvalues(level int) {
 	L.openupvals = L.openupvals[n:]
 }
 
-// SetUpvalue writes v through the upvalue — the official 'setobj(uv->v.p,
+// WriteUpvalue writes v through the upvalue — the official 'setobj(uv->v.p,
 // v)' of OP_SETUPVAL (lvm.c:1250-1256): an open upvalue writes its stack
 // slot on the OWNING thread (uv.Owner — the write follows the pointer like
 // the read; a coroutine body assigning a main-thread capture lands in the
@@ -114,7 +114,11 @@ func (L *State) CloseUpvalues(level int) {
 // black upvalue mid-cycle survives). Gray upvalues skip the barrier —
 // their Gray-list pop re-reads the content (design #4). slotNone is
 // package-private, so external writers (the VM's SETUPVAL) go through here.
-func (L *State) SetUpvalue(uv *Upvalue, v value.Value) {
+//
+// Naming: this is the low-level write-through primitive; the C-API pair
+// GetUpvalue/SetUpvalue (debuginfo.go, mirroring lua_getupvalue/lua_setupvalue)
+// resolves an upvalue by function index + number and then rides this write.
+func (L *State) WriteUpvalue(uv *Upvalue, v value.Value) {
 	if uv.StackIdx != slotNone {
 		uv.Owner.Set(uv.StackIdx, v)
 	} else {

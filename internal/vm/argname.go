@@ -24,15 +24,14 @@ package vm
 // of any loaded module, so the scan cannot reach it).
 //
 // Documented boundaries:
-//   - CIST_TAIL (the getfuncname guard, ldebug.c:351): golua54's CallInfo
-//     carries no tail marker — a tail-called native resolves through its
-//     caller like a normal call (the official reports no name; unreachable
-//     for the io library: no native tail-calls another).
-//   - CIST_HOOKED / CIST_FIN (funcnamefromcall, ldebug.c:668-673): hook
-//     frames do not exist yet; the finalizer engine (gcfin.go) calls __gc
-//     without a FIN frame marker — an argument error inside a finalizer
-//     would report the caller shape instead of "metamethod '__gc'" (the io
-//     library's f_gc performs no argument checks that could fail).
+//   - CIST_TAIL (the getfuncname guard, ldebug.c:326): implemented — the VM
+//     sets CistTail on tail-entered frames (exec_call.go), so a tail-called
+//     function reports no name, matching the official.
+//   - CIST_HOOKED / CIST_FIN (funcnamefromcall, ldebug.c:668-673): both
+//     status bits are tested on the caller frame. CistHooked is armed by
+//     HookDispatch (hook.go) and CistFin by the finalizer engine (gcfin.go),
+//     so a function called from inside a hook reports ("?", "hook") and one
+//     called from a finalizer reports ("__gc", "metamethod").
 //   - currentpc == SavedPc: the official reads savedpc-1 semantics — the
 //     documented observationally-equivalent equivalence (objname.go header)
 //     applies here as well.
@@ -42,18 +41,18 @@ import (
 	"golua54/internal/runtime"
 )
 
-// argNameResolver implements the runtime seam for the current frame (ci —
-// always the C frame of the erroring native: the seam is consulted from
-// stdlib argument checks, where L.Ci() is the native's own frame). The
-// official chain, verbatim:
+// argNameResolver implements the runtime seam for an arbitrary frame (ci):
+// luaL_argerror consults it for the current C frame (runtime.ArgName), and
+// debug.getinfo's 'n' option for any frame GetStack resolves
+// (runtime.getFuncName -> GetInfo). The official chain, verbatim:
 //
-//	getfuncname(L, ci):                 ldebug.c:349-355
+//	getfuncname(L, ci):                 ldebug.c:324-329
 //	  if (ci && !(ci->callstatus & CIST_TAIL))
 //	    funcnamefromcall(L, ci->previous, name)
 //	  else NULL
 //	funcnamefromcall:                   ldebug.c:664-678
-//	  CIST_HOOKED   -> ("hook", "?")            (boundary above)
-//	  CIST_FIN      -> ("metamethod", "__gc")   (boundary above)
+//	  CIST_HOOKED   -> ("hook", "?")
+//	  CIST_FIN      -> ("metamethod", "__gc")
 //	  isLua(ci)     -> funcnamefromcode(p, currentpc, name)
 //	  else          -> NULL                     (the C-frame caller chain)
 //	funcnamefromcode:                   ldebug.c:617-660
@@ -66,8 +65,13 @@ import (
 //	  the metamethod ops -> ("metamethod", tmShortName(event))
 //	  default       -> NULL
 func argNameResolver(L *runtime.State, ci *runtime.CallInfo) (string, string) {
-	if ci == nil || ci.IsLua() {
-		return "", "" // the seam is consulted from C frames only
+	// getfuncname (ldebug.c:324-329): a known calling function? The guard is
+	// CIST_TAIL on the introspected frame itself — a tail-entered frame has no
+	// resolvable name. ci may be a Lua or a C frame (debug.getinfo 'n'
+	// introspects arbitrary frames via GetStack; luaL_argerror the current C
+	// frame), so there is no isLua(ci) restriction here.
+	if ci == nil || ci.Status&runtime.CistTail != 0 {
+		return "", "" // no way to find a name (ldebug.c:326-328)
 	}
 	// ci.Prev is the chain INDEX of the caller frame (the base sentinel —
 	// frame 0 — is the walk terminus; a native called straight from it has
@@ -78,6 +82,13 @@ func argNameResolver(L *runtime.State, ci *runtime.CallInfo) (string, string) {
 		return "", ""
 	}
 	prev := L.Frame(prevIdx)
+	// funcnamefromcall (ldebug.c:664-678), tested against the caller frame.
+	if prev.Status&runtime.CistHooked != 0 { // was it called inside a hook?
+		return "?", "hook"
+	}
+	if prev.Status&runtime.CistFin != 0 { // was it called as a finalizer?
+		return "__gc", "metamethod" // report it as such
+	}
 	if !prev.IsLua() {
 		return "", "" // funcnamefromcall's non-Lua arm -> NULL
 	}

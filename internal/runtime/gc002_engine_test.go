@@ -336,7 +336,7 @@ func TestGCSetUpvalueMidCycleBarrier(t *testing.T) {
 	child := table.New()
 	L.JoinTable(child)
 	cho := child.Wrap().Object()
-	L.SetUpvalue(uv, child.Wrap())
+	L.WriteUpvalue(uv, child.Wrap())
 	if !gc.IsBlack(&uv.GC) {
 		t.Error("the forward barrier demoted the parent (that is the SWEEP branch, not keepinvariant)")
 	}
