@@ -1,0 +1,10 @@
+bottom
+stack traceback:
+	d7_traceback.lua:3: in function <d7_traceback.lua:1>
+	(...tail calls...)
+	d7_traceback.lua:5: in main chunk
+	[C]: in ?
+---
+stack traceback:
+	d7_traceback.lua:7: in main chunk
+	[C]: in ?
