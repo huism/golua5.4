@@ -375,11 +375,11 @@ func errorRaise(L *runtime.State, msgIdx int) (int, error) {
 // GetmetatableNative is the luaB_getmetatable mirror: the object's
 // metatable, or its __metatable field when the metatable protects it.
 // lua_getmetatable (lapi.c:903-928) dispatches by type: tables carry
-// per-object metatables; strings read the per-type default slot
-// G(L)->mt[LUA_TSTRING] (the string library's createmetatable, lstrlib.c:
-// 1851-1863 — STD-002 closes KI-020); every other type reports nil, matching
-// the official NULL arm for types without a metatable (userdata arrives with
-// its library).
+// per-object metatables; userdata the per-object Udata.metatable slot
+// (STD-007 — the io library's file handles); strings read the per-type
+// default slot G(L)->mt[LUA_TSTRING] (the string library's createmetatable,
+// lstrlib.c: 1851-1863 — STD-002 closes KI-020); every other type reports
+// nil, matching the official NULL arm for types without a metatable.
 func GetmetatableNative(L *runtime.State) (int, error) {
 	if err := checkAny(L, 1, "getmetatable"); err != nil {
 		return 0, err
@@ -388,6 +388,8 @@ func GetmetatableNative(L *runtime.State) (int, error) {
 	var mt *table.Table
 	if v.IsString() {
 		mt = L.StringMetatable() // lua_getmetatable default arm (STD-002)
+	} else if v.Kind() == value.KindUserdata {
+		mt = runtime.UserdataMetatable(v) // Udata.metatable arm (STD-007)
 	} else if tbl, ok := table.AsTable(v); ok {
 		mt = tbl.Metatable()
 	}

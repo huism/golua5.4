@@ -8,12 +8,13 @@ package vm
 // runtime.ResolveCallChain (ldo.c:438-450) — the same machinery OP_CALL
 // reaches directly (KI-023 removed; KI-019's cap now lives there).
 //
-// Lookup covers tables and strings (getTMByObj): the string library's
-// createmetatable (lstrlib.c:1851-1863, STD-002) installs the string type's
-// default metatable (the arithmetic natives + __index = the library), read
-// through the official default arm G(L)->mt[LUA_TSTRING] (ltm.c:71-84);
-// userdata metatables arrive with the userdata library, and the official's
-// remaining per-type mt[] slots are empty in the bare core.
+// Lookup covers tables, strings and userdata (getTMByObj): the string
+// library's createmetatable (lstrlib.c:1851-1863, STD-002) installs the
+// string type's default metatable (the arithmetic natives + __index = the
+// library), read through the official default arm G(L)->mt[LUA_TSTRING]
+// (ltm.c:71-84); the userdata arm (ltm.c:75-77, STD-007) reads the
+// per-object Udata.metatable slot (the io library's file handles), and the
+// official's remaining per-type mt[] slots are empty in the bare core.
 
 import (
 	"golua54/internal/bytecode"
@@ -35,6 +36,11 @@ func (x *execCtx) getTMByObj(o value.Value, event int) (value.Value, bool) {
 		mt = x.L.StringMetatable()
 	} else if tbl, ok := table.AsTable(o); ok {
 		mt = tbl.Metatable()
+	} else {
+		// STD-007: the userdata arm (ltm.c:75-77) — Udata.metatable, the
+		// per-object slot (the io library's file handles). runtime owns the
+		// typed view (userdata.go, the gc-leaf `any` precedent).
+		mt = runtime.UserdataMetatable(o)
 	}
 	if mt == nil {
 		return value.Nil(), false

@@ -354,6 +354,36 @@ func TestGetmetatableNative(t *testing.T) {
 	}
 }
 
+// TestGetmetatableNativeUserdata pins the STD-007 A1 userdata arm (the
+// official Udata.metatable read, lapi.c:903-928): the io library's file
+// handles surface their metatable through getmetatable, and the
+// __metatable-protection layer applies to userdata exactly as it does to
+// tables (the official luaL_getmetafield path is type-agnostic).
+func TestGetmetatableNativeUserdata(t *testing.T) {
+	L := runtime.NewState()
+	mt := table.New()
+	ud := L.NewUserdata(0)
+	// no metatable yet -> nil (lua_getmetatable -> NULL).
+	if got := callBase(t, GetmetatableNative, ud); len(got) != 1 || !got[0].IsNil() {
+		t.Errorf("getmetatable(fresh userdata) = %v, want nil", got)
+	}
+	L.SetUserdataMetatable(ud, mt.Wrap())
+	if got := callBase(t, GetmetatableNative, ud); len(got) != 1 || !value.Equal(got[0], mt.Wrap()) {
+		t.Errorf("getmetatable(userdata) = %v, want the metatable", got)
+	}
+	// __metatable protection.
+	prot := table.New()
+	if err := prot.Set(value.Str("__metatable"), value.Str("locked")); err != nil {
+		t.Fatal(err)
+	}
+	ud2 := L.NewUserdata(0)
+	L.SetUserdataMetatable(ud2, prot.Wrap())
+	if got := callBase(t, GetmetatableNative, ud2); len(got) != 1 ||
+		got[0].Kind() != value.KindString || got[0].Str() != "locked" {
+		t.Errorf("getmetatable(protected userdata) = %v, want \"locked\"", got)
+	}
+}
+
 func TestSetmetatableNative(t *testing.T) {
 	mt := table.New()
 	tbl := table.New()

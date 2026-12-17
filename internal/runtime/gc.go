@@ -125,6 +125,10 @@ func sizeOfObject(o *value.Object) int {
 			return st.threadGCSize()
 		}
 	}
+	// KindUserdata (STD-007) and any unlisted kind: the official sizeudata
+	// counts the Udata0 header + payload bytes; golua54's payload is a
+	// Go-owned pointer (the bytes live on the Go heap — userdata.go's
+	// caliber note), so the ledger counts the object base only.
 	return gc.SizeObjectBase
 }
 
@@ -704,6 +708,17 @@ func (L *State) traverseObject(o *value.Object) int {
 			work++
 		}
 		return work + L.markProto(f.Closure.Proto)
+	case value.KindUserdata:
+		// traverseudata (lgc.c:569-577, STD-007): mark the per-object
+		// metatable (markobjectN — the nil-guarded mark, so the explicit
+		// check mirrors it), then genlink. The official also marks the udata's
+		// uv[] user values; golua54 userdata carries none (the payload is
+		// Go-owned — userdata.go's caliber note): work = 1.
+		if mt := UserdataMetatable(value.Ref(o)); mt != nil {
+			L.markObject(mt.Wrap().Object())
+		}
+		L.genLink(&o.GC)
+		return 1
 	case value.KindThread:
 		st, ok := o.Payload.(*State)
 		if !ok {

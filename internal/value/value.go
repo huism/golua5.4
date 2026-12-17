@@ -74,7 +74,17 @@ type Object struct {
 	s       string // string content (KindString only); bytes, NUL allowed
 	hash    uint64 // cached string hash; 0 means "not computed yet"
 	Payload any    // concrete payload for reference kinds
-	GC      gc.Header
+	// Metatable is the per-object metatable slot — the official Udata.
+	// metatable (lobject.h:463). Tables carry theirs INSIDE *table.Table (the
+	// official Table.metatable); userdata carries it here. Typed *table.Table
+	// owned by the runtime/vm layer (the gc-leaf `any` precedent:
+	// gc.Group.StringMeta/Registry); the GC's userdata traversal marks it
+	// (traverseudata, lgc.c:569-577) and the metamethod lookups read it
+	// (luaT_gettmbyobj, ltm.c:71-84). Strings use the type-global default
+	// slot instead (runtime State.StringMetatable — no per-object metatable);
+	// every other kind carries nil.
+	Metatable any
+	GC        gc.Header
 }
 
 // Kind returns the object's kind.

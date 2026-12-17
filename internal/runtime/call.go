@@ -267,11 +267,16 @@ const maxCallChain = 2000
 // field. ok=false covers every nil branch of the official (non-table value,
 // missing metatable, nil field), which callers test with ttisnil.
 func lookupTM(v value.Value, name string) (value.Value, bool) {
-	tbl, ok := table.AsTable(v)
-	if !ok {
-		return value.Nil(), false
+	var mt *table.Table
+	if tbl, ok := table.AsTable(v); ok {
+		mt = tbl.Metatable()
+	} else {
+		// STD-007: the userdata arm (ltm.c:75-77) — Udata.metatable, the
+		// per-object slot the io library's file handles carry. Strings keep
+		// their type-global default slot out of this path (tryfuncTM never
+		// resolves for them: the string metatable carries no __call).
+		mt = UserdataMetatable(v)
 	}
-	mt := tbl.Metatable()
 	if mt == nil {
 		return value.Nil(), false
 	}

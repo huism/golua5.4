@@ -48,4 +48,10 @@ func init() {
 	runtime.SetTableSet(tableSetImpl)
 	runtime.SetTableLen(tableLenImpl)
 	runtime.SetTableCompare(compareImpl)
+	// STD-007: the argument-error name resolver (official luaL_argerror's
+	// lua_getinfo "n" query, lauxlib.c:181 — getfuncname/funcnamefromcall/
+	// funcnamefromcode/getobjname, ldebug.c) — the tenth seam; stdlib
+	// argument checks consult runtime.State.ArgName for the method arg--
+	// adjustment and the bad-self message (argname.go).
+	runtime.SetArgNameResolver(argNameResolver)
 }
