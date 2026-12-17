@@ -10,6 +10,49 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-009 Debug library — DONE (c63a554 + 8c1e7df + 0ca91ff +
+  fbd1278) — ldblib.c verbatim: the debug table (17 names in the official
+  dblib[] registration order — debug/getuservalue/gethook/getinfo/getlocal/
+  getregistry/getmetatable/getupvalue/upvaluejoin/upvalueid/setuservalue/
+  sethook/setlocal/setmetatable/setupvalue/traceback/setcstacklimit). The
+  library is the Lua-facing surface of the debug API, sitting on the runtime
+  introspection primitives (GetStack/GetLocal/SetLocal/GetUpvalue/SetUpvalue/
+  UpvalueID/UpvalueJoin/GetInfo) and the hook machinery (SetHook/GetHook*/
+  HookDispatch). getinfo follows ldblib.c's stack geometry (the
+  treatstackoption rotation, the '>' function argument, the "flnSrtu" option
+  matrix); getlocal/setlocal reach active-frame locals (including a suspended
+  coroutine's body); the upvalue family mirrors checkupval ("invalid upvalue
+  index"); getuservalue/setuservalue carry the lua_getiuservalue presence
+  semantics (LUA_TNIL != LUA_TNONE); gethook/sethook ride the HOOKKEY registry
+  table with the hookSentinel pointer identity as the external-hook
+  discriminator; getmetatable/setmetatable split raw vs protected; traceback
+  consumes luaL_traceback (lastlevel exponential+binary search, the 21-frame
+  limit2show threshold, the skipping/tail-call markers, pushglobalfuncname's
+  package.loaded scan). Host fidelity (tests/harness): the pmain-mirror runner
+  native reproduces the official's bottom "[C]: in ?" frame (the main chunk
+  runs from inside C pmain, lua.c:634-676 — nCCalls 2), and package.loaded is
+  populated the way luaL_openlibs requires every library through
+  luaL_requiref (linit.c:41-57) so pushglobalfuncname names library frames.
+  Verification: testdata/scripts/debug_lib carries the official 5.4.9 battery
+  (d1-d9, goldens captured FIRST, md5-guarded in twin integration/differential
+  maps) — 8 goldens byte-exact end-to-end, a 9-probe live differential
+  byte-exact on both sides (d9's decorated first stderr line vs the boundary
+  error object — the uncaught-error channel, no golden). A behaviors battery
+  pins the error channels (pcall-wrapper and direct form), type-name
+  rendering, argument coercions, the method-call error arm, the traceback
+  frame/name arms, hook firing (call/return/line, including the sethook
+  self-fire), coroutine-thread locals/info forms, the metatable userdata/
+  string arms and the REPL exit shapes; an internal battery drives the mask
+  codec, db_gethook's no-table/registry-miss/external arms, hookf's
+  pre-dispatch arms and the user-value has-arms via the lua_newuserdatauv
+  seam. Coverage: debug 86.9% (≥85%, §7). Registered: KI-040 (the REPL is
+  single-pass — a command line raises instead of load+pcall), KI-041
+  (setcstacklimit reports the compile-time MaxCCalls — no growable C stack to
+  resize), KI-042 (setmetatable's default-type arm raises for
+  number/bool/function/thread — no per-type G(L)->mt slot), KI-030 updated
+  (the C-closure upvalue observation gap now surfaces as nups=0 through
+  debug.getupvalue).
+
 - Phase 8: STD-008 os library — DONE (4827d62 + 5295979 + 5ba0d03) —
   loslib.c verbatim: the os table (11 names in the official syslib[]
   registration order — clock/date/difftime/execute/exit/getenv/remove/

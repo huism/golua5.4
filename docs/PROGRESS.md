@@ -5,7 +5,24 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 8（标准库）进行中——**STD-008 os 库 DONE**（2026-12-17：
+Current Phase: Phase 8（标准库）进行中——**STD-009 Debug 库
+               DONE**（2026-12-17：ldblib.c 全表面逐字——debug 表 17 名官方
+               dblib[] 注册序 + getinfo 栈几何/"flnSrtu" 选项矩阵/treatstackoption
+               + getlocal·setlocal 活动帧局部（含协程挂起体）+ getupvalue·
+               setupvalue·upvalueid·upvaluejoin（checkupval）+ getuservalue·
+               setuservalue（lua_getiuservalue 存在语义）+ gethook·sethook（HOOKKEY
+               registry 表 + hookSentinel 指针判别 external hook）+ getmetatable·
+               setmetatable（raw vs protected）+ traceback（luaL_traceback：lastlevel
+               指数+二分/limit2show 21 帧阈值/skipping·tail 标记/pushglobalfuncname
+               LOADED 扫描）+ setcstacklimit + getregistry + REPL；harness 宿主
+               保真——pmain-mirror runner native（底部 "[C]: in ?" 帧，nCCalls=2）+
+               package.loaded 填充（luaL_openlibs requiref 镜像——pushglobalfuncname
+               命名库帧）；d1-d9 官方探针 golden 电池 8 字节一致 + live 差分 9 探针
+               两侧字节一致（d9 错误通道装饰首行 stderr）+ behaviors/internal 电池；
+               c63a554 + 8c1e7df + 0ca91ff + fbd1278；debug 86.9% ≥85%；新登记
+               KI-040（REPL 单遍）/KI-041（setcstacklimit）/KI-042（setmetatable
+               默认类型臂）+ KI-030 观测缺口闭合更新）；
+               **STD-008 os 库 DONE**（2026-12-17：
                loslib.c 全表面逐字——os 表 11 名官方注册序（独立原生函数
                无元表/registry）+ date/time struct-tm 层（getfield/getboolfield/
                setallfields/checkoption/l_checktime + strftime 引擎 C99
@@ -27,98 +44,88 @@ Current Phase: Phase 8（标准库）进行中——**STD-008 os 库 DONE**（20
                86.6%）；**STD-005 DONE**（utf8 96.9%）；**STD-004 DONE**
                （math 93.0%）；**STD-003 DONE**；**STD-002 DONE**（KI-020
                闭合）；STD-001 Base 核心子集（IN_PROGRESS——剩余
-               tostring/print/warn 随各自机制）；剩余 debug → STD-009
-Current Task: STD-009 Debug 库（TODO——ldebuglib.c 逐字：debug.* 表面
-               （getlocal/setlocal/getupvalue/setupvalue/getinfo/getmetatable/
-               gethook/sethook/suspend/resume/... + hook 机制）；按 §9 会话
-               启动时展开；KI-030 RanState userdata backing 随 getupvalue
-               落地可观测）
-Last Completed Task: STD-008 os 库（DONE，2026-12-17——全链见 TASKS
-               «Phase 8» STD-008 行：A 4827d62（os 核心 + 单元电池 +
-               harness 接线）、B 5295979（16 探针 golden 电池首跑字节
-               一致——o7 isdst/o13 tmpname 重塑）、C 5ba0d03（16 探针
-               live 差分两侧字节一致 + 6 退出码形子进程一致）、文档批 =
-               本快照所属提交）
-Last Commit: 5ba0d03（test(differential): STD-008 commit C — os library
-             live differential；此前 5295979 提交 B、4827d62 提交 A；
-             docs 批 = 本快照所属提交）
-Files Changed: docs 批（本提交）：docs/TASKS.md（STD-008 → DONE + 证据）、
-               docs/PROGRESS.md（本快照）、CHANGELOG.md（STD-008 条目）、
-               docs/compatibility/os.md（新：os 专矩阵 + 架构 + 登记偏差 +
-               跳过钉 + 验证证据）、docs/compatibility/language.md（标准库行
-               STD-008 DONE 段 + 剩余 debug + 专矩阵指向 os.md）、
-               docs/KNOWN_ISSUES.md（KI-036 os.setlocale 无 locale 层/
-               KI-037 os.time isdst DST-zone/KI-038 os.tmpname 后缀形态/
-               KI-039 os.execute 平台形态 + 平台差异记录 os.execute shell
-               形态）（前一提交 5ba0d03，1 文件 +233）：
-               tests/differential/os_lib_diff_test.go（新）
+               tostring/print/warn 随各自机制）
+Current Task: STD-001 Base 库收尾（IN_PROGRESS——剩余 tostring/print/warn
+               随各自依赖机制）+ 登记 follow-ups（见 «Next Action»）；Phase 8
+               剩余 COR-008（P3 归 SEC-001/Phase 10）、BC-001（string.dump 归
+               Phase 9）
+Last Completed Task: STD-009 Debug 库（DONE，2026-12-17——全链见 TASKS
+               «Phase 8» STD-009 行：A c63a554（debug 库 + harness 接线
+               pmain-mirror/LOADED 填充 + smoke 证明）、B 8c1e7df（d1-d9
+               golden 电池 8 字节一致）、C 0ca91ff（live 差分 9 探针两侧字节
+               一致）、D fbd1278（behaviors + internal 电池，debug 86.9%）、
+               文档批 = 本快照所属提交）
+Last Commit: fbd1278（test(stdlib): STD-009 debug behaviors + internal
+             coverage battery；此前 0ca91ff 差分 C、8c1e7df golden B、c63a554
+             库 + harness A；docs 批 = 本快照所属提交）
+Files Changed: docs 批（本提交）：docs/TASKS.md（STD-009 → DONE + 证据）、
+               docs/PROGRESS.md（本快照）、CHANGELOG.md（STD-009 条目）、
+               docs/compatibility/debug.md（新：debug 专矩阵 + 架构 + 登记
+               偏差 + 验证证据）、docs/compatibility/language.md（标准库行
+               STD-009 DONE 段 + 专矩阵指向 debug.md）、
+               docs/KNOWN_ISSUES.md（KI-040 REPL 单遍/KI-041 setcstacklimit/
+               KI-042 setmetatable 默认类型臂 + KI-030 观测缺口闭合更新）+
+               internal/stdlib/debug/library.go（偏差注记 4 修正——harness
+               已填充 package.loaded）（前一提交 fbd1278，2 文件）：
+               internal/stdlib/debug/behaviors_test.go + internal_test.go（新）
 Tests Executed: 2026-12-17 实测（全门重跑）：go build ./...；go vet ./...；
-               gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；GOOS=windows/
-               darwin 交叉编译（clock build tag）；go test ./... 全绿
-               （**0 FAIL**，26 测试包 ok）；go test -race ./... exit 0
-               （0 DATA RACE，含 os 子进程再执行）；golden 电池 16 探针
-               字节一致（md5 双守卫）+ live 差分 16 探针两侧字节一致 +
-               exit 0 + 6 退出码形（0/0/1/3/3/255）子进程两侧一致（官方
-               5.4.9 参考构建在位；os.exit 子进程再执行 helper）；覆盖率
-               （TD-004 纪律 -count=1）：oslib **89.1%**（union 336/377；
-               self 86.7%）、全局 **93.4%**（-coverpkg=./internal/... union
-               口径）均 ≥85%；官方探针（全部 5.4.9 参考实现真实运行、
-               先于实现捕获）：/tmp/std008p o1-o17 研究捕获 + /tmp/std008gold
-               16 探针 goldens 复捕获
+               gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；go test ./... 全绿
+               （**0 FAIL**，26 测试包 ok）；go test -race（debug/runtime/
+               harness/integration）0 DATA RACE；golden 电池 d1-d8 8 探针
+               字节一致（md5 双守卫）+ live 差分 9 探针两侧字节一致（官方
+               5.4.9 参考构建在位；d9 错误通道装饰首行 stderr 对比）；覆盖
+               率（TD-004 纪律）：debug 包 **86.9%** ≥85%（剩余 = Push/
+               GetInfo/SetTop 错误体 + isCFunc 死臂（镜像官方）+
+               pushGlobalFuncName 防御臂不可达）；官方探针（全部 5.4.9 参考
+               实现真实运行、先于实现捕获）：/tmp/r2 round-2/3 探针
+               （typenames/coercions/method 臂/traceback 帧臂/名臂/hook firing/
+               thread locals/thread info/metatable 臂）+ /tmp/ulid.lua
+               （type(upvalueid) 两侧 "userdata" 核实）
 Actual Test Results: 全部通过（2026-12-17 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。A/B 首跑绿；B 16 探针 golden
-               首跑字节一致；C 16 探针 live 差分两侧字节一致 + 6 退出码形
-               一致。**重塑裁定**（登记于 std008_os_test.go/os_lib_diff
-               _test.go 头部 + os.md）：o7 研究捕获末行 isdst="x"（真值）
-               ——DST zone 分歧（KI-037——glibc mktime 强制 DST 偏移 vs
-               golua54 time.Date 从 location 解析），重塑为 isdst=false
-               （无 DST 宿主两侧一致 1672502400），golua54 自然真值由
-               TestOSTimeIsdstIgnored 钉（isdst 真/假/缺失全等——
-               host-independent）；o13 研究捕获末行 print(pcall(os.tmpname))
-               逐字——官方 mkstemp 后缀随机，golden 无法字节稳定，重塑为
-               确定形态（ok/type/"lua" 包含）；os.exit 退出码通道子进程钉
-               （成功 exit 终止进程——pcall 不能捕获，不入 in-process 电池）；
-               os.date()/time() 无参当前时间非确定（type() 钉 + 固定时间戳
-               钉值）。研究原件留 /tmp/std008p。
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..039、TD-001..005；
-               **STD-008 文档批登记（2026-12-17）**：KI-036（os.setlocale
-               无 locale 层——校验 category 一致但非 C locale 无法兑现，
-               nil/"C"→"C" 其他→nil，locale 渲染恒 C）、KI-037（os.time
-               isdst DST-zone 分歧——golua54 读 isdst 但丢弃，无 DST 宿主
-               一致/DST zone 真值分歧一个 DST 偏移）、KI-038（os.tmpname
-               后缀形态——官方 mkstemp 硬编码 /tmp + 6 字符 vs golua54
-               尊重 TMPDIR + 更长后缀）、KI-039（os.execute 平台形态——
-               POSIX "sh -c" 镜像 system(3)/Windows cmd.exe 分歧，KI-035
-               popen 族）+ KI-011 族内一致（locale 渲染）+ 平台差异记录
-               os.execute shell 形态。
+               电池**先于实现捕获**再核对。A/B/C/D 首跑绿；B 8 探针 golden
+               首跑字节一致；C 9 探针 live 差分两侧字节一致；D behaviors/
+               internal 全钉过（覆盖 78.0% → 86.9%）。**核实裁定**：
+               type(lightuserdata) = "userdata"（luaT_typenames_ 两 userdata
+               标签共用——/tmp/ulid.lua 两侧一致），错误通道 = "light
+               userdata"（lauxlib.c 专用臂——TestDebugTypeErrorNames 钉）；
+               hook firing sethook 自触发（#log=2——两侧确定）；尾递归复用帧
+               （skipping 臂需非尾 store-into-local——P2/P2b 分开捕获）；
+               io.tmpfile() nuvalue=0（getuservalue/setuservalue 失败两侧
+               一致——has-value 臂为宿主领域，TestUserValueHasArms 经
+               lua_newuserdatauv seam 钉）。研究原件留 /tmp/r2。
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
+               **STD-009 文档批登记（2026-12-17）**：KI-040（debug REPL
+               单遍——命令行明确 raise 而非伪造 load+pcall，提示/EOF/cont
+               两侧字节一致）、KI-041（setcstacklimit 报告编译期 MaxCCalls
+               无可增长栈——两侧输出字节一致 200）、KI-042（setmetatable
+               默认类型臂 number/bool/function/thread 明确 raise 而非
+               G(L)->mt 槽——table/userdata/string 臂忠实）、KI-030 更新
+               （C 闭包上值观测缺口闭合——getupvalue 报 nups=0/NULL，官方
+               VCCL 可得 RanState userdata，登记偏差维持）。
                **既有登记维持**：KI-027 gsub 表替换 raw Get（GetIndexed
                seam 就绪）；KI-028 参数错误名通道（Phase 10
                funcnamefromcode）；KI-029 Go libm 1-ulp 残余风险；
-               KI-030 RanState backing（随 STD-009）；KI-031 drain-then-
-               parse；KI-032 strerror 罕见 errno；KI-033/034/035（io）；
-               string.dump → BC-001；COR-008（stdlib/coroutine 80.3% <
-               85%，SEC-001）；TD-003 同步债；STD-001 剩余顺延
-               tostring/print/warn
+               KI-031 drain-then-parse；KI-032 strerror 罕见 errno；
+               KI-033/034/035（io）；KI-036..039（os）；string.dump →
+               BC-001；COR-008（P3，SEC-001）；TD-003 同步债；STD-001
+               剩余顺延 tostring/print/warn
 Blocking Issues: 无
-Next Action: STD-009 Debug 库（ldebuglib.c 逐字：debug.* 表面——
-               getlocal/setlocal/getupvalue/setupvalue/getinfo/getmetatable/
-               gethook/sethook/suspend/resume/... + hook 机制；KI-030
-               RanState userdata backing 随 getupvalue 落地可观测；验证 =
-               官方 debug 探针电池（先捕获）+ e2e + live 差分）。**登记
-               顺延（follow-ups）**：(1) gsub 表替换 raw Get → GetIndexed
-               （KI-027——官方 lua_gettable 元方法感知 lstrlib.c:916-918，
-               seam 就绪，先官方探针 __index 替换表形态再改）；(2) RanState
-               userdata backing（KI-030——随 STD-009 debug.getupvalue 落地）；
-               (3) atan2/迭代器/funcName 调用点命名（KI-028——Phase 10
-               funcnamefromcode）；(4) drain-then-parse 增量接线
-               （KI-031——未实施，登记）；(5) strerror 罕见 errno
-               （KI-032——登记）；(6) io.popen fd 放置双侧进程差分
-               （Phase 10 CLI 差分——cmd/lua 现为边界占位）；(7) io
-               errnoMessages EXDEV "Cross-device link" vs 权威 "Invalid
-               cross-device link"（潜在，io 内不可观测）。STD-001
-               剩余顺延（tostring/print/warn）随各自依赖机制。COR-008
-               （P3）随 SEC-001。Phase 7 已签核（2026-12-15）；Phase 6
-               已签核（2026-12-15）；Phase 5 已签核（2026-12-14）。
+Next Action: STD-009 DONE。Phase 8 剩余收尾：STD-001 Base 库保真闭合
+               （tostring/print/warn——随各自依赖机制）+ 登记 follow-ups：
+               (1) gsub 表替换 raw Get → GetIndexed（KI-027——官方 lua_gettable
+               元方法感知 lstrlib.c:916-918，seam 就绪，先官方探针 __index
+               替换表形态再改）；(2) RanState userdata backing（KI-030——随
+               STD-009 debug.getupvalue 落地，现可观测 nups=0）；(3) atan2/
+               迭代器/funcName 调用点命名（KI-028——Phase 10
+               funcnamefromcode）；(4) drain-then-parse 增量接线（KI-031——
+               未实施，登记）；(5) strerror 罕见 errno（KI-032——登记）；
+               (6) io.popen fd 放置双侧进程差分（Phase 10 CLI 差分——cmd/lua
+               现为边界占位）；(7) io errnoMessages EXDEV "Cross-device link"
+               vs 权威 "Invalid cross-device link"（潜在，io 内不可观测）。
+               COR-008（P3）随 SEC-001；BC-001（string.dump）归 Phase 9。
+               随后 Phase 9（字节码互操作）/ Phase 10（Go API/CLI/REPL）。
+               Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
+               Phase 5 已签核（2026-12-14）。
 ```
 
 ## 环境事实（2026-12-12 实测）
@@ -133,6 +140,35 @@ Next Action: STD-009 Debug 库（ldebuglib.c 逐字：debug.* 表面——
 
 ## 最近完成
 
+- Phase 8 STD-009 Debug 库 + 文档批（c63a554 + 8c1e7df + 0ca91ff +
+  fbd1278 + 文档批，2026-12-17，**STD-009 → DONE**）：ldblib.c 全表面
+  逐字——debug 表 17 名（官方 dblib[] 注册序）+ getinfo 栈几何/
+  treatstackoption/"flnSrtu" 选项矩阵 + getlocal·setlocal 活动帧局部（含
+  协程挂起体）+ getupvalue·setupvalue·upvalueid·upvaluejoin（checkupval
+  "invalid upvalue index"）+ getuservalue·setuservalue（lua_getiuservalue
+  存在语义 LUA_TNIL≠LUA_TNONE）+ gethook·sethook（HOOKKEY registry 弱键表
+  + hookSentinel 指针身份判别 external hook）+ getmetatable·setmetatable
+  （raw vs protected 分裂）+ traceback（luaL_traceback 消费：lastlevel
+  指数+二分/limit2show 21 帧阈值/skipping·tail 标记/pushglobalfuncname
+  package.loaded 扫描/pushFuncName 五臂）+ setcstacklimit + getregistry +
+  REPL；lauxlib 共享镜像（argError A1 seam method 臂 "on bad self"/typeName
+  六臂含 light userdata 错误通道/checkStringVal·checkIntegerVal 强制臂）。
+  harness 宿主保真：pmain-mirror runner native（官方主 chunk 自 C pmain 帧
+  内执行 lua.c:634-676——底部 "\t[C]: in ?" 帧，nCCalls=2）+ package.loaded
+  填充（luaL_openlibs 经 luaL_requiref require 各库 linit.c:41-57——
+  pushglobalfuncname 扫描 LOADED 命名帧 + require 短路）+ vm 空导入；官方
+  电池 d1-d9（goldens 先捕获，md5 双守卫）e2e 8 golden 字节一致 + live 差分
+  9 探针两侧字节一致（d9 错误通道装饰首行 stderr vs 边界错误对象——无
+  golden）；behaviors 电池（错误双通道/类型名渲染/强制臂/method 臂/
+  traceback 帧臂 namewhat·tail·skip/traceback 名臂（经 package.loaded）/
+  hook firing call·return·line（含 sethook 自触发）/协程线程 locals·info
+  形/metatable userdata·string 臂/REPL 退出形）+ internal 电池（mask codec/
+  gethook no-table·registry-miss·external-hook 臂/hookf 预分派三臂/user-value
+  has-臂经 lua_newuserdatauv seam）；覆盖 debug 86.9% ≥85%；新登记 KI-040
+  （REPL 单遍）/KI-041（setcstacklimit）/KI-042（setmetatable 默认类型臂）
+  + KI-030 观测缺口闭合更新；全门绿（suite 26 包/-race debug·runtime·
+  harness·integration/gofmt/vet/CGO_ENABLED=0 CLI）。证据：TASKS «Phase 8»
+  STD-009 行 + docs/compatibility/debug.md。
 - Phase 8 STD-008 os 库 + 文档批（4827d62 + 5295979 + 5ba0d03 +
   文档批，2026-12-17，**STD-008 → DONE**）：loslib.c 全表面逐字——os 表
   11 名（官方 syslib[] 注册序，独立原生函数无元表/registry）+ date/time

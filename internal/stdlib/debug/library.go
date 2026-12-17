@@ -28,9 +28,10 @@
 //     MaxCCalls; the setter reports the current limit rather than resizing a
 //     growable C stack (there is none). See funcs.go.
 //   - debug.traceback's C-frame naming rides pushglobalfuncname, which scans
-//     package.loaded; a library absent from package.loaded (the harness
-//     registers the std libs as globals without require) renders "in ?" — the
-//     same fallback the official takes when the scan misses.
+//     package.loaded; the harness mirrors luaL_openlibs and populates
+//     package.loaded (luaL_requiref, linit.c:41-57), so the std libs are named
+//     ("in function '<name>'"). A function genuinely absent from LOADED renders
+//     "in ?" — the same fallback the official takes when the scan misses.
 //   - debug.setmetatable's default arm: the official stores the metatable in the
 //     per-type slot G(L)->mt[ttype] for any non-table/userdata object; golua54
 //     models no per-type default metatable outside the string slot, so setting
