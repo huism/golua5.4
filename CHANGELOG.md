@@ -10,6 +10,60 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-007 io library — DONE (fee16cf + 4a68041 + 21ece78 +
+  79c1b77 + 21048b5 + 9c43ff1) — liolib.c verbatim: the io table (11
+  names in the official iolib[] registration order), the FILE*
+  metatable family (the meth[] method table as __index, __gc/__close =
+  f_gc, __tostring = f_tostring) and the three standard handles
+  (stdin/stdout/stderr). Channel architecture: the official's FILE* is
+  process-global C stdio; golua54's channels are host-owned — the
+  standard handles wrap the owning State's streams, resolved at access
+  time through a Stream.host closure (coroutines inherit the creator's
+  channels at creation), regular/tmpfile handles wrap an *os.File, and
+  io.popen wraps one end of a pipe to a spawned "sh -c cmd" child
+  (io_pclose closes the parent end first — a blocked child terminates
+  via SIGPIPE/EOF instead of deadlocking the wait — then mirrors
+  luaL_execresult: WIFEXITED → exit status, WIFSIGNALED → "signal" +
+  signal number through syscall.WaitStatus; windows/darwin cross-compile
+  verified, no build tags). Read formats (a/n/l/number) port verbatim
+  incl. the LUA_TNUMBER gate (numeric strings are formats, not sizes)
+  and the readNum numeral grammar (hex p/P exponent fix); the 1-slot
+  ungetc pushback is shared by getc and read (the read(0)/read(100)
+  interaction pins it); the lines family mirrors aux_lines (upvalue
+  [file, n, toclose, formats...], MAXARGLINE 250 → the #252 "too many
+  arguments" arm) and io_lines' to-be-closed 4-result protocol;
+  io_readline's n>1 error arm raises WITHOUT closing (the handle rides
+  GC); opencheck RAISES while the fileresult family RETURNS
+  (nil, msg, errno) with a glibc-matching strerror table. The argument
+  error-name channel rides the A1 seam (runtime.State.ArgName — the
+  getfuncname/funcnamefromcall caller-frame model: the "method" kind
+  drives luaL_argerror's arg-- / "on bad self" arms, the NULL arm takes
+  the pushglobalfuncname io-topology fallback "?"; probe-verified
+  against the official's method-name decrement). The harness gains the
+  official luaL_tolstring __tostring dispatch for reference kinds
+  (program-defined rendering; address-based default rendering stays
+  refused — corpus constraint). Verification: testdata/scripts/io_lib
+  carries the official 5.4.9 battery (i01-i13 goldens captured FIRST,
+  md5-guarded in twin integration/differential maps) — 12 probes
+  byte-exact end-to-end on first run, and a 14-probe live differential
+  (battery + zz6 stdout-pipe seek + zz9 error branches, pointer-free
+  rewrite) byte-exact on both sides; first run caught a real cross-side
+  fixture leak (the official's w-mode creates flipping golua54's r-mode
+  outcome — each side now gets its own temp dir). Adjudicated
+  exclusions: i10/zz8 (children's fd 1 rides the test binary's stdout;
+  shapes pinned by the A3 batteries, fd placement belongs to the
+  Phase-10 CLI differential), zz5 (the official's pairs order over the
+  metatable is nondeterministic + its huge-n OOM line is
+  machine-dependent — KI-033), zz7/rf (shapes pinned by A2/A3 unit
+  tests). Coverage: iolib 87.2% (union), global 87.3% (≥85%, §7).
+  Registered: KI-033 (huge-n streaming vs the official's machine-
+  dependent OOM), KI-034 (unbuffered flush/setvbuf — observable only on
+  resource-exhaustion paths), KI-035 (popen spawns "sh -c"; hosts
+  without sh fail through fileresult instead of the ISO C arm's
+  "'popen' not supported"; the Windows mode grammar is not mirrored),
+  KI-011 addendum (readNum's '.'-only decimal point is the locale
+  family).
+
 - Phase 8: STD-006 package library + chunk loading — DONE (5667244 +
   c6bbfec + 4d6336b + a706f4c + 4bddab7) — internal/loader implements
   the official chunk-loading mechanism (lua_load, luaL_loadbufferx,
