@@ -418,11 +418,13 @@ func PrintNative(out *bytes.Buffer) runtime.NativeFunc {
 
 // ToStringNative mirrors luaB_tostring (lbaselib.c:499-503, via
 // luaL_tolstring, lauxlib.c) for the scalar kinds: the rendering equals
-// print's (value.ToString). The official also accepts reference kinds, but
-// their rendering is address-based ("table: 0x...") and not comparable, so
-// the fixture refuses them loudly instead of faking output — same policy as
-// PrintNative. The corpus only stringifies error objects, which are strings
-// (p39-p63).
+// print's (value.ToString). Reference kinds take the official's __tostring
+// metamethod arm (STD-007 B: luaL_tolstring calls the metamethod when the
+// value's metatable carries one — the rendering is program-defined, so the
+// io probes normalize it with gsub and stay comparable). The address-based
+// DEFAULT rendering ("table: 0x..." / "userdata: 0x...") stays refused
+// loudly (corpus constraint — same policy as PrintNative): a value without
+// a usable __tostring still errors rather than faking output.
 func ToStringNative(L *runtime.State) (int, error) {
 	funcIdx := L.Ci().Func
 	if L.Top() <= funcIdx+1 {
@@ -435,9 +437,59 @@ func ToStringNative(L *runtime.State) (int, error) {
 			return 0, err
 		}
 		return 1, nil
+	case value.KindTable, value.KindUserdata:
+		if mm, ok := tostringMetamethod(v); ok {
+			return callTostring(L, funcIdx+1, mm)
+		}
 	}
 	return 0, fmt.Errorf("harness tostring: %s value (arg 1) is not comparable (corpus constraint)",
 		v.TypeName())
+}
+
+// tostringMetamethod resolves the value's __tostring — the official's
+// luaL_getmetafield(L, idx, "__tostring") + function check (lauxlib.c,
+// luaL_tolstring): the metatable's __tostring field when it holds a
+// function, else absent (the default-refusal path).
+func tostringMetamethod(v value.Value) (value.Value, bool) {
+	var mt *table.Table
+	switch v.Kind() {
+	case value.KindTable:
+		if t, ok := table.AsTable(v); ok {
+			mt = t.Metatable()
+		}
+	case value.KindUserdata:
+		mt = runtime.UserdataMetatable(v)
+	}
+	if mt == nil {
+		return value.Nil(), false
+	}
+	mm := mt.Get(value.Str("__tostring"))
+	if _, ok := runtime.AsFunction(mm); !ok {
+		return value.Nil(), false
+	}
+	return mm, true
+}
+
+// callTostring calls the __tostring metamethod with the value at valueIdx
+// (the official luaL_tolstring's lua_call(L, 1, 1) — callnoyield per TD-002);
+// the result must be a string (the official's invalid-result arm), and is
+// left on top for the caller's result count.
+func callTostring(L *runtime.State, valueIdx int, mm value.Value) (int, error) {
+	if err := L.Push(mm); err != nil { // the function (Call's funcIdx slot)
+		return 0, err
+	}
+	if err := L.Push(L.Get(valueIdx)); err != nil { // the argument
+		return 0, err
+	}
+	funcIdx := L.Top() - 2
+	if err := L.CallNoYield(funcIdx, 1); err != nil {
+		return 0, err
+	}
+	res := L.Get(L.Top() - 1)
+	if !res.IsString() {
+		return 0, fmt.Errorf("harness tostring: __tostring must return a string (corpus constraint)")
+	}
+	return 1, nil
 }
 
 // ErrorNative mirrors luaB_error (lbaselib.c:114-124) with the complete
