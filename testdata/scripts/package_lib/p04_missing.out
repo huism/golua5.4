@@ -1,0 +1,12 @@
+false
+module 'nosuchmod' not found:
+	no field package.preload['nosuchmod']
+	no file '/usr/local/share/lua/5.4/nosuchmod.lua'
+	no file '/usr/local/share/lua/5.4/nosuchmod/init.lua'
+	no file '/usr/local/lib/lua/5.4/nosuchmod.lua'
+	no file '/usr/local/lib/lua/5.4/nosuchmod/init.lua'
+	no file './nosuchmod.lua'
+	no file './nosuchmod/init.lua'
+	no file '/usr/local/lib/lua/5.4/nosuchmod.so'
+	no file '/usr/local/lib/lua/5.4/loadall.so'
+	no file './nosuchmod.so'

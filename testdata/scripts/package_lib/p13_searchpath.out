@@ -1,0 +1,3 @@
+./sub/hello.lua
+nil	no file './sub/nope.lua'
+	no file ''

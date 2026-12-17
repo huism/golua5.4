@@ -1,0 +1,8 @@
+print(loadfile("fl.lua")())
+local f, e = loadfile("nosuchfile.lua")
+print(f, e)
+print(dofile("fl.lua"))
+local ok, err = pcall(dofile, "fserr.lua")
+print(ok, err)
+local ok2, err2 = pcall(dofile, "nosuchfile.lua")
+print(ok2, err2)

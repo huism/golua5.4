@@ -1,0 +1,8 @@
+2
+nil	[string "x ="]:1: unexpected symbol near <eof>
+1
+2
+nil	attempt to load a text chunk (mode is 'b')
+4
+5
+nil	attempt to load a text chunk (mode is 'x')

@@ -1,0 +1,3 @@
+false
+error loading module 'cmod' from file './cmod.so':
+	./cmod.so: file too short

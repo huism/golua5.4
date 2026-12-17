@@ -1,0 +1,5 @@
+fl
+nil	cannot open nosuchfile.lua: No such file or directory
+fl
+false	fserr.lua:2: unexpected symbol near <eof>
+false	cannot open nosuchfile.lua: No such file or directory

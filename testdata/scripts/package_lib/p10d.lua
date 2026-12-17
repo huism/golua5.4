@@ -1,0 +1,5 @@
+local ok, a, b = pcall(load, function() return true end)
+print("ok:", ok)
+print("a:", a)
+print("b:", b)
+print("b type:", type(b))

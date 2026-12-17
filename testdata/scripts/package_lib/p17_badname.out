@@ -1,0 +1,12 @@
+false	module '42' not found:
+	no field package.preload['42']
+	no file '/usr/local/share/lua/5.4/42.lua'
+	no file '/usr/local/share/lua/5.4/42/init.lua'
+	no file '/usr/local/lib/lua/5.4/42.lua'
+	no file '/usr/local/lib/lua/5.4/42/init.lua'
+	no file './42.lua'
+	no file './42/init.lua'
+	no file '/usr/local/lib/lua/5.4/42.so'
+	no file '/usr/local/lib/lua/5.4/loadall.so'
+	no file './42.so'
+false	bad argument #1 to 'require' (string expected, got no value)

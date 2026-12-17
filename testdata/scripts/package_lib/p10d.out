@@ -1,0 +1,4 @@
+ok:	true
+a:	nil
+b:	reader function must return a string
+b type:	string

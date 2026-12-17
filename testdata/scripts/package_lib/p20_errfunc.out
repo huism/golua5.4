@@ -1,0 +1,4 @@
+e:	[string "x ="]:1: unexpected symbol near <eof>
+ok:	true	r:	after
+e2:	HANDLED2:p20_errfunc.lua:10: boom
+ok2:	true	r2:	after2

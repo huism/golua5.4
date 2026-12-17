@@ -1,0 +1,3 @@
+hello-from-file	./sub/hello.lua
+dir-mod	./sub/dir/mod.lua
+true
