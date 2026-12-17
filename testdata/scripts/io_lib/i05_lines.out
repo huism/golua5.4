@@ -1,0 +1,10 @@
+alpha|beta|gamma|delta|
+alpha;beta;gamma;delta;
+true	true	true	true	file
+x
+y
+
+closed file
+false	cannot open file 'no_such_file.txt' (No such file or directory)
+false	i05_lines.lua:18: attempt to use a closed file
+false	cannot open file '42' (No such file or directory)

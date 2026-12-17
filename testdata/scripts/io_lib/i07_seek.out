@@ -1,0 +1,12 @@
+0
+6
+beta
+10
+
+23
+0
+false	bad argument #2 to '?' (invalid option 'bogus')
+false	bad argument #3 to '?' (number expected, got string)
+false	attempt to use a closed file
+false	attempt to use a closed file
+nil	Invalid argument	22

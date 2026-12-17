@@ -1,0 +1,18 @@
+true	file
+r	false
+w	true
+a	true
+r+	true
+w+	true
+a+	true
+rb	true
+r+b	true
+false	bad argument #2 to 'io.open' (invalid mode)
+false	bad argument #2 to 'io.open' (invalid mode)
+false	bad argument #2 to 'io.open' (invalid mode)
+false	bad argument #2 to 'io.open' (invalid mode)
+false	bad argument #2 to 'io.open' (invalid mode)
+true	true	no_such_file.txt: No such file or directory	2
+true
+nil	Is a directory	21
+true	nil	Is a directory	21

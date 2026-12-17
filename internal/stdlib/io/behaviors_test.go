@@ -327,3 +327,60 @@ io.output(io.stdout)
 		t.Errorf("write method/default mismatch:\ngot:\n%q\nwant:\n%q", got, want)
 	}
 }
+
+func TestIOLibErrorBranches(t *testing.T) {
+	// zz9 (official 5.4.9): the error branches the i01-i13 battery does not
+	// reach — the lines-on-directory read error (io_readline's n>1 raise,
+	// liolib.c:640, WITHOUT closing — the handle rides GC), the
+	// iterator-on-closed-file arm, the flush-after-closed-default raise, the
+	// read-size coercion arms (g_read's LUA_TNUMBER gate: a numeric string
+	// is a FORMAT, not a size) and the MAXARGLINE 4-result protocol.
+	dir := t.TempDir()
+	fixture := filepath.Join(dir, "data.txt")
+	if err := os.WriteFile(fixture, []byte("alpha\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	nums := filepath.Join(dir, "nums.txt")
+	if err := os.WriteFile(nums, []byte("42\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	wo7 := filepath.Join(dir, "wo7.txt")
+	got := runIO(t, `
+local ok, err = pcall(function()
+  for l in io.lines("`+dir+`") do end
+end)
+print(ok, err)
+local f = io.open("`+fixture+`")
+local it = f:lines()
+f:close()
+print(pcall(it))
+io.output("`+wo7+`")
+io.close()
+print(pcall(io.flush))
+io.output(io.stdout)
+local g = io.open("`+nums+`")
+print(pcall(g.read, g, 2.5))
+print(pcall(g.read, g, "3"))
+print(pcall(g.read, g, "abc"))
+g:close()
+local it2, st2, ctrl2, fh2 = io.lines("`+fixture+`", "l", "l", "l", "l", "l",
+  "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l",
+  "l", "l", "l", "l", "l", "l")
+print(type(it2), st2, ctrl2, io.type(fh2))
+fh2:close()
+`)
+	// The (a) decoration is the official's shape (zz9.lua:5: Is a directory —
+	// the for statement's line under the chunk name runIO assigns); the exact
+	// line number follows this source's layout.
+	want := "false\tio_behaviors.lua:3: Is a directory\n" +
+		"false\tfile is already closed\n" +
+		"false\tdefault output file is closed\n" +
+		"false\tbad argument #2 to '?' (number has no integer representation)\n" +
+		"false\tbad argument #2 to '?' (invalid format)\n" +
+		"true\t42\n" + // read("abc") -> "42\n" + print's newline
+		"\n" +
+		"function\tnil\tnil\tfile\n"
+	if got != want {
+		t.Errorf("error branches mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}

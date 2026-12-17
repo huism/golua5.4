@@ -1,0 +1,8 @@
+close:function flush:function input:function lines:function open:function output:function popen:function read:function stderr:userdata stdin:userdata stdout:userdata tmpfile:function type:function write:function
+true
+close,flush,lines,read,seek,setvbuf,write
+true	true	true
+file	nil	nil	nil
+closed file
+file (PTR)
+file (closed)

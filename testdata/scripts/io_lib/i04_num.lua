@@ -1,0 +1,22 @@
+-- read("n"): decimal/hex/float/exponent/sign/long/invalid
+local f = io.open("nums.txt")
+print(f:read("n"), f:read("n"), f:read("n"), f:read("n"), f:read("n"), f:read("n"))
+f:close()
+f = io.open("nums2.txt")
+print(f:read("n"))
+print(f:read("n"))
+print(f:read("n"))
+print(f:read("n"))
+print(f:read("n"))
+print(f:read("a"):gsub("\n", "|"))
+f:close()
+-- >200 digit numeral -> invalid -> nil
+local t = io.tmpfile()
+t:write(("9"):rep(201))
+t:seek("set")
+print(t:read("n") == nil)
+t:close()
+-- number mixed with line format
+f = io.open("nums.txt")
+print(f:read("n", "l"))
+f:close()

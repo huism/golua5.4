@@ -1,0 +1,15 @@
+true	true
+file	file	file
+nil	cannot close standard file
+nil	cannot close standard file
+nil	cannot close standard file
+alpha
+file
+closed file
+bound
+
+false	default input file is closed
+xtrue	file (PTR)
+false	attempt to use a closed file
+false	cannot open file '42' (No such file or directory)
+x

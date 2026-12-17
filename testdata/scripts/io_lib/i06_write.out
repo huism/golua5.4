@@ -1,0 +1,12 @@
+a1 2.5
+4.6116860184274e+18
+4611686018427387904 -4611686018427387905
+9223372036854775807 -9223372036854775808 -7 0
+inf -inf -nan
+33.333333333333 1e+100 -0
+true	file
+hello
+42 3.5 0.33333333333333
+
+false	attempt to use a closed file
+42false	bad argument #2 to 'io.write' (string expected, got boolean)

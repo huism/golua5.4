@@ -1,0 +1,8 @@
+false	bad argument #2 to '?' (invalid format)
+false	i13_funcname.lua:4: bad argument #1 to 'read' (invalid format)
+false	bad argument #2 to 'io.open' (invalid mode)
+false	i13_funcname.lua:6: bad argument #2 to 'open' (invalid mode)
+false	bad argument #1 to 'io.type' (value expected)
+false	i13_funcname.lua:8: bad argument #1 to 'type' (value expected)
+false	i13_funcname.lua:10: bad argument #1 to 'seek' (invalid option 'bogus')
+42false	i13_funcname.lua:11: bad argument #2 to 'write' (string expected, got boolean)

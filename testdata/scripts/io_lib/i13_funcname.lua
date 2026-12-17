@@ -1,0 +1,11 @@
+-- funcName channels: io table fields vs methods, pcall (C boundary) vs Lua frame
+local f = io.open("data.txt")
+print(pcall(f.read, f, "%d"))
+print(pcall(function() f:read("%d") end))
+print(pcall(io.open, "data.txt", "x"))
+print(pcall(function() io.open("data.txt", "x") end))
+print(pcall(io.type))
+print(pcall(function() io.type() end))
+local g = io.open("data.txt")
+print(pcall(function() g:seek("bogus") end))
+print(pcall(function() io.write(42, true) end))

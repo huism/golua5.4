@@ -1,0 +1,13 @@
+true	file
+roundtrip
+closed file
+true	true	true
+false	bad argument #2 to '?' (string expected, got no value)
+false	bad argument #2 to '?' (invalid option 'bogus')
+false	attempt to use a closed file
+true	file
+flushed
+true
+true	true
+true	true
+true	true

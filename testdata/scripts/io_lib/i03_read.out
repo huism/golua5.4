@@ -1,0 +1,13 @@
+alpha|beta|gamma|delta|	4
+true
+alpha
+beta|	1
+gamma	delta
+true
+alp
+true
+ha|beta|gamma|delta|	4
+#tail
+true
+false	bad argument #2 to '?' (invalid format)
+false	bad argument #2 to '?' (string expected, got boolean)
