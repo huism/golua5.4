@@ -70,6 +70,7 @@ import (
 	"golua54/internal/runtime"
 	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
+	dbglib "golua54/internal/stdlib/debug"
 	iolib "golua54/internal/stdlib/io"
 	mathlib "golua54/internal/stdlib/math"
 	oslib "golua54/internal/stdlib/os"
@@ -80,13 +81,21 @@ import (
 	"golua54/internal/table"
 	"golua54/internal/token"
 	"golua54/internal/value"
-	"golua54/internal/vm"
+	// The harness runs Lua programs, so the VM must be linked: its init
+	// registers the frame-prep/execute/namer seams that runtime.Call and
+	// runtime.Precall dispatch through (vm/wire.go). The chunk call itself
+	// travels the runtime seams (runChunk's runner -> L.Call), not the vm
+	// API directly.
+	_ "golua54/internal/vm"
 )
 
 // Run compiles src as the main chunk named chunkName (official chunk-name
 // convention "@<name>", so error decoration renders "<name>:<line>: ") and
-// executes it end-to-end — vm.PrecallLua + vm.Execute — inside a protection
-// boundary with a fresh harness env. print output is appended to out.
+// executes it end-to-end inside a protection boundary with a fresh harness
+// env. The chunk runs inside a runner native mirroring the official
+// interpreter's pmain C frame (lua.c:634-676, invoked via lua_pcall at
+// lua.c:682) — the bottom frame visible to Lua code, which debug.traceback
+// renders "\t[C]: in ?" (see runChunk). print output is appended to out.
 //
 // The returned error is the protection-boundary error: a *runtime.Error for
 // Lua errors (callers distinguish with errors.As), or nil on success.
@@ -136,16 +145,30 @@ func runChunk(chunkName, src string, stdin io.Reader, out *bytes.Buffer) error {
 	fn := runtime.WrapFunction(&runtime.Function{
 		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
 	})
+	// STD-009 host fidelity (lua.c): the official interpreter executes the
+	// main chunk from inside its C main body 'pmain' (lua.c:634-676), which
+	// main() invokes through lua_pcall (lua.c:682). pmain's C frame is
+	// therefore the bottom frame visible to Lua code: debug.traceback renders
+	// it "\t[C]: in ?" (funcinfo's C arm — source "=[C]", ldebug.c:260-266),
+	// and level-counting queries (debug.getinfo levels, luaL_where) count it.
+	// The harness plays the host, so it reproduces that structure: a runner
+	// native (the pmain mirror) receives the chunk closure as its single
+	// argument and executes it through the ordinary call path — the official
+	// docall -> lua_pcall -> ccall(inc=1) (ldo.c:654-674), yieldable exactly
+	// like the official main-chunk execution (nCCalls 2 during the chunk, the
+	// same as the official pmain + docall pair).
+	runner := runtime.WrapFunction(&runtime.Function{Native: func(L *runtime.State) (int, error) {
+		return 0, L.Call(L.Ci().Func+1, runtime.MultRet)
+	}})
+	if err := L.Push(runner); err != nil {
+		return fmt.Errorf("harness: push runner: %w", err)
+	}
 	if err := L.Push(fn); err != nil {
 		return fmt.Errorf("harness: push closure: %w", err)
 	}
-	idx := L.Top() - 1
+	runnerIdx := L.Top() - 2
 	return L.Pcall(func() error {
-		ci, err := vm.PrecallLua(L, idx, 1)
-		if err != nil {
-			return err
-		}
-		return vm.Execute(L, ci)
+		return L.Call(runnerIdx, 0)
 	})
 }
 
@@ -339,6 +362,48 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	}
 	if err := env.Set(value.Str("os"), oslibVal); err != nil {
 		return nil, fmt.Errorf("harness: set os: %w", err)
+	}
+	// STD-009: the debug library — the REAL internal/stdlib/debug mirror of
+	// ldblib.c (NewLib = the luaopen_debug surface: the debug table in dblib[]
+	// order — debug/getuservalue/gethook/getinfo/getlocal/getregistry/
+	// getmetatable/getupvalue/upvaluejoin/upvalueid/setuservalue/sethook/
+	// setlocal/setmetatable/setupvalue/traceback/setcstacklimit). The official
+	// openlibs order puts debug last (linit.c:52); it reads the registry at call
+	// time (the HOOKKEY hook table, package.loaded for traceback naming), so it
+	// registers after os with no ordering dependency.
+	dbglibVal, err := dbglib.NewLib(L)
+	if err != nil {
+		return nil, fmt.Errorf("harness: debug library: %w", err)
+	}
+	if err := env.Set(value.Str("debug"), dbglibVal); err != nil {
+		return nil, fmt.Errorf("harness: set debug: %w", err)
+	}
+	// STD-009 host fidelity (linit.c:41-57 + lauxlib.c:996-1013): the official
+	// luaL_openlibs "requires" every loaded library through luaL_requiref, which
+	// registers LOADED[modname] = module table alongside setting the global. The
+	// harness registers the same library set as globals, so it mirrors the LOADED
+	// half here: package.loaded gets _G (luaopen_base returns the global table,
+	// lbaselib.c:537-548) plus every library table. Two observable consequences,
+	// both matching the official: debug.traceback's pushglobalfuncname
+	// (lauxlib.c:79-100) scans this table to name frames — without the _G entry a
+	// library C frame renders "in ?" where the official renders
+	// "in function '<name>'" — and require of a library name short-circuits to
+	// the registered table instead of searching for a file (ll_require,
+	// loadlib.c:648-654).
+	if plibTable, ok := table.AsTable(env.Get(value.Str("package"))); ok {
+		if loaded, ok := table.AsTable(plibTable.Get(value.Str("loaded"))); ok {
+			if err := loaded.Set(value.Str("_G"), env.Get(value.Str("_G"))); err != nil {
+				return nil, fmt.Errorf("harness: loaded _G: %w", err)
+			}
+			for _, name := range []string{"package", "coroutine", "table", "io",
+				"os", "string", "math", "utf8", "debug"} {
+				if lv := env.Get(value.Str(name)); lv.IsTrue() {
+					if err := loaded.Set(value.Str(name), lv); err != nil {
+						return nil, fmt.Errorf("harness: loaded %s: %w", name, err)
+					}
+				}
+			}
+		}
 	}
 	return env, nil
 }
