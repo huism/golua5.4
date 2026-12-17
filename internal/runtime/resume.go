@@ -113,10 +113,25 @@ func (L *State) YieldK(nresults int, ctx KContext, k KFunction) error {
 	ci := L.Ci()
 	ci.Nyield = nresults // ci->u2.nyield = nresults (ldo.c:916)
 	if ci.IsLua() {
-		// ldo.c:918-922: hook-only branch (CIST_HOOKED/CIST_HOOKYIELD);
-		// hooks are Phase 7/8.
+		if ci.Status&CistHooked != 0 {
+			// ldo.c:918-922: yield inside a hook — NO throw: the status
+			// stays LUA_YIELD and the function returns 0 to luaD_hook
+			// ("return to 'luaD_hook'", ldo.c:928), whose caller is
+			// luaG_traceexec's status check (ldebug.c:966-971): it sets
+			// CIST_HOOKYIELD and throws there instead. The official's
+			// api_checks (nresults == 0: "hooks cannot yield values";
+			// k == NULL: "hooks cannot continue after yielding") are
+			// debug-build only; a host hook passing them owns the
+			// contract.
+			return nil
+		}
+		// isLua without CistHooked: the VM never yields from a Lua frame
+		// directly — yields ride native frames (luaB_yield's C frame) or
+		// hook dispatch (CIST_HOOKED above). Reaching this arm is an
+		// internal invariant violation; report it loudly (CLAUDE.md §6)
+		// rather than mirror the official's silent api_check no-op.
 		return &ErrUnimplemented{
-			What: "Lua-frame yield (hook suspension, Phase 7/8)",
+			What: "Lua-frame yield outside a hook (internal invariant)",
 		}
 	}
 	ci.K = k // (ci->u.c.k = k) (ldo.c:923)
@@ -382,7 +397,8 @@ func (L *State) resumeError(msg string, narg int) {
 //     half of nCcalls and the coroutine stays yieldable inside it.
 //   - re-entry after a yield: status YIELD -> OK (ldo.c:820, "mark that it
 //     is running (again)"); the isLua shape is the hook-yield branch
-//     (ldo.c:821-827, CIST_HOOKYIELD — Phase 7/8 boundary); the common
+//     (ldo.c:821-827 — STD-009: continue the frame at its saved pc, discard
+//     the resume arguments, then unroll); the common
 //     shape runs the continuation k when present (ldo.c:829-833 — COR-003:
 //     yieldable protected calls) and poscalls with n = nargs, so the resume
 //     ARGUMENTS become the yield's return values (moveresults onto the
@@ -402,11 +418,27 @@ func (L *State) resumeWorker(nargs int) error {
 	// Resuming from a previous yield (ldo.c:817-838).
 	L.status = StatusOK // ldo.c:820
 	if ci.IsLua() {
-		// ldo.c:821-827: the hook-yield shape (the official asserts
-		// CIST_HOOKYIELD here). Hooks are Phase 7/8.
-		return &ErrUnimplemented{
-			What: "hook-yield resume re-entry (CIST_HOOKYIELD, Phase 7/8)",
+		// ldo.c:821-827: yielded inside a hook — continue the frame. The
+		// official undoes traceexec's savedpc increment ("instruction was
+		// not executed yet", savedpc--); golua54's SavedPc IS the current
+		// instruction (no bracket — hook.go's offset-mapping note), so
+		// there is nothing to undo: the VM re-enters at ci.SavedPc and
+		// TraceExec's CistHookYield arm clears the mark without calling the
+		// hook again ("VM yielded, so it did not move", ldebug.c:946-949).
+		// L->top.p = firstArg discards the resume arguments (ldo.c:824) —
+		// a hook yield carries none (hooks cannot yield values). The
+		// official's CIST_HOOKYIELD assert is structural: the mark is set
+		// by TraceExec's status arm before the throw that suspended here.
+		if err := L.SetTopUnfilled(firstArg); err != nil {
+			return err
 		}
+		if luaExecute == nil {
+			return &ErrUnimplemented{What: "Lua frame execution (VM not wired)"}
+		}
+		if err := luaExecute(L, ci); err != nil { // ldo.c:826: just continue running Lua code
+			return err
+		}
+		return L.unroll() // ldo.c:836: run continuation
 	}
 	// The common yield (ldo.c:828-835): when the yielding frame saved a
 	// continuation k (ci->u.c.k — lua_yieldk from a C function, ldo.c:923, or
@@ -423,7 +455,9 @@ func (L *State) resumeWorker(nargs int) error {
 		}
 		n = kn
 	}
-	L.Poscall(n) // luaD_poscall(L, ci, n) (ldo.c:834)
+	if err := L.Poscall(n); err != nil { // luaD_poscall(L, ci, n) (ldo.c:834)
+		return err
+	}
 	return L.unroll()
 }
 

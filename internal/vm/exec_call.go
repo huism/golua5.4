@@ -78,9 +78,25 @@ func (x *execCtx) execCallInstr(i bytecode.Instruction) error {
 		// Lua callee: official 'ci = newci; goto startfunc' — the recursive
 		// Execute runs the frame to its RETURN (x.done), then this loop
 		// resumes at the next instruction (x.next default pc+1).
-		return Execute(x.L, ci)
+		if err := Execute(x.L, ci); err != nil {
+			return err
+		}
+		// The official's frame switch carries the callee's last trap value
+		// into the caller's continuation ('returning:' /* trap already
+		// set*/, lvm.c:1178/1787-1790) — no updatetrap on this path. That
+		// value equals a fresh (LINE|COUNT) mask read: the callee's frame
+		// bit is 1 exactly while a line/count hook is armed (tracecall/
+		// traceexec/settraps keep it in step, and the callee's own fetch
+		// gate clears it the moment the mask drops), so re-arm the gate
+		// from the live mask. STD-009.
+		x.trap = x.L.GetHookMask()&(runtime.MaskLine|runtime.MaskCount) != 0
+		return nil
 	}
-	return nil // native ran inline (precallC + poscall)
+	// Native ran inline (precallC + poscall): updatetrap (lvm.c:1691:
+	// "C call; nothing else to be done") — the native may have re-armed
+	// hooks (settraps marked this frame).
+	x.syncTrap()
+	return nil
 }
 
 // execTailcall runs OP_TAILCALL (lvm.c:1698-1723): a 'return f(...)' in
@@ -216,6 +232,19 @@ func (x *execCtx) preallTailcallLua(ra, b, delta int) error {
 	x.fsize = x.ci.Top - (x.ci.Func + 1) // window size = ci.Top - base
 	x.code = proto2.Code
 	x.next = 0 // loop fetches code[0]; SavedPc re-stamped there
+	// startfunc trap re-arm (lvm.c:1177-1183): the reloaded frame re-reads
+	// hookmask and re-runs tracecall — the tail callee gets its own
+	// CALL/TAILCALL hook at instruction 0 (CIST_TAIL steers the event,
+	// ldo.c:400). SavedPc was just rewritten to 0, so tracecall's
+	// first-instruction test passes.
+	x.trap = x.L.GetHookMask() != 0
+	if x.trap {
+		keep, err := x.L.TraceCall(x.ci)
+		if err != nil {
+			return err
+		}
+		x.trap = keep
+	}
 	return nil
 }
 
@@ -233,8 +262,13 @@ func (x *execCtx) preallTailcallC(ra, delta int, f runtime.NativeFunc) error {
 	if err != nil {
 		return err // frame + count leak to the boundary (precallC contract)
 	}
-	x.ci.Func -= delta // restore 'func' (if vararg) (lvm.c:1719)
-	x.L.Poscall(n)     // luaD_poscall: finish caller (lvm.c:1720)
-	x.done = true      // official 'goto ret' (lvm.c:1722)
+	x.ci.Func -= delta                     // restore 'func' (if vararg) (lvm.c:1719)
+	if err := x.L.Poscall(n); err != nil { // luaD_poscall: finish caller (lvm.c:1720)
+		return err // the return hook threw: frame leaks to the boundary
+	}
+	// The official's updatetrap (lvm.c:1721) feeds the 'goto ret' frame
+	// teardown only — the caller's frame dies here, so golua54's x.done
+	// return needs no sync (the caller's caller re-arms at its own seams).
+	x.done = true // official 'goto ret' (lvm.c:1722)
 	return nil
 }

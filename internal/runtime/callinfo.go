@@ -21,6 +21,25 @@ type CallInfo struct {
 	// ltm.c:243, VM-003) and read by OP_RETURN's vararg func restore
 	// (lvm.c:1739-1740). Zero for fixed-parameter frames.
 	NextraArgs int
+	// Trap mirrors the official ci->u.l.trap (lstate.h:186, volatile
+	// l_signalT): the frame is tracing lines/counts, so the VM's fetch
+	// gate runs the hook check (vmfetch, lvm.c:1146-1152). Written by
+	// TraceCall/TraceExec (ldebug.c:905/936), SetTraps (lua_sethook,
+	// ldebug.c:142) and read by the VM's updatetrap sync points
+	// (lvm.c:1083). STD-009.
+	Trap bool
+	// FTransfer/NTransfer mirror the official ci->u2.transferinfo
+	// (lstate.h:199-202, both unsigned short): the call/return hook's
+	// transfer description, valid while CIST_TRAN is set. Set by
+	// HookDispatch (luaD_hook, ldo.c:367-370) and read by debug.getinfo's
+	// 'r' option inside a hook (auxgetinfo, ldebug.c). The official unions
+	// these fields over Nyield/Nres/FuncIdx in u2; golua54 keeps them
+	// separate (the CallInfo union-overlay policy — observationally
+	// equivalent here because the CIST_TRAN gate hides the fields outside
+	// a hook, and no yield/CLSRET/YPCALL storage coexists with a live
+	// hook dispatch). STD-009.
+	FTransfer int
+	NTransfer int
 	// Nyield is the official ci->u2.nyield (lstate.h:197-199): the number
 	// of results lua_yieldk saved when this frame's function suspended
 	// (ldo.c:916), read back by lua_resume's *nresults assignment for a
@@ -76,6 +95,34 @@ const (
 	// official test behind the error-position rule (luaG_runerror,
 	// ldebug.c:856) and the call-error name lookup (ldebug.c:674).
 	CistC uint16 = 1 << 1
+	// CistHooked marks a frame running a debug hook (official lstate.h:213,
+	// set by HookDispatch for the duration of the hook call, ldo.c:375).
+	// Consumers: isLuacode (lstate.h:244: the metamethod-call yieldable arm
+	// picks luaD_callnoyield for a hooked frame) and lua_yieldk's hook
+	// branch (ldo.c:918-922: a yield inside a hook returns to luaD_hook
+	// instead of throwing). The official CIST_OAH (1<<0, the saved
+	// allowhook bit) and CIST_FRESH (1<<2, the external luaV_execute frame
+	// marker) have no golua54 bits: HookDispatch restores allowhook through
+	// a defer on every path (the official's CIST_OAH compensation exists
+	// only for its longjmp-skipped restore), and the recursive Go executor
+	// mirrors the CIST_FRESH boundary through the Go call stack (the
+	// CistTail comment above). STD-009.
+	CistHooked uint16 = 1 << 3
+	// CistHookYield marks a frame whose last hook call yielded (official
+	// lstate.h:216): set by TraceExec's status check (ldebug.c:966-971)
+	// after a host hook suspended the thread, cleared by the next TraceExec
+	// ("do not call hook again — VM yielded, so it did not move",
+	// ldebug.c:946-949) and asserted by the resume worker's hook-yield arm
+	// (ldo.c:821-827). Unreachable from Lua hook functions (hookf calls
+	// through CallNoYield, so a yield there is the boundary error —
+	// probe-verified); the arm exists for host-installed hooks. STD-009.
+	CistHookYield uint16 = 1 << 6
+	// CistTran marks a frame carrying hook transfer information (official
+	// lstate.h:218): set by HookDispatch when ntransfer != 0 (ldo.c:367),
+	// cleared with CIST_HOOKED after the call; debug.getinfo's 'r' option
+	// reads FTransfer/NTransfer only while it is set (auxgetinfo,
+	// ldebug.c:369-374). STD-009.
+	CistTran uint16 = 1 << 8
 	// CistTail marks a frame whose function was entered by a tail call
 	// (official lstate.h:215, set by luaD_pretailcall's VLCL branch,
 	// ldo.c:592; VM-003). Consumers: the debug hook's TAILCALL event and
@@ -124,3 +171,11 @@ func (ci *CallInfo) IsLua() bool { return ci.Status&CistC == 0 }
 
 // IsC reports whether the frame runs a native function.
 func (ci *CallInfo) IsC() bool { return ci.Status&CistC != 0 }
+
+// IsLuacode reports the official isLuacode (lstate.h:244): the frame runs a
+// Lua function that is NOT inside a debug hook — the metamethod-call arm
+// picks the yieldable luaD_call for it and luaD_callnoyield otherwise
+// (ltm.c:110-115). STD-009.
+func (ci *CallInfo) IsLuacode() bool {
+	return ci.Status&(CistC|CistHooked) == 0
+}

@@ -92,10 +92,36 @@ func Execute(L *runtime.State, ci *runtime.CallInfo) error {
 		code:  proto.Code,
 	}
 	pc := ci.SavedPc // official: pc = ci->u.l.savedpc (lvm.c:1173)
+	// startfunc trap arming (lvm.c:1177-1183): trap = L->hookmask, then
+	// tracecall for the frame entry (the call hook fires at instruction 0
+	// for non-vararg frames; vararg frames defer to OP_VARARGPREP).
+	x.trap = L.GetHookMask() != 0
+	if x.trap {
+		keep, err := L.TraceCall(ci)
+		if err != nil {
+			return err
+		}
+		x.trap = keep
+	}
 	for {
 		x.pc = pc // the current instruction: errors anchor here
 		if pc < 0 || pc >= len(x.code) {
 			return x.illegal("pc outside code range [0," + strconv.Itoa(len(x.code)) + ")")
+		}
+		// vmfetch trap gate (lvm.c:1146-1152): the hook check runs before
+		// the fetch. isIT (lopcodes.h:396: the 'IT' opmode flag && B == 0)
+		// tells TraceExec whether the instruction reads top — a top-
+		// reading instruction keeps the top its producer set (ldebug.c:
+		// 951-952). The official's updatebase after traceexec is a no-op
+		// here: base = ci.Func+1 is the frame invariant (only teardown and
+		// the tail-call reload move Func, and both re-derive base).
+		if x.trap {
+			cur := x.code[pc]
+			keep, err := L.TraceExec(ci, pc, cur.Opcode().IsITMode() && cur.B() == 0)
+			if err != nil {
+				return err
+			}
+			x.trap = keep
 		}
 		i := x.code[pc] // vmfetch (lvm.c:1146-1152): i = *(pc++)
 		ci.SavedPc = pc // current instruction: decoration reads LineAt(SavedPc)

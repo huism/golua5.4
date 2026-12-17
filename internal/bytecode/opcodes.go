@@ -360,6 +360,24 @@ var mmModeOps = [NumOpcodes]bool{
 	int(OpMmBin): true, int(OpMmBinI): true, int(OpMmBinK): true,
 }
 
+// itModeOps marks the opcodes whose official luaP_opmodes 'IT' flag (bit 5,
+// testITMode, lopcodes.h:386) is SET: the instruction reads 'L->top' that a
+// previous instruction set (the isIT macro, lopcodes.h:396, combines the
+// flag with B == 0). The five IT-flagged entries (transcribed from
+// lopcodes.c:88-99): OP_CALL and OP_TAILCALL (B=0: arguments counted from
+// top), OP_RETURN (B=0: results counted from top), OP_SETLIST (B=0: item
+// count from top) and OP_VARARGPREP (actual = top - func - 1, ltm.c:241).
+// The VM's trap check consults IsIT in luaG_traceexec's top correction
+// (ldebug.c:951-952): a top-reading instruction must still see the top its
+// producer set, so traceexec skips the ci->top correction for it.
+var itModeOps = [NumOpcodes]bool{
+	int(OpCall):       true,
+	int(OpTailcall):   true,
+	int(OpReturn):     true,
+	int(OpSetlist):    true,
+	int(OpVarargprep): true,
+}
+
 // Mode returns the opcode's instruction format. op must be a valid
 // opcode (< NumOpcodes); the VM range-checks decoded opcodes before
 // dispatch, so an out-of-range value here is an internal programming
@@ -405,4 +423,12 @@ func (op OpCode) ModifiesA() bool {
 // opcodes are never MM fallbacks (same leniency as ModifiesA).
 func (op OpCode) IsMMFallback() bool {
 	return int(op) < NumOpcodes && mmModeOps[op]
+}
+
+// IsITMode reports the official luaP_opmodes 'IT' flag (testITMode): the
+// opcode reads 'L->top' when B == 0 (the isIT macro combines this flag
+// with the B check, lopcodes.h:396). Out-of-range opcodes are never IT
+// opcodes (same leniency as ModifiesA).
+func (op OpCode) IsITMode() bool {
+	return int(op) < NumOpcodes && itModeOps[op]
 }

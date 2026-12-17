@@ -167,6 +167,19 @@ type State struct {
 
 	errfunc int // stack index of the error handler function (xpcall); slotNone when unset
 
+	// Debug hook state (STD-009, official lstate.h:312/325-331) — the
+	// per-thread hook block preinit_thread initializes (lstate.c:261-270:
+	// hook NULL, hookmask 0, basehookcount 0, allowhook 1,
+	// resethookcount, oldpc 0) and lua_newthread re-arms from the creator
+	// (lstate.c:306-309: hookmask/basehookcount/hook + resethookcount;
+	// allowhook stays at the preinit 1). The machinery lives in hook.go.
+	hook          *Hook // installed hook function (official L->hook)
+	hookMask      int   // active event masks (official L->hookmask)
+	baseHookCount int   // COUNT hook period (official L->basehookcount; lua_gethookcount returns THIS field, ldebug.c:158-160)
+	hookCount     int   // instructions until the next COUNT hook (official L->hookcount)
+	allowHook     bool  // hooks may fire (official L->allowhook; 0 inside a hook and inside a __gc finalizer, ldo.c:376 / lgc.c:923)
+	oldPc         int   // last instruction index traced by a line hook (official L->oldpc, lstate.h:328)
+
 	// gc is the group's GC state (GC-001): the official global_State's GC
 	// block (allgc chain, currentwhite, the lmem.c accounting — lstate.h:
 	// 404-451). One Group is shared by every thread of a lua_State group
@@ -256,6 +269,11 @@ func newState(parent *State) *State {
 		stack:   make([]value.Value, BasicStackSize),
 		errfunc: slotNone,
 		status:  StatusOK, // preinit_thread: L->status = LUA_OK (lstate.c:268)
+		// The remaining preinit_thread hook fields (lstate.c:261-270) are
+		// Go zero values except allowhook: hook nil, hookmask 0,
+		// basehookcount 0, hookCount 0 (= resethookcount of basehookcount),
+		// oldPc 0.
+		allowHook: true, // preinit_thread: L->allowhook = 1 (lstate.c:265)
 	}
 	if parent != nil {
 		// lua_newthread: share the creator's global_State and mainthread

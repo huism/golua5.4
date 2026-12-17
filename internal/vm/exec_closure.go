@@ -170,7 +170,13 @@ func (x *execCtx) execClose(i bytecode.Instruction) error {
 	if err != nil {
 		return err
 	}
-	return x.L.Close(ra, runtime.CloseOK, nil, true)
+	if err := x.L.Close(ra, runtime.CloseOK, nil, true); err != nil {
+		return err
+	}
+	// Protect sync (lvm.c:1598): the __close chain can run arbitrary code
+	// (including sethook).
+	x.syncTrap()
+	return nil
 }
 
 // execTbc runs OP_TBC (lvm.c:1601-1605): halfProtect(luaF_newtbcupval(L,

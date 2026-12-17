@@ -63,6 +63,7 @@ func (x *execCtx) execCompare(op bytecode.OpCode, i bytecode.Instruction) error 
 		// dojump(ci, i, 0) (lvm.c:1096/1607-1609): pc += sJ. The official pc
 		// at case entry is cur+1 (vmfetch), so the landing is cur+1+sJ.
 		x.next = x.pc + 1 + i.SJ()
+		x.syncTrap() // dojump's updatetrap (lvm.c:1096): signals/hooks re-sync
 		return nil
 
 	case bytecode.OpEq:
@@ -263,7 +264,9 @@ func (x *execCtx) callEqTM(tm, a, b value.Value) (bool, error) {
 }
 
 // doCondJump is docondjump (lvm.c:1107): taken <=> cond == k. Not taken ->
-// x.next = pc+2 (skip the following JMP word); taken -> doNextJump.
+// x.next = pc+2 (skip the following JMP word — the official's bare `pc++`
+// carries NO updatetrap, mirrored); taken -> doNextJump (the dojump tail,
+// which does sync).
 func (x *execCtx) doCondJump(i bytecode.Instruction, cond bool) error {
 	if cond != (i.K() != 0) {
 		x.next = x.pc + 2 // not taken: skip the JMP word
@@ -286,5 +289,6 @@ func (x *execCtx) doNextJump() error {
 		return x.illegalAt(w, "expected OP_JMP after the conditional jump")
 	}
 	x.next = w + ni.SJ() + 1
+	x.syncTrap() // dojump's updatetrap (lvm.c:1096) via donextjump (lvm.c:1100)
 	return nil
 }

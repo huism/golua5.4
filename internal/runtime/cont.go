@@ -239,7 +239,9 @@ func (L *State) finishCcall(ci *CallInfo) error {
 		}
 		n = kn
 	}
-	L.Poscall(n) // luaD_poscall(L, ci, n) (ldo.c:751)
+	if err := L.Poscall(n); err != nil { // luaD_poscall(L, ci, n) (ldo.c:751)
+		return err // the return hook threw: frame leaks to the boundary
+	}
 	return nil
 }
 

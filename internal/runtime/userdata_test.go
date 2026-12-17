@@ -40,8 +40,18 @@ func TestNewUserdataChainsAndCarriesPayload(t *testing.T) {
 	if obj == nil {
 		t.Fatal("nil object")
 	}
-	if got, ok := obj.Payload.(*payload); !ok || got.n != 7 {
-		t.Errorf("payload = %#v, want the *payload{7}", obj.Payload)
+	// STD-009: the payload rides the UserDataObj wrapper (the official
+	// Udata's memory block + uv[] slots); extraction goes through the
+	// typed view.
+	u, ok := UserDataObjOf(ud)
+	if !ok {
+		t.Fatal("userdata body not extractable")
+	}
+	if got, ok := u.Data.(*payload); !ok || got.n != 7 {
+		t.Errorf("payload = %#v, want the *payload{7}", u.Data)
+	}
+	if len(u.UVals) != 0 {
+		t.Errorf("NewUserdata nuvalue = %d, want 0 (the official io-handle caliber)", len(u.UVals))
 	}
 	// The allocation chains the object into the group (the official
 	// luaM_newobject + rawptr's chainin: an unreferenced userdata is still
@@ -55,6 +65,57 @@ func TestNewUserdataChainsAndCarriesPayload(t *testing.T) {
 	// The metatable slot starts empty (lua_newuserdatauv's memset arm).
 	if UserdataMetatable(ud) != nil {
 		t.Error("fresh userdata carries a metatable")
+	}
+}
+
+// STD-009: the uv[] user-value slots (official lua_newuserdatauv's nuvalue
+// parameter, lapi.c:1344; lua_getiuservalue lapi.c:802-821;
+// lua_setiuservalue lapi.c:973-990). Every Lua-visible userdata today
+// carries nuvalue=0 (the io-handle caliber — the official setuservalue on
+// an io file takes the fail arm); these tests pin the storage mechanics the
+// Phase 10 host creation API will serve.
+func TestUserValueSlots(t *testing.T) {
+	L := NewState()
+
+	// nuvalue=0: both channels fail (the official res=0 / LUA_TNONE arms).
+	ud0 := L.NewUserdata(0)
+	if v, ok := GetUserValue(ud0, 1); ok || !v.IsNil() {
+		t.Errorf("getuservalue(nuvalue=0, 1) = (%v, %v), want (nil, false)", v, ok)
+	}
+	if SetUserValue(ud0, 1, value.Int(42)) {
+		t.Error("setuservalue(nuvalue=0) succeeded")
+	}
+
+	// nuvalue=3: slots 1..3 live, 0 and 4 fail (official range gates).
+	ud3 := L.NewUserdataUV("x", 3)
+	for _, n := range []int{1, 2, 3} {
+		if v, ok := GetUserValue(ud3, n); !ok || !v.IsNil() {
+			t.Errorf("fresh slot %d = (%v, %v), want (nil, true)", n, v, ok)
+		}
+	}
+	for _, n := range []int{0, -1, 4} {
+		if _, ok := GetUserValue(ud3, n); ok {
+			t.Errorf("getuservalue(%d) out of range succeeded", n)
+		}
+		if SetUserValue(ud3, n, value.Int(1)) {
+			t.Errorf("setuservalue(%d) out of range succeeded", n)
+		}
+	}
+	if !SetUserValue(ud3, 2, value.Int(42)) {
+		t.Fatal("setuservalue(2) failed")
+	}
+	if v, _ := GetUserValue(ud3, 2); v.Kind() != value.KindInt || v.Int() != 42 {
+		t.Errorf("slot 2 = %v, want 42", v)
+	}
+
+	// Non-userdata values fail both channels (db_setuservalue's
+	// checktype(USERDATA) gates before these, but the API-level defense
+	// mirrors the official api_check caliber).
+	if _, ok := GetUserValue(value.Int(1), 1); ok {
+		t.Error("getuservalue on a number succeeded")
+	}
+	if SetUserValue(value.Int(1), 1, value.Int(1)) {
+		t.Error("setuservalue on a number succeeded")
 	}
 }
 

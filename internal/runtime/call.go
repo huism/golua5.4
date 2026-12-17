@@ -374,11 +374,13 @@ func (L *State) PrecallC(funcIdx, nresults int, f NativeFunc) (int, error) {
 // precallC mirrors the official precallC (ldo.c:542-562): ensure
 // LUA_MINSTACK free slots, push the C frame (the function slot keeps the
 // function value; the frame top reserves MinStack result slots), run the
-// native function inline, and poscall on success, returning the result
-// count. On error the frame is NOT popped and the C-call count is NOT
-// decremented — faithful to the official longjmp, which leaves both to the
-// protection boundary (luaD_pcall restores them, ldo.c:976-995). The CALL
-// hook (ldo.c:550-553) is Phase 8.
+// CALL hook when armed (ldo.c:548-552: after the frame push, before f(),
+// with narg = the argument count above the function slot), run the native
+// function inline, and poscall on success, returning the result count. On
+// error the frame is NOT popped and the C-call count is NOT decremented —
+// faithful to the official longjmp, which leaves both to the protection
+// boundary (luaD_pcall restores them, ldo.c:976-995). The hook and poscall
+// error paths follow the same leak rule.
 func (L *State) precallC(funcIdx, nresults int, f NativeFunc) (int, error) {
 	if err := L.CheckStack(MinStack); err != nil {
 		return 0, err
@@ -389,28 +391,48 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) (int, error) {
 		Nresults: nresults,
 		Status:   CistC,
 	})
+	if L.hookMask&MaskCall != 0 { // ldo.c:548-552: the CALL hook for native calls
+		narg := L.top - funcIdx - 1 // cast_int(L->top.p - func) - 1
+		if err := L.HookDispatch(EventCall, -1, 1, narg); err != nil {
+			return 0, err // frame leaks to the boundary (precallC contract)
+		}
+	}
 	nres, err := f(L)
 	if err != nil {
 		return 0, err // frame + count leak: the boundary restores them
 	}
-	L.Poscall(nres)
+	if err := L.Poscall(nres); err != nil {
+		return 0, err // the return hook threw: frame leaks like the official longjmp
+	}
 	return nres, nil
 }
 
-// Poscall mirrors luaD_poscall (ldo.c:511-519): move the current frame's
-// results down onto its function slot (moveresults) and pop the frame.
-// The return hook and the to-be-closed C-result adjustment
-// (hastocloseCfunc — lua_toclose/CIST_CLSRET, ldo.c:477-491) are not
-// replicated here: the adjustment belongs to the Phase 10 C API, the hook
-// to the hook phase. The LANGUAGE-level <close> machinery (VM-008) lives
-// in tbc.go and is driven by the VM handlers, not by poscall. Exported
+// Poscall mirrors luaD_poscall (ldo.c:511-519): fire the return hook
+// (Reethook, ldo.c:412-429) while any hook is armed, move the current
+// frame's results down onto its function slot (moveresults), and pop the
+// frame. A return-hook error leaves the frame unpopped — the official
+// longjmp skips moveresults and the pop exactly the same way, and the
+// protection boundary owns the unwind.
+//
+// The official's guard suppresses the hook for a lua_toclose-encoded
+// wanted count (hastocloseCfunc, lapi.h:46: wanted < LUA_MULTRET — the
+// CIST_CLSRET result protocol); golua54 has no producer for that encoding
+// (the Phase 10 C API), so the guard mirrors structurally against MultRet
+// and never fires. The LANGUAGE-level <close> machinery (VM-008) lives in
+// tbc.go and is driven by the VM handlers, not by poscall. Exported
 // because the VM's frame teardown calls it across files, exactly like the
 // official (LUAI_FUNC, ldo.h:78; OP_RETURN/OP_TAILCALL call luaD_poscall
 // from lvm.c).
-func (L *State) Poscall(nres int) {
+func (L *State) Poscall(nres int) error {
 	ci := L.Ci()
+	if L.hookMask != 0 && ci.Nresults >= MultRet { // ldo.c:513
+		if err := L.Retrhook(ci, nres); err != nil {
+			return err
+		}
+	}
 	L.moveResults(ci.Func, nres, ci.Nresults)
 	L.PopFrameTo(ci.Prev)
+	return nil
 }
 
 // moveResults mirrors moveresults (ldo.c:459-504): move nres results

@@ -319,9 +319,12 @@ func (L *State) GCTM() {
 	funcIdx := T // dothecall: luaD_callnoyield(L, top-2, 0) (lgc.c:906-909)
 	oldStp := g.GcStp
 	g.GcStp |= gc.GcStpGc    // avoid GC steps (lgc.c:923)
+	oldAH := L.allowHook     // lgc.c:920: save the hook permission
+	L.allowHook = false      // stop debug hooks during GC metamethod (lgc.c:923)
 	L.Ci().Status |= CistFin // will run a finalizer (lgc.c:926)
 	err := L.Pcall(func() error { return L.CallNoYield(funcIdx, 0) })
 	L.Ci().Status &^= CistFin // not running a finalizer anymore (lgc.c:928)
+	L.allowHook = oldAH       // restore hooks (lgc.c:929)
 	g.GcStp = oldStp          // restore state (lgc.c:930)
 	_ = L.SetTop(T)           // net top = T on both paths (official: poscall / top--)
 	if err != nil {

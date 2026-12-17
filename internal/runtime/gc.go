@@ -588,6 +588,17 @@ func (L *State) markValue(v value.Value) {
 // stays invisible to Lua-level collection until first Lua-visible
 // sighting).
 func (L *State) markObject(o *value.Object) {
+	// Light userdata (STD-009): the official LUA_TLIGHTUSERDATA is a bare
+	// pointer with no GC header — reallymarkobject never sees it and the
+	// collector never traces it (lobject.h; luaC objects only). The token
+	// object stays OUT of the Lua-layer chain entirely: no ledger cost, no
+	// traversal, and weak-table keys of this kind clear on the next cycle
+	// exactly as in the official (an unmarked key is dead to traversetable).
+	// Reclamation rides the Go GC through the owning field (Upvalue.idObj
+	// and any user-held Value).
+	if o.Kind() == value.KindLightUserdata {
+		return
+	}
 	g := L.gc
 	h := &o.GC
 	if !h.IsLinked() {
@@ -711,11 +722,18 @@ func (L *State) traverseObject(o *value.Object) int {
 	case value.KindUserdata:
 		// traverseudata (lgc.c:569-577, STD-007): mark the per-object
 		// metatable (markobjectN — the nil-guarded mark, so the explicit
-		// check mirrors it), then genlink. The official also marks the udata's
-		// uv[] user values; golua54 userdata carries none (the payload is
-		// Go-owned — userdata.go's caliber note): work = 1.
+		// check mirrors it), then the uv[] user values (STD-009 — every
+		// Lua-visible userdata carries nuvalue=0 today, so the loop is a
+		// no-op until the Phase 10 host creation API lands), then genlink.
+		// The payload is Go-owned — userdata.go's caliber note: work = 1 +
+		// uv slots.
 		if mt := UserdataMetatable(value.Ref(o)); mt != nil {
 			L.markObject(mt.Wrap().Object())
+		}
+		if u, ok := o.Payload.(*UserDataObj); ok {
+			for _, uv := range u.UVals {
+				L.markValue(uv)
+			}
 		}
 		L.genLink(&o.GC)
 		return 1

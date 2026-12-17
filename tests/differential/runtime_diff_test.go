@@ -358,6 +358,17 @@ type fakeProto struct {
 func (p *fakeProto) Source() string    { return p.src }
 func (p *fakeProto) LineAt(pc int) int { return p.line }
 
+// STD-009 ProtoInfo extensions: inert defaults (the differential fixtures
+// never arm hooks).
+func (p *fakeProto) SizeCode() int                   { return 1 }
+func (p *fakeProto) ParamCount() int                 { return 0 }
+func (p *fakeProto) HasVararg() bool                 { return false }
+func (p *fakeProto) NumUpvalues() int                { return 0 }
+func (p *fakeProto) UpvalueName(n int) string        { return "" }
+func (p *fakeProto) FirstLineDefined() int           { return 0 }
+func (p *fakeProto) LastLineDefined() int            { return 0 }
+func (p *fakeProto) LocalVars() []runtime.LocVarInfo { return nil }
+
 // runRuntimeOurs executes the corpus against internal/runtime and returns
 // one "LABEL\tvalue" line per operation, mirroring the generated script.
 // scriptPath is the official chunk source name; lines[i] carries the

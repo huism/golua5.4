@@ -3,8 +3,10 @@
 //
 // A Value carries a type tag plus union storage: numbers split into
 // KindInt (int64) and KindFloat (float64) per Lua 5.3+ core semantics;
-// strings and reference kinds (function/userdata/thread/table) live in a
-// heap-allocated Object so the Lua-layer GC can track them.
+// strings and reference kinds (function/userdata/light userdata/thread/
+// table) live in a heap-allocated Object so the Lua-layer GC can track
+// them (light userdata excepted: its object is never chained — see
+// KindLightUserdata).
 //
 // Arithmetic, comparison and conversion primitives here mirror the official
 // lvm.c/lobject.c/lvm.h semantics verified against the Lua 5.4.9 reference
@@ -24,28 +26,43 @@ import "golua54/internal/gc"
 type Kind uint8
 
 const (
-	KindNil      Kind = iota // nil
-	KindBool                 // boolean (stored false/true in Int storage)
-	KindInt                  // integer number (int64)
-	KindFloat                // float number (float64)
-	KindString               // string (bytes, may contain NUL)
-	KindFunction             // Go/Lua function object
-	KindUserdata             // userdata object
-	KindThread               // coroutine thread object
-	KindTable                // table object
+	KindNil           Kind = iota // nil
+	KindBool                      // boolean (stored false/true in Int storage)
+	KindInt                       // integer number (int64)
+	KindFloat                     // float number (float64)
+	KindString                    // string (bytes, may contain NUL)
+	KindFunction                  // Go/Lua function object
+	KindUserdata                  // userdata object
+	KindLightUserdata             // light userdata (STD-009: the official
+	// LUA_TLIGHTUSERDATA — a bare pointer with no GC header (lobject.h).
+	// The PUBLIC type name is "userdata" (luaT_typenames_, ltm.h:69 —
+	// verified against 5.4.9: type(debug.upvalueid(f,1)) == "userdata");
+	// only the error-message channel distinguishes it (luaL_typeerror's
+	// special "light userdata" arm, lauxlib.c:199-200). Objects of this
+	// kind are never chained into the Lua-layer GC and never traced
+	// (runtime markObject's early return): their reclamation rides the Go
+	// GC through the owning Go field, matching the official's non-GC raw
+	// pointer caliber. The sole creator is the runtime's upvalue-id token
+	// (debug.upvalueid), one cached object per Upvalue.
+	KindThread // coroutine thread object
+	KindTable  // table object
 )
 
 // typeName maps kinds to the official lua_typename strings.
 var typeName = [...]string{
-	KindNil:      "nil",
-	KindBool:     "boolean",
-	KindInt:      "number",
-	KindFloat:    "number",
-	KindString:   "string",
-	KindFunction: "function",
-	KindUserdata: "userdata",
-	KindThread:   "thread",
-	KindTable:    "table",
+	KindNil:           "nil",
+	KindBool:          "boolean",
+	KindInt:           "number",
+	KindFloat:         "number",
+	KindString:        "string",
+	KindFunction:      "function",
+	KindUserdata:      "userdata",
+	KindLightUserdata: "userdata", // luaT_typenames_: both userdata tags
+	// share the public name (verified 5.4.9: type(lightuserdata) ==
+	// "userdata"); the "light userdata" spelling exists ONLY in the
+	// luaL_typeerror message channel (lauxlib.c:199-200).
+	KindThread: "thread",
+	KindTable:  "table",
 }
 
 // TypeName returns the official type name of k.
@@ -140,14 +157,14 @@ func Float(f float64) Value { return Value{t: KindFloat, f: f} }
 func Str(s string) Value { return Value{t: KindString, o: &Object{t: KindString, s: s}} }
 
 // Ref returns a value of the object's kind referencing o. o must be a
-// reference-kind object (function/userdata/thread/table).
+// reference-kind object (function/userdata/light userdata/thread/table).
 func Ref(o *Object) Value { return Value{t: o.t, o: o} }
 
 // NewRefObject allocates a reference-kind object (function/userdata/
-// thread/table) carrying payload — the concrete Go object owned by the
-// package implementing that kind. Per the ADR-0002 invariant exactly one
-// object is allocated per Lua object, so object pointers are valid
-// identity for reference comparison and table keys.
+// light userdata/thread/table) carrying payload — the concrete Go object
+// owned by the package implementing that kind. Per the ADR-0002 invariant
+// exactly one object is allocated per Lua object, so object pointers are
+// valid identity for reference comparison and table keys.
 func NewRefObject(kind Kind, payload any) *Object {
 	return &Object{t: kind, Payload: payload}
 }

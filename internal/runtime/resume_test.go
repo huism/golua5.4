@@ -83,23 +83,38 @@ func TestYieldAcrossCCallBoundary(t *testing.T) {
 
 func TestYieldLuaFrameHookBoundary(t *testing.T) {
 	// lua_yieldk's isLua branch (ldo.c:918-922) is hook-only: a yield
-	// inside a hook returns to luaD_hook without throwing. Hooks are
-	// Phase 7/8 — a Lua-frame yield today can only mean a hook suspension,
-	// which does not exist yet, so the boundary must be loud (CLAUDE.md
-	// §6). The official order is kept: status/nyield are written BEFORE the
-	// isLua test (ldo.c:915-918), so the status shows the write.
+	// inside a hook returns to luaD_hook WITHOUT throwing (the official
+	// returns 0; the throw happens at luaG_traceexec's status check,
+	// ldebug.c:966-971 — VM-side, pinned by the vm package's hook tests).
+	// STD-009 implements both arms of the branch.
 	L := NewThread(NewState())
-	L.PushFrame(&CallInfo{Func: 0, Top: 1 + MinStack}) // Lua frame (Status 0)
-	err := L.Yield(0)
+	// (a) hooked frame (CIST_HOOKED): no throw — the status stays LUA_YIELD
+	// and Nyield is written BEFORE the branch (ldo.c:915-916).
+	L.PushFrame(&CallInfo{Func: 0, Top: 1 + MinStack, Status: CistHooked})
+	if err := L.Yield(0); err != nil {
+		t.Fatalf("Yield inside a hooked frame = %v, want nil (ldo.c:918-922)", err)
+	}
+	if L.status != StatusYield {
+		t.Errorf("status = %d, want StatusYield (ldo.c:915)", L.status)
+	}
+	if got := L.Ci().Nyield; got != 0 {
+		t.Errorf("Nyield = %d, want 0 (ldo.c:916)", got)
+	}
+	// (b) unhooked Lua frame: unreachable from the VM (yields ride native
+	// frames or hook dispatch) — the official's api_check is debug-only;
+	// golua54 reports the invariant violation loudly (CLAUDE.md §6).
+	L2 := NewThread(NewState())
+	L2.PushFrame(&CallInfo{Func: 0, Top: 1 + MinStack}) // Lua frame (Status 0)
+	err := L2.Yield(0)
 	var unimpl *ErrUnimplemented
 	if !errors.As(err, &unimpl) {
 		t.Fatalf("err = %v (%T), want *ErrUnimplemented", err, err)
 	}
-	if want := "Lua-frame yield (hook suspension, Phase 7/8)"; unimpl.What != want {
+	if want := "Lua-frame yield outside a hook (internal invariant)"; unimpl.What != want {
 		t.Errorf("What = %q, want %q", unimpl.What, want)
 	}
-	if L.status != StatusYield {
-		t.Errorf("status = %d, want StatusYield (written before the isLua branch)", L.status)
+	if L2.status != StatusYield {
+		t.Errorf("status = %d, want StatusYield (written before the isLua branch)", L2.status)
 	}
 }
 
@@ -681,26 +696,41 @@ func TestYieldKContinuationSave(t *testing.T) {
 }
 
 func TestResumeReentryHookYieldBoundary(t *testing.T) {
-	// The worker's isLua re-entry branch (ldo.c:821-827) is the hook-yield
-	// shape (CIST_HOOKYIELD) — Phase 7/8. Loud boundary (CLAUDE.md §6).
+	// The worker's isLua re-entry branch (ldo.c:821-827): a coroutine
+	// suspended inside a hook continues the Lua frame in place (the official
+	// asserts CIST_HOOKYIELD — structural, since TraceExec's status arm sets
+	// the mark before the suspending throw and golua54's YieldK only
+	// suspends Lua frames via the hook path). STD-009 implements the arm:
+	// the resume arguments are discarded (top = firstArg, ldo.c:824) and the
+	// frame re-enters the VM. This package's tests have no VM linked (the
+	// vm package wires luaExecute), so the re-entry hits the documented
+	// luaExecute boundary — the same loud shape TestResumeUnrollExecuteUnwired
+	// pins on the unroll side.
 	co := NewThread(NewState())
 	if err := co.Push(value.Int(5)); err != nil {
 		t.Fatal(err)
 	}
 	co.PushFrame(&CallInfo{Func: 1, Top: 1 + MinStack, Nresults: 0}) // Lua frame
 	co.status = StatusYield
-	_, _, err := co.Resume(nil, 0)
+	_, _, err := co.Resume(nil, 1)
 	var unimpl *ErrUnimplemented
 	if !errors.As(err, &unimpl) {
 		t.Fatalf("err = %v (%T), want *ErrUnimplemented", err, err)
 	}
-	if want := "hook-yield resume re-entry (CIST_HOOKYIELD, Phase 7/8)"; unimpl.What != want {
+	if want := "Lua frame execution (VM not wired)"; unimpl.What != want {
 		t.Errorf("What = %q, want %q", unimpl.What, want)
 	}
 	// The worker set status=OK before the branch (ldo.c:820) — the boundary
 	// fires inside the branch.
 	if co.status != StatusOK {
 		t.Errorf("status = %d, want StatusOK", co.status)
+	}
+	// L->top.p = firstArg discarded the resume argument (ldo.c:824). The
+	// thread starts at top=1 (the base sentinel's func slot, newState), so
+	// with one argument pushed firstArg = 2-1 = 1: the argument is gone,
+	// the base slot stays.
+	if got := co.Top(); got != 1 {
+		t.Errorf("top = %d, want 1 (resume argument discarded, ldo.c:824)", got)
 	}
 }
 

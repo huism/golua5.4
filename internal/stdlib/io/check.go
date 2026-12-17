@@ -239,7 +239,11 @@ func filePayload(L *runtime.State, v value.Value) (*Stream, bool) {
 	if runtime.UserdataMetatable(v) != fileMetatable(L) {
 		return nil, false
 	}
-	s, ok := v.Object().Payload.(*Stream)
+	u, ok := runtime.UserDataObjOf(v)
+	if !ok {
+		return nil, false
+	}
+	s, ok := u.Data.(*Stream)
 	return s, ok
 }
 

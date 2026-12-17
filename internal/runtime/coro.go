@@ -165,9 +165,9 @@ func CoroutineStatus(self, co *State) int {
 //     (NewThreadValue) — is a Go root while referenced. The coroutine
 //     library's cocreate pushes the thread value as part of creation
 //     (COR-006); Lua-layer root traversal arrives with the Phase 7 GC.
-//   - Hook inheritance (hookmask/basehookcount/hook, lstate.c:306-309) and
-//     the extraspace copy (lstate.c:311-312) have no golua54 counterparts
-//     yet: hooks are Phase 7/8 and extraspace is Go-managed.
+//   - The hook inheritance (hookmask/basehookcount/hook, lstate.c:306-310)
+//     lands with STD-009 below; the extraspace copy (lstate.c:311-312) has
+//     no golua54 counterpart — extraspace is Go-managed.
 func NewThread(parent *State) *State {
 	// GC-002: the official lua_newthread steps the collector BEFORE
 	// creating the thread (lstate.c:298 luaC_checkGC — the new thread's
@@ -181,7 +181,18 @@ func NewThread(parent *State) *State {
 	// lstate.c:382), and the eager chained thread object (the official
 	// chains every thread from birth — the thread GC object IS the LX
 	// header, luaM_newobject(LUA_TTHREAD)).
-	return newState(parent)
+	L1 := newState(parent)
+	// Hook inheritance (lua_newthread, lstate.c:306-310): the new thread
+	// arms the creator's hook function, mask and period — a coroutine
+	// created under a tracing main thread is traced too (the official
+	// coroutine.lua:349-380 hook-across-yield probes depend on it).
+	// allowhook stays at the preinit 1 and oldpc at 0: the creator's
+	// mid-trace positions do not carry over.
+	L1.hookMask = parent.hookMask
+	L1.baseHookCount = parent.baseHookCount
+	L1.hook = parent.hook
+	L1.ResethookCount()
+	return L1
 }
 
 // IsMain reports whether L is the main thread of its group — the official

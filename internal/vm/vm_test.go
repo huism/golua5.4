@@ -66,6 +66,17 @@ type fakeProto struct {
 func (p *fakeProto) Source() string    { return p.src }
 func (p *fakeProto) LineAt(pc int) int { return p.line }
 
+// STD-009 ProtoInfo extensions: the contract-violation fixtures never arm
+// hooks, so the introspection answers are inert defaults.
+func (p *fakeProto) SizeCode() int                   { return 1 }
+func (p *fakeProto) ParamCount() int                 { return 0 }
+func (p *fakeProto) HasVararg() bool                 { return false }
+func (p *fakeProto) NumUpvalues() int                { return 0 }
+func (p *fakeProto) UpvalueName(n int) string        { return "" }
+func (p *fakeProto) FirstLineDefined() int           { return 0 }
+func (p *fakeProto) LastLineDefined() int            { return 0 }
+func (p *fakeProto) LocalVars() []runtime.LocVarInfo { return nil }
+
 // assertPanic verifies f panics (ADR-0008 case (a): programming errors).
 func assertPanic(t *testing.T, what string, f func()) {
 	t.Helper()

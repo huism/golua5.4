@@ -200,6 +200,17 @@ func (f *gcProto) LineAt(pc int) int          { return -1 }
 func (f *gcProto) GCLiterals() []value.Value  { return f.lits }
 func (f *gcProto) GCChildProtos() []ProtoInfo { return f.subs }
 
+// STD-009 ProtoInfo extensions: inert defaults (the GC fixtures never arm
+// hooks; traversal only reads the GCLiterals/GCChildProtos arms).
+func (f *gcProto) SizeCode() int            { return 0 }
+func (f *gcProto) ParamCount() int          { return 0 }
+func (f *gcProto) HasVararg() bool          { return false }
+func (f *gcProto) NumUpvalues() int         { return 0 }
+func (f *gcProto) UpvalueName(n int) string { return "" }
+func (f *gcProto) FirstLineDefined() int    { return 0 }
+func (f *gcProto) LastLineDefined() int     { return 0 }
+func (f *gcProto) LocalVars() []LocVarInfo  { return nil }
+
 func TestGCRootCoverageMatrix(t *testing.T) {
 	t.Run("stack-slot", func(t *testing.T) {
 		L := NewState()

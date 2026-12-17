@@ -18,6 +18,17 @@ type fakeProto struct {
 func (p *fakeProto) Source() string    { return p.src }
 func (p *fakeProto) LineAt(pc int) int { return p.line }
 
+// STD-009 ProtoInfo extensions: the error-decoration fixtures never arm
+// hooks, so the introspection answers are inert defaults.
+func (p *fakeProto) SizeCode() int            { return 1 }
+func (p *fakeProto) ParamCount() int          { return 0 }
+func (p *fakeProto) HasVararg() bool          { return false }
+func (p *fakeProto) NumUpvalues() int         { return 0 }
+func (p *fakeProto) UpvalueName(n int) string { return "" }
+func (p *fakeProto) FirstLineDefined() int    { return 0 }
+func (p *fakeProto) LastLineDefined() int     { return 0 }
+func (p *fakeProto) LocalVars() []LocVarInfo  { return nil }
+
 // pushLuaFrame pushes a synthetic Lua frame (closure + fake proto) and makes
 // it current. Phase 3 has no VM, so error-decoration tests build the frames
 // the Phase 4 VM will produce.

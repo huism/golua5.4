@@ -84,7 +84,9 @@ func (x *execCtx) savestate() error {
 //	luaD_call(func, 1) / callnoyield (isLuacode) isLuacode branch (ltm.c:
 //	                                             110-115): L.Call (yieldable)
 //	                                             when the caller frame is Lua,
-//	                                             L.CallNoYield when C — a
+//	                                             L.CallNoYield when C or the
+//	                                             frame is running a hook
+//	                                             (CIST_HOOKED, lstate.h:244) — a
 //	                                             metamethod may yield across a
 //	                                             coroutine resume (COR-003)
 //	res = restorestack(...); setobjs2s(res,      result sits at funcIdx after
@@ -113,11 +115,11 @@ func (x *execCtx) callTMres(tm, p1, p2 value.Value, res int) error {
 	}
 	// ltm.c:110-115: isLuacode(L->ci) ? luaD_call : luaD_callnoyield. The
 	// pushes above do not change the frame, so L.Ci() is still the caller's
-	// frame here. In the VM context that frame is always Lua, so the
-	// yieldable arm (L.Call) is the live one; the C-context arm is faithful
-	// for a future C caller (isLuacode = !(CIST_C|CIST_HOOKED), lstate.h:244;
-	// golua54 has no hooks, so IsLua == isLuacode).
-	if x.L.Ci().IsLua() {
+	// frame here. Since STD-009 the hooked-frame arm is live, not future
+	// C-caller speculation: a metamethod invoked while the caller frame is
+	// running a hook (CIST_HOOKED) must not yield
+	// (isLuacode = !(CIST_C|CIST_HOOKED), lstate.h:244).
+	if x.L.Ci().IsLuacode() {
 		if err := x.L.Call(funcIdx, 1); err != nil { // luaD_call(func, 1)
 			return err
 		}
@@ -131,6 +133,10 @@ func (x *execCtx) callTMres(tm, p1, p2 value.Value, res int) error {
 		return err
 	}
 	x.L.Set(res, result)
+	// Protect sync (lvm.c:1127): every official callTMres site wraps the
+	// call in Protect — the metamethod runs arbitrary code (a sethook
+	// inside it reaches this frame only here).
+	x.syncTrap()
 	return nil
 }
 
@@ -154,11 +160,17 @@ func (x *execCtx) callTM(tm, p1, p2, p3 value.Value) error {
 		return err
 	}
 	// isLuacode branch (ltm.c:110-115), as in callTMres: the yieldable call
-	// when the caller frame is Lua, the no-yield call when C.
-	if x.L.Ci().IsLua() {
-		return x.L.Call(funcIdx, 0) // luaD_call(func, 0)
+	// for a plain Lua frame, the no-yield call for a C frame or a frame
+	// running a hook (CIST_HOOKED).
+	if x.L.Ci().IsLuacode() {
+		if err := x.L.Call(funcIdx, 0); err != nil { // luaD_call(func, 0)
+			return err
+		}
+	} else if err := x.L.CallNoYield(funcIdx, 0); err != nil { // luaD_callnoyield(func, 0)
+		return err
 	}
-	return x.L.CallNoYield(funcIdx, 0) // luaD_callnoyield(func, 0)
+	x.syncTrap() // Protect sync (lvm.c:1127), as in callTMres
+	return nil
 }
 
 // findBinTM is callbinTM (ltm.c:137-145): try the first operand's

@@ -3,6 +3,7 @@ package bytecode
 import (
 	"sort"
 
+	"golua54/internal/runtime"
 	"golua54/internal/value"
 )
 
@@ -121,4 +122,57 @@ func (p *Proto) getBaseline(pc int) (basePc, baseline int) {
 		return p.AbsLineInfo[i].Pc > pc
 	}) - 1
 	return p.AbsLineInfo[i].Pc, p.AbsLineInfo[i].Line
+}
+
+// --- runtime.ProtoInfo debug view (STD-009: the hook machinery and the
+// debug library's introspection read these; Source/LineAt above serve the
+// error decoration since Phase 4) ---
+
+// SizeCode implements runtime.ProtoInfo: the official p->sizecode
+// (luaG_traceexec's oldpc-validity bound, ldebug.c:955).
+func (p *Proto) SizeCode() int { return len(p.Code) }
+
+// ParamCount implements runtime.ProtoInfo: the official p->numparams —
+// the call hook's ntransfer (ldo.c:404) and rethook's vararg correction
+// (ldo.c:418-421).
+func (p *Proto) ParamCount() int { return p.NumParams }
+
+// HasVararg implements runtime.ProtoInfo: the official p->is_vararg
+// (lobject.h:557: lu_byte, 0/1).
+func (p *Proto) HasVararg() bool { return p.IsVararg != 0 }
+
+// NumUpvalues implements runtime.ProtoInfo: the official p->sizeupvalues
+// (len of the upvalue descriptor array).
+func (p *Proto) NumUpvalues() int { return len(p.Upvalues) }
+
+// UpvalueName implements runtime.ProtoInfo: p->upvalues[n-1].Name
+// (1-based). Out-of-range n returns "" — the debug library range-checks
+// before calling (aux_upvalue, lapi.c), so the arm is defensive only.
+func (p *Proto) UpvalueName(n int) string {
+	if n < 1 || n > len(p.Upvalues) {
+		return ""
+	}
+	return p.Upvalues[n-1].Name
+}
+
+// FirstLineDefined implements runtime.ProtoInfo: p->linedefined (0 marks a
+// main chunk — auxgetinfo 'S' maps linedefined == 0 to what "main",
+// ldebug.c:340-343).
+func (p *Proto) FirstLineDefined() int { return p.Linedefined }
+
+// LastLineDefined implements runtime.ProtoInfo: p->lastlinedefined.
+func (p *Proto) LastLineDefined() int { return p.Lastlinedefined }
+
+// LocalVars implements runtime.ProtoInfo: a copy of the local-variable
+// debug table (official f->locvars) in the runtime-side shape
+// (luaF_getlocalname scans it, lfunc.c:283-294). The method name differs
+// from the official field because Proto's LocVars field occupies it. The
+// copy keeps the immutable-proto contract (proto.go package comment) —
+// callers cannot write back into the compiler's table.
+func (p *Proto) LocalVars() []runtime.LocVarInfo {
+	out := make([]runtime.LocVarInfo, len(p.LocVars))
+	for i, lv := range p.LocVars {
+		out[i] = runtime.LocVarInfo{Name: lv.Name, StartPc: lv.StartPc, EndPc: lv.EndPc}
+	}
+	return out
 }

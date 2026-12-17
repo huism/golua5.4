@@ -100,9 +100,23 @@ type GCProto interface {
 	GCChildProtos() []ProtoInfo
 }
 
+// LocVarInfo is the runtime-side view of a prototype's local-variable
+// debug entry (official LocVar, lobject.h:525-529). The runtime cannot
+// reference bytecode.LocVar (the dependency direction), so ProtoInfo's
+// LocVars hands back this shape. Name "" stands for the official NULL
+// varname.
+type LocVarInfo struct {
+	Name    string // official LocVar.varname
+	StartPc int    // official startpc: first pc where the variable is active
+	EndPc   int    // official endpc: first pc where the variable is dead
+}
+
 // ProtoInfo is the debug-info view of a Prototype that the runtime needs
 // for official error decoration (luaG_addinfo, ldebug.c:823: "src:line: "
-// from the prototype's source and the current instruction's line).
+// from the prototype's source and the current instruction's line) and,
+// since STD-009, for the debug hook machinery (luaD_hookcall's ntransfer,
+// rethook's vararg correction, luaG_traceexec's line tracking) and the
+// debug library's introspection (auxgetinfo, luaG_findlocal).
 // *bytecode.Proto implements it from Phase 4; keeping the interface here
 // preserves the dependency direction runtime -> {value,table,gc,memory}.
 type ProtoInfo interface {
@@ -112,6 +126,36 @@ type ProtoInfo interface {
 	// LineAt returns the source line of instruction index pc (official
 	// getlinetable; -1 when unknown).
 	LineAt(pc int) int
+	// SizeCode returns the code-array size (official p->sizecode): the
+	// oldpc-validity bound of luaG_traceexec (ldebug.c:955).
+	SizeCode() int
+	// ParamCount returns the fixed-parameter count (official p->numparams):
+	// the call hook's ntransfer (ldo.c:404) and the return hook's vararg
+	// correction (ldo.c:418-421).
+	ParamCount() int
+	// HasVararg reports the official p->is_vararg: vararg functions defer
+	// the call hook to OP_VARARGPREP (ldebug.c:907-908) and the return hook
+	// corrects the virtual func slot (ldo.c:418-421).
+	HasVararg() bool
+	// NumUpvalues returns the captured-upvalue count (official
+	// p->sizeupvalues; debug.getinfo 'u', auxgetinfo ldebug.c:352-357).
+	NumUpvalues() int
+	// UpvalueName returns the debug name of upvalue n (1-based; official
+	// p->upvalues[n-1].name, "" for a NULL name — the Lua-closure arm of
+	// aux_upvalue (lapi.c) renders NULL as "(no name)").
+	UpvalueName(n int) string
+	// FirstLineDefined returns the line the function body starts at
+	// (official p->linedefined; 0 marks a main chunk — auxgetinfo 'S' maps
+	// it to what = "main" vs "Lua", ldebug.c:340-343).
+	FirstLineDefined() int
+	// LastLineDefined returns the function body's last line (official
+	// p->lastlinedefined; auxgetinfo 'S').
+	LastLineDefined() int
+	// LocalVars returns the local-variable debug table (official
+	// f->locvars — the method name differs from the official field only
+	// because bytecode.Proto's LocVars field occupies it):
+	// luaF_getlocalname (lfunc.c:283-294) scans it for debug.getlocal.
+	LocalVars() []LocVarInfo
 }
 
 // WrapFunction wraps f as a Lua function value (reference identity: the

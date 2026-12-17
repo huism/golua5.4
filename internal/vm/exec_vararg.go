@@ -10,7 +10,8 @@ package vm
 //
 // The official Protect/ProtectNT wrappers around the two helpers exist for
 // stack-growth errors and hooks; golua54 propagates the growth error
-// directly (SetTopUnfilled/CheckStack) — the trap handling is Phase 5/8.
+// directly (SetTopUnfilled/CheckStack) and mirrors the wrappers' updatetrap
+// sync (STD-009) — plus VARARGPREP's call-hook block (lvm.c:1893-1894).
 
 import (
 	"strconv"
@@ -77,6 +78,9 @@ func (x *execCtx) execVarargInstr(i bytecode.Instruction) error {
 			x.L.Set(ra+j, value.Nil())
 		}
 	}
+	// Protect sync (lvm.c:1887: Protect(luaT_getvarargs)): the wrapper's
+	// updatetrap runs after the expression.
+	x.syncTrap()
 	return nil
 }
 
@@ -142,6 +146,20 @@ func (x *execCtx) execVarargprep(i bytecode.Instruction) error {
 	ci.Top += actual + 1
 	if err := x.L.SetTopUnfilled(top + nfix + 1); err != nil {
 		return err
+	}
+	// ProtectNT sync (lvm.c:1891) + the vararg call-hook block (lvm.c:1893-
+	// 1894): vararg functions defer their CALL event to HERE — tracecall
+	// returned the trap on but fired nothing for them ("otherwise, they
+	// could call a line/count hook before the call hook", ldebug.c:908),
+	// and the hook call happens AFTER the frame shift so the callee's
+	// parameters are in place. oldpc = 1: "next opcode will be seen as a
+	// 'new' line" — the frame's first real instruction follows the shift.
+	x.syncTrap()
+	if x.trap {
+		if err := x.L.HookCall(ci); err != nil {
+			return err // the hook threw: frame leaks to the boundary
+		}
+		x.L.SetOldPc(1)
 	}
 	// updatebase (lvm.c:1896): the function has a new base after
 	// adjustment. fsize (= ci.Top - base) is unchanged.

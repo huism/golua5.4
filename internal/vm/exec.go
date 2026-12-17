@@ -39,7 +39,32 @@ type execCtx struct {
 	pc   int  // current instruction index (x.pc; errors anchor here)
 	next int  // next instruction index (default pc+1; handlers override)
 	done bool // frame returned (official 'goto ret')
+
+	// trap mirrors the official luaV_execute local 'trap' (lvm.c:1166):
+	// the fetch gate that decides whether luaG_traceexec runs before the
+	// next instruction (vmfetch, lvm.c:1146-1152). Armed at frame entry
+	// (startfunc: trap = L->hookmask + tracecall), re-synced from the
+	// frame's Trap bit at the official's updatetrap points (syncTrap), and
+	// re-armed from the live mask at the recursive-Execute seam (the
+	// official's 'returning:' carry-over). STD-009.
+	trap bool
 }
+
+// syncTrap mirrors updatetrap (lvm.c:1083): re-read the frame's trap bit
+// into the fetch-gate local. The official's sync points are dojump
+// (lvm.c:1096: JMP and the conditional-jump tails), the Protect wrappers
+// around call-capable operations (lvm.c:1127 — the metamethod seams in
+// tmmeta.go, concat, objlen, TFORCALL, VARARG, the RETURN close path),
+// the post-C-call arm (lvm.c:1691) and FORLOOP (lvm.c:1808). The
+// signal-safety rationale (lvm.c:1093-1095: "Without it, the local copy of
+// 'trap' could never change") carries over: a mid-frame lua_sethook
+// (settraps, ldebug.c:142) or a traceexec self-clear only reaches this
+// frame at a sync point. The Lua-callee seam is the one official point
+// WITHOUT a sync — the recursive Execute mirrors 'goto startfunc'/
+// 'returning:', where the caller resumes with the callee's last trap
+// value; that value equals a fresh (LINE|COUNT) mask read (the seam
+// re-arms from the mask), so no per-instruction cost is paid here.
+func (x *execCtx) syncTrap() { x.trap = x.ci.Trap }
 
 // maxTagLoop caps the __index/__newindex chain walks (official MAXTAGLOOP,
 // lvm.h:49). Exceeding it means a cycle ('__index'/'__newindex' pointing at
@@ -347,6 +372,11 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 		if err := x.L.Close(x.base, runtime.CloseTop, nil, true); err != nil {
 			return err
 		}
+		// updatetrap (lvm.c:1736): the __close chain can run arbitrary code
+		// (including sethook); the official's updatestack after it re-reads
+		// ra because Close may move the stack — golua54's aIdx is an index
+		// (frame.go), so the trap sync is the whole mirror.
+		x.syncTrap()
 	}
 	if c := i.C(); c != 0 {
 		// Vararg function: restore 'func' over the vararg region so results
@@ -357,7 +387,12 @@ func (x *execCtx) execReturn(i bytecode.Instruction) error {
 	if err := x.L.SetTopUnfilled(aIdx + n); err != nil {
 		return err // L->top = ra+n, raw set (lvm.c:1741)
 	}
-	x.L.Poscall(n) // luaD_poscall: results + frame pop (lvm.c:1742)
-	x.done = true  // frame returned: official 'goto ret' (lvm.c:1744)
+	if err := x.L.Poscall(n); err != nil { // luaD_poscall: results + frame pop (lvm.c:1742)
+		return err // the return hook threw: frame leaks to the boundary
+	}
+	// The official's updatetrap (lvm.c:1743) feeds the 'goto ret' carry-
+	// over only — the frame dies here (x.done), and the caller's seam
+	// re-arms the gate (exec_call.go).
+	x.done = true // frame returned: official 'goto ret' (lvm.c:1744)
 	return nil
 }

@@ -314,14 +314,18 @@ func (x *execCtx) execForloop(i bytecode.Instruction) error {
 			x.L.Set(ra+3, value.Int(idx))            // and control variable
 			x.next = x.pc + 1 - i.Bx()               // pc -= Bx: jump back
 		}
-		return nil
 	} else if pstep.Kind() == value.KindFloat {
 		if floatforloop(ra, x.L) {
 			x.next = x.pc + 1 - i.Bx() // pc -= Bx: jump back
 		}
-		return nil
+	} else {
+		return x.illegal("OP_FORLOOP step register is not a number")
 	}
-	return x.illegal("OP_FORLOOP step register is not a number")
+	// updatetrap (lvm.c:1808: "allows a signal to break the loop") — the
+	// sync runs on EVERY path through the handler (jump or loop exit), like
+	// the official's post-branch position.
+	x.syncTrap()
+	return nil
 }
 
 // --- generic for -----------------------------------------------------------
@@ -382,8 +386,14 @@ func (x *execCtx) execTforcall(i bytecode.Instruction) error {
 	x.L.Set(ra+4, x.L.Get(ra))   // iterator function
 	x.L.Set(ra+5, x.L.Get(ra+1)) // state
 	x.L.Set(ra+6, x.L.Get(ra+2)) // control variable
-	// luaD_call(L, ra+4, C): nCcalls accounting per runtime.Call.
-	return x.L.Call(ra+4, i.C())
+	// luaD_call(L, ra+4, C): nCcalls accounting per runtime.Call. The
+	// official wraps the call in ProtectNT (lvm.c:1838) — the iterator can
+	// run arbitrary code (including sethook), so the trap syncs after it.
+	if err := x.L.Call(ra+4, i.C()); err != nil {
+		return err
+	}
+	x.syncTrap()
+	return nil
 }
 
 // execTforloop runs OP_TFORLOOP (lvm.c:1844-1852): while the iterator's
