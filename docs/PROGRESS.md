@@ -5,143 +5,112 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 8（标准库）进行中——**STD-005 DONE**（2026-12-16：
-               lutf8lib.c 全表面逐字 + utf8_decode/utf8Esc 逐字 + codes
-               迭代器 + u00-u07/err1 电池 e2e/差分，c1b0f29 + 322cebd +
-               ee316fb；utf8 覆盖 96.9% ≥85%，全局 91.0%）；**STD-004
-               DONE**（2026-12-16：f9d25c8 + 44f9da4 + d7757ef；math
-               覆盖 93.0%）；**ipairs 闭合**（3f53a5d，STD-001 范围）；
-               **STD-003 DONE**（2026-12-16：76e106f + 2e38189 + f8cbb76 +
-               a98caae）；**STD-002 DONE**（KI-020 闭合；dump → BC-001
-               登记顺延）；STD-001 Base 核心子集（IN_PROGRESS——剩余顺延
-               项随各自机制）；剩余 package/io/os/debug → STD-006..009
-Current Task: STD-006 Package 库 + chunk 加载（TODO——lpplib.c +
-               lauxlib.c lua_load/luaL_loadbuffer 逐字：require 搜索器链/
-               package.loaded 缓存/模块返回与 true 语义/循环 require 报错 +
-               loaded/preload/path/cpath/searchers/searchpath/config +
-               loadlib 明确错误（KI-001/ADR-0010，不伪造成功）+ base 的
-               load/loadfile/dofile 落地（chunk 加载机制消费方）；按 §9
-               会话启动时展开）
-Last Completed Task: STD-005 UTF-8 库（DONE，2026-12-16——全链见 TASKS
-               «Phase 8» STD-005 行：提交 A c1b0f29（library.go 全表面
-               逐字——utf8_decode limits[] 模式无关/五·六字节 lax 至
-               0x7FFFFFFF（u10 探针先钉）+ utf8Esc = luaO_utf8esc 移植 +
-               len fail+position + codepoint 区间语义/INT_MAX 守卫/
-               checkstack + offset 游走逐字（pushfail 尾 n≠0/one-past-end
-               原样/续字节裸错误）+ codes 迭代器（初始控制 = 整数 0/控制
-               F2Ieq 精确整型 = 官方 LUA_FLOORN2I 默认 lvm.h:35-36/
-               cont-skip）+ lauxlib.go 共享镜像（u_posrelat 逐字：正值
-               不钳制 lutf8lib.c:47-51）+ library_test.go（解码器算术
-               ~30 例/错误词表/迭代器协议/checkstack 1.1M））+ 提交 B
-               322cebd（harness 注册（math 之后 = 官方 openlibs 序
-               linit.c:42-54）+ testdata/scripts/utf8_lib 官方电池
-               u00-u07+err1（18 md5 GOLDENS.md5，goldens 官方先捕获，
-               全 exit 0）+ e2e 9/9 首跑字节一致）+ 提交 C ee316fb
-               （live 差分 9/9 首跑字节一致）。新 KI：KI-028 增补(4)
-               （utf8 codes 迭代器 Lua 帧调用点名通道——官方得调用点
-               局部名 'it'（u09 探针钉），golua54 恒 '?'；C 边界 '?'
-               完全一致；Phase 10 funcnamefromcode 前不可复现，电池仅
-               探 C 边界形态）
-Last Commit: ee316fb（test(differential): STD-005 utf8 live differential
-             (commit C)；此前 322cebd 提交 B 电池、c1b0f29 提交 A 核心；
-             docs 批 = 本快照所属提交）
-Files Changed: docs 批（本提交）：docs/TASKS.md（STD-005 → DONE + 证据）、
-               docs/PROGRESS.md（本快照）、CHANGELOG.md（STD-005 条目）、
-               docs/compatibility/language.md（标准库行 STD-005 DONE +
-               剩余列表更新）、docs/KNOWN_ISSUES.md（KI-028 增补(4)）
-               （前一提交 ee316fb，1 文件，+143）：tests/differential/
-               utf8_lib_diff_test.go（新：9 程序 live 差分——官方 5.4.9
-               同 chunk 名同跑，stdout 字节一致 + exit/backstop）
-               （前一提交 322cebd，21 文件，+802/-5）：tests/harness/
-               harness.go（utf8 库注册 utf8lib.NewLib + 包文档/corpus
-               约束更新）、testdata/scripts/utf8_lib/（新 19 文件：
-               9 .lua + 9 .out + GOLDENS.md5，md5sum -c 原位验证全 OK）、
-               tests/integration/std005_utf8_test.go（新：9 程序 e2e，
-               md5 防漂移守卫 + 首差异行诊断）
-               （前一提交 c1b0f29，4 文件，+1594）：internal/stdlib/utf8/
-               library.go（新：全表面逐字）、lauxlib.go（新：共享镜像）、
-               library_test.go（新：单元电池）、.gitkeep 删除
-Tests Executed: 2026-12-16 实测（提交 A-C 全门重跑）：
-               go build ./...；go vet ./...；gofmt -l（清洁）；
-               CGO_ENABLED=0 CLI 构建；go test ./... 全绿（**0 FAIL**，
-               23 包——提交 A 树态隔离验证（B/C 文件暂移 /tmp/std005split
-               + harness.go 回退 HEAD 版后全量跑，证明提交 A 树独立绿）+
-               最终树态双验证）；go test -race utf8/harness exit 0
-               （0 DATA RACE）；**TestUTF8LibraryPrograms 9/9 PASS**
-               （e2e 字节一致，首跑）、**TestUTF8LibraryDifferential
-               9/9 PASS**（live 官方 5.4.9 同 chunk 名同跑，首跑）；
-               utf8 包单测全绿；覆盖率：internal/stdlib/utf8 **96.9%**
-               ≥85%、全局 **91.0%** ≥85%；官方探针（全部 5.4.9 参考实现
-               真实运行、先于实现捕获）：/tmp/std005p u01-u10（char 矩阵/
-               len 矩阵/codepoint 矩阵/offset 36 例/codes 迭代 + 手动协议
-               + 中途错误装饰/名称通道 u08/控制强制 + checkstack + 浮点
-               强制 u09/五·六字节 lax u10）+ 电池 u00-u07+err1 官方重捕
-               （18 md5 GOLDENS.md5，全 exit 0/stderr 空）
-Actual Test Results: 全部通过（2026-12-16 实测）。golden 纪律：官方
-               探针/电池**先于实现捕获**再核对。**提交 A 首跑全绿**
-               （解码器算术一次匹配——五/六字节 lax 形态 0xFC/0xFD/0xF8/
-               0xF5 前导逐位移位推导经 u10 探针复核（134217728/
-               2147483647/2097152/1310720）；toIntegerValue 源码核实 =
-               官方 lua_tointeger（LUA_FLOORN2I=F2Ieq 默认 lvm.h:35-36）；
-               iter_aux 控制位核实 = 参数 2（iter_codes 推整数 0 初始
-               控制 lutf8lib.c:266——泛型 for 以 f(s,ctrl) 调用））。
-               **开发期间三处预期修正**（先重推导后跑）：MAXUTF 需六字节
-               0xFD 前导（FD→FA→F4→E8→D0→A0 逐位追踪，count=5）非五字节；
-               0xFC 前导 + 进位续字节 lax 解码 0x8000000（≥limits[5]）；
-               0xF5=245<0xFE → 三续字节四字节前导（res=0x140000 lax 合法/
-               strict 非法）——模式无关截断仅 0xFE/0xFF。**提交 B/C 首跑
-               9/9 全绿**：TFORCALL 行归属一致（u05.lua:37/39/45 = for
-               语句行——迭代器在真实 Lua 帧调用的 C 函数内 raise，Where(1)
-               取调用方帧 currentline）；charpattern 经 STD-002 pattern
-               引擎（NUL + 高字节类区间）字节一致；err1 双通道装饰一致
-               （Lua 帧注册名臂/C 边界 'utf8.X' 臂/裸 luaL_error/'?'
-               迭代器名）。**电池编写纪律**：函数值永不打印（官方指针
-               渲染非确定——u10 实测 "function: 0x..."）→ 协议以
-               type()/select# 钉；两已知偏差通道（迭代器 Lua 帧调用点名/
-               局部别名调用点——KI-026/028 族）不入语料；非 ASCII 字面量
-               字节级 NFC 核验（ž=U+017E/€=U+20AC/中=U+4E2D/文=U+6587/
-               caído í=U+00ED——python 解码核验，与探针字节一致）。
-               **u05/u07 代理用例修正**：初稿误用字面量 "ž"（合法 UTF-8，
-               lax/strict 差异不可观测）→ 改回 "\xED\xA0\x80"/
-               "\xF4\x90\x80\x80" 转义（u09/u06 探针形态）后官方捕获。
-               **offset("abc",4)=4 复核**：初读 pushfail 尾疑与捕获矛盾 →
-               官方源码逐字重读（n-- 后 while(posi<len) 三轮走满 n=0 →
-               push posi+1=4；(5) 才 nil）——u05 探针 36 例全对齐，
-               golua54 OffsetNative 零改动。
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..030、TD-001..005；
-               **STD-005 文档批登记（2026-12-16）**：KI-028 增补(4)——
-               utf8 codes 迭代器 checkstring 名通道：官方 Lua 帧臂得
-               调用点局部名（u09 实测 "u09.lua:12: bad argument #1 to
-               'it' ..."），C 边界臂 '?'；golua54 恒 '?'（C 边界完全
-               一致，Lua 帧臂不可复现——Phase 10 funcnamefromcode）；
-               电池仅探 C 边界形态。**既有登记维持**：KI-027 gsub 表
-               替换 raw Get（官方 lua_gettable 元方法感知 lstrlib.c:916-
-               918，GetIndexed seam 就绪，先探针 __index 替换表形态再改）；
-               KI-029 Go libm 1-ulp 残余风险（m04 电池为门）；KI-030
-               RanState backing（随 STD-009）；string.dump → BC-001；
-               COR-008（stdlib/coroutine 80.3% < 85%，SEC-001）；TD-003
-               同步债；STD-001 剩余顺延（registry TD-005(6)/tostring+
-               print host 输出通道/warn warnf 协议/load·dofile→STD-006）
+Current Phase: Phase 8（标准库）进行中——**STD-006 DONE**（2026-12-17：
+               lpplib.c + lauxlib.c lua_load/luaL_loadbufferx/luaL_loadfilex
+               逐字 + require 搜索器链/loaded 缓存/true 语义 + loaded/preload/
+               path/cpath/searchers/searchpath/config + loadlib 明确边界
+               （KI-001/ADR-0010）+ base load/loadfile/dofile 消费方 + registry
+               接线；5667244 + c6bbfec + 4d6336b + a706f4c + 4bddab7；loader
+               85.7%/package 86.6%/全局 94.0%）；**STD-005 DONE**（2026-12-16：
+               utf8 96.9%，c1b0f29 + 322cebd + ee316fb）；**STD-004 DONE**
+               （2026-12-16，math 93.0%）；**STD-003 DONE**（2026-12-16）；
+               **STD-002 DONE**（KI-020 闭合）；STD-001 Base 核心子集
+               （IN_PROGRESS——load/loadfile/dofile 与 registry 已随 STD-006
+               闭合；剩余 tostring/print/warn 随各自机制）；剩余 io/os/debug
+               → STD-007..009
+Current Task: STD-007 IO 库（TODO——liolib.c 逐字：io 表（open/close/type/
+               flush/lines/input/output/read/write）+ File Handle 方法
+               （read/write/lines/close/flush/seek/setvbuf/describe）+ 默认
+               输入输出句柄 + 错误传播（io.* 返回 nil+err）；按 §9 会话启动
+               时展开）
+Last Completed Task: STD-006 Package 库 + chunk 加载（DONE，2026-12-17——
+               全链见 TASKS «Phase 8» STD-006 行：提交 A 5667244（loader +
+               package 库核心 + base load 族 + registry 接线 + harness 注册）、
+               提交 B c6bbfec（p01-p20 官方电池 + e2e）、提交 C 4d6336b
+               （live 差分三通道）、修复 a706f4c（LoadReader reader-raise
+               栈/帧/nCcalls 平衡——Pcall 边界镜像 luaD_protectedparser
+               ldo.c:1009-1052 + 3 例回归）、扩展 4bddab7（p23-p34 电池 +
+               loader 单元电池 + .so 夹具追踪修复））
+Last Commit: 4bddab7（test(stdlib): STD-006 verification expansion (p23-p34 +
+             loader battery)；此前 a706f4c 修复、4d6336b 提交 C、c6bbfec
+             提交 B、5667244 提交 A；docs 批 = 本快照所属提交）
+Files Changed: docs 批（本提交）：docs/TASKS.md（STD-006 → DONE + 证据；
+               STD-001 行更新——load·dofile/registry 闭合；BC-001 行——
+               STD-006 消费方注记）、docs/PROGRESS.md（本快照）、
+               CHANGELOG.md（STD-006 条目）、docs/compatibility/package.md
+               （新：package+load 专矩阵 + 登记偏差 + 跳过钉 + 验证证据）、
+               docs/compatibility/language.md（标准库行 STD-006 DONE 段 +
+               注释行加载层注记 + C 扩展行边界表面落地）、
+               docs/KNOWN_ISSUES.md（KI-001 边界表面落地增补；KI-028 增补(5)
+               funcName 复核；KI-031 drain-then-parse；KI-032 strerror）
+               （前一提交 4bddab7，29 文件，+447/-5）：
+               testdata/scripts/package_lib/（p23-p34 12 探针 + 10 golden +
+               a.so/cmod.so 追踪）、.gitignore（豁免规则）、
+               internal/loader/loader_test.go（新单元电池）、
+               tests/integration/std006_{golden,io}_test.go +
+               tests/differential/package_lib_diff_test.go（电池扩展）
+Tests Executed: 2026-12-17 实测（全门重跑）：go build ./...；go vet ./...；
+               gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；go test ./... 全绿
+               （**0 FAIL**，23 包）；go test -race loader/base/integration/
+               differential exit 0（0 DATA RACE）；golden 电池 24 + C-boundary
+               4 + binary 边界 + stdin/env + reader_raise 3 例全 PASS；live
+               差分三通道全 PASS（官方 5.4.9 参考构建在位）；覆盖率（TD-004
+               纪律 -count=1 + scripts/cover-union.py 多段 union）：loader
+               **85.7%**（78/91）、package **86.6%**（207/239）、base/load.go
+               86.6%（58/67）、全局 **94.0%**（9957/10588）均 ≥85%；官方探针
+               （全部 5.4.9 参考实现真实运行、先于实现捕获）：/tmp/std006p
+               p01-p34 捕获 + /tmp/std006cap_out_* golden
+Actual Test Results: 全部通过（2026-12-17 实测）。golden 纪律：官方探针/
+               电池**先于实现捕获**再核对。提交 A 首跑绿；提交 B/C 首跑
+               字节一致。**开发期间捕获并修复一真缺陷**（a706f4c）：
+               LoadReader reader-raise——reader 的 Lua 帧 raise 泄漏四字段
+               （帧链/top/nyci nCCalls）因 LoadReader 在任何保护边界之前
+               捕获转换（load 契约：返回 (nil, errObj) 而非 raise）→
+               pcall(load, raising-reader) 返回 5 个损坏值（select("#")=5
+               非 3）；修复 = 每 reader 调用包 Pcall 边界（镜像
+               luaD_protectedparser ldo.c:1009-1052）+ 兄弟 caught-call
+               路径全审计（require loader/searcher/gsub/metamethods/format/
+               sort 均传播错误——仅 LoadReader 捕获转换，唯一缺陷点）；
+               回归 3 例官方 live 核实全一致（p31）。**funcName 复核**：
+               p23/p24 官方捕获 golden 字节一致——pkgFuncName 双通道与官方
+               精确一致（KI-028(5)）。**.so 夹具追踪修复**（潜伏缺陷）：
+               cmod.so/a.so 从未入 git（.gitignore `*.so` 吞噬且无豁免）→
+               新克隆 p07/p27/差分夹具读取失败；豁免规则 + 追踪。
+               **刻意跳过（登记）**：mid-splice setpath 钉（LUA_PATH=
+               'A;;B;;' → "A;<default>B;;" 微妙行为脆弱、覆盖已超目标）；
+               p22_interleave（KI-031 挂起形态）；p23/p27 不入 live 差分
+               comparable 通道（集成 C-boundary 通道覆盖）。
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..032、TD-001..005；
+               **STD-006 文档批登记（2026-12-17）**：KI-031（drain-then-parse
+               交错偏差——官方解析错误停调 reader，golua54 持续 drain；仅
+               「解析错误后且 reader 永不返回 nil」可观测；p22 登记不跑）、
+               KI-032（strerror 罕见 errno 回退 Go 错误文本——常见三臂
+               glibc 同串字节一致）、KI-001 增补（边界表面落地：loadlib
+               三结果形 + searcher_C/Croot checkload 形，p07/p08/p23/p27
+               钉）、KI-028 增补(5)（funcName 双通道复核一致——非分歧）。
+               **既有登记维持**：KI-027 gsub 表替换 raw Get（GetIndexed
+               seam 就绪）；KI-029 Go libm 1-ulp 残余风险（m04 电池为门）；
+               KI-030 RanState backing（随 STD-009）；string.dump → BC-001
+               （STD-006 loader 消费方注记）；COR-008（stdlib/coroutine
+               80.3% < 85%，SEC-001）；TD-003 同步债；STD-001 剩余顺延
+               tostring/print/warn（registry/load·dofile 已随 STD-006 闭合）
 Blocking Issues: 无
-Next Action: STD-006 Package 库 + chunk 加载（lpplib.c + lauxlib.c
-               lua_load/luaL_loadbuffer 逐字：require 搜索器链/package.
-               loaded 缓存/模块返回与 true 语义/循环 require 报错 +
-               loaded/preload/path/cpath/searchers/searchpath/config +
-               loadlib 明确错误（KI-001/ADR-0010，不伪造成功）+ base 的
-               load/loadfile/dofile 落地（chunk 加载机制消费方）。
-               goldens 先捕获官方探针再核对；验证 = 官方 package 探针
-               电池 + 加载器错误形态 + 差分）。**登记顺延（follow-ups）**：
-               (1) gsub 表替换 raw Get → GetIndexed（KI-027——官方
-               lua_gettable 元方法感知 lstrlib.c:916-918，seam 就绪，
-               先官方探针 __index 替换表形态再改）；(2) RanState userdata
-               backing（KI-030——随 STD-009 debug.getupvalue 落地）；
-               (3) atan2/迭代器错误名通道（KI-028——Phase 10
-               funcnamefromcode）。STD-001 其余顺延项（registry/tostring/
-               print/warn）随各自依赖机制（TD-005(6)/host 输出通道/
-               warnf 协议/STD-006）。COR-008（P3）随 SEC-001。
-               Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
-               Phase 5 已签核（2026-12-14）。
+Next Action: STD-007 IO 库（liolib.c 逐字：io 表 + File Handle 方法 +
+               默认输入输出句柄 + 错误传播（io.* 返回 nil+err）；验证 =
+               官方 io 探针电池（临时文件夹具）+ 句柄生命周期 + 差分
+               （平台差异登记））。**登记顺延（follow-ups）**：(1) gsub
+               表替换 raw Get → GetIndexed（KI-027——官方 lua_gettable
+               元方法感知 lstrlib.c:916-918，seam 就绪，先官方探针 __index
+               替换表形态再改）；(2) RanState userdata backing（KI-030——
+               随 STD-009 debug.getupvalue 落地）；(3) atan2/迭代器/
+               funcName 调用点命名（KI-028——Phase 10 funcnamefromcode）；
+               (4) drain-then-parse 增量接线（KI-031——未实施，登记）；
+               (5) strerror 罕见 errno（KI-032——登记）。STD-001 剩余顺延
+               （tostring/print/warn）随各自依赖机制。COR-008（P3）随
+               SEC-001。Phase 7 已签核（2026-12-15）；Phase 6 已签核
+               （2026-12-15）；Phase 5 已签核（2026-12-14）。
 ```
+
 ## 环境事实（2026-12-12 实测）
 
 - Go 1.25.6 linux/amd64；Git 2.43.0（身份 huism 已配置）；

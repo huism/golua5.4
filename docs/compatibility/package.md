@@ -1,0 +1,78 @@
+# Package 库 + chunk 加载兼容矩阵（Lua 5.4.9 基准）
+
+STD-006 专矩阵（language.md 标准库行指向本文件）。状态图例：
+✅ 已实现且有测试证据 | ❌ 明确不支持（边界）| 🚧 开发中。
+证据列记录测试/差分/commit 依据；无证据不得标 ✅。
+
+探针电池位置：`testdata/scripts/package_lib/`（p01-p20 + p23-p34，
+goldens 官方 5.4.9 **先捕获**，md5 防漂移守卫内嵌于 Go 测试
+（integration/differential 双份 md5 map）；0 字节 cmod.so/a.so 为
+边界探针夹具，经 .gitignore 豁免规则追踪）。
+
+## 表面矩阵
+
+| 表面 | 状态 | 证据 | 备注 |
+|---|---|---|---|
+| require（搜索器链/loaded 缓存/模块返回/true 语义/循环 require） | ✅ | p02/p03/p04/p05/p16/p18/p29 golden + e2e + live 差分字节一致；findloader 镜像 loadlib.c:615-645（lua_rawgeti 游走，穷尽剥尾 "\n\t" raise 全链） | 循环 require → 搜索链穷尽报错（p05，C-call-budget 溢出形）；非字符串名 → "string expected"（p29） |
+| package.loaded / preload | ✅ | p01/p02/p18 golden + e2e | loader 双结果协议 (module, loaderdata)（p18）；loader 返回非 true 值即模块本体 |
+| package.path / cpath（setpath 环境解析） | ✅ | p01/p28/p33 golden + p15 环境通道（LUA_PATH ";;" 拼接/版本化变量 LUA_PATH_5_4 优先/无标记不拼接——loadlib.c:293-318） | mid-splice 钉跳过（见下）；类型守卫 "'package.path' must be a string"（p28）；数字强制（p33） |
+| package.searchers（表可替换） | ✅ | p01/p16/p34 golden + e2e | 非表 → "'package.searchers' must be a table"（p34）；自定义 searcher 经表消费（p16） |
+| package.searchpath | ✅ | p13/p23/p30 golden + e2e | 分隔符替换 + 数字强制（p30）；bad-argument 形（p23） |
+| package.config | ✅ | p01 golden + e2e | — |
+| package.loadlib | ❌ 边界 | p08/p23 golden + e2e + live 差分 C-boundary 通道 | KI-001/ADR-0010：三结果形 (nil, 边界消息, "open")（loadlib.c:402-410 形），绝不伪造成功 |
+| searcher_C / searcher_Croot | ❌ 边界（找到 .so 时） | p07/p26/p27 golden + e2e + live 差分 C-boundary 通道 | checkload 形边界错误（"error loading module '%s' from file '%s':\n\t%s"，loadlib.c:388-390）；root-miss 搜索链 p26 |
+| load（string/reader/chunkname/mode） | ✅ | p09/p10d/p25/p31/p32 golden + reader_raise 回归 3 例 + loader 单元电池 | reader raise → (nil, errObj) 两结果协议（load_aux lbaselib.c:323-337）；reader raise 栈平衡修复 a706f4c（Pcall 边界镜像 luaD_protectedparser ldo.c:1009-1052）；checkmode 含 ModeNil/空串臂 |
+| loadfile（文件/stdin） | ✅ | p06/p12 golden + stdin 电池（TestStd006StdinLoadfile 3 例） | "=stdin" chunkname（lauxlib.c:803-806）；skipComment BOM/shebang 行号校正（:766-774/:814-815）；errfile 形态（:750-759/833） |
+| dofile | ✅ | p12/p13 golden + e2e | loadfile + 立即调用 |
+| 二进制 chunk（0x1b 签名） | ❌ 边界 | TestStd006BinaryBoundary（bin.lua 经 LoadFile） | BC-001：明确 "precompiled chunk support is not implemented" 错误，绝不模拟 undump |
+
+## 登记偏差
+
+| 编号 | 偏差 | 说明 |
+|---|---|---|
+| KI-001 | C 扩展加载 | 设计边界（ADR-0010）：loadlib/searcher_C/Croot 报明确边界错误，绝不伪造成功。STD-006 落地边界表面（上表 ❌ 行）。 |
+| KI-031 | drain-then-parse | golua54 lexer/parser 一次性整段编译 → reader 协议先 drain 至 EOF/raise 再编译；官方解析器驱动 lexer、解析错误即时停调 reader。仅「解析错误后且 reader 永不返回 nil」的调用计数可观测（golua54 持续 drain，此类语料挂起故排除——p22_interleave 登记不跑）。良态 reader 与 reader-raise 两侧一致。 |
+| KI-032 | strerror 罕见 errno | errfile 渲染：常见 errno（not-exist/is-dir/permission）映射 glibc 同串字节一致；罕见 errno 回退 Go 错误文本（文档化选择）。 |
+| KI-028(5) | funcName 双通道 | **复核一致（非偏差）**：pkgFuncName 与官方精确一致——Lua 调用帧臂裸注册名 + Where(1) 装饰；C 边界臂 package.loaded 字段扫描模块前缀形；require 全局字面名。p23/p24 官方捕获 golden 字节一致。调用点名/局部别名通道维持 Phase 10 边界（funcnamefromcode）。 |
+
+## 刻意跳过的钉（登记原因，非掩盖）
+
+1. **mid-splice setpath 钉**：`LUA_PATH='A;;B;;'` → 官方 package.path
+   为 "A;<default>B;;"（尾部 ";;" 微妙行为，loadlib.c:288-318）。
+   拼接中段行为脆弱/环境依赖，package 覆盖已超 §7 目标——不钉。
+   setPath 镜像存在；无标记形态（"only" 原样）由 plain-env-no-splice
+   子测试钉，拼接形态由 p15 通道钉。
+2. **p23/p27 不入 live 差分 comparable 通道**：KI-001 C-boundary 分歧 +
+   dlopen 时代 golden 环境脆弱（依赖参考构建 dlopen 失败文本）。
+   集成 C-boundary 通道覆盖（golua54 侧注册边界 + p23 其余行官方精确
+   全量硬编码钉）。p23 仅第 1 行分歧（loadlib 数值 libname），第 2-6 行
+   与官方字节一致。
+3. **p22_interleave 不入电池**：KI-031 挂起形态（never-nil reader +
+   解析错误）。偏差已文档化而非掩盖（loader 包文档 + 本文件 + KI-031）。
+4. **p10_reader/p10a/p10e/p10f 不入电池**：never-nil reader 使官方捕获
+   OOM（exit 137）；caught-reader 形态由 p10d 代表。
+5. **p19/p20/p21 函数值/未捕获形态**：p19 打印函数 VALUE（地址非确定，
+   BC-001 经 loader 层 TestStd006BinaryBoundary 钉）；p20 golden 内部
+   不一致 + 函数值；p21 未捕获主块语法错误需 CLI msghandler（Phase 10，
+   KI-026）。
+
+## 验证证据（2026-12-17 实测）
+
+- **电池**：p01-p34 共 32 探针（24 字节一致 golden + p07/p08/p23/p27
+  C-boundary + p14/p15 stdin-env 通道 + p19/p20/p21/p22 排除形态登记）；
+  夹具 bin.lua/fl.lua/fserr.lua/sub/ + 0 字节 cmod.so/a.so。
+- **e2e**：tests/integration/std006_golden_test.go（24 golden + 4
+  C-boundary + BC-001）+ std006_io_test.go（stdin 3 例 + env 3 子测试）
+  + std006_reader_raise_test.go（回归 3 例）+ std006_core_test.go。
+- **差分**：tests/differential/package_lib_diff_test.go 三通道
+  （comparable 24 / C-boundary 2 双侧钉 / stdin-env 2）——官方 5.4.9
+  参考构建 live，首跑字节一致。
+- **单元**：internal/loader/loader_test.go（skipComment 8 例 / checkmode
+  6 例 / 二进制模式拒绝 / LoadFile 三错误臂 / strerror 四臂）。
+- **覆盖**（TD-004 纪律：`-count=1` + scripts/cover-union.py 多段 union）：
+  loader **85.7%**（78/91）、package **86.6%**（207/239）、
+  base/load.go 86.6%（58/67）、全局 **94.0%**（9957/10588）——均 ≥85%。
+- **race**：go test -race loader/base/integration/differential 清洁
+  （0 DATA RACE）。
+- **提交链**：5667244（A 核心）+ c6bbfec（B 电池）+ 4d6336b（C 差分）
+  + a706f4c（reader-raise 修复）+ 4bddab7（扩展 + .so 夹具追踪）。

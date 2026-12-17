@@ -10,6 +10,43 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-006 package library + chunk loading — DONE (5667244 +
+  c6bbfec + 4d6336b + a706f4c + 4bddab7) — internal/loader implements
+  the official chunk-loading mechanism (lua_load, luaL_loadbufferx,
+  luaL_loadfilex; skipComment BOM strip + shebang line-number correction;
+  checkmode incl. the NULL sentinel and the empty-string rejection; the
+  0x1b binary signature hits the explicit BC-001 "no undumper" boundary —
+  never simulates an undump; LoadFile's errfile shapes with glibc-matching
+  strerror for the common errnos; the generic-reader protocol implemented
+  drain-then-parse — the one registered interleaving deviation KI-031).
+  The package library mirrors lplib.c/loadlib.c: require's searcher chain
+  (findloader walk, the full "module not found" chain on exhaustion), the
+  package.loaded cache, module-return/true semantics, the circular-require
+  error, loaded/preload/path/cpath/searchers/searchpath/config with the
+  official type guards, and the KI-001/ADR-0010 boundary — package.loadlib
+  returns the official three-result shape with the registered boundary
+  message, searcher_C/searcher_Croot report it in the official checkload
+  shape when a .so is found; never a fake success (p07/p08/p23/p27 pin).
+  base's load/loadfile/dofile land as the loader's consumers (load_aux
+  two-result protocol). The runtime registry is wired (init_registry —
+  LUA_RIDX_MAINTHREAD/GLOBALS, closing the TD-005(6) registry-root gap);
+  the harness program _ENV is now the State's global table reached through
+  it. Fix (a706f4c): a reader raising from its Lua frame leaked
+  stack/frames/nCCalls because LoadReader caught the error before any
+  protection boundary ran — each reader call now runs inside a Pcall
+  boundary mirroring luaD_protectedparser (ldo.c:1009-1052); 3-case
+  regression battery. Verification: testdata/scripts/package_lib p01-p34
+  official battery (goldens captured from 5.4.9 FIRST, md5-guarded)
+  driving byte-exact end-to-end runs and a live three-channel differential
+  (byte-exact / C-boundary both-sides / stdin-env); funcName re-verified
+  on both channels against official captures (KI-028(5)); loader unit
+  battery (skipComment/checkmode/mode-rejection/LoadFile error arms/
+  strerror). Coverage: loader 85.7%, package 86.6%, global 94.0% (all
+  ≥85%, TD-004 measurement discipline). Registered: KI-031 (drain-then-
+  parse), KI-032 (strerror rare-errno fallback), KI-001 boundary surface
+  implemented. Also fixes the untracked 0-byte cmod.so/a.so boundary
+  fixtures (.gitignore negation) that broke p07/p27 on a fresh clone.
+
 - Phase 8: STD-005 utf8 library — DONE (c1b0f29 + 322cebd + ee316fb) —
   lutf8lib.c verbatim: offset/codepoint/char/len/codes in the official
   funcs[] registration order plus the 14-byte charpattern constant
