@@ -527,6 +527,18 @@ func getSubtable(L *runtime.State, key string) *table.Table {
 	return t
 }
 
+// LoadedTable returns the registry _LOADED subtable, creating it when
+// absent — the luaL_getsubtable acquisition luaL_requiref performs on
+// every call (lauxlib.c:998), including when the package library itself
+// is not open. The public OpenLibs (API-002) mirrors its LOADED half
+// through this seam: a subset open feeds debug.traceback's name scan
+// (pushglobalfuncname reads the same registry key, lauxlib.c:79-100),
+// and a later package-library open aliases the same table into
+// package.loaded (loadlib.c:747-751) — the official shares one _LOADED
+// between requiref and luaopen_package, so require short-circuits on
+// libraries an earlier subset open already loaded.
+func LoadedTable(L *runtime.State) *table.Table { return getSubtable(L, loadedKey) }
+
 // ---- searchpath core (loadlib.c:425-496) ----
 
 // searchpath mirrors searchpath (loadlib.c:472-496): replace the submodule

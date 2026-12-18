@@ -182,3 +182,27 @@ func buildTraceback(L *runtime.State, L1 *runtime.State, msg string, hasMsg bool
 	}
 	return L.Push(value.Str(b.String()))
 }
+
+// TracebackString renders the frame-chain snapshot of L from `level` up —
+// the debug.traceback caliber (level 0 = the innermost frame, the frame the
+// chain is read from) with no message prefix. The Phase 10 host boundary
+// (API-002) captures *lua.Error.Traceback with it at the error point,
+// where the frame chain is still intact — the official equivalent is the
+// luaL_traceback the CLI msghandler (lua.c:161-170) runs at the raise
+// site, since the official errfunc channel fires there (luaG_errormsg).
+// The intermediate result push is balanced before returning; an internal
+// failure restores the stack and reports the error.
+func TracebackString(L *runtime.State, level int) (string, error) {
+	top := L.Top()
+	if err := buildTraceback(L, L, "", false, level); err != nil {
+		_ = L.SetTop(top) // a partially built traceback must not leak pushes
+		return "", err
+	}
+	// The result sits at the absolute slot the push just filled (runtime
+	// Get is absolute 0-based — state.go's raw slot read).
+	v := L.Get(top)
+	if err := L.SetTop(top); err != nil {
+		return "", err
+	}
+	return v.Str(), nil
+}
