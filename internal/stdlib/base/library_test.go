@@ -727,13 +727,23 @@ func TestOpenBase(t *testing.T) {
 	if err := OpenBase(env); err != nil {
 		t.Fatal(err)
 	}
-	// every base_funcs entry this increment lands is a function (the
-	// registration order mirrors lbaselib.c:506-534, minus deferrals).
-	for _, name := range []string{
-		"assert", "collectgarbage", "getmetatable", "ipairs", "next", "pairs",
-		"rawequal", "rawlen", "rawget", "rawset", "select",
-		"setmetatable", "tonumber", "type",
-	} {
+	// The COMPLETE base_funcs surface (lbaselib.c:506-530, official order):
+	// every entry registered, in order, as a function. The STD-001 closure
+	// (2026-12-18) landed the last six (error/pcall/print/warn/tostring/
+	// xpcall); the loaders landed with STD-006.
+	wantNames := []string{
+		"assert", "collectgarbage", "dofile", "error", "getmetatable", "ipairs",
+		"loadfile", "load", "next", "pairs", "pcall", "print", "warn",
+		"rawequal", "rawlen", "rawget", "rawset", "select", "setmetatable",
+		"tonumber", "tostring", "type", "xpcall",
+	}
+	if len(openBaseRegs) != len(wantNames) {
+		t.Fatalf("openBaseRegs = %d entries, want %d (base_funcs[])", len(openBaseRegs), len(wantNames))
+	}
+	for i, name := range wantNames {
+		if openBaseRegs[i].name != name {
+			t.Errorf("openBaseRegs[%d] = %q, want %q (official order)", i, openBaseRegs[i].name, name)
+		}
 		v := env.Get(value.Str(name))
 		if v.Kind() != value.KindFunction {
 			t.Errorf("%s = %s, want a function", name, v.TypeName())
@@ -754,8 +764,8 @@ func TestNumberNativeStringBase(t *testing.T) {
 	// The base argument goes through luaL_checkinteger's STRING coercion
 	// (l_strton -> luaO_str2num): a numeric-string base converts, covering the
 	// string arms of checkInteger and the integral/non-integral float arms of
-	// checkIntegerVal. probe (official, 2026-12-15): tonumber("101","2")=5,
-	// ("ff","16")=255, ("101","2.0")=5.
+	// the shared toIntegerReason. probe (official, 2026-12-15):
+	// tonumber("101","2")=5, ("ff","16")=255, ("101","2.0")=5.
 	ok := []struct {
 		s, base string
 		want    int64

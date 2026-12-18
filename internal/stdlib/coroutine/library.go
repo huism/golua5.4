@@ -173,8 +173,10 @@ func ResumeNative(L *runtime.State) (int, error) {
 // Registered divergences:
 //
 //   - The co upvalue (lua_upvalueindex(1)) has no golua54 NativeFunc
-//     channel: WrapNative CAPTURES the thread in the Go closure (the
-//     PrintNative(out) precedent). Observationally identical — the thread
+//     channel: WrapNative CAPTURES the thread in the Go closure (golua54's
+//     natives carry no upvalue array — the historical harness PrintNative(out)
+//     fixture used the same capture shape; STD-001 removed the fixture).
+//     Observationally identical — the thread
 //     is unreachable from Lua either way; debug.getupvalue exposure is a
 //     Phase 8 concern.
 //   - The error-value bridge: the official's resetthread re-derives the

@@ -1,9 +1,13 @@
 // This file mirrors the official base library (lbaselib.c) for STD-001:
-// the pure value/iterator/raw-accessor globals that need no chunk loader,
-// no string metatable and no warnf host channel. Each function cites the
-// official source it mirrors; error messages follow the official luaL_*
-// chain (lauxlib.c: luaL_argerror "bad argument #N to 'f' (...)",
-// luaL_typeerror "%s expected, got %s", luaL_checkany "value expected").
+// the complete base_funcs surface — the pure value/iterator/raw-accessor
+// globals (this file), the chunk loaders (load.go, STD-006), the
+// error/protected-call family (protect.go) and the rendering family
+// (render.go: print/tostring/warn). Each function cites the official
+// source it mirrors; error messages follow the official luaL_* chain
+// (lauxlib.c: luaL_argerror "bad argument #N to 'f' (...)",
+// luaL_typeerror "%s expected, got %s", luaL_checkany "value expected")
+// raised through luaError — the luaL_error caliber (Where(1) caller-frame
+// decoration + Raise).
 //
 // Function names in messages are the registered global name as a literal
 // (the official derives it from lua_getinfo "n" with a pushglobalfuncname
@@ -13,14 +17,15 @@
 // reports the registered name (the common case; funcnamefromcode is the
 // full-derivation machinery, Phase 10).
 //
-// NOT yet here (registered deferrals within STD-001):
-//   - print / tostring / error / pcall / xpcall: still harness fixtures
-//     (print needs the host output channel; error/pcall/xpcall are complete
-//     fixtures awaiting the move; tostring's reference-kind rendering needs
-//     the __tostring path).
+// Registered deviations:
+//   - tostring's reference-kind pointer arm renders v.Object() (ADR-0002's
+//     one-object-per-Lua-object identity) instead of lua_topointer's
+//     C-pointer value — the "%s: 0x..." shape is portable, the absolute
+//     value is not comparable across implementations (cg06 count caliber).
+//
+// Remaining notes:
 //   - load / loadfile / dofile: landed with STD-006 (load.go — the chunk
 //     loader is internal/loader; see that package's drain-then-parse note).
-//   - warn: the warnf host channel (GC-006 deferral).
 //   - registry: the registry (l_registry) landed with STD-006 — the State
 //     owns it (runtime.initRegistry, GC-joined root). No base function here
 //     consumes it yet (package.loaded / package.preload do, via the package
@@ -41,24 +46,86 @@ const luaVersion = "Lua 5.4"
 
 // ---- generic argument-check helpers (lauxlib.c mirrors) ----
 
+// luaError mirrors luaL_error's raise core (lauxlib.c:235-243): the message
+// with the official luaL_where(L, 1) decoration — the position of the frame
+// that called the C function ("" for C callers, "src:line: " for Lua ones;
+// probes p38/e04/e07) — thrown through the lua_error channel (L.Raise ->
+// applyErrfunc). Every library error below funnels through here, exactly as
+// the official's luaL_argerror/typeerror/argexpected chain ends in
+// luaL_error. (The VM's own luaG_runerror family keeps its own decoration
+// rule — runtime.RaiseRunError — a different official channel.)
+func luaError(L *runtime.State, msg string) error {
+	return L.Raise(value.Str(L.Where(1) + msg))
+}
+
 // argError mirrors luaL_argerror's message construction (lauxlib.c:176-191)
-// for the non-method case: "bad argument #N to 'f' (extra)". The official
-// reads the function name from lua_getinfo "n"; golua54 passes the
-// registered name literally (see the package doc). The caught object is
-// BARE — the official's uncaught "file:line: " decoration comes from the
-// CLI msghandler (lua.c:135, Phase 10; KI-026 family).
+// for the non-method case: "bad argument #N to 'f' (extra)" raised through
+// luaError's luaL_where(1) decoration. The official reads the function name
+// from lua_getinfo "n"; golua54 passes the registered name literally (see
+// the package doc — probe e07: a local alias still reports the registered
+// name via the official's global identity binding). The caught object
+// carries the decoration when the caller is a Lua frame (probe:
+// pcall(function() collectgarbage(42) end) -> "(command line):1: bad
+// argument #1 to 'collectgarbage' (invalid option '42')"); a direct C-call
+// caller (pcall(f, ...) at the boundary) yields "" — the bare object the
+// corpus conventions pin (cg09/m01).
 func argError(L *runtime.State, arg int, fname, extra string) error {
-	return L.RaiseRunError(fmt.Sprintf(
+	return luaError(L, fmt.Sprintf(
 		"bad argument #%d to '%s' (%s)", arg, fname, extra))
 }
 
 // typeError mirrors luaL_typeerror (lauxlib.c:194-205): the "%s expected,
 // got %s" body with the wanted type name and the actual argument's type
-// name, wrapped in the argerror shape. The official's __name-metamethod arm
-// (userdata naming) and light-userdata special case have no golua54
-// counterpart yet (userdata API is later); the standard type name is used.
-func typeError(L *runtime.State, arg int, fname, want, got string) error {
+// name (typeArgName below), wrapped in the argerror shape. A missing
+// argument reads "no value" (lua_typename's LUA_TNONE arm — probe b07).
+func typeError(L *runtime.State, arg int, fname, want string) error {
+	v, ok := stackArg(L, arg)
+	got := "no value"
+	if ok {
+		got = typeArgName(L, v)
+	}
 	return argError(L, arg, fname, want+" expected, got "+got)
+}
+
+// typeArgName mirrors the typeerror "got X" rendering (lauxlib.c:194-205,
+// official order): the metatable __name STRING arm first (luaL_getmetafield
+// — probe: warn(setmetatable({}, {__name="W"})) -> "string expected, got
+// W"), then the light-userdata special case (lauxlib.c:200-201 — the error
+// channel's spelling; the public type() name stays "userdata", ltm.h:69),
+// then the standard name (luaL_typename = luaT_typenames_, value.TypeName).
+func typeArgName(L *runtime.State, v value.Value) string {
+	if mt := metaTableOf(L, v); mt != nil {
+		if nm := mt.Get(value.Str("__name")); nm.IsString() {
+			return nm.Str()
+		}
+	}
+	if v.Kind() == value.KindLightUserdata {
+		return "light userdata"
+	}
+	return v.TypeName()
+}
+
+// metaTableOf mirrors lua_getmetatable's metatable resolution (lapi.c:
+// 903-928): tables carry per-object metatables, userdata the per-object
+// Udata.metatable slot (STD-007 — the io file handles), strings the per-type
+// default slot G(L)->mt[LUA_TSTRING] (the string library's createmetatable,
+// lstrlib.c:1851-1863 — STD-002); every other type has no installed default
+// (the official NULL arm — debug.setmetatable's per-type installs for
+// number/bool/function/thread raise here instead, KI-042). The resolution is
+// RAW: no __metatable protection — the protection is luaB_getmetatable's own
+// __metatable-field step (lbaselib.c:126-135), not the C API's.
+func metaTableOf(L *runtime.State, v value.Value) *table.Table {
+	switch v.Kind() {
+	case value.KindTable:
+		if t, ok := table.AsTable(v); ok {
+			return t.Metatable()
+		}
+	case value.KindUserdata:
+		return runtime.UserdataMetatable(v)
+	case value.KindString:
+		return L.StringMetatable()
+	}
+	return nil
 }
 
 // stackArg reads argument #arg (1-based, frame-relative) and reports whether
@@ -83,14 +150,12 @@ func checkAny(L *runtime.State, arg int, fname string) error {
 
 // checkType mirrors luaL_checktype (lauxlib.c:208-211 -> tag_error ->
 // luaL_typeerror): the argument must exist and be of the wanted kind, else
-// "%s expected, got %s" (a missing argument reads "no value").
+// "%s expected, got %s" (typeError's rendering — a missing argument reads
+// "no value", probe: xpcall(print) -> "function expected, got no value").
 func checkType(L *runtime.State, arg int, want value.Kind, fname string) error {
 	v, ok := stackArg(L, arg)
-	if !ok {
-		return typeError(L, arg, fname, wantName(want), "no value")
-	}
-	if v.Kind() != want {
-		return typeError(L, arg, fname, wantName(want), v.TypeName())
+	if !ok || v.Kind() != want {
+		return typeError(L, arg, fname, wantName(want))
 	}
 	return nil
 }
@@ -253,42 +318,19 @@ func digitVal(c byte) int {
 // checkInteger mirrors luaL_checkinteger's conversion chain for tonumber's
 // base argument (lauxlib.c:445-451 + intererror 436-442): integers pass,
 // floats need an exact integral value, strings coerce via l_strton, anything
-// else is "number expected, got X".
+// else is "number expected, got X". The conversion core is the shared
+// toIntegerReason (collectgarbage.go — the same official chain); the raise
+// shapes the message with this caller's registered name.
 func checkInteger(L *runtime.State, arg int, fname string) (int64, error) {
 	v, ok := stackArg(L, arg)
 	if !ok {
-		return 0, typeError(L, arg, fname, "number", "no value")
+		return 0, typeError(L, arg, fname, "number")
 	}
-	switch v.Kind() {
-	case value.KindInt:
-		return v.Int(), nil
-	case value.KindFloat:
-		if i, ok := v.ToInt(value.F2Ieq); ok {
-			return i, nil
-		}
-		return 0, argError(L, arg, fname, "number has no integer representation")
-	case value.KindString:
-		nv, ok := value.Str2Num(v.Str())
-		if !ok {
-			return 0, typeError(L, arg, fname, "number", "string")
-		}
-		return checkIntegerVal(L, arg, fname, nv)
-	default:
-		return 0, typeError(L, arg, fname, "number", v.TypeName())
+	i, reason := toIntegerReason(L, v)
+	if reason != "" {
+		return 0, argError(L, arg, fname, reason)
 	}
-}
-
-func checkIntegerVal(L *runtime.State, arg int, fname string, v value.Value) (int64, error) {
-	switch v.Kind() {
-	case value.KindInt:
-		return v.Int(), nil
-	case value.KindFloat:
-		if i, ok := v.ToInt(value.F2Ieq); ok {
-			return i, nil
-		}
-		return 0, argError(L, arg, fname, "number has no integer representation")
-	}
-	return 0, typeError(L, arg, fname, "number", v.TypeName())
+	return i, nil
 }
 
 // ---- luaB_select (lbaselib.c:438-451) ----
@@ -413,11 +455,11 @@ func SetmetatableNative(L *runtime.State) (int, error) {
 	const fname = "setmetatable"
 	obj, okObj := stackArg(L, 1)
 	if !okObj {
-		return 0, typeError(L, 1, fname, "table", "no value")
+		return 0, typeError(L, 1, fname, "table")
 	}
 	tbl, isTable := table.AsTable(obj)
 	if !isTable { // luaL_checktype(L, 1, LUA_TTABLE)
-		return 0, typeError(L, 1, fname, "table", obj.TypeName())
+		return 0, typeError(L, 1, fname, "table")
 	}
 	mtv, okMt := stackArg(L, 2)
 	if !okMt {
@@ -425,19 +467,18 @@ func SetmetatableNative(L *runtime.State) (int, error) {
 		// neither nil nor table, so luaL_argexpected fails with "got no
 		// value" (probe b07: setmetatable({}) -> "nil or table expected, got
 		// no value"). Only an EXPLICIT nil removes the metatable.
-		return 0, typeError(L, 2, fname, "nil or table", "no value")
+		return 0, typeError(L, 2, fname, "nil or table")
 	}
 	if !mtv.IsNil() {
 		if _, isMtTable := table.AsTable(mtv); !isMtTable {
 			// luaL_argexpected(L, t == NIL || t == TABLE, 2, "nil or table")
-			return 0, typeError(L, 2, fname, "nil or table", mtv.TypeName())
+			return 0, typeError(L, 2, fname, "nil or table")
 		}
 	}
 	// __metatable protection (luaL_getmetafield != LUA_TNIL).
 	if mt := tbl.Metatable(); mt != nil {
 		if prot := mt.Get(value.Str("__metatable")); !prot.IsNil() {
-			return 0, L.RaiseRunError(
-				"cannot change a protected metatable") // luaL_error
+			return 0, luaError(L, "cannot change a protected metatable")
 		}
 	}
 	if mtv.IsNil() {
@@ -478,7 +519,7 @@ func RawlenNative(L *runtime.State) (int, error) {
 	const fname = "rawlen"
 	v, ok := stackArg(L, 1)
 	if !ok {
-		return 0, typeError(L, 1, fname, "table or string", "no value")
+		return 0, typeError(L, 1, fname, "table or string")
 	}
 	switch v.Kind() {
 	case value.KindString:
@@ -487,7 +528,7 @@ func RawlenNative(L *runtime.State) (int, error) {
 		if tbl, isTable := table.AsTable(v); isTable {
 			return 1, L.Push(value.Int(tbl.Len()))
 		}
-		return 0, typeError(L, 1, fname, "table or string", v.TypeName())
+		return 0, typeError(L, 1, fname, "table or string")
 	}
 }
 
@@ -497,11 +538,11 @@ func RawgetNative(L *runtime.State) (int, error) {
 	const fname = "rawget"
 	v1, ok := stackArg(L, 1)
 	if !ok {
-		return 0, typeError(L, 1, fname, "table", "no value")
+		return 0, typeError(L, 1, fname, "table")
 	}
 	tbl, isTable := table.AsTable(v1)
 	if !isTable { // luaL_checktype(L, 1, LUA_TTABLE)
-		return 0, typeError(L, 1, fname, "table", v1.TypeName())
+		return 0, typeError(L, 1, fname, "table")
 	}
 	if err := checkAny(L, 2, fname); err != nil {
 		return 0, err
@@ -516,11 +557,11 @@ func RawsetNative(L *runtime.State) (int, error) {
 	const fname = "rawset"
 	v1, ok := stackArg(L, 1)
 	if !ok {
-		return 0, typeError(L, 1, fname, "table", "no value")
+		return 0, typeError(L, 1, fname, "table")
 	}
 	tbl, isTable := table.AsTable(v1)
 	if !isTable { // luaL_checktype(L, 1, LUA_TTABLE)
-		return 0, typeError(L, 1, fname, "table", v1.TypeName())
+		return 0, typeError(L, 1, fname, "table")
 	}
 	if err := checkAny(L, 2, fname); err != nil {
 		return 0, err
@@ -549,11 +590,11 @@ func NextNative(L *runtime.State) (int, error) {
 	const fname = "next"
 	v1, ok := stackArg(L, 1)
 	if !ok {
-		return 0, typeError(L, 1, fname, "table", "no value")
+		return 0, typeError(L, 1, fname, "table")
 	}
 	tbl, isTable := table.AsTable(v1)
 	if !isTable { // luaL_checktype(L, 1, LUA_TTABLE)
-		return 0, typeError(L, 1, fname, "table", v1.TypeName())
+		return 0, typeError(L, 1, fname, "table")
 	}
 	// lua_settop(L, 2) nil-fills a missing arg 2; golua54 reads the key slot
 	// directly (an absent arg 2 stays nil), so table.Next's nil arm yields the
@@ -673,10 +714,11 @@ func IpairsNative(L *runtime.State) (int, error) {
 
 // ---- luaopen_base (lbaselib.c:537-548) ----
 
-// openBaseRegs is the base_funcs registration list for the globals this
-// increment lands (lbaselib.c:506-534 order, minus the deferred entries).
-// collectgarbage is included (GC-003) so OpenBase is the single luaopen_base
-// surface for the implemented globals.
+// openBaseRegs mirrors base_funcs[] (lbaselib.c:506-530) in the official
+// registration order — the complete surface: the pure globals, the loaders
+// (STD-006), collectgarbage (GC-003) and the STD-001 family (error/pcall/
+// print/warn/tostring/xpcall). The official's trailing placeholders (_G,
+// _VERSION, NULL) are handled by OpenBase itself.
 var openBaseRegs = []struct {
 	name string
 	fn   runtime.NativeFunc
@@ -684,12 +726,16 @@ var openBaseRegs = []struct {
 	{"assert", AssertNative},
 	{"collectgarbage", CollectgarbageNative},
 	{"dofile", DofileNative}, // STD-006, lbaselib.c:509 order
+	{"error", ErrorNative},   // lbaselib.c:510 (STD-001)
 	{"getmetatable", GetmetatableNative},
 	{"ipairs", IpairsNative},     // lbaselib.c:512, between getmetatable and next
 	{"loadfile", LoadfileNative}, // STD-006, lbaselib.c:513-514 (loadfile, load)
 	{"load", LoadNative},
 	{"next", NextNative},
 	{"pairs", PairsNative},
+	{"pcall", PcallNative}, // lbaselib.c:517 (STD-001)
+	{"print", PrintNative}, // lbaselib.c:518 (STD-001)
+	{"warn", WarnNative},   // lbaselib.c:519 (STD-001)
 	{"rawequal", RawequalNative},
 	{"rawlen", RawlenNative},
 	{"rawget", RawgetNative},
@@ -697,17 +743,20 @@ var openBaseRegs = []struct {
 	{"select", SelectNative},
 	{"setmetatable", SetmetatableNative},
 	{"tonumber", NumberNative},
+	{"tostring", ToStringNative}, // lbaselib.c:527 (STD-001)
 	{"type", TypeNative},
+	{"xpcall", XcallNative}, // lbaselib.c:529 (STD-001)
 }
 
 // OpenBase is the luaopen_base mirror (lbaselib.c:537-548): register the
 // base globals into the environment table, then set _G to the table itself
-// and _VERSION to the official version literal. The loaders (dofile/load/
-// loadfile, STD-006 — load.go) are registered here; print/tostring/error/
-// pcall/xpcall/warn are not yet (see the package doc deferrals); the harness
-// keeps those as fixtures until they move. ipairs landed with the STD-003
-// table-access seams (runtime.GetIndexed), which expose the metamethod-aware
-// get the iterator needs.
+// and _VERSION to the official version literal. The complete base_funcs
+// surface (lbaselib.c:506-530 order) is registered here: the loaders
+// (dofile/load/loadfile, STD-006 — load.go), the error/protected-call
+// family (protect.go, STD-001) and the rendering family (render.go,
+// STD-001) are in. ipairs landed with the STD-003 table-access seams
+// (runtime.GetIndexed), which expose the metamethod-aware get the iterator
+// needs.
 func OpenBase(env *table.Table) error {
 	for _, r := range openBaseRegs {
 		if err := env.Set(value.Str(r.name),

@@ -130,8 +130,8 @@ func optString(L *runtime.State, arg int, def, fallback string) (string, error) 
 // checkInteger mirrors luaL_checkinteger (lauxlib.c:445-453 -> lua_tointegerx
 // -> luaV_tointeger lvm.c:155-161): integers pass, floats need an exact
 // integral representation, numeric strings coerce through the full-consumption
-// Str2Num. The error messages are the official's (probe VM-009 / the harness
-// ErrorNative doc).
+// Str2Num. The error messages are the official's (probe VM-009 / the base
+// library's ErrorNative doc, stdlib/base/protect.go).
 func checkInteger(L *runtime.State, arg int, fallback string) (int64, error) {
 	v, ok := stackArg(L, arg)
 	if !ok {

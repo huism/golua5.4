@@ -209,7 +209,9 @@ func pushMode(L *runtime.State, oldmode int) (int, error) {
 // returning the ZERO-BASED match index; no match -> luaL_argerror
 // "invalid option '<name>'". Probe cg07b: collectgarbage(42) reports
 // "invalid option '42'" — the number coercion happens BEFORE the scan,
-// so a number is never a type error here.
+// so a number is never a type error here. The official caller (gcollect,
+// lbaselib.c:206) passes def "collect", so a missing/nil option runs the
+// default collect (probe: pcall(collectgarbage) -> true 0).
 func checkOption(L *runtime.State, arg int, def string, lst []string) (int, error) {
 	name, err := optString(L, arg, def)
 	if err != nil {
@@ -220,18 +222,17 @@ func checkOption(L *runtime.State, arg int, def string, lst []string) (int, erro
 			return i, nil
 		}
 	}
-	return 0, L.RaiseRunError(fmt.Sprintf(
-		"bad argument #%d to '%s' (invalid option '%s')", arg, gcFuncName, name))
+	return 0, argError(L, arg, gcFuncName, fmt.Sprintf("invalid option '%s'", name))
 }
 
 // optString mirrors the luaL_optstring chain (lauxlib.h:140 ->
 // luaL_optlstring lauxlib.c:412-420 + luaL_checklstring 405-409 +
 // lua_tolstring lapi.c:405-424): none/nil -> def; string -> itself;
 // number -> tostringbuff formatting (NumberToString — the official's
-// cvt2str arm); anything else -> tag_error (lauxlib.c:194-207: "string
-// expected, got <type>"). The official's __name metamethod arm is
-// unreachable for the primitive types a script can pass here; userdata
-// __name naming lands with Phase 8's metatable work. Probe cg07e:
+// cvt2str arm); anything else -> tag_error (lauxlib.c:206-208), which is
+// luaL_typeerror's caliber: the __name string metafield first (reachable
+// here for tables/userdata/strings with one), the "light userdata"
+// special name, then the standard typename. Probe cg07e:
 // collectgarbage(true) -> "string expected, got boolean".
 func optString(L *runtime.State, arg int, def string) (string, error) {
 	if L.GetTop() < arg {
@@ -247,9 +248,7 @@ func optString(L *runtime.State, arg int, def string) (string, error) {
 	case value.KindInt, value.KindFloat:
 		return value.NumberToString(v), nil // lua_tolstring's cvt2str arm
 	default:
-		return "", L.RaiseRunError(fmt.Sprintf(
-			"bad argument #%d to '%s' (string expected, got %s)",
-			arg, gcFuncName, v.TypeName()))
+		return "", typeError(L, arg, gcFuncName, "string")
 	}
 }
 
@@ -289,35 +288,50 @@ func optInteger(L *runtime.State, arg int) (int, error) {
 // strings) — so the split is: convertible-but-not-integral ("10.5", 2.5)
 // -> "number has no integer representation"; not a number at all (true,
 // "abc") -> "number expected, got <type>". Probes cg07c/f/g/i/l pin all
-// four arms.
+// four arms. The conversion core is the shared toIntegerReason; this
+// wrapper raises through interError.
 func toInteger(L *runtime.State, arg int, v value.Value) (int64, error) {
+	i, reason := toIntegerReason(L, v)
+	if reason != "" {
+		return interError(L, arg, reason)
+	}
+	return i, nil
+}
+
+// toIntegerReason is the conversion core shared with base's checkInteger
+// (library.go — luaL_checkinteger's chain): it returns the converted
+// integer, or the intererror message body for the failure. The "got <type>"
+// name rides typeArgName (luaL_typeerror's caliber: __name metafield, the
+// "light userdata" special name, then the standard typename).
+func toIntegerReason(L *runtime.State, v value.Value) (int64, string) {
 	switch v.Kind() {
 	case value.KindInt:
-		return v.Int(), nil
+		return v.Int(), ""
 	case value.KindFloat:
 		if i, ok := v.ToInt(value.F2Ieq); ok {
-			return i, nil
+			return i, ""
 		}
-		return interError(L, arg, "number has no integer representation")
+		return 0, "number has no integer representation"
 	case value.KindString:
 		nv, ok := value.Str2Num(v.Str()) // l_strton (lvm.c's luaV_tointeger)
 		if !ok {
-			return interError(L, arg, "number expected, got string")
+			return 0, "number expected, got string"
 		}
-		return toInteger(L, arg, nv) // the coerced number follows the same rules
+		i, reason := toIntegerReason(L, nv) // the coerced value follows the same rules
+		return i, reason
 	default:
-		return interError(L, arg, "number expected, got "+v.TypeName())
+		return 0, "number expected, got " + typeArgName(L, v)
 	}
 }
 
 // interError mirrors intererror's message construction (lauxlib.c:
 // 436-442) for the two arms toInteger already resolved: the message body
 // goes through the same luaL_argerror shape ("bad argument #N to
-// 'collectgarbage' (...)"). The caught error object is BARE (probe cg09)
-// — the official's "file:line: " decoration on uncaught output comes from
-// the CLI msghandler (lua.c:135), a Phase 10 registration (KI-026 family);
-// golua54's C-frame errors arrive bare (the p39/p41b convention).
+// 'collectgarbage' (...)"). The raise rides the luaL_error channel
+// (luaError — Where(1) caller-frame decoration + Raise), matching the
+// official: from a Lua caller the caught object carries the "file:line: "
+// prefix (probe: collectgarbage(42) at command line:1); a C-frame caller
+// (pcall direct, host invocation) yields the bare message.
 func interError(L *runtime.State, arg int, extra string) (int64, error) {
-	return 0, L.RaiseRunError(fmt.Sprintf(
-		"bad argument #%d to '%s' (%s)", arg, gcFuncName, extra))
+	return 0, argError(L, arg, gcFuncName, extra)
 }

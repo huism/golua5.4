@@ -358,13 +358,12 @@ type Group struct {
 	FinobjRold *Header
 	// Warnf/UdWarn are the warning channel (g->warnf/ud_warn, lstate.h;
 	// GC-006): luaE_warning (lstate.c:431-435) dispatches every message part
-	// through Warnf when non-nil. The default golua54 group leaves Warnf nil
-	// (luaE_warning drops — observationally the official's warnfoff default,
-	// luaL_newstate lauxlib.c:1126, which also drops everything but the
-	// "@off"/"@on" control messages). The full warnfoff/warnfon/warnfcont
-	// protocol + lua_setwarnf + the `warn` library function + the CLI -W flag
-	// are Phase 8/10; GC-006 lands the mechanism the finalizer error path
-	// (luaE_warnerror) consumes.
+	// through Warnf when non-nil. A nil Warnf is the official warnfoff
+	// default (luaL_newstate lauxlib.c:1121-1128): runtime.Warn's nil arm
+	// consumes the "@off"/"@on" control messages and drops the rest. The
+	// warnfoff/warnfon/warnfcont protocol + lua_setwarnf (SetWarnFunction) +
+	// the `warn` library function landed with STD-001; the CLI -W flag
+	// (lua.c:367) is a Phase 10 registration.
 	Warnf  func(ud any, msg string, tocont bool)
 	UdWarn any
 	// SweepGC is the sweep resume slot (g->sweepgc): the official holds a

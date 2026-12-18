@@ -61,6 +61,7 @@ import (
 	"golua54/internal/lexer"
 	"golua54/internal/parser"
 	"golua54/internal/runtime"
+	"golua54/internal/stdlib/base"
 	"golua54/internal/stdlib/coroutine"
 	"golua54/internal/table"
 	"golua54/internal/value"
@@ -143,11 +144,16 @@ func TestTD002NativeReentersLuaInCoroutineContext(t *testing.T) {
 		}
 		return L.Top() - fnIdx, nil
 	})
-	set("print", harness.PrintNative(&out))
-	// The body's recovery boundary: the harness pcall (the official
+	// STD-001 closure: print/pcall are the REAL base-library mirrors now
+	// (the harness fixtures are gone). base.PrintNative writes through
+	// L.Stdout() — routed to this test's buffer below, before the thread is
+	// born (a coroutine inherits the creator's streams at creation, so the
+	// body's print lands in &out).
+	set("print", base.PrintNative)
+	// The body's recovery boundary: the base pcall (the official
 	// luaB_pcall path — its protection restores the leaked nyci count at
 	// the boundary, ldo.c:145, which is what makes contract #3 hold).
-	set("pcall", harness.PcallNative)
+	set("pcall", base.PcallNative)
 	lib, err := coroutine.NewLib()
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +204,10 @@ return "td002-done"
 		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
 	})
 	parent := runtime.NewState()
+	// STD-001: route the state's stdout to the test buffer BEFORE the thread
+	// is born — NewThread inherits the creator's stream slots (state.go's
+	// newState parent branch), so the body's base-print lands in &out.
+	parent.SetStreams(nil, &out, nil)
 	co := runtime.NewThread(parent)
 	if err := env.Set(value.Str("coval"), runtime.NewThreadValue(co)); err != nil {
 		t.Fatal(err)

@@ -5,10 +5,10 @@
 // argument-handling layer on top of it.
 //
 // Error policy: these are base globals, so argument errors follow the base
-// policy — argError/typeError raise BARE objects (the official's "file:line: "
-// decoration for uncaught errors comes from the CLI msghandler, lua.c:135,
-// Phase 10; KI-026 family). Caught errors (pcall) are bare, matching the
-// official's caught shape.
+// policy — the luaL_error channel (argError/typeError -> luaError: the
+// Where(1) caller-frame decoration + Raise; the STD-001 closure). The
+// loader's own messages (compile errors) carry the compiler's chunk
+// decoration baked in and pass through unchanged.
 
 package base
 
@@ -157,7 +157,8 @@ func LoadfileNative(L *runtime.State) (int, error) {
 //
 //   - a load failure RAISES: the official's lua_error(L) re-raises the message
 //     load_aux would have returned (dofile never runs load_aux). golua54
-//     mirrors that with L.Raise (bare, per the base policy).
+//     mirrors that with L.Raise — the loader's message carries the compiler's
+//     own chunk decoration; lua_error adds no luaL_where on this path.
 //   - success CALLS the chunk: lua_callk(L, 0, LUA_MULTRET, 0, dofilecont).
 //     lua_callk (lapi.c:256-272) takes the yieldable path exactly when
 //     k != NULL && yieldable(L) — dofile's k is non-NULL, so the branch is

@@ -27,7 +27,7 @@ package integration
 // closethread+decoration, xmove) are COR-006; these tests drive
 // runtime.State.Resume directly with the create+resume geometry
 // harness.NewCoroutine provides. The error-object decoration (error()'s own
-// luaL_where prefix — the harness ErrorNative mirrors luaB_error) uses the
+// luaL_where prefix — the base library's ErrorNative mirrors luaB_error) uses the
 // body layouts below, which place error() on the same chunk lines as the
 // probe files, so the e01/e03b goldens pin verbatim.
 
@@ -86,7 +86,7 @@ func TestErrorObjectIdentity(t *testing.T) {
 	// prints `false\ttable` / `1` (the table's field survives; reading it is
 	// the table API's business — the resume path only moves the object) /
 	// `false\ttrue` / `false\t42`. No stringification, no decoration (the
-	// harness ErrorNative decorates only strings, mirroring luaB_error).
+	// base ErrorNative decorates only strings, mirroring luaB_error).
 	t.Run("table", func(t *testing.T) {
 		var out bytes.Buffer
 		co := newCrossCoroutine(t, "e02.lua", `error({tag=1})`, &out)

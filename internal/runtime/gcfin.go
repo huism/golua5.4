@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"fmt"
+	"strings"
+
 	"golua54/internal/gc"
 	"golua54/internal/table"
 	"golua54/internal/value"
@@ -26,6 +29,10 @@ import (
 //	luaD_checkminstack (ldo.c:213)      checkMinStack        Go-ized (TD-005)
 //	luaE_warning (lstate.c:431)         Warn                 warning channel
 //	luaE_warnerror (lstate.c:441)       WarnError            five-part emission
+//	lua_setwarnf (lapi.c:1328)          SetWarnFunction      handler installation
+//	checkcontrol (lauxlib.c:1079)       warnCheckControl     "@off"/"@on" protocol
+//	warnfoff/warnfon/warnfcont          warnOffFn/warnOnFn/  display protocol
+//	  (lauxlib.c:1092-1119)             warnContFn          (STD-001)
 //
 // The lifecycle a registered table walks (f01 golden: fires exactly once):
 //
@@ -384,16 +391,110 @@ func (L *State) warnFinalizerFailure(err error) {
 // --- the warning channel ------------------------------------------------------------------
 
 // Warn mirrors luaE_warning (lstate.c:431-435, verbatim): dispatch one
-// message part through the group's warnf hook. A nil Warnf drops the part —
-// observationally the official's warnfoff default (luaL_newstate installs
-// it, lauxlib.c:1126; GC-006 has no other control-message producers, so the
-// full warnfoff/warnfon protocol + the CLI -W flag are Phase 8/10).
+// message part through the group's warnf hook. A nil Warnf IS the official
+// warnfoff default (luaL_newstate installs it — "default is warnings off",
+// lauxlib.c:1121-1128): the part goes through checkcontrol below (a
+// "@off"/"@on" control message switches the handler) and is dropped
+// otherwise. Producers: the `warn` library global (STD-001 — luaB_warn's
+// composition, lbaselib.c:45-55) and the finalizer error path (WarnError
+// below).
 func (L *State) Warn(msg string, tocont bool) {
 	g := L.gc
-	if g == nil || g.Warnf == nil {
+	if g == nil {
+		return
+	}
+	if g.Warnf == nil {
+		// The warnfoff default: control messages only. The ud caliber is the
+		// official's — luaL_newstate installs with the main thread's State
+		// (lauxlib.c:1126), so the handlers write through the MAIN thread's
+		// stderr even when warn() runs on a coroutine.
+		L.warnCheckControl(L.mainthread, msg, tocont)
 		return
 	}
 	g.Warnf(g.UdWarn, msg, tocont)
+}
+
+// SetWarnFunction mirrors lua_setwarnf (lapi.c:1328-1332, verbatim): it
+// installs (f != nil) or clears (f == nil) the group's warning handler and
+// its userdata. Clearing restores the warnfoff default (nil Warnf — Warn's
+// control-message arm). Producers: the protocol handlers below, hosts, and
+// with Phase 10 the CLI's -W flag (lua.c:367 lua_warning "@on").
+func (L *State) SetWarnFunction(f func(ud any, msg string, tocont bool), ud any) {
+	g := L.gc
+	if g == nil {
+		return // defensive: a constructed State always carries its group
+	}
+	g.Warnf = f
+	g.UdWarn = ud
+}
+
+// The warnfoff/warnfon/warnfcont protocol (lauxlib.c:1064-1119, STD-001):
+// the official handlers the default and the "@on" switch install. The
+// display path writes through lua_writestringerror — the process stderr;
+// golua54 writes the ud State's stderr slot (the harness routes it to the
+// test buffer like every other channel). Probe: warn("@on"); warn("hello")
+// prints "Lua warning: hello"; warn("a","b") composes one line "Lua
+// warning: ab" (the tocont chunking, lbaselib.c:51-53).
+//
+// warnCheckControl mirrors checkcontrol (lauxlib.c:1079-1089): a
+// non-continuation part starting with '@' is a control message — "off"
+// switches to warnOffFn, "on" to warnOnFn, unknown ones are ignored; the
+// result reports "was a control message" (the caller then has nothing else
+// to do). The re-installation keeps the ud (the official
+// lua_setwarnf((lua_State*)ud, ...) re-installs the same ud).
+func (L *State) warnCheckControl(ud any, message string, tocont bool) bool {
+	if tocont || !strings.HasPrefix(message, "@") {
+		return false // not a control message
+	}
+	switch message[1:] {
+	case "off":
+		L.SetWarnFunction(warnOffFn, ud)
+	case "on":
+		L.SetWarnFunction(warnOnFn, ud)
+	}
+	return true // it was a control message (known or unknown)
+}
+
+// warnOffFn mirrors warnfoff (lauxlib.c:1092-1094): consume control
+// messages, drop everything else.
+func warnOffFn(ud any, message string, tocont bool) {
+	if L, ok := ud.(*State); ok {
+		L.warnCheckControl(ud, message, tocont)
+	}
+}
+
+// warnContFn mirrors warnfcont (lauxlib.c:1101-1111): write the message
+// part; a continuation stays warnfcont, the last part appends the
+// end-of-line and re-arms warnfon for the next message. The write errors
+// are ignored — the official's fprintf to stderr checks none.
+func warnContFn(ud any, message string, tocont bool) {
+	L, ok := ud.(*State)
+	if !ok {
+		return // defensive: the protocol handlers install a *State ud
+	}
+	w := L.Stderr()
+	fmt.Fprint(w, message) // lua_writestringerror("%s", message)
+	if tocont {
+		L.SetWarnFunction(warnContFn, ud) // to be continued
+		return
+	}
+	fmt.Fprint(w, "\n")             // finish the message with end-of-line
+	L.SetWarnFunction(warnOnFn, ud) // next call is a new message
+}
+
+// warnOnFn mirrors warnfon (lauxlib.c:1113-1119): a control message is
+// consumed; anything else starts a new warning ("Lua warning: ") and hands
+// the part to warnContFn.
+func warnOnFn(ud any, message string, tocont bool) {
+	L, ok := ud.(*State)
+	if !ok {
+		return
+	}
+	if L.warnCheckControl(ud, message, tocont) {
+		return // nothing else to be done
+	}
+	fmt.Fprint(L.Stderr(), "Lua warning: ") // start a new warning
+	warnContFn(ud, message, tocont)         // finish processing
 }
 
 // WarnError mirrors luaE_warnerror (lstate.c:441-450, verbatim): the
