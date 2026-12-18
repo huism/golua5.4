@@ -91,7 +91,13 @@ Decision 到实现的映射（setjmp/longjmp → Go 显式传播），代码为�
 - **保护边界**：`Pcall`（pcall.go）镜像 luaD_pcall（ldo.c:976-995）：
   保存 top/帧链/ci/nCcalls，错误时全量恢复。protectedRun 的 recover
   将任何 Go panic 转为 `*Error{"internal error: <panic>"}`（安全网
-  情形 (a)/(b)；该消息为 golua54 自有，官方无对应物）。errfunc 不由
+  情形 (a)/(b)；该消息为 golua54 自有，官方无对应物）。
+  **\*Error 透传约定（2026-12-18，KI-031 闭合 f822dfb）**：携带
+  `*Error`（Lua 错误值在途）的 panic 原样穿透、对象不变——镜像官方
+  `luaZ_fill` 内 `lua_call` 的 longjmp 至 protected parser
+  （lbaselib.c:376 → ldo.c:1009-1052：reader 内 raise 以错误对象
+  形式 unwind，而非被包装为 internal error）；字符串/其它 panic 仍
+  转换（安全网语义不变）。errfunc 不由
   Pcall 管理（调用方经 SetErrfunc 显式设置——Phase 8 xpcall 形态）。
 - **nCcalls 泄漏忠实性**：官方 longjmp 跳过 ccall 递减；golua54 错误
   路径同样不递减（可观测：TestCcallLeakObservedByBoundary），保护边界

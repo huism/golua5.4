@@ -56,13 +56,26 @@ Current Phase: Phase 8（标准库）进行中——**STD-009 Debug 库
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: KI-032 strerror 罕见 errno 闭合 DONE（2026-12-18，
-               f645632——Errno 表渲染 + p35 双电池；io 表 EIO/EXDEV
-               更正）——Phase 8 标准库九模块 STD-001..009
+Current Task: KI-031 流式 reader 闭合 DONE（2026-12-18，
+               f822dfb——ZIO 镜像泵 + p36 双电池；lexer pumped 接线 +
+               protectedRun *Error 透传）——Phase 8 标准库九模块 STD-001..009
                全部落地；剩余 = 登记 follow-ups（见 «Next Action»）与
                COR-008（P3 归 SEC-001/Phase 10）、BC-001（string.dump 归
                Phase 9）；Phase 8 待复核签核
-Last Completed Task: KI-032 strerror 罕见 errno 闭合（f645632，
+Last Completed Task: KI-031 drain-then-parse 闭合（f822dfb，
+               2026-12-18——官方 ZIO 几何逐字镜像：lexer.NewPumped
+               填充回调 + 粘滞 EOZ（lzio.h:20/lzio.c:23-34——nil 与空串
+               同为 EOZ）；LoadReader 泵闭环（每 generic_reader 调用一
+               内层边界——p31 栈平衡纪律；空串=EOZ；数字强制；异类
+               raise lbaselib.c:381；reader raise 成为 load 错误对象；
+               Go 级失败优先于截断解析结果）+ 单一外层边界镜像
+               luaD_protectedparser（ldo.c:1009-1052）；protectedRun
+               *Error 透传（镜像 luaZ_fill 内 lua_call 的 longjmp）；
+               p36_stream 官方捕获双通道 s1-s6 + 单元 15 臂；p22
+               捕获入 testdata 不接线（case-2 golden 携 CLI msghandler
+               traceback lua.c:135-165——Phase 10/KI-026），几何由
+               p36 s5/s6 钉住；loader 覆盖 85.2%（109/128）≥85%）+
+               KI-032 strerror 罕见 errno 闭合（f645632，
                2026-12-18——loader strerror 从错误链提取 syscall.Errno
                经 glibc C-locale 1-40 串表渲染（C strerror(3) 探针权威
                捕获）、表外 glibc 自身 "Unknown error %d" 回退、合成 Go
@@ -89,18 +102,23 @@ Last Completed Task: KI-032 strerror 罕见 errno 闭合（f645632，
                warn 通道迁出 harness 夹具）、B b797e8b（b1-b8 golden 电池）、
                C ca86ff6（live 差分）、fix d8c52eb（rawset 键错误保真）、
                D 8ccb48e（覆盖电池 base 93.0%）、文档批 0bd0372）
-Last Commit: f645632（fix(loader): KI-032 rare-errno strerror fidelity —
-             Errno table + p35；此前 f833e5b KI-030 文档批、3e5c968 KI-030
+Last Commit: f822dfb（fix(loader): KI-031 streamed reader — ZIO-mirror
+             pump + p36 battery；此前 5bc1b0f KI-032 文档批、
+             f645632 KI-032 fix、f833e5b KI-030 文档批、3e5c968 KI-030
              fix、d036fd6 KI-027 文档批、f989e9f KI-027
              fix、0bd0372 STD-001 文档批、8ccb48e D 覆盖电池、d8c52eb
              rawset 保真 fix、ca86ff6 差分 C、b797e8b golden B、d350f5e
              库 + harness A；本 docs 批 = 本快照所属提交）
 Files Changed: docs 批（本提交）：docs/PROGRESS.md（本快照）、CHANGELOG.md
-               （KI-032 闭合 Fixed 条目）、docs/KNOWN_ISSUES.md（KI-032 →
-               闭合）、docs/compatibility/package.md（KI-032 行闭合 +
-               闭合批注）+ 前序提交 f645632（KI-032 fix：loader.go
-               strerror Errno 表 + loader_test.go 十四臂 + io/stream.go
-               EIO/EXDEV 更正 + p35_fserrno.lua/.out 官方探针 +
+               （KI-031 闭合 Fixed 条目）、docs/KNOWN_ISSUES.md（KI-031 →
+               闭合）、docs/compatibility/package.md（KI-031 行闭合 +
+               p22 注更新）+ 前序提交 f822dfb（KI-031 fix：lexer.go
+               NewPumped/fill/粘滞 EOZ + lexer_test.go TestPumpedLexer
+               四臂 + loader.go compileText 抽出/LoadReader 泵重写 +
+               loader_test.go TestLoadReaderStreamed 十臂 + pcall.go
+               *Error 透传 + call_test.go
+               TestPanicLuaErrorPassesThroughBoundary + p36_stream.lua/
+               .out 官方捕获 + p22_interleave.lua/.out 文档性捕获 +
                std006_golden_test.go/package_lib_diff_test.go 双接线）
 Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./...；
                gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；go test ./... 全绿；
@@ -110,6 +128,22 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                81.0% → **93.0%** ≥85%（剩余 = 不可达 Push-failure 臂 +
                LoadStdin 进程 stdin 臂——LoadStdin 读进程 os.Stdin 镜像官方
                C stdin lauxlib.c:803-806，单元测试内不可重定向，文档注记）；
+               **KI-031 闭合（f822dfb）**：p36_stream 官方探针先捕获
+               （md5 fd2a0e.../af7742... 双守卫；六臂 s1-s6——EOF 计数/
+               空串=EOZ/块内解析错误/跨块分词/块尾解析错误 never-nil/
+               pcall 包装 raise 裸对象）+ integration golden/差分
+               comparable 双通道两侧字节一致；p22_interleave 捕获入
+               testdata 但不接线（case-2 golden 携 CLI msghandler
+               traceback lua.c:135-165——harness 无法复现，Phase 10/
+               KI-026 族；几何由 p36 s5/s6 钉住）；单元 TestPumpedLexer
+               四臂 + TestLoadReaderStreamed 十臂 +
+               TestPanicLuaErrorPassesThroughBoundary 全过（201 locals
+               codegen 装饰与官方捕获字节一致——"too many local
+               variables (limit is 200) in main function near <eof>"）；
+               覆盖率（TD-004 纪律，-coverpkg=./internal/... union）：
+               loader **85.2%**（109/128）≥85%、cross-union 92.7%
+               （12186/13144）；go test -race（lexer/loader/runtime/
+               integration/differential）清洁；
                **KI-032 闭合（f645632）**：p35_fserrno 官方探针先捕获
                （md5 0a134e.../039720... 双守卫；只读四臂——300 字符
                组件/文件组件路径/目录/missing）+ integration golden
@@ -138,7 +172,17 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**KI-032（f645632）**：
+               电池**先于实现捕获**再核对。**KI-031（f822dfb）**：
+               p36_stream 双通道首跑绿（s1-s6 六臂——官方捕获字节一致）；
+               泵实现首跑暴露空串 prime 偏差（"" 被当数据触发第二次
+               fill——s2 臂 reader 调用计数分歧），修正为 lzio.c:31-32
+               size==0 臂逐字镜像（空检查移入泵内）；loader 单元数字
+               强制臂首跑为测试期望错误（裸 42 非合法语句——官方探针
+               核实 "unexpected symbol near '42'"，改为 "return "+数字
+               强制两块形态）；201 locals codegen 装饰与官方捕获字节
+               一致；cross-union 覆盖 92.7%（12186/13144）、loader
+               85.2%（109/128）≥85%。
+               **KI-032（f645632）**：
                p35_fserrno 双通道首跑绿——golua54 Errno 表串与官方捕获
                字节一致（ENAMETOOLONG/ENOTDIR 修复前为 Go 文本回退，
                现电池钉死修复）；loader 单元十四臂首跑绿；cross-union
@@ -180,15 +224,22 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                （f645632——strerror Errno 表渲染 glibc 1-40 + 表外
                "Unknown error %d" 回退；合成 Go 错误保留 Go 文本口径；
                io 表 EIO/EXDEV 更正；p35 双电池）。
+               **KI-031 闭合（f822dfb——ZIO 镜像泵：lexer.NewPumped +
+               粘滞 EOZ + LoadReader 泵闭环 + protectedRun *Error 透传；
+               p36_stream 双电池 s1-s6；p22 捕获不接线——CLI msghandler
+               traceback lua.c:135-165，Phase 10/KI-026）**。
                **既有登记维持**：KI-027 已闭合（f989e9f——GetIndexed
                切换 + s09 golden，原登记数字例核实更正）；KI-028 参数错误名通道（Phase 10
                funcnamefromcode）；KI-029 Go libm 1-ulp 残余风险；
-               KI-031 drain-then-parse；KI-033/034/035（io）；KI-036..039（os）；string.dump →
+               KI-033/034/035（io）；KI-036..039（os）；string.dump →
                BC-001；COR-008（P3，SEC-001）；TD-003 同步债；STD-001
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: KI-032 strerror 罕见 errno 闭合 DONE（f645632，
+Next Action: KI-031 流式 reader 闭合 DONE（f822dfb，
+               2026-12-18——ZIO 镜像泵 + p36 双电池；p22 捕获不接线
+               ——CLI msghandler traceback Phase 10/KI-026）。
+               KI-032 strerror 罕见 errno 闭合 DONE（f645632，
                2026-12-18——Errno 表渲染 + p35 双电池；io 表 EIO/
                EXDEV 更正）。KI-030 RanState userdata backing 闭合
                DONE（3e5c968，2026-12-18——C 闭包上值数组 + VCCL 臂 +
@@ -199,8 +250,7 @@ Next Action: KI-032 strerror 罕见 errno 闭合 DONE（f645632，
                标准库九模块 STD-001..009 全部落地，Phase 8 待复核签核。
                登记 follow-ups（非 Phase 8 阻塞）：
                (1) atan2/迭代器/funcName 调用点命名（KI-028——Phase 10
-               funcnamefromcode）；(2) drain-then-parse 增量接线
-               （KI-031——未实施，登记）；(3) io.popen fd 放置双侧进程
+               funcnamefromcode）；(2) io.popen fd 放置双侧进程
                差分（Phase 10 CLI 差分——cmd/lua 现为边界占位）。
                COR-008（P3）随 SEC-001；BC-001（string.dump）归 Phase 9。
                随后 Phase 9（字节码互操作）/ Phase 10（Go API/CLI/REPL）。

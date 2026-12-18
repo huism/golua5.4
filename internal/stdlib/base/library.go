@@ -25,7 +25,8 @@
 //
 // Remaining notes:
 //   - load / loadfile / dofile: landed with STD-006 (load.go — the chunk
-//     loader is internal/loader; see that package's drain-then-parse note).
+//     loader is internal/loader; see that package's streamed-reader note,
+//     the ZIO mirror).
 //   - registry: the registry (l_registry) landed with STD-006 — the State
 //     owns it (runtime.initRegistry, GC-joined root). No base function here
 //     consumes it yet (package.loaded / package.preload do, via the package

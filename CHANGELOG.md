@@ -2117,6 +2117,38 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Loader: streamed reader — KI-031 closed (f822dfb). The old
+  drain-then-parse LoadReader deviated from the official ZIO
+  geometry: the reader was drained fully before parsing, so a parse
+  error never stopped the reader (a never-nil reader hung golua54;
+  registered 2026-12-17, STD-006 docs batch). Fix: verbatim mirror
+  of the official lazy streaming — lexer.NewPumped fill callback with
+  sticky EOZ (lzio.h:20 zgetc fills only when the buffer is
+  exhausted; lzio.c:23-34 maps nil and empty-string results to EOZ;
+  the parser stops pulling at TK_EOS), the LoadReader pump closure
+  (one generic_reader call per fill inside a per-call boundary — the
+  p31 stack-balance discipline; empty string = EOZ; numbers coerced
+  as lua_tolstring does; any other kind raises "reader function must
+  return a string", lbaselib.c:381; a reader raise becomes the load
+  error object; a Go-level failure is recorded and given priority
+  over the truncated parse result), a single outer protection
+  boundary mirroring luaD_protectedparser (ldo.c:1009-1052), and a
+  protectedRun *Error pass-through convention (a panic carrying a
+  Lua error value unwinds with the object intact — mirroring the
+  official longjmp from the lua_call inside luaZ_fill; string
+  panics still convert). Parse errors now stop the reader at once.
+  Batteries: p36_stream official capture on both channels (s1-s6:
+  EOF call count / ""=EOZ / parse error with text left in the chunk /
+  a token split across chunks / a chunk-end parse error with a
+  never-nil reader / the bare object of a pcall-wrapped reader
+  raise); p22_interleave captured into testdata but stays unwired —
+  its case-2 golden carries the CLI msghandler traceback
+  (lua.c:135-165), which the test harness cannot reproduce (Phase
+  10/KI-026 family); its geometries are pinned by p36 s5/s6. Units:
+  TestPumpedLexer (4 arms), TestLoadReaderStreamed (10 arms, incl.
+  the 201-locals codegen decoration byte-identical to the official
+  capture), TestPanicLuaErrorPassesThroughBoundary. Coverage
+  (union): loader 85.2% (109/128) ≥ 85% target; cross-union 92.7%.
 - Loader + io: strerror fidelity for the rare-errno set — KI-032
   closed (f645632). The official errfile (lauxlib.c:750-759/833)
   renders file open/read failures through C strerror(errno);

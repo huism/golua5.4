@@ -31,7 +31,7 @@ goldens 官方 5.4.9 **先捕获**，md5 防漂移守卫内嵌于 Go 测试
 | 编号 | 偏差 | 说明 |
 |---|---|---|
 | KI-001 | C 扩展加载 | 设计边界（ADR-0010）：loadlib/searcher_C/Croot 报明确边界错误，绝不伪造成功。STD-006 落地边界表面（上表 ❌ 行）。 |
-| KI-031 | drain-then-parse | golua54 lexer/parser 一次性整段编译 → reader 协议先 drain 至 EOF/raise 再编译；官方解析器驱动 lexer、解析错误即时停调 reader。仅「解析错误后且 reader 永不返回 nil」的调用计数可观测（golua54 持续 drain，此类语料挂起故排除——p22_interleave 登记不跑）。良态 reader 与 reader-raise 两侧一致。 |
+| KI-031 | ~~drain-then-parse~~ **已闭合（2026-12-18，f822dfb）** | 官方 ZIO 几何逐字镜像：lexer.NewPumped 填充回调（块追加至平面源，行/列算术不变）+ 粘滞 EOZ（lzio.h:20 zgetc 仅耗尽时 fill；lzio.c:23-34 nil 与空串同为 EOZ，解析器止于 TK_EOS 不再拉取）；LoadReader 泵闭环（每 generic_reader 调用一内层边界——p31 栈平衡纪律；空串=EOZ；数字经 lua_tolstring 式强制；异类 raise lbaselib.c:381；reader raise 成为 load 错误对象；Go 级失败优先于截断解析结果）+ 单一外层边界镜像 luaD_protectedparser（ldo.c:1009-1052）；protectedRun *Error 透传（镜像 luaZ_fill 内 lua_call 的 longjmp）。解析错误即时停调 reader——never-nil reader + 解析错误不再挂起。p36_stream 双通道（官方捕获 s1-s6）+ 单元 15 臂钉；p22 维持不接线（case-2 golden 携 CLI msghandler traceback lua.c:135-165，Phase 10/KI-026 族），其几何由 p36 s5/s6 钉住。 |
 | KI-032 | ~~strerror 罕见 errno~~ **已闭合（2026-12-18，f645632）** | errfile 渲染：loader 从错误链提取 syscall.Errno（errors.As），1-40 以宿主 glibc C-locale 串表渲染（C strerror(3) 探针权威捕获），表外走 glibc 自身 "Unknown error %d"；合成 Go 错误（无 Errno）保留 Go 文本——loader 文件操作恒携 errno，无官方对应物（口径）。io 表 EIO/EXDEV musl 串一并更正。p35_fserrno 双通道 + loader 单元 14 臂钉。 |
 | KI-028(5) | funcName 双通道 | **复核一致（非偏差）**：pkgFuncName 与官方精确一致——Lua 调用帧臂裸注册名 + Where(1) 装饰；C 边界臂 package.loaded 字段扫描模块前缀形；require 全局字面名。p23/p24 官方捕获 golden 字节一致。调用点名/局部别名通道维持 Phase 10 边界（funcnamefromcode）。 |
 
@@ -47,8 +47,12 @@ goldens 官方 5.4.9 **先捕获**，md5 防漂移守卫内嵌于 Go 测试
    集成 C-boundary 通道覆盖（golua54 侧注册边界 + p23 其余行官方精确
    全量硬编码钉）。p23 仅第 1 行分歧（loadlib 数值 libname），第 2-6 行
    与官方字节一致。
-3. **p22_interleave 不入电池**：KI-031 挂起形态（never-nil reader +
-   解析错误）。偏差已文档化而非掩盖（loader 包文档 + 本文件 + KI-031）。
+3. **p22_interleave 不入电池**：原因为 KI-031 挂起形态（never-nil
+   reader + 解析错误）；KI-031 已闭合（f822dfb），挂起消除，但 case-2
+   golden 携 CLI msghandler traceback（lua.c:135-165 经 errfunc 在 raise
+   点改写对象；lua_pcallk 清除 errfunc → pcall 内为裸对象），测试
+   harness 无法复现——Phase 10/KI-026 族。脚本+golden 已捕获入
+   testdata（文档性捕获，不接线），其两条几何由 p36 s5/s6 钉住。
 4. **p10_reader/p10a/p10e/p10f 不入电池**：never-nil reader 使官方捕获
    OOM（exit 137）；caught-reader 形态由 p10d 代表。
 5. **p19/p20/p21 函数值/未捕获形态**：p19 打印函数 VALUE（地址非确定，
