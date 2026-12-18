@@ -490,3 +490,126 @@ func TestNewLexerDoesNotCopy(t *testing.T) {
 		t.Fatal("lexer modified src")
 	}
 }
+
+// TestPumpedLexer covers the ZIO-mirroring pumped input (NewPumped, the
+// KI-031 closure): the fill call counts, the sticky EOZ, tokens split
+// across chunks, and line/col continuity across chunk boundaries — the
+// official geometry the loader's reader pump rides (lzio.c:23-34; probe
+// p36 s4 pins it end-to-end).
+func TestPumpedLexer(t *testing.T) {
+	t.Run("split-token", func(t *testing.T) {
+		// The primed chunk ends mid-identifier: the name scan peeks past the
+		// end (fill #1), continues in the appended chunk, and the number's
+		// end-peek exhausts the second chunk (fill #2 = EOZ). Exactly two
+		// fills, then EOS — the official's "retur"+"n 1" shape.
+		calls := 0
+		l := NewPumped([]byte("retur"), func() ([]byte, bool) {
+			calls++
+			switch calls {
+			case 1:
+				return []byte("n 1"), true
+			default:
+				return nil, false
+			}
+		})
+		toks, err := l.All()
+		if err != nil {
+			t.Fatalf("All: %v", err)
+		}
+		if len(toks) != 3 { // NAME "return", NUMBER 1, EOS
+			t.Fatalf("got %d tokens, want 3: %v", len(toks), describe(toks))
+		}
+		if toks[0].Kind != token.Return || toks[0].Str != "return" {
+			t.Errorf("tok0 = %v %q, want the Return keyword \"return\"", toks[0].Kind, toks[0].Str)
+		}
+		if toks[1].Kind != token.Int || toks[1].Int != 1 {
+			t.Errorf("tok1 = %v %d, want Int 1", toks[1].Kind, toks[1].Int)
+		}
+		if toks[2].Kind != token.EOS {
+			t.Errorf("tok2 = %v, want EOS", toks[2].Kind)
+		}
+		if calls != 2 {
+			t.Errorf("fill calls = %d, want 2", calls)
+		}
+	})
+
+	t.Run("sticky-eoz", func(t *testing.T) {
+		// After EOZ the fill is never called again (the official parser stops
+		// pulling at TK_EOS): repeated Next calls keep returning EOS without
+		// touching the reader.
+		calls := 0
+		l := NewPumped([]byte("x"), func() ([]byte, bool) {
+			calls++
+			return nil, false
+		})
+		for i := 0; i < 3; i++ {
+			tok, err := l.Next()
+			if err != nil {
+				t.Fatalf("Next %d: %v", i, err)
+			}
+			if i == 0 {
+				if tok.Kind != token.Name || tok.Str != "x" {
+					t.Fatalf("tok0 = %v %q, want Name \"x\"", tok.Kind, tok.Str)
+				}
+			} else if tok.Kind != token.EOS {
+				t.Fatalf("tok%d = %v, want EOS", i, tok.Kind)
+			}
+		}
+		if calls != 1 {
+			t.Errorf("fill calls = %d, want 1 (EOZ is sticky)", calls)
+		}
+	})
+
+	t.Run("empty-chunk-is-eoz", func(t *testing.T) {
+		// An ok=true fill returning an empty chunk is EOZ as well (the
+		// official lzio.c:31-32 `size == 0` arm): an empty primed source with
+		// an empty fill yields EOS only, one fill call.
+		calls := 0
+		l := NewPumped(nil, func() ([]byte, bool) {
+			calls++
+			return []byte{}, true
+		})
+		toks, err := l.All()
+		if err != nil {
+			t.Fatalf("All: %v", err)
+		}
+		if len(toks) != 1 || toks[0].Kind != token.EOS {
+			t.Fatalf("got %v, want EOS only", describe(toks))
+		}
+		if calls != 1 {
+			t.Errorf("fill calls = %d, want 1", calls)
+		}
+	})
+
+	t.Run("line-col-across-chunks", func(t *testing.T) {
+		// Chunks append to one flat source: the line counter and the column
+		// stay exact across the boundary (the official sees one continuous
+		// stream through ZIO).
+		calls := 0
+		l := NewPumped([]byte("a\nb "), func() ([]byte, bool) {
+			calls++
+			if calls == 1 {
+				return []byte("c"), true
+			}
+			return nil, false
+		})
+		toks, err := l.All()
+		if err != nil {
+			t.Fatalf("All: %v", err)
+		}
+		if len(toks) != 4 { // a, b, c, EOS
+			t.Fatalf("got %d tokens, want 4: %v", len(toks), describe(toks))
+		}
+		if toks[1].Pos.Line != 2 || toks[1].Pos.Col != 1 {
+			t.Errorf("b at %d:%d, want 2:1", toks[1].Pos.Line, toks[1].Pos.Col)
+		}
+		if toks[2].Pos.Line != 2 || toks[2].Pos.Col != 3 {
+			t.Errorf("c at %d:%d, want 2:3 (continues the primed line)", toks[2].Pos.Line, toks[2].Pos.Col)
+		}
+		// Two fills: the name scan's end-peek past "c" exhausts the appended
+		// chunk (fill #2 = EOZ, sticky).
+		if calls != 2 {
+			t.Errorf("fill calls = %d, want 2", calls)
+		}
+	})
+}

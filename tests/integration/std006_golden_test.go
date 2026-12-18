@@ -45,10 +45,13 @@ package integration
 //   - p21_mainsyn: an UNCAUGHT main-chunk syntax error — the official's
 //     "file:line: " decoration + traceback come from the CLI msghandler
 //     (lua.c:135, Phase 10; KI-026); the harness has no msghandler.
-//   - p22_interleave: the registered drain-then-parse deviation — a reader
-//     that never returns nil after a parse error makes the official stop at
-//     the error while golua54 keeps draining (internal/loader doc); running
-//     it here would hang. The deviation is documented, not papered over.
+//   - p22_interleave (WAS excluded on the drain-then-parse hang — resolved
+//     by the KI-031 closure, 2026-12-18; STILL excluded because case 2's
+//     golden carries the official CLI msghandler's traceback appended at the
+//     raise site (lua.c:135-165, the errfunc mechanism), which the harness
+//     does not reproduce — a Phase 10 CLI concern, KI-026 family). Its
+//     case-1 geometry (chunk-end parse error with a never-nil reader) and
+//     its case-2 raise shape under pcall are pinned by p36's s5/s6 arms.
 //   - p20_errfunc: case 1 (a load parse error inside xpcall) matches, but
 //     case 2's golden is internally inconsistent with p10d's caught-reader
 //     shape and the harness print refuses the function value it surfaces; the
@@ -115,6 +118,7 @@ var pkgScriptMD5 = map[string]string{
 	"p33_pathnum.lua":        "5bc7cf2bef2973b0d927e6e3086165fb",
 	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
 	"p35_fserrno.lua":        "0a134ea5771fdbcdf04b3c2d7e7ebdd6", // KI-032 closure capture
+	"p36_stream.lua":         "fd2a0e7c809ceaaa95fc61329239406e", // KI-031 closure capture
 }
 
 // pkgGoldenMD5 are the canonical golden-output hashes (the capture's stdout
@@ -150,6 +154,7 @@ var pkgGoldenMD5 = map[string]string{
 	"p33_pathnum.out":        "d310b1165f0fc4ce7a0cb8ee4bda5e15",
 	"p34_searchersbad.out":   "714e190b518187ed6026d1d8f833f31a",
 	"p35_fserrno.out":        "039720e30d88599209fc165c760a66ed", // KI-032 closure capture
+	"p36_stream.out":         "af774238ac0c5cfe5b8a339dac1b5ee2", // KI-031 closure capture
 }
 
 // wantPkgHash asserts data's md5 matches want (the provenance-guard shape of
@@ -237,6 +242,11 @@ var goldenProbes = []string{
 	// arms; ELOOP/permission live in the loader unit battery's t.TempDir
 	// fixtures).
 	"p35_fserrno",
+	// KI-031 closure (2026-12-18): the reader-interleaving geometry — p36
+	// (the EOF/empty-chunk/mid-chunk-error/split-token call counts, the
+	// chunk-end parse-error stop with a never-nil reader, and the
+	// pcall-wrapped raise shape).
+	"p36_stream",
 }
 
 func TestStd006GoldenProbes(t *testing.T) {

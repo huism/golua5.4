@@ -41,8 +41,13 @@ package differential
 // p19_binary (prints a function VALUE — address-based, not comparable),
 // p20_errfunc (golden internally inconsistent + function value), p21_mainsyn
 // (uncaught traceback needs the CLI msghandler — Phase 10, KI-026),
-// p22_interleave (the registered drain-then-parse deviation would hang
-// golua54), p23/p24 (empty golden captures; funcnamefromcode is Phase 10).
+// p23/p24 (empty golden captures; funcnamefromcode is Phase 10).
+// (p22_interleave WAS excluded on the drain-then-parse hang — resolved by
+// the KI-031 closure, 2026-12-18; STILL excluded because case 2's golden
+// carries the official CLI msghandler's traceback appended at the raise
+// site (lua.c:135-165), which the golua54 side (harness, no errfunc) does
+// not reproduce — a Phase 10 CLI concern, KI-026 family. Its geometries are
+// pinned by p36's s5/s6 arms instead.)
 //
 // p35_fserrno (KI-032 closure, 2026-12-18) pins the loadfile errfile
 // renderings for the reachable rare errnos on BOTH sides live: the official
@@ -112,6 +117,7 @@ var pkgDiffScriptMD5 = map[string]string{
 	"p33_pathnum.lua":        "5bc7cf2bef2973b0d927e6e3086165fb",
 	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
 	"p35_fserrno.lua":        "0a134ea5771fdbcdf04b3c2d7e7ebdd6", // KI-032 closure capture
+	"p36_stream.lua":         "fd2a0e7c809ceaaa95fc61329239406e", // KI-031 closure capture
 }
 
 // pkgDiffGoldenMD5 are the stored stdout goldens the C-boundary channel
@@ -146,6 +152,11 @@ var pkgDiffComparable = []string{
 	"p29_reqbool", "p30_separgs", "p31_reader_raise", "p32_reader_number",
 	"p33_pathnum", "p34_searchersbad",
 	"p35_fserrno", // KI-032 closure (2026-12-18): the rare-errno errfile renderings
+	// KI-031 closure (2026-12-18): the reader-interleaving geometry — p36
+	// (the EOF/empty-chunk/mid-chunk-error/split-token call counts, the
+	// chunk-end parse-error stop with a never-nil reader, and the
+	// pcall-wrapped raise shape).
+	"p36_stream",
 }
 
 // pkgDiffSetup writes the md5-guarded probe script + the fixture set into a

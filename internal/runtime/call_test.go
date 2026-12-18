@@ -601,6 +601,33 @@ func TestNativePanicConvertedAtBoundary(t *testing.T) {
 	}
 }
 
+func TestPanicLuaErrorPassesThroughBoundary(t *testing.T) {
+	// The reader protocol's unwind (the KI-031 closure, 2026-12-18): a panic
+	// that already carries an *Error — a Lua error value in flight — passes
+	// through protectedRun with its object intact (the official's lua_call
+	// inside luaZ_fill longjmps straight to the protected parser,
+	// lbaselib.c:376 -> ldo.c:1009-1052; wrapping would stringify the
+	// object). A string panic still converts (the test above) — the safety
+	// net is unchanged for everything that is not a Lua value.
+	L := NewState()
+	topBefore := L.Top()
+	boom := &Error{Value: value.Str("late")}
+	err := L.Pcall(func() error { panic(boom) })
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %v, want *Error", err)
+	}
+	if e != boom {
+		t.Errorf("boundary returned %p, want the panicked *Error %p unchanged", e, boom)
+	}
+	if e.Value.Str() != "late" {
+		t.Errorf("object = %q, want %q", e.Value.Str(), "late")
+	}
+	if got := L.Top(); got != topBefore {
+		t.Errorf("top after = %d, want %d", got, topBefore)
+	}
+}
+
 // --- success-path accounting ------------------------------------------------------
 
 func TestCallSuccessDecrements(t *testing.T) {

@@ -12,11 +12,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
 	"golua54/internal/runtime"
+	"golua54/internal/value"
 )
 
 func TestSkipComment(t *testing.T) {
@@ -334,6 +336,280 @@ func TestStrerror(t *testing.T) {
 		err := errors.New("synthetic failure")
 		if got := strerror(err); got != "synthetic failure" {
 			t.Errorf("strerror(synthetic) = %q, want %q", got, "synthetic failure")
+		}
+	})
+}
+
+// chunkReader builds a native reader that hands out the queued chunks in
+// order (EOF pushes nil after the queue is exhausted) and counts the calls —
+// the generic_reader protocol (lbaselib.c:370-384) on the Go side.
+func chunkReader(chunks ...string) (value.Value, *int) {
+	calls := 0
+	i := 0
+	fn := runtime.WrapFunction(&runtime.Function{
+		Native: func(L *runtime.State) (int, error) {
+			calls++
+			if i >= len(chunks) {
+				_ = L.Push(value.Nil())
+				return 1, nil
+			}
+			c := chunks[i]
+			i++
+			_ = L.Push(value.Str(c))
+			return 1, nil
+		},
+	})
+	return fn, &calls
+}
+
+// TestLoadReaderStreamed covers the incremental reader pump (the KI-031
+// closure): the fill call counts around a parse error and EOF, the
+// empty-string EOZ arm, the number coercion, the reader raise unwinding
+// (balanced state — the p31 discipline), the Go-level failure recording,
+// the bad-kind rejection, and the first-byte binary dispatch through the
+// reader path. The end-to-end shapes are pinned by the p36/p31 batteries.
+func TestLoadReaderStreamed(t *testing.T) {
+	newState := func() *runtime.State {
+		return runtime.NewState()
+	}
+
+	t.Run("well-formed-count", func(t *testing.T) {
+		L := newState()
+		reader, calls := chunkReader("return ", "42")
+		top, frames := L.Top(), L.FrameCount()
+		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if fn.IsNil() {
+			t.Errorf("fn = nil, errObj = %v; want a loaded program", errObj)
+		}
+		if *calls != 3 { // two chunks + the nil EOF call
+			t.Errorf("reader calls = %d, want 3", *calls)
+		}
+		if L.Top() != top || L.FrameCount() != frames {
+			t.Errorf("state not balanced: top %d/%d, frames %d/%d", L.Top(), top, L.FrameCount(), frames)
+		}
+	})
+
+	t.Run("empty-string-is-eof", func(t *testing.T) {
+		// The official lzio.c:31-32 maps size==0 to EOZ: an empty first
+		// chunk ends the stream — the reader is never called again (probe
+		// p36 s2) and the empty program loads.
+		L := newState()
+		reader, calls := chunkReader("")
+		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if fn.IsNil() {
+			t.Errorf("fn = nil, errObj = %v; want the empty program", errObj)
+		}
+		if *calls != 1 {
+			t.Errorf("reader calls = %d, want 1 (empty = EOZ)", *calls)
+		}
+	})
+
+	t.Run("parse-error-stops-reader", func(t *testing.T) {
+		// A never-nil reader whose FIRST chunk ends in a parse error: the
+		// erroring token's two-char check peeks past the chunk end (one more
+		// fill runs), then the error stops the reader at once (probe p36
+		// s5 / p22 case 1 — drain-then-parse kept draining and hung).
+		L := newState()
+		reader, calls := chunkReader("x = =", "return 1", "return 1", "return 1", "return 1")
+		// "=(load)" is the official load() default chunkname (the '=' marker
+		// makes luaO_chunkid render it as "(load)"; a bare "(load)" would
+		// render "[string \"(load)\"]" — the official's unmarked-string form).
+		fn, errObj, gerr := LoadReader(L, reader, "=(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a parse error", fn)
+		}
+		want := "(load):1: unexpected symbol near '='"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errObj = %q, want %q", got, want)
+		}
+		if *calls != 2 {
+			t.Errorf("reader calls = %d, want 2 (the error stops the pump)", *calls)
+		}
+	})
+
+	t.Run("reader-raise-unwinds", func(t *testing.T) {
+		// A raise from the reader becomes the load error object and unwinds
+		// through the parse to the protection boundary with the state
+		// balanced (the p31 discipline; the official's longjmp from inside
+		// luaZ_fill to luaD_protectedparser).
+		L := newState()
+		top, frames := L.Top(), L.FrameCount()
+		reader := runtime.WrapFunction(&runtime.Function{
+			Native: func(L *runtime.State) (int, error) {
+				return 0, &runtime.Error{Value: value.Str("late")}
+			},
+		})
+		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a reader raise", fn)
+		}
+		if !errObj.IsString() || errObj.Str() != "late" {
+			t.Errorf("errObj = %v, want the string \"late\" (the object passes through unchanged)", errObj)
+		}
+		if L.Top() != top || L.FrameCount() != frames {
+			t.Errorf("state not balanced: top %d/%d, frames %d/%d", L.Top(), top, L.FrameCount(), frames)
+		}
+	})
+
+	t.Run("go-failure-recorded", func(t *testing.T) {
+		// A Go-level failure from the reader has no official counterpart
+		// (internal caliber): it is recorded, the truncated parse's result is
+		// discarded, and the Go error surfaces.
+		L := newState()
+		goErr := errors.New("go-fail")
+		reader := runtime.WrapFunction(&runtime.Function{
+			Native: func(L *runtime.State) (int, error) { return 0, goErr },
+		})
+		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a Go failure", fn)
+		}
+		if !errObj.IsNil() {
+			t.Errorf("errObj = %v; want nil (a Go failure is not a Lua value)", errObj)
+		}
+		if gerr == nil || gerr.Error() != "go-fail" {
+			t.Errorf("gerr = %v, want the recorded Go failure", gerr)
+		}
+	})
+
+	t.Run("number-coerced", func(t *testing.T) {
+		// lua_isstring is true for numbers; lua_tolstring coerces them (the
+		// p10c/p32 arms): the number chunk joins "return " into "return 42"
+		// — a valid program (a bare "42" is NOT one: the official rejects
+		// "unexpected symbol near '42'", probe-verified 2026-12-18).
+		L := newState()
+		calls := 0
+		reader := runtime.WrapFunction(&runtime.Function{
+			Native: func(L *runtime.State) (int, error) {
+				calls++
+				if calls == 1 {
+					_ = L.Push(value.Str("return "))
+					return 1, nil
+				}
+				if calls == 2 {
+					_ = L.Push(value.Int(42))
+					return 1, nil
+				}
+				_ = L.Push(value.Nil())
+				return 1, nil
+			},
+		})
+		fn, errObj, gerr := LoadReader(L, reader, "=(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if fn.IsNil() {
+			t.Errorf("fn = nil, errObj = %v; want the coerced program", errObj)
+		}
+	})
+
+	t.Run("bad-kind-rejected", func(t *testing.T) {
+		// Any other kind raises "reader function must return a string"
+		// (lbaselib.c:381); the decoration depends on the caller's frames —
+		// asserted by containment here (the p10d battery pins the shape).
+		L := newState()
+		reader := runtime.WrapFunction(&runtime.Function{
+			Native: func(L *runtime.State) (int, error) {
+				_ = L.Push(value.Bool(true))
+				return 1, nil
+			},
+		})
+		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a bad-kind reader", fn)
+		}
+		if !errObj.IsString() || !strings.Contains(errObj.Str(), "reader function must return a string") {
+			t.Errorf("errObj = %v, want a string containing %q", errObj, "reader function must return a string")
+		}
+	})
+
+	t.Run("text-mode-rejected", func(t *testing.T) {
+		// The checkmode order (ldo.c:1021-1029): a TEXT chunk under mode "b"
+		// fails the text check (the official's second checkmode arm) — the
+		// pumped path reports it like Load does.
+		L := newState()
+		reader, _ := chunkReader("return 1")
+		fn, errObj, gerr := LoadReader(L, reader, "=(load)", "b", L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a mode rejection", fn)
+		}
+		want := "attempt to load a text chunk (mode is 'b')"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errObj = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("compiler-error-decoration", func(t *testing.T) {
+		// A codegen error from the compiler carries the chunk decoration
+		// (formatError's compiler.Error branch): 201 locals exceed the
+		// official's 200 limit. golua54 renders the official capture
+		// verbatim (2026-12-18 probe): "too many local variables (limit is
+		// 200) in main function near <eof>".
+		L := newState()
+		names := make([]string, 201)
+		for i := range names {
+			names[i] = "v" + strconv.Itoa(i)
+		}
+		reader, _ := chunkReader("local " + strings.Join(names, ","))
+		fn, errObj, gerr := LoadReader(L, reader, "=(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a codegen error", fn)
+		}
+		want := "(load):1: too many local variables (limit is 200) in main function near <eof>"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errObj = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("binary-signature-dispatch", func(t *testing.T) {
+		// The first-byte dispatch runs through the pumped path too: a
+		// signature chunk hits the BC-001 boundary (default mode), and a
+		// text-only mode rejects it before the boundary (the official's
+		// checkmode order, ldo.c:1021-1029).
+		L := newState()
+		reader, _ := chunkReader("\x1bLua\r\x1a\njunk")
+		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a binary chunk", fn)
+		}
+		want := "cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errObj = %q, want %q", got, want)
+		}
+
+		L2 := newState()
+		reader2, _ := chunkReader("\x1bLua\r\x1a\njunk")
+		_, errObj2, gerr2 := LoadReader(L2, reader2, "(load)", "t", L2.Globals().Wrap())
+		if gerr2 != nil {
+			t.Fatalf("LoadReader: %v", gerr2)
+		}
+		want2 := "attempt to load a binary chunk (mode is 't')"
+		if got := errObj2.Str(); got != want2 {
+			t.Errorf("errObj = %q, want %q", got, want2)
 		}
 	})
 }

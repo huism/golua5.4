@@ -22,6 +22,13 @@
 //     official Lua performs them in the file-loading layer
 //     (lauxlib.c skipBOM/skipcomment). load() over a string does not skip
 //     shebangs; the loader phases own this behavior.
+//   - Pumped input (NewPumped) mirrors the official ZIO stream (lzio.c):
+//     when the scanner needs a byte and the collected source is exhausted,
+//     the fill function supplies the next chunk (the reader protocol
+//     through luaZ_fill); an empty or !ok chunk is EOZ and is remembered,
+//     so the fill is never called again (the official parser stops pulling
+//     at TK_EOS). Chunks are appended to one flat source, keeping the
+//     line/column arithmetic exact across chunk boundaries.
 //
 // Not yet implemented (tracked in docs/TASKS.md / KNOWN_ISSUES):
 //   - The official "lexical element too long" buffer cap (MAX_SIZE/2,
@@ -53,7 +60,8 @@ type Lexer struct {
 	lineStart int    // byte index where the current line starts
 	buff      []byte // mirrors the official Mbuffer (token text, errors)
 	look      lookState
-	sticky    *Error // sticky lexical error (see Next)
+	sticky    *Error                // sticky lexical error (see Next)
+	fill      func() ([]byte, bool) // pumped input (NewPumped); nil = one-shot
 }
 
 type lookState struct {
@@ -71,10 +79,33 @@ func New(src []byte) *Lexer {
 // NewString creates a Lexer over a string source.
 func NewString(s string) *Lexer { return New([]byte(s)) }
 
+// NewPumped creates a Lexer over an already-collected source whose input
+// continues from fill — the reader protocol pumped through the official
+// ZIO geometry (lzio.c:23-34): when the scanner needs a byte past the
+// collected source, fill supplies the next chunk (ok=true implies a
+// non-empty chunk); a !ok fill (nil or empty reader result — the
+// official lzio.c:31-32 maps both to EOZ) is remembered as EOZ and the
+// fill is never called again, mirroring the official parser, which stops
+// pulling at TK_EOS. Chunks append to one flat source, so line counting
+// and columns stay exact across chunk boundaries.
+func NewPumped(src []byte, fill func() ([]byte, bool)) *Lexer {
+	return &Lexer{src: src, line: 1, fill: fill}
+}
+
 // curr returns the current byte as an int, or eof (-1) at end of input.
+// In pumped mode, hitting the end of the collected source runs the fill
+// (the official zgetc → luaZ_fill at n==0); EOZ is sticky.
 func (l *Lexer) curr() int {
 	if l.pos >= len(l.src) {
-		return eof
+		if l.fill == nil {
+			return eof
+		}
+		chunk, ok := l.fill()
+		if !ok || len(chunk) == 0 {
+			l.fill = nil // sticky EOZ: never call the fill again
+			return eof
+		}
+		l.src = append(l.src, chunk...)
 	}
 	return int(l.src[l.pos])
 }

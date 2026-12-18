@@ -1,0 +1,10 @@
+call	1
+call	2
+f:	nil	e:	(load):1: unexpected symbol near '='	i:	2
+f2:	nil	e2:	p22_interleave.lua:15: late
+stack traceback:
+	[C]: in function 'error'
+	p22_interleave.lua:15: in function <p22_interleave.lua:12>
+	[C]: in function 'load'
+	p22_interleave.lua:12: in main chunk
+	[C]: in ?	j:	2

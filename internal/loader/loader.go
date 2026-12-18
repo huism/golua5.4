@@ -6,25 +6,19 @@
 // consumed by base's load/loadfile/dofile (STD-006) and package's
 // searcher_Lua.
 //
-// Architecture — drain-then-parse: golua54's lexer and parser are one-shot
-// over a complete source slice (internal/lexer, internal/parser), whereas the
-// official lexer streams chunks from the reader/ZIO on demand (luaZ_fill,
-// lio.c). The reader protocol is therefore implemented as DRAIN-THEN-PARSE:
-// the reader function is called repeatedly until it returns nil (EOF) or
-// raises, the chunks are concatenated, and the concatenated source is compiled
-// once. Probe p22 pinned the official's observable behavior for this:
-//
-//   - a well-behaved reader (terminates with nil) is drained to EOF before the
-//     main chunk completes — the official also reads every chunk (the main
-//     chunk needs EOF), so concatenation is observationally identical;
-//   - a reader that raises becomes the load error object (the official's
-//     luaD_protectedparser catches it; p22 case 2: a valid first chunk then
-//     error("late") -> load returns nil + the raised object);
-//   - the ONE divergence is the interleaving of reader side effects with a
-//     parse error and the reader-call count after a parse error in a reader
-//     that never returns nil: the official stops calling the reader at the
-//     parse error (the parser drives the lexer), while drain-then-parse keeps
-//     draining. Registered deviation (docs/compatibility/package.md, KI family).
+// Architecture — streamed reader (ZIO mirror): the official lexer pulls
+// chunks from the reader on demand through the ZIO buffer (luaZ_fill,
+// lio.c/lzio.c), the parser drives the lexer, and a parse error stops the
+// reader at once. golua54 mirrors that geometry (the KI-031 closure,
+// 2026-12-18): LoadReader pumps the reader into the lexer chunk by chunk
+// (lexer.NewPumped), one generic_reader call per fill, nil-or-empty = EOZ
+// (lzio.c:31-32), a raise unwinding through the parse to the protected
+// boundary. A string source (Load/LoadFile/LoadStdin) is a one-shot slice
+// over the same lexer — no pump, identical scanning. Probes p22/p36 pin
+// the official's interleaving: the reader-call counts around a parse error,
+// the empty-string EOF arm, tokens split across chunks, and the raise
+// decoration; a well-behaved reader sees the same count on both sides
+// (chunks plus the one nil call — the main chunk needs EOF).
 //
 // Error contract: every entry point returns (fn, errObj, err) where
 //
@@ -105,7 +99,17 @@ func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value
 
 	// luaY_parser (the official parse+codegen, lparser.c): golua54 splits it
 	// into lexer -> parser -> compiler over the collected source.
-	block, perr := parser.Parse(lexer.NewString(src))
+	return compileText(lexer.NewString(src), chunkname, env)
+}
+
+// compileText runs the parse+codegen+wrap tail over a lexed source (the
+// codegen half of the official luaY_parser, lparser.c). Shared by Load
+// (one-shot source) and LoadReader (pumped source). A parse or semantic
+// error becomes the load error object (formatted with the chunkname); the
+// upvalue-set invariant is an internal failure (a Go error, never a Lua
+// value).
+func compileText(lex *lexer.Lexer, chunkname string, env value.Value) (value.Value, value.Value, error) {
+	block, perr := parser.Parse(lex)
 	if perr != nil {
 		return value.Nil(), value.Str(formatError(chunkname, perr)), nil
 	}
@@ -129,67 +133,117 @@ func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value
 	return fn, value.Nil(), nil
 }
 
-// LoadReader drains a reader function (the generic_reader protocol,
-// lbaselib.c:370-384) and loads the concatenated source. The reader is called
-// repeatedly until it returns nil (EOF) or raises; a string result is taken
-// verbatim, a number is coerced exactly as lua_tolstring does (luaO_tostring
-// -> tostringbuff, value.NumberToString), and any other kind raises the
-// official "reader function must return a string" (luaL_error: decorated with
-// luaL_where(L, 1) — the frame above load — then thrown through lua_error ->
-// luaG_errormsg, lapi.c:1248; golua54's L.Raise mirrors that, applying the
-// errfunc at the raise site).
+// LoadReader loads from a reader function (the generic_reader protocol,
+// lbaselib.c:370-384), streaming chunks into the lexer exactly as the
+// official streams them through ZIO (lzio.c) — the parser drives the lexer
+// and the lexer pulls from the reader on demand (the KI-031 closure,
+// 2026-12-18):
+//
+//   - a fill runs when the scanner needs a byte and the collected source is
+//     exhausted (the official zgetc → luaZ_fill at n==0, lzio.h:20);
+//   - a nil result is EOF, and so is an empty-string result (the official
+//     lzio.c:31-32 maps both to EOZ); EOZ is sticky — the official parser
+//     stops pulling at TK_EOS and never calls the reader again (probe p36
+//     s1/s2 pin the call counts);
+//   - a string result is taken verbatim; a number is coerced exactly as
+//     lua_tolstring does (luaO_tostring -> tostringbuff,
+//     value.NumberToString); any other kind raises the official "reader
+//     function must return a string" (luaL_error: decorated with
+//     luaL_where(L, 1) — the frame above load — then thrown through
+//     lua_error -> luaG_errormsg, lapi.c:1248; golua54's L.Raise mirrors
+//     that, applying the errfunc at the raise site);
+//   - a raise from the reader becomes the load error object: the official
+//     lua_call inside luaZ_fill longjmps to the protected parser
+//     (ldo.c:1009-1052) wherever the raise happens — mid-token included;
+//     golua54 unwinds the same way (a *runtime.Error panic through
+//     protectedRun, pcall.go) to the boundary below;
+//   - a parse error stops the reader at once (the official parser drives
+//     the lexer; probe p36 s3 / p22: the erroring token's peek byte decides
+//     whether one more fill runs before the error is reported).
+//
+// A single protection boundary wraps the whole parse region (mode dispatch +
+// first-byte fill + lexer + parser + compiler) where the official
+// luaD_protectedparser sits, so a raise at any depth restores the state
+// fields and closes the unwound region exactly as the official does. A
+// well-behaved reader (terminating with nil) sees the same call count as
+// the old drain did — chunks plus the one nil call — so the p10-family
+// batteries are unaffected.
 func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, env value.Value) (value.Value, value.Value, error) {
-	var src []byte
-	for {
+	var (
+		fn     value.Value
+		errObj value.Value
+		goFail error // an internal-invariant Go failure inside a reader call
+		eof    bool  // sticky EOZ (the pump never calls the reader again)
+	)
+	// pump: one generic_reader call per fill (the official luaZ_fill,
+	// lzio.c:23-34). The call runs inside a protection boundary mirroring
+	// the official per-call lua_call region: a failed reader frame would
+	// otherwise leak four fields (the frame stays on L.frames with L.ci
+	// pointing at it, L.top keeps the register window, the nyci-marked
+	// nCCalls increment leaks — ccall's longjmp rule, call.go:156-193),
+	// and Pcall restores exactly those four (pcall.go:81-99) and runs
+	// CloseProtected on the unwound region. Without this the p31 probe
+	// (pcall(load, function() error("late",0) end)) returned corrupted
+	// extra results: the official returns the two results (nil, "late")
+	// with a balanced stack. A Lua raise is then panicked carrying the
+	// *runtime.Error so it unwinds through the lexer/parser to the outer
+	// boundary (the official's longjmp); a Go-level failure is recorded in
+	// goFail and reported as EOZ — the outer check below gives it priority
+	// over whatever the truncated parse produced (a Go failure has no
+	// official counterpart; internal caliber).
+	pump := func() ([]byte, bool) {
+		if eof {
+			return nil, false
+		}
 		funcIdx := L.Top()
 		if err := L.Push(reader); err != nil {
-			return value.Nil(), value.Nil(), err
+			eof = true
+			goFail = err
+			return nil, false
 		}
 		// The official generic_reader calls the reader with lua_call(L, 0, 1)
 		// (lbaselib.c:376) — luaD_callnoyield, so the reader runs non-yieldable
 		// (TD-002/ADR-0005: a yield inside a reader raises the boundary error).
-		//
-		// The call runs inside a protection boundary mirroring the official
-		// luaD_protectedparser (ldo.c:1009-1052), which wraps the parser region
-		// and lets a reader raise unwind cleanly. A raise from the reader's Lua
-		// frame would otherwise leak four fields, because this function catches
-		// the error and converts it to a return value BEFORE any outer boundary
-		// runs: the failed frame stays on L.frames with L.ci pointing at it
-		// (vm.PrecallLua PushFrame, nothing pops it on the error path), L.top
-		// keeps the frame's register window, and the nyci-marked nCCalls
-		// increment leaks (ccall's longjmp rule, call.go:156-193). LoadReader
-		// must normalize all of it itself — Pcall restores exactly those four
-		// (pcall.go:81-99) and runs CloseProtected on the unwound region.
-		// Without this the p31 probe (pcall(load, function() error("late",0)
-		// end)) returned corrupted extra results: the official returns the two
-		// results (nil, "late") with a balanced stack.
 		if cerr := L.Pcall(func() error { return L.CallNoYield(funcIdx, 1) }); cerr != nil {
 			// Pcall restored top to funcIdx+1 (the pushed reader slot); pop it so
 			// the stack is balanced exactly as the success path leaves it below.
 			_ = L.SetTop(funcIdx)
+			eof = true
 			// A Lua error raised by the reader becomes the load error object
 			// (the official's luaD_protectedparser catches it). errfunc was
 			// already applied at the raise site (applyErrfunc <- luaG_errormsg).
 			var luaErr *runtime.Error
 			if errors.As(cerr, &luaErr) {
-				return value.Nil(), luaErr.Value, nil
+				panic(cerr) // unwind through the parse to the outer boundary
 			}
-			return value.Nil(), value.Nil(), cerr // Go-level failure
+			goFail = cerr // Go-level failure
+			return nil, false
 		}
 		v := L.Get(funcIdx)
 		if err := L.SetTop(funcIdx); err != nil { // pop the result (stack balanced)
-			return value.Nil(), value.Nil(), err
+			eof = true
+			goFail = err
+			return nil, false
 		}
 		if v.IsNil() {
-			break // EOF: the reader returned nil (generic_reader: *size = 0, NULL)
+			eof = true
+			return nil, false // EOF: the reader returned nil (generic_reader: NULL)
 		}
 		switch {
 		case v.IsString():
-			src = append(src, v.Str()...)
+			s := v.Str()
+			if len(s) == 0 {
+				// An empty result is EOZ at the fill itself (the official
+				// lzio.c:31-32 `buff == NULL || size == 0`) — probe p36 s2
+				// pins it: the reader is never called again.
+				eof = true
+				return nil, false
+			}
+			return []byte(s), true
 		case v.IsNumber():
 			// lua_isstring is true for numbers; lua_tolstring coerces them
 			// (probe p10c pinned the coercion + termination-on-nil).
-			src = append(src, value.ToString(v)...)
+			return []byte(value.ToString(v)), true
 		default:
 			// luaL_error "reader function must return a string" (lbaselib.c:381):
 			// luaL_where(L, 1) decorates with the frame above load's C frame
@@ -200,12 +254,57 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 			err := L.Raise(value.Str(msg))
 			var luaErr *runtime.Error
 			if errors.As(err, &luaErr) {
-				return value.Nil(), luaErr.Value, nil
+				panic(err) // the raise unwinds to the outer boundary
 			}
-			return value.Nil(), value.Nil(), err
+			eof = true
+			goFail = err
+			return nil, false
 		}
 	}
-	return Load(L, string(src), chunkname, mode, env)
+	// The single protection boundary: the official luaD_protectedparser
+	// (ldo.c:1009-1052) wraps the whole parse region, so a reader raise at
+	// any depth — mid-token included — unwinds here with the state fields
+	// restored and the region closed.
+	perr := L.Pcall(func() error {
+		// f_parser's first-byte dispatch (ldo.c:1021-1029): the official peeks
+		// via luaZ_lookahead — the first fill runs here (reader call #1); an
+		// empty stream (EOZ on the first fill) is the empty-source text path
+		// (probe p36 s2: "" loads the empty program).
+		var first []byte
+		if chunk, ok := pump(); ok {
+			first = chunk
+		}
+		if len(first) > 0 && first[0] == binarySignature {
+			if msg, bad := checkmode(mode, 'b', "binary"); bad {
+				fn, errObj = value.Nil(), value.Str(msg)
+				return nil
+			}
+			// BC-001 boundary: same as Load (the undumper is not implemented).
+			fn, errObj = value.Nil(),
+				value.Str("cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)")
+			return nil
+		}
+		if msg, bad := checkmode(mode, 't', "text"); bad {
+			fn, errObj = value.Nil(), value.Str(msg)
+			return nil
+		}
+		var cerr error
+		fn, errObj, cerr = compileText(lexer.NewPumped(first, pump), chunkname, env)
+		return cerr
+	})
+	if perr != nil {
+		// A Lua error in flight (a reader raise) becomes the load error
+		// object; a Go-level failure surfaces as the Go error.
+		var luaErr *runtime.Error
+		if errors.As(perr, &luaErr) {
+			return value.Nil(), luaErr.Value, nil
+		}
+		return value.Nil(), value.Nil(), perr
+	}
+	if goFail != nil {
+		return value.Nil(), value.Nil(), goFail
+	}
+	return fn, errObj, nil
 }
 
 // LoadFile reads filename and loads it as "@filename" (the official

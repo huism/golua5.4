@@ -1,0 +1,18 @@
+s1-call	1
+s1-call	2
+s1:	function	nil	2
+s1-run:	1
+s2-call	1
+s2:	function	nil	1
+s2-run:	nil
+s3-call	1
+s3:	nil	(load):1: unexpected symbol near '='	1
+s4-call	1
+s4-call	2
+s4-call	3
+s4:	function	nil	3
+s4-run:	1
+s5-call	1
+s5-call	2
+s5:	nil	(load):1: unexpected symbol near '='	2
+s6:	true	nil	p36_stream.lua:75: late	2

@@ -117,9 +117,25 @@ func asLuaError(err error) (*Error, bool) {
 // <panic summary>". It is an internal diagnostic, not an official message;
 // embedders see it only when their own Go code panicked inside a native
 // function.
+//
+// The one exception is a panic carrying an *Error — a Lua error value in
+// flight (the Pcall taxonomy's first category). It passes through with its
+// object intact: that is the non-local exit of the reader protocol (the
+// official's lua_call inside luaZ_fill longjmps straight to the protected
+// parser, lbaselib.c:376 -> ldo.c:1009-1052, and the reader raise unwinds
+// through the lexer/parser mid-token without ever becoming a return
+// value). Wrapping it would stringify the error object; the taxonomy, the
+// restore, and the close pass all treat it exactly as a returned *Error.
 func protectedRun(f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				var luaErr *Error
+				if errors.As(e, &luaErr) {
+					err = e // a Lua error value in flight — pass it through
+					return
+				}
+			}
 			err = &Error{Value: value.Str(fmt.Sprintf("internal error: %v", r))}
 		}
 	}()
