@@ -10,6 +10,38 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 9: bytecode interop — DONE (BC-001..006; f7ce8a5 + 3154698 +
+  cd07afc + d08e9da + 09fb52a + 3d2be75 + 9599bba + 760d784) — the
+  binary-chunk surface closed end to end against the official 5.4.9
+  toolchain: BC-001/002 mirrored ldump.c (header, sizes, all seven
+  constant tags, the full serializer; bytecode coverage 95.1%),
+  BC-003 mirrored lundump.c with bounded incremental reads replacing
+  count-trusted preallocation (ADR-0010; 33 captured probe chunks,
+  ~1850 single-byte mutations with zero panics), BC-004 wired the
+  loader's 0x1b dispatch to the real undumper, BC-005 replaced
+  string.dump's ErrUnimplemented boundary with the verbatim str_dump
+  mirror, and BC-006 added the bidirectional interop differential
+  battery (11-program corpus): golua54 string.dump output is
+  byte-identical to luac -o and luac -s -o (full + stripped); the
+  official lua runs golua54-produced chunks with identical
+  stdout/exit/stderr first line plus a luac -l -l listing
+  cross-check under %p normalization (three address forms: "at 0x…",
+  "for 0x…", "; 0x…$"); golua54 runs official luac -o bytes with
+  identical stdout and matching error values; same-form redump is
+  byte-stable. The malicious-chunk fuzz battery (FuzzChunkLoad —
+  30s session, 8,006,577 execs) found no crash, hang, or OOM:
+  arbitrary bytes behind the signature always yield exactly one
+  well-formed outcome (a function, or a Lua error object with a
+  non-empty string message), never a Go-level error, deterministically;
+  fuzzed chunks are never executed (a legitimate program may loop
+  forever). Registered deviation KI-043: golua54's Go strings cannot
+  carry NULL, so Proto.SourceName="" double-represents the official
+  NULL source and the real empty string — a cross-form redump after a
+  stripped load differs from the official at exactly 2 bytes (0x81 ""
+  vs 0x80 NULL: the source field and the upvalue-name field), and an
+  empty-source decoration renders "?:1: " where the official renders
+  `[string ""]:1: ` (luaO_chunkid default arm).
+
 - Phase 8: STD-001 base library closure — DONE (d350f5e + b797e8b +
   ca86ff6 + d8c52eb + 8ccb48e) — the deferred base surface migrated
   from the tests/harness fixtures into internal/stdlib/base: the
@@ -2116,6 +2148,21 @@ Project versioning is independent from the Lua language version targeted
   corpus; SKIPs honestly when the reference build is absent.
 
 ### Fixed
+
+- Runtime: error decoration gate removed (3d2be75) — raiseRunError
+  carried an extra `line > 0` condition where the official
+  luaG_runerror (ldebug.c:848-860) has none: a Lua frame's runtime
+  error is decorated with the resolved line verbatim (-1 when the
+  proto carries no lineinfo, luaG_getfuncline ldebug.c:86-88; NULL
+  source renders "?", ldebug.c:827-828), so a stripped chunk's
+  runtime error decorates "?:-1: " on both sides (probe 2026-12-18).
+  The condition was an unprobed over-application of the luaL_where
+  (lauxlib.c) currentline rule to the raise path; Where() keeps its
+  gate (it mirrors luaL_where exactly). Discovered by the BC-006
+  interop battery's stripped arms; internal/vm hand-built-proto
+  goldens tightened to the "?:-1: " prefix (77 arms across 10 files),
+  differential and integration suites unaffected (real compiled
+  chunks carry lineinfo — the gate never fired for line >= 1).
 
 - Loader: streamed reader — KI-031 closed (f822dfb). The old
   drain-then-parse LoadReader deviated from the official ZIO

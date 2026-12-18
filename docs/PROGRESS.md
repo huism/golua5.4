@@ -5,7 +5,23 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 9（字节码互操作）进行中——
+Current Phase: Phase 9（字节码互操作）全 DONE，待复核签核——
+               **BC-006 双向互操作 + fuzz DONE**（2026-12-18，
+               3d2be75+9599bba+760d784：11 程序语料双向字节级
+               相同——golua54 string.dump 输出与 luac -o / luac -s -o
+               字节相同（full+strip × 11）；官方 lua 执行 golua54 dump
+               stdout/exit/stderr 首行字节一致 + luac -l -l 反汇编
+               交叉核对（%p 三地址形归一）；golua54 执行官方 luac -o
+               字节 stdout 字节一致 + 错误对象 = 官方首行；同形
+               redump 不变量；FuzzChunkLoad 30s 8,006,577 exec 零
+               panic/OOM/挂起（恰一合法结果 + 确定性）。装饰保真
+               修复（3d2be75）：luaG_runerror（ldebug.c:848-860）无
+               线号门——raiseRunError 移除未经探针的 line>0 条件
+               （luaL_where currentline 规则过度应用；stripped chunk
+               运行时错误 '?:-1: ' 两侧装饰，探针 2026-12-18），
+               Where() 门保留，internal/vm 77 臂 goldens 收紧
+               '?:-1: ' 前缀。KI-043 登记（NULL/'' 混同：跨形
+               redump 字节差 ×2 + 空源装饰 '[string ""]' vs '?'）。
                **BC-005 string.dump DONE**（2026-12-18，
                09fb52a：str_dump 逐字——strip truthy 语义
                （missing/nil/false→全量；true/0/""→stripped）先于
@@ -99,10 +115,20 @@ Current Phase: Phase 9（字节码互操作）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: BC-006 双向互操作 + fuzz（Phase 9 P0 末任务——详见
-               «Next Action»）；Phase 8 标准库 STD-001..009 全部
-               落地，待复核签核（用户动作）
-Last Completed Task: BC-005 string.dump DONE（2026-12-18，
+Current Task: 无进行中任务——Phase 9 BC-001..006 全 DONE
+               （2026-12-18，待复核签核，用户动作）；Phase 8 标准库
+               STD-001..009 全部落地，待复核签核（用户动作）；
+               下一阶段 = Phase 10（详见 «Next Action»）
+Last Completed Task: BC-006 双向互操作 + fuzz DONE（2026-12-18，
+               9599bba+760d784+3d2be75——11 程序语料双向字节级相同
+               （dump 字节相同 luac -o/-s -o + 官方执行 golua54 dump
+               stdout/exit/stderr 首行 + 反汇编三形 %p 归一交叉核对 +
+               golua54 执行官方 luac -o 字节 + 同形 redump 不变量）+
+               FuzzChunkLoad 30s 8,006,577 exec 全绿（恶意 chunk 零
+               panic/OOM/挂起）；装饰保真修复 3d2be75（luaG_runerror
+               无线号门——'?:-1: ' stripped chunk 两侧恒等）+ KI-043
+               登记（NULL/'' 混同）。Phase 9 BC-001..006 全闭合。
+               BC-005 string.dump DONE（2026-12-18，
                09fb52a——str_dump 逐字镜像取代 ErrUnimplemented
                （STD-002 顺延闭合）；官方 golden 字节一致 D1-D5 六形
                hex 精确 + s08 电池 13 臂官方先捕获；lua_load slot-0
@@ -228,7 +254,17 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**BC-005（09fb52a）**：官方 hex 先捕获（D1-D5 六形 +
+               电池**先于实现捕获**再核对。**BC-006（9599bba+760d784+3d2be75）**：
+               11 程序语料双向互操作电池全绿（dump 字节相同 luac -o /
+               luac -s -o × full/strip；官方执行 golua54 dump
+               stdout/exit/stderr 首行 + luac -l -l 反汇编三形 %p 归一
+               交叉核对；golua54 执行官方 luac -o 字节 stdout + 错误
+               对象首行一致；同形 redump 不变量）+ FuzzChunkLoad 30s
+               8,006,577 exec 零发现（2026-12-18 实测；种子含 LEB128
+               饱和 size 字段——有界读拒绝不分配）；装饰修复套件
+               go test ./... 全绿（26 包 0 FAIL）+ gofmt/vet clean +
+               internal/vm 77 臂 goldens '?:-1: ' 前缀收紧。
+               **BC-005（09fb52a）**：官方 hex 先捕获（D1-D5 六形 +
                strip 形，/tmp/bc005 md5 链载于 dump_test.go 头部）——
                golua54 string.dump 输出 hex 精确一致 + 尺寸守卫；
                strip truthy 8 臂表（missing/nil/false→全量；
@@ -337,19 +373,17 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: BC-006 双向互操作 + fuzz（Phase 9 P0 末任务，依赖
-               BC-004 DONE d08e9da + BC-005 DONE 09fb52a）：
-               ① golua54 dump → 官方 lua/luac 执行与反汇编
-               （luac -l disasm 交叉核对——CMP-002 基础；官方
-               加载 golua54 字节 chunk 执行成功）；② 官方 luac/lua
-               dump → golua54 加载+执行（BC-004 链已有——p37/t 语料
-               复用扩展）；③ fuzz 电池：恶意 chunk 不 panic/OOM/
-               挂起（ADR-0010 有界增量读已有——fuzz 面 =
-               dump→undump→load 端到端 + 随机字节变异）；
-               ④ Phase 9 文档批（TASKS BC-006 行 + PROGRESS +
-               CHANGELOG + KNOWN_ISSUES + 兼容文档）闭合 Phase 9。
-               随后 Phase 10（Go API/CLI/REPL + SEC-001 +
-               COR-008）。
+Next Action: Phase 9 闭合——BC-001..006 全 DONE（2026-12-18，
+               f7ce8a5+3154698+cd07afc+d08e9da+09fb52a+3d2be75+
+               9599bba+760d784+文档批），待复核签核（用户动作；
+               Phase 8 同待签核）。下一阶段 = Phase 10
+               （嵌入/CLI/安全）：① Go 嵌入 API（lua/ 包公开接口——
+               state/api/options/errors；examples/ embedding 族
+               实现验证）；② CLI cmd/lua + cmd/luac（全选项 + REPL +
+               msghandler traceback 渲染——interop 差分 stderr 首行
+               比较的 traceback 面在此落地，KI-026 深度偏差一并
+               复核）；③ SEC-001 资源限制（ADR-0010——CREDITS/
+               内存上限）；④ COR-008 随 SEC-001。
                登记 follow-ups 维持（KI-028 funcnamefromcode /
                io.popen fd 放置——Phase 10）。
                Phase 8 待复核签核（用户动作）；
