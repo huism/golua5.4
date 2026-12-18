@@ -383,7 +383,9 @@ Next Action: Phase 9 闭合——BC-001..006 全 DONE（2026-12-18，
                msghandler traceback 渲染——interop 差分 stderr 首行
                比较的 traceback 面在此落地，KI-026 深度偏差一并
                复核）；③ SEC-001 资源限制（ADR-0010——CREDITS/
-               内存上限）；④ COR-008 随 SEC-001。
+               内存上限）；④ COR-008 随 SEC-001。Phase 10 已登记
+               （«Phase 10» 节：API-001..004 + CLI-001..002 +
+               SEC-001..003，2026-12-18）——起点 = API-001。
                登记 follow-ups 维持（KI-028 funcnamefromcode /
                io.popen fd 放置——Phase 10）。
                Phase 8 待复核签核（用户动作）；

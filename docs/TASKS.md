@@ -329,6 +329,38 @@ LoadReader:282-284（LoadFile/LoadStdin 经 Load 自动继承；BC-004 已实施
 | BC-005 | string.dump（lstrlib.c 逐字：strip truthy 语义/checktype 次序/"unable to dump given function"/native 函数路径/writer 收集）取代 ErrUnimplemented（STD-002 顺延行闭合） | P1 | BC-002 | DONE | string.dump(f)/string.dump(f,true) 官方 golden 字节一致；native 函数错误形钉 | 单元 + golden | 完成证据（2026-12-18）：09fb52a + 本文档批。**官方核实**：str_dump 逐字（lstrlib.c:233-245——strip = lua_toboolean(L,2) 在 checktype 之前读取（次序可观测）、lua_settop(L,1)、lua_dump ≠ 0 → 裸 "unable to dump given function"（libError 镜像：Lua caller 帧有 where(1) 装饰、pcall/C caller 裸——s08 实证）；收集器 writer 恒返回 0（lstrlib.c:221-228）；lua_dump 逐字（lapi.c:1111-1123——isLfunction 假 → status 1，native 函数同路）；luaB_load chunkname 默认 = 源文本本身（lbaselib.c:395）。**实证**：strip truthy 语义（missing/nil/false → 全量 112 字节；true/0/"" → stripped 73——0/"" truthy，官方二进制实测）；捕获闭包 dump→load→clone() 返回 globals 表（lua_load nupvalues>=1 守卫绑 slot 0 不论描述符语义——lapi.c:1098；实测 cl==_G 真；dump 序列化描述符而非捕获值）。**字节一致 goldens**（官方 hex 先捕获，/tmp/bc005/hexcapture*.lua md5 链载于 dump_test.go 头部注释）：D1 默认 chunkname（源文本逐字 82 字节）/ D2 "=named" 前缀原样保留（94）/ D3 stripped（源塌 NULL + debug 四计数归零，73）/ D4 upvalue 闭包描述符（123）/ D5 lineinfo+locvars(a/b)+_ENV 名（103）/ D5s stripped（77）——golua54 输出 hex 精确一致 + 尺寸守卫双钉。**s08 电池**（std002 golden 官方先捕获：脚本 md5 bc388b3c05f48d0e5e391071c0f64d23 / golden 13e4e586b34416d6a18a65583e570c10）：13 臂——尺寸/等式关系/pcall 错误形（number/no value/thread checktype + print/coroutine.yield native ×2 裸错误）/额外参数丢弃（settop 语义无可观测面——moveresults 取末 nres）/双 strip 形 round-trip 执行/捕获闭包 quirk（type+恒等钉，永不打印表地址）。**实现**：DumpNative = toBoolean(L,2) 先于 checktype → AsFunction → Closure==nil（native）→ libError 裸消息；Closure.Proto 断言 *bytecode.Proto（两内部不变量 panic 臂已文档化——不可达）；bytecode.Dump(proto, collector, strip)——collector 恒 nil（writer 失败通道空）；官方 lua_settop 不镜像（无观测面，文档化）。**翻转**：TestDumpNative native 臂（ErrUnimplemented → 裸消息）；library.go 注册注释 + 包文档 bullet 移除；std002 排除注释（dump bullet → s08 覆盖）。**覆盖**：string 92.3% ≥85%。**门**：gofmt/vet/pure-Go/suite exit 0 ×26 包/string+integration race 全绿。 | 09fb52a |
 | BC-006 | 双向互操作（golua54 dump → 官方 lua/luac 执行与反汇编；官方 luac/lua dump → golua54 加载+执行；disasm 交叉核对（CMP-002 基础）；fuzz 抗辩：恶意 chunk 不 panic/OOM/挂起） | P0 | BC-004, BC-005 | DONE | 双向执行输出字节一致；fuzz 电池全绿 | 互操作差分 + fuzz | 完成证据（2026-12-18）：3d2be75 + 9599bba + 760d784 + 本文档批。**双向字节级相同达成**（11 程序语料：arith/locals/closure/varargs/table/string/loop/multi 干净程序 + pcall 捕获 + errnil/errarg 错误程序）——① golua54 string.dump 输出与 luac -o / luac -s -o 字节相同（TestInteropDumpByteIdentity full+strip × 11）；② 官方 lua 执行 golua54 dump：stdout/exit/stderr 首行字节一致 + luac -l -l 反汇编交叉核对（%p 三地址形归一："at 0x…" proto 头 / "for 0x…" debug 行 / "; 0x…$" CLOSURE 操作数注释；strip 臂 = 仅干净程序——strip 固有破坏 source/lineinfo，两侧装饰 '?:-1: ' 恒等）；③ golua54 执行官方 luac -o 字节：stdout 字节一致 + 错误对象 = 官方 stderr 首行（full+strip）；④ 同形 redump 不变量（dump→reload→redump 同 strip → 字节一致，full+strip × 11）。**fuzz 电池**（760d784）：FuzzChunkLoad——签名后任意字节经 loader.Load 恰一合法结果（函数 或 Lua 错误对象非空字符串消息）+ 无 Go 级错误 + 确定性重载；种子 = in-test 编译 full/strip dump（sanity 检查须可加载为函数）+ 结构偏移截断 + 全零/全 0xFF + LEB128 饱和 size 字段（ADR-0010 有界读）+ header 垃圾；30s 8,006,577 exec 零 panic/OOM/挂起；fuzzed chunk 永不执行（合法无限循环可能）。**装饰保真修复**（3d2be75）：luaG_runerror（ldebug.c:848-860）无线号门——golua54 raiseRunError 的 line>0 条件为未经探针的 luaL_where currentline 规则过度应用（stripped chunk 运行时错误两侧应装饰 '?:-1: '，探针 2026-12-18）；修复后 Where() 门保留（忠实 luaL_where lauxlib.c currentline>0），internal/vm 77 臂 goldens 收紧为 '?:-1: ' 前缀（手建 proto 无 source/lineinfo），runtime 门时代测试改写（TestCallErrorDecoratesLuaFrameLineZero 'chunk.lua:0: '）。差分/集成套件（真实编译 chunk，line≥1）不受影响——门彼处从未触发。**KI-043 登记**（NULL/'' 混同）：stripped 加载后跨形 redump 字节差 ×2（offset 32 source + 尾 upvalue 名：golua54 0x81 '' vs 官方 0x80 NULL）+ 空源装饰（'[string ""]:1: ' 官方 luaO_chunkid 默认臂 vs golua54 '?:1: ' addInfo ''→'?'），官方探针先捕获后登记（TestInteropStrippedChunkDeviations）；清单面一致（'<?>' 渲染 + '[-]' 注记）。Phase 9 BC-001..006 全闭合，待复核签核（用户动作）。 |
 
+## Phase 10 — 嵌入 API / CLI / 资源限制（2026-12-18 登记）
+
+设计基准 = ADR-0006（双层嵌入 API：低层 Stack + 高层便利；签名细节
+随实现修订——签名修订须更新 ADR）+ ADR-0010（双模式：默认兼容 +
+受限预算；受限模式入口命名本阶段定）+ overview.md §2 依赖规则
+（cmd/* → lua → internal/*；lua 包为唯一公开通道）。官方 CLI 基准 =
+lua.c / luac.c 5.4.9 逐字：lua 选项表（-e stat / -i / -l mod /
+-l g=mod / -v / -E / -W / -- / -）+ print_usage 错误形
+（"'X' needs argument" / "unrecognized option 'X'"，progname 前缀）；
+luac 选项表（-l 双 -l 全量 / -o name 默认 "luac.out" / -p / -s / -v /
+-- / -）+ usage 错误形。REPL 与 msghandler 基准 = lua.c interactive
+会话 + msghandler traceback 渲染（luaL_traceback 链——interop 差分
+stderr 首行比较的 traceback 面，KI-026 深度偏差一并复核）。安全
+边界 = ADR-0010 明确边界声明（禁用部分库 ≠ 完整沙箱；Lua 管理内存
+≠ Go 进程硬限制；严格隔离 = 独立进程 + OS 级保护；C 扩展加载恒
+明确错误——KI-001）。纪律：官方探针/捕获先于钉扎；一任务一提交
+增量，走 CLAUDE.md §6 全环；examples 五族（embedding/native_function/
+userdata/coroutine/sandbox）每子目录独立 go run + CI 验证
+（ADR-0006 Validation）。
+
+| ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
+|---|---|---|---|---|---|---|---|
+| API-001 | lua 包骨架 + State 生命周期 + 低层 Stack API：lua.State 包装 internal/runtime State；NewState/Close（幂等）+ ErrStateClosed（Close 后操作返回明确错误，不 panic）；所有权与并发文档（单 State 单 goroutine 所有权、多 State 并行——ADR-0006）；lua.Value 公开包装（internal/value 基础——7 基础类型 + 引用对象；转换规则文档化并钉：int64/float64/含 NUL 字符串/NaN/Inf/大整数）；栈操作族（Push/Pop/Top/Get/Set/Insert/Remove + 索引从 1 起官方兼容）+ 类型检查族（IsNil/IsNumber/IsString/IsTable/IsFunction/IsBoolean/IsUserData/IsThread）+ Check* 参数校验族（官方 luaL_check* 消息词表逐字——探针先钉） | P0 | STD-001..009 全 DONE | TODO | Close 后操作明确错误非 panic；Stack 语义 = 官方 C API 对应；Check* 词表官方差分一致 | 单元 + 差分 | |
+| API-002 | 高层便利层 + 错误模型：DoString/DoFile/LoadString/LoadFile/LoadReader（internal/loader 逐字消费）/Call(name, args...) ([]lua.Value, error)/PCall/Gets/Sets/Register（Go 函数 → Lua 函数：多返回 + error 传播 + 名字通道）/OpenLibs（选择性库加载）/OpenBaseLibs；错误模型：*lua.Error（保留原 Lua error 值与 traceback）+ Go panic 保护边界捕获转换（ADR-0008，不穿透 API） | P0 | API-001 | TODO | 双向调用电池（Lua 调 Go / Go 调 Lua：多返回/vararg/error 传播/表参数转换）+ panic 边界电池 + error 类型转换规则钉 | 单元 + 集成 | |
+| API-003 | Userdata/Reference/Registry + 协程 API + SetHook + WithContext：NewUserdata（metatable/__gc 注册；Go 值生命周期由 Lua GC 管理——ADR-0004；host 持有引用须用 Reference）+ RegistryRef（显式 Ref/Unref；Close 后使用返回明确错误）+ 协程 API 面（CreateThread/Resume/Yield/IsYieldable/Close——coroutine 库语义 API 化，ADR-0005）+ SetHook（debug.sethook 语义：line/call/return/count）+ WithContext(ctx)（取消 → VM 错误映射——指令/时间预算触发；不强行杀 goroutine；ctx 取消贯穿 native 调用契约） | P0 | API-002, COR-007 | TODO | Ref 失效电池 + 多 State 并行 race 电池（race 清洁）+ ctx 取消电池 + hook firing 电池 | 单元 + race | |
+| API-004 | examples 五族 + docs/api/ + 兼容矩阵：examples/{embedding,native_function,userdata,coroutine,sandbox} 每子目录独立 go run（CI 验证）；docs/api/ 五文档（state/values/calling/limits/errors——README 计划结构落地）；docs/compatibility/embedding.md 矩阵；ADR-0006 签名收敛评审（签名修订须更新 ADR） | P1 | API-003, CLI-001, SEC-001 | TODO | ADR-0006 Validation 全项 + examples 编译可运行 + 文档 GoDoc 完整 | examples CI + API 行为测试 | |
+| CLI-001 | cmd/lua——官方 lua.c 5.4.9 逐字：选项表（-e stat/-i/-l mod/-l g=mod/-v/-E/-W/--/-）+ print_usage 错误形 + 脚本执行（args 表逐字）+ REPL 交互会话（提示/读行/EOF 退出——会话形态以官方源码核实为准）+ msghandler（traceback 渲染：luaL_traceback 链 + 非字符串错误对象 __tostring 尝试或 "(error object is a %s value)"——lua.c msghandler 逐字）+ 错误输出/exit code + -v 版本信息 + -E 环境变量忽略 + -W 警告开启（State.Warn 通道——GC-006 已闭合） | P0 | API-002, STD-009 | TODO | 官方 CLI 差分电池（选项矩阵 × stdout/stderr/exit code 字节一致）+ REPL 会话差分 + msghandler traceback 形钉（KI-026 深度偏差一并复核） | 差分 + 集成 | |
+| CLI-002 | cmd/luac——官方 luac.c 5.4.9 逐字：选项表（-l 双 -l 全量 listing/-o name 默认 "luac.out"/-p 仅解析/-s strip/-v/--/- + 多文件名）+ usage 错误形 + listing = 反汇编器输出（CMP-002 已落地——disasm 差分字节一致；%p 三形归一复用——interop 电池 listingAddrRe/listingClsRe）+ -p 不产出文件 + -o 产物纪律（luac.out gitignore 豁免已在） | P0 | BC-006, CMP-002 | TODO | luac listing 差分（单文件/多文件/-l -l/-s/-p）字节一致 + 产物字节一致（BC-006 dump 链复用） | 差分 + 集成 | |
+| SEC-001 | 资源限制 A——VM 级预算：WithLimits 选项族（命名本阶段定——ADR-0010 受限模式入口）+ 指令预算（VM 分派计数 + 可配置中断回调）+ 执行时间（context deadline + 指令计数协作取消）+ 栈/帧深度预算（VM 栈上限 + 帧链深度——防 Go 递归溢出）+ 协程数（State 级活动协程计数）+ COR-008 复核伴随（可配置栈预算使防御分支在小预算下诚实可测——耗尽夹具）+ 性能近零验证（默认模式预算关闭 = 无分支或可忽略分支；benchmark 对比记录） | P0 | API-001, COR-008 | TODO | 每预算项单元测试（触发/不触发/边界值/错误消息）+ 恶意脚本集成（无限循环/深递归预算内终止报错）+ 默认模式开销近零 | 单元 + 集成 + benchmark | |
+| SEC-002 | 资源限制 B——资源预算：Lua 管理内存（分配计数——ADR-0004 统计口径）+ 字符串长度（单字符串/累计上限）+ Table 容量（单表节点上限/扩容上限）+ Chunk 大小（源码/字节码长度上限）+ 解析深度（Lexer/Parser 嵌套深度——长字符串/表达式/块）+ Pattern 复杂度（匹配步数/回溯预算——string.match/gsub/find）+ 预算错误消息差分矩阵（compatibility/security.md 逐条登记） | P1 | SEC-001 | TODO | 每预算项单元测试 + 大分配/巨字符串/深嵌套 pattern/巨 chunk 恶意脚本预算内终止 + fuzz+budget（无未恢复 panic、无无界分配——ADR-0010 Validation） | 单元 + 集成 + fuzz | |
+| SEC-003 | 能力裁剪 + 边界声明：io/os/debug/package 整体或按函数粒度禁用 + 文件系统路径白名单/root jail + 进程启动（os.execute/io.popen）默认禁用 + 环境变量读取可禁用 + CLI 受限模式选项（命名本阶段定）+ 边界声明文档（README/SECURITY.md/compatibility/security.md：禁用部分库 ≠ 完整沙箱；Lua 管理内存 ≠ Go 进程硬内存限制；严格隔离 = 独立进程 + OS 级保护——golua54 提供进程内预算不提供 OS 隔离原语；C 扩展加载恒明确错误——KI-001/ADR-0010） | P1 | SEC-001, CLI-001 | TODO | 裁剪电池（每项裁剪触发明确错误）+ 文档审查无「完整沙箱」夸大表述 + examples/sandbox 可运行 | 单元 + 集成 | |
+
 ## Phase 5+（占位，随开发展开）
 
 COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已于上文
@@ -341,9 +373,9 @@ COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已�
 | GC-001..00n | GC：Root、写屏障、弱表、finalizer、增量/分代、collectgarbage（已展开为 «Phase 7» 节 GC-001..007——全 DONE，签核 2026-12-15） | DONE |
 | LIB-001..00n | 标准库十模块（已展开为 «Phase 8» 节 STD-001..009） | 进行中 |
 | BC-001..00n | 字节码：Binary chunk 读写、Header、Disassembler、Validator、双向互操作 + string.dump 序列化器（已展开为 «Phase 9» 节 BC-001..006——全 DONE（2026-12-18，待复核签核）；Disassembler 已随 CMP-002 落地并差分验证；STD-002 dump 顺延行归 BC-005；STD-006 loader BC-001 边界错误「cannot load a binary chunk: …」归 BC-004 替换为真 undump，bin.lua/p19 探针翻转） | 进行中 |
-| API-001..00n | Go 嵌入 API | TODO |
-| CLI-001..00n | lua/luac CLI 与 REPL | TODO |
-| SEC-001..00n | 资源限制模式 | TODO |
+| API-001..00n | Go 嵌入 API（已展开为 «Phase 10» 节 API-001..004） | 进行中 |
+| CLI-001..00n | lua/luac CLI 与 REPL（已展开为 «Phase 10» 节 CLI-001..002） | 进行中 |
+| SEC-001..00n | 资源限制模式（已展开为 «Phase 10» 节 SEC-001..003） | 进行中 |
 | CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分 | TODO |
 | DOC-001..00n | 文档持续维护 | TODO |
 
