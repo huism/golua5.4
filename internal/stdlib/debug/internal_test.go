@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"golua54/internal/runtime"
+	"golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -241,5 +242,39 @@ func TestUserValueHasArms(t *testing.T) {
 	}
 	if v := L.Get(L.Top() - 1); !v.IsBool() || !v.Bool() {
 		t.Errorf("presence = %v, want true", v)
+	}
+}
+
+// TestSetFieldPositiveIndex pins lua_setfield's positive-index arm against
+// the official caliber (probe 2026-12-18, Lua 5.4.9 reference build):
+// lua_setfield(L, 1, "k") with [table, value] on the stack sets table.k = 7
+// and leaves gettop = 1. At base level the frame's function slot is the nil
+// 'function' placeholder (lstate.c:183-204), so index 1 is slot 1 — the
+// table. The official resolves the index before popping the value
+// (lua_setfield -> auxsetstr(L, index2value(L, idx), k), lapi.c:871-874),
+// matching setField's convert-then-pop order. golua54's positive arm once
+// carried Func+idx-1 (an off-by-one against lapi.c:95-98) — latent because
+// every in-tree caller passes idx = -2.
+func TestSetFieldPositiveIndex(t *testing.T) {
+	L := runtime.NewState()
+	tbl := value.Ref(value.NewRefObject(value.KindTable, table.New()))
+	if err := L.Push(tbl); err != nil {
+		t.Fatal(err)
+	}
+	if err := L.Push(value.Int(7)); err != nil {
+		t.Fatal(err)
+	}
+	if err := setField(L, 1, "k"); err != nil {
+		t.Fatalf(`setField(L, 1, "k"): %v`, err)
+	}
+	if got := L.GetTop(); got != 1 {
+		t.Errorf("gettop = %d, want 1", got)
+	}
+	back, ok := table.AsTable(L.Get(1))
+	if !ok {
+		t.Fatalf("slot 1 = %v, want the table", L.Get(1))
+	}
+	if got := back.Get(value.Str("k")).Int(); got != 7 {
+		t.Errorf("table.k = %d, want 7", got)
 	}
 }

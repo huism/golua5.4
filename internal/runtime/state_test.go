@@ -434,3 +434,92 @@ func TestErrfuncAccessors(t *testing.T) {
 		t.Errorf("ErrfuncSlot after clear = %d, want slotNone", got)
 	}
 }
+
+// --- official index caliber (index2stack, lapi.c:93-107) ----------------------
+
+// TestStackIndexCaliber pins the official index2stack caliber against the
+// Lua 5.4.9 reference build (probe 2026-12-18):
+//
+//   - positive idx i addresses slot func+i, func being the frame's function
+//     slot (o = ci->func.p + idx, lapi.c:95-98). At base level the function
+//     slot is the nil 'function' placeholder stack_init lays down
+//     (lstate.c:183-204: ci->func.p = top; top++), so index 1 is the FIRST
+//     PUSHED VALUE; inside a C frame index 1 is the FIRST ARGUMENT
+//     (func+1) — the same caliber stackArg uses.
+//   - negative idx counts from the top: top+idx (lapi.c:104-106).
+//
+// Probe outcomes, verbatim: base [1,2,3] -> insert(1) gives get(1..3) =
+// 3,1,2; remove(2) gives gettop 2 and get(1..2) = 3,2. Inside f(10,20)
+// with 99 pushed: get(1)=10 get(2)=20 get(-1)=20 get(-2)=10; rotate(1,1)
+// gives 99,10,20; insert(1) gives 20,99,10; remove(2) gives gettop 2 and
+// get(1..2) = 20,10. Base rotate(-2,1) on [1,2,3] gives 1,3,2.
+//
+// golua54's index2stack once carried Func+i-1 — off by one against the
+// official on the positive arm at both levels. It stayed latent in-tree
+// because every existing caller (the debug library's re-orderings,
+// STD-009) passes negative indices only.
+func TestStackIndexCaliber(t *testing.T) {
+	pushAll := func(t *testing.T, L *State, vs ...int64) {
+		t.Helper()
+		for _, v := range vs {
+			if err := L.Push(value.Int(v)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	wantSlots := func(t *testing.T, L *State, base int, want ...int64) {
+		t.Helper()
+		for i, w := range want {
+			if got := L.Get(base + i).Int(); got != w {
+				t.Errorf("index %d = %d, want %d", i+1, got, w)
+			}
+		}
+	}
+
+	t.Run("base: index 1 is the first pushed value", func(t *testing.T) {
+		L := NewState()
+		pushAll(t, L, 1, 2, 3)
+		if got := L.GetTop(); got != 3 {
+			t.Fatalf("gettop = %d, want 3", got)
+		}
+		// Official lua_insert(L, 1): the top element moves to index 1.
+		L.Insert(1)
+		wantSlots(t, L, 1, 3, 1, 2)
+		// Official lua_remove(L, 2): drops the element at index 2.
+		L.Remove(2)
+		if got := L.GetTop(); got != 2 {
+			t.Errorf("after remove(2): gettop = %d, want 2", got)
+		}
+		wantSlots(t, L, 1, 3, 2)
+	})
+
+	t.Run("C frame: index 1 is the first argument", func(t *testing.T) {
+		L := NewState()
+		funcIdx := pushNative(L, func(L *State) (int, error) { return 0, nil })
+		pushAll(t, L, 10, 20, 99)
+		L.PushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack, Status: CistC})
+		// The probe entered f(10,20) and pushed 99 inside the frame; the
+		// geometry is identical with the arguments pre-placed.
+		wantSlots(t, L, funcIdx+1, 10, 20, 99)
+		// Official lua_rotate(L, 1, 1): the top element moves to index 1.
+		L.Rotate(1, 1)
+		wantSlots(t, L, funcIdx+1, 99, 10, 20)
+		// Official lua_insert(L, 1) on [99,10,20].
+		L.Insert(1)
+		wantSlots(t, L, funcIdx+1, 20, 99, 10)
+		// Official lua_remove(L, 2) on [20,99,10].
+		L.Remove(2)
+		if got := L.GetTop(); got != 2 {
+			t.Errorf("after remove(2): gettop = %d, want 2", got)
+		}
+		wantSlots(t, L, funcIdx+1, 20, 10)
+	})
+
+	t.Run("negative counts from the top", func(t *testing.T) {
+		L := NewState()
+		pushAll(t, L, 1, 2, 3)
+		// Official lua_rotate(L, -2, 1): the segment [2,3] rotates.
+		L.Rotate(-2, 1)
+		wantSlots(t, L, 1, 1, 3, 2)
+	})
+}

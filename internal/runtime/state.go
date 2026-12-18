@@ -460,8 +460,8 @@ func (L *State) GetTop() int { return L.top - (L.frames[L.ci].Func + 1) }
 // result re-order, auxupvalue's name/value swap, db_gethook's table removal,
 // treatstackoption's object/table exchange); Phase 10's public stack API
 // maps onto the same primitives. Index caliber: negative = from top
-// (top + idx), positive = frame-relative (ci.Func + idx - 1) — the official
-// index2stack (lapi.c).
+// (top + idx), positive = the frame's function slot plus idx (ci.Func + idx)
+// — the official index2stack (lapi.c:93-107).
 
 // Rotate mirrors lua_rotate (lapi.c:241-252): rotate the stack segment from
 // index idx up to the top by n slots (n > 0 moves the segment's head toward
@@ -499,14 +499,18 @@ func (L *State) Remove(idx int) {
 func (L *State) Pop(n int) { L.top -= n }
 
 // index2stack converts a C-API stack index to an absolute stack slot — the
-// official index2stack (lapi.c): negative counts from the top (top + idx),
-// positive is frame-relative (ci.Func + idx - 1, 1-based above the frame's
-// function slot — the same caliber stackArg uses).
+// official index2stack (lapi.c:93-107): negative counts from the top
+// (top + idx), positive addresses the frame's function slot plus idx
+// (o = ci->func.p + idx, lapi.c:95-98). At base level the function slot is
+// the nil 'function' placeholder stack_init lays down (lstate.c:183-204),
+// so index 1 is the first pushed value; inside a C frame index 1 is the
+// first argument — the same caliber stackArg uses. Probe 2026-12-18 pinned
+// both arms against the 5.4.9 reference build (TestStackIndexCaliber).
 func (L *State) index2stack(i int) int {
 	if i < 0 {
 		return L.top + i
 	}
-	return L.frames[L.ci].Func + i - 1
+	return L.frames[L.ci].Func + i
 }
 
 // reverse swaps the stack slots [from, to] inclusive (the official reverse,

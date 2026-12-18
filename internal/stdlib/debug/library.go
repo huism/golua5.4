@@ -253,17 +253,18 @@ func settabsb(L *runtime.State, k string, v bool) error {
 
 // setField is the lua_setfield(L, idx, k) mirror: the value on top is popped
 // and stored as table[k], the table sitting at stack index idx. The index is
-// converted with the official index2stack caliber (lapi.c) BEFORE the pop —
-// negative counts from the top (top + idx), positive is frame-relative — so
-// idx = -2 addresses the table directly below the value being stored. (Reading
-// the table after the pop would shift every negative index by one.)
+// converted with the official index2stack caliber (lapi.c:93-107) BEFORE the
+// pop — negative counts from the top (top + idx), positive addresses the
+// frame's function slot plus idx (ci.Func + idx, lapi.c:95-98) — so idx = -2
+// addresses the table directly below the value being stored. (Reading the
+// table after the pop would shift every negative index by one.)
 func setField(L *runtime.State, idx int, k string) error {
 	v := L.Get(L.Top() - 1) // the value being stored (on top)
 	var abs int
 	if idx < 0 {
 		abs = L.Top() + idx // index2stack negative arm (table below the value)
 	} else {
-		abs = L.Ci().Func + idx - 1 // index2stack positive arm (frame-relative)
+		abs = L.Ci().Func + idx // index2stack positive arm (lapi.c:95-98)
 	}
 	L.Pop(1) // pop the value (the official lua_setfield's L->top.p--)
 	tblRaw := L.Get(abs)
