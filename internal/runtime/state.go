@@ -513,6 +513,11 @@ func (L *State) index2stack(i int) int {
 	return L.frames[L.ci].Func + i
 }
 
+// Index2Stack converts a C-API stack index to an absolute stack slot — the
+// exported seam for the Phase 10 public lua/ package (the official
+// index2stack is file-local to lapi.c:95). Caliber: see index2stack.
+func (L *State) Index2Stack(i int) int { return L.index2stack(i) }
+
 // reverse swaps the stack slots [from, to] inclusive (the official reverse,
 // lapi.c) — the inner loop of Rotate's three-reverse form.
 func (L *State) reverse(from, to int) {

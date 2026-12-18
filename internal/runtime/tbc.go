@@ -293,3 +293,34 @@ func (L *State) CloseProtected(level int, err *Error) error {
 		return closeErr
 	}
 }
+
+// CloseRaw is the raw luaF_close call — the lua_settop/lua_pop truncation
+// close (lapi.c:200-203: luaF_close(L, newtop, CLOSEKTOP, 0)). CloseProtected's
+// replacement/retry semantics belong to the error boundary (ldo.c:954-972),
+// not to luaF_close, so CloseRaw runs Close bare.
+//
+// The one addition over Close is the failure path's state hygiene. The call
+// machinery leaks its frame state when a __close method raises (precallC;
+// the official longjmp carries that leak to the enclosing protection
+// boundary, which restores frames/ci/nCCalls/top — ldo.c:984-990). A
+// host-level caller (the public lua package's SetTop/Pop/Remove at base
+// level) has no protection boundary above it, so this seam restores the
+// saved state before returning the error — mirroring the boundary's
+// restore so the caller never observes dirty frame state. The remaining
+// tbc entries stay registered for the next close pass, exactly as the
+// official keeps them for the boundary's closeprotected retry.
+func (L *State) CloseRaw(level, status int, err *Error, yy bool) error {
+	savedTop := L.top
+	savedFrames := len(L.frames)
+	savedCi := L.ci
+	savedNCCalls := L.nCCalls
+	e := L.Close(level, status, err, yy)
+	if e == nil {
+		return nil
+	}
+	L.frames = L.frames[:savedFrames]
+	L.ci = savedCi
+	L.nCCalls = savedNCCalls
+	L.top = savedTop
+	return e
+}
