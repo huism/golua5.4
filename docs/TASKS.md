@@ -271,6 +271,59 @@ STD-004 须逐字镜像，不用 math/rand 冒充。任务纪律：每模块一�
 | STD-008 | OS 库（loslib.c 逐字）：clock/date（strftime 子集 + !format 时间戳）/difftime/execute（**平台差异**——WSL2/Linux，登记 KNOWN_ISSUES）/exit/getenv/remove/rename/setlocale（KI-011 locale 口径）/time/tmpname。验证 = 官方 os 探针电池 + 平台差异登记 + 差分（可移植子集）。 | P2 | STD-001 | DONE | 单元+差分 | **增量证据（2026-12-17）**：loslib.c 逐字全链——A（4827d62）os 核心——os 表 11 名（官方 syslib[] 注册序，独立原生函数无元表/registry）+ date/time struct-tm 层（getfield/getboolfield/setallfields/checkoption/l_checktime + strftime 引擎 C99 LUA_STRFTIMEOPTIONS 1 字符块 + E/O 两字符块 C-locale 恒等 + int32 tm_year 可表示性边界"time result cannot be represented"）+ os_date（!format UTC/localtime + "*t" 九字段表 + strftime 循环 loslib.c:305-341）+ os_time（九字段表归一化 + setallfields 回写输入表 + time.Date 本地 zone mktime 等价）+ os_difftime（lua_Number）+ os_execute（"sh -c" + 继承 stdio + execresult 镜像 WIFEXITED/WIFSIGNALED→syscall.WaitStatus）+ os_remove/os_rename（fileresult：remove 前缀文件名/rename 裸 strerror）+ os_tmpname（os.CreateTemp mkstemp 形态）+ os_getenv（nil 臂）+ os_clock（Getrusage/GetProcessTimes build-tagged 自身无 unsafe）+ os_setlocale（无 locale 层）+ os_exit（状态计算 + lua_close 臂 + 退出码子进程再执行钉）+ A1 名 seam（"os.<name>"，getfield 字段错误裸 luaL_error）+ harness 接线（openlibs 序 io 后，linit.c:47）；B（5295979）官方电池 o1-o9+o12-o18（goldens 官方 5.4.9 先捕获，md5 双守卫 integration/differential）e2e 首跑字节一致（o7 isdst="x"→false 重塑 / o13 tmpname 形态重塑——确定性的宿主约束；os.exit 退出码通道子进程钉——成功 exit 终止进程）；C（5ba0d03）live 差分 16 探针两侧字节一致 + exit 0（每侧独立夹具目录——o9 自建文件不跨侧泄漏）+ 6 退出码形（0/0/1/3/3/255）子进程再执行两侧一致；单元电池 smoke 11 例 + behaviors 11 例（surface/date·time·difftime/getenv/execute/remove·rename/tmpname/clock/setlocale 形态 + 错误通道 + strftime 说明符引擎 + 可表示性边界 + isdst 偏差 + os.exit 退出码子进程）。**登记偏差**：KI-036（os.setlocale 无 locale 层）、KI-037（os.time isdst DST-zone 分歧——glibc mktime 强制 vs Go time.Date location 解析）、KI-038（os.tmpname 后缀形态 + TMPDIR vs 硬编码 /tmp）、KI-039（os.execute 平台形态——Windows cmd.exe 分歧）+ KI-011 族内一致 + 平台差异记录 os.execute shell 形态。**排除裁定**（os.md/os_lib_diff 头部）：o7 isdst="x"/o13 tmpname 逐字（确定性重塑）；os.exit 退出码（子进程）；os.date()/time() 无参当前时间（非确定——type 钉）。覆盖：oslib **89.1%**（union 336/377；self 86.7%）/全局 **93.4%** ≥85%（§7 达标）。全门绿（suite 26 包 / -race / gofmt / vet / CGO_ENABLED=0 CLI 构建 + windows/darwin 交叉编译——clock build tag）。**STD-008 → DONE**（文档批 = 本行所属提交：TASKS/PROGRESS/CHANGELOG/KNOWN_ISSUES/language.md + docs/compatibility/os.md 新文件）。 | 4827d62 + 5295979 + 5ba0d03 + 文档批 |
 | STD-009 | Debug 库（ldblib.c 逐字）：栈检查/上值 getset/setupvalue + debug 侧 getmetatable/setmetatable + getuservalue/setuservalue（userdata API 随到）+ getinfo（"flnStu" 等选项逐字）+ getlocal/setlocal（活动帧局部）+ getregistry + gethook/sethook（hook 协议）+ traceback（luaL_traceback lauxlib.c:131-160 消费——KI-026 层数比较闭合）+ debug 库与 GC finalizer/协程交互。验证 = 官方 debug 探针电池 + getinfo 选项矩阵 + traceback 层数（KI-026 闭合）+ 差分。 | P1 | STD-001 | DONE | 单元+差分 | **增量证据（2026-12-17，c63a554 + 8c1e7df + 0ca91ff + fbd1278）**：ldblib.c 全表面逐字镜像落地且全测试绿。**提交 A（c63a554）**：internal/stdlib/debug——funcs.go（17 natives 逐字：db_getinfo 栈几何/treatstackoption '>' 函数臂/"flnSrtu" 选项矩阵 + getlocal·setlocal 活动帧局部 + getupvalue·setupvalue·upvalueid·upvaluejoin（checkupval "invalid upvalue index"）+ getuservalue·setuservalue（lua_getiuservalue LUA_TNIL≠LUA_TNONE 存在语义）+ gethook·sethook（HOOKKEY registry 表 + hookSentinel 指针身份判别 external hook）+ getmetatable·setmetatable（raw vs protected 分裂）+ traceback（luaL_traceback 消费）+ setcstacklimit + getregistry + debug REPL）+ library.go（NewLib=luaopen_debug 表面 dblib[] 注册序 + hookf/makemask/unmakemask/getHookTable + 登记偏差包文档）+ traceback.go（lastlevel 指数+二分搜索/limit2show 21 帧阈值/findField·pushGlobalFuncName package.loaded 扫描/pushFuncName 五臂）+ lauxlib.go（argError A1 seam method 臂 "on bad self"/typeName 六臂含 light userdata 错误通道/checkStringVal·checkIntegerVal 强制臂）。**harness 接线（c63a554）**：NewEnv 注册 debug 于 os 后（linit.c:52 序）+ **pmain-mirror runner native**（官方主 chunk 自 C pmain 帧内执行 lua.c:634-676——底部 "\t[C]: in ?" 帧，nCCalls=2）+ **package.loaded 填充**（luaL_openlibs 经 luaL_requiref require 各库 linit.c:41-57——pushglobalfuncname 扫描 LOADED 命名帧 + require 短路）+ vm 空导入（frame-prep/execute seams）。**提交 B（8c1e7df）**：testdata/scripts/debug_lib d1-d9 官方探针（goldens 先捕获，md5 双守卫）+ std009_debug_test.go e2e 8 golden 字节一致 + d9 错误通道（无 golden——stderr/exit 码归差分）。**提交 C（0ca91ff）**：debug_lib_diff_test.go live 差分 9 探针两侧字节一致（官方 5.4.9 同 chunk 名；d9 装饰首行 stderr vs 边界错误对象）。**提交 D（fbd1278）**：behaviors_test.go（错误双通道/类型名渲染/强制臂/method 臂/traceback 帧臂 namewhat·tail·skip/traceback 名臂（经 package.loaded）/hook firing call·return·line（含 sethook 自触发）/协程线程 locals·info 形/metatable userdata·string 臂/REPL 退出形）+ internal_test.go（mask codec/gethook no-table·registry-miss·external-hook 臂/hookf 预分派三臂/user-value has-臂经 lua_newuserdatauv seam）。**覆盖**：debug 包 **86.9%** ≥85%（剩余 = Push/GetInfo/SetTop 错误体 + isCFunc 死臂（镜像官方）+ pushGlobalFuncName 防御臂不可达）。**全门绿**：go build/vet/gofmt/CGO_ENABLED=0 CLI/go test ./... 全绿/-race 清洁（debug/runtime/harness/integration）。**DoD 核对**：实际实现 ✓（ldblib.c 全表面逐字；无未实现功能静默跳过——REPL 命令行/setmetatable 默认类型臂明确 raise 而非伪造成功）/ build+vet+gofmt+CGO_ENABLED=0 ✓ / 单元 ✓（goldens 官方先捕获后编码）/ 集成 ✓（8 golden 字节一致）/ 差分 ✓（9 live 字节一致）/ 回归 ✓（全量套件 + 既有电池不动）/ race ✓ / 文档 ✓（TASKS/PROGRESS/CHANGELOG/language.md/KNOWN_ISSUES KI-040..042 + KI-030 更新 + debug.md 专矩阵 + library.go 偏差注记）/ Git ✓（4 提交 conventional，每提交可构建可测试）。**STD-009 → DONE**（登记顺延见 PROGRESS «Next Action»：KI-030 RanState userdata backing、KI-040 REPL 单遍、KI-041 setcstacklimit、KI-042 setmetatable 默认类型臂、KI-028 funcName 调用点命名）。 | c63a554 + 8c1e7df + 0ca91ff + fbd1278 |
 
+## Phase 9 — 字节码互操作（2026-12-18 登记）
+
+格式基准 = ldump.c / lundump.c 固定 5.4.9 源码逐字 + 实证字节核实
+（2026-12-18，官方 luac -o 探针 + 镜像解码器逐字节吻合：header ver=0x54
+（LUAC_VERSION=(504/100)*16+504%100）/fmt=0/sizeof 三字节 4-8-8/LUAC_INT
+0x5678（int64 LE）/LUAC_NUM 370.5（float64 LE）；签名 "\x1bLua" 4 字节
+（dumpLiteral 剥 NUL）；dumpSize = base-128 最高有效组在前、末字节 0x80
+标记（x=0 → 单字节 0x80）；dumpString = dumpSize(len+1)+原始字节（NUL 计数
+不写出），NULL → dumpSize(0)；常量 tag 实证 = NIL 0x00/FALSE 0x01/TRUE
+0x11/INT 0x03+int64/FLT 0x13+float64/SHRSTR 0x04/LNGSTR 0x14（makevariant
+(t,v)=t|(v<<4)；SHR/LNG 界 = LUAI_MAXSHORTLEN 40，lstring.c:223
+`l <= 40` 为短）；dumpFunction 字段序 = source（strip 或 == 父 source →
+NULL；子 proto 继承 lparser.c:749 `f->source = ls->source`，golua54
+funcstate.go:90 同构）/linedefined/lastlinedefined（dumpInt）/numparams/
+is_vararg/maxstacksize（byte）/dumpCode（dumpInt sizecode + LE uint32
+原始向量）/dumpConstants（dumpInt + 每常量 tag byte）/dumpUpvalues
+（dumpInt + instack/idx/kind 三 byte）/dumpProtos（dumpInt + 递归）/
+dumpDebug（strip → 四计数全 0；否则 sizelineinfo+原始 uint8 向量、
+sizeabslineinfo+(pc,line) dumpInt 对、sizelocvars+dumpString(varname)+
+startpc/endpc、sizeupvalues+dumpString 名）；luaU_dump 入口 = header +
+dumpByte(f->sizeupvalues) + dumpFunction(f, NULL)。**lundump 侧**：错误形
+= `luaO_pushfstring("%s: bad binary format (%s)", name, why)` +
+LUA_ERRSYNTAX；name '@'/'=' 前缀剥除、签名即名 → "binary string"；
+reason 集 = "truncated chunk"/"integer overflow"/"not a binary chunk"/
+"version mismatch"/"format mismatch"/"corrupted chunk"/"%s size mismatch"/
+"integer format mismatch"/"float format mismatch"/"bad format for constant
+string"；loadDebug quirk：upvalue-names 计数 n≠0 须 == sizeupvalues；
+loadStringN 长短两路（长串以 L->top 锚定防 GC）；loadUpvalues 两阶段
+（先全名 NULL 后字节）。**f_parser dispatch**（ldo.c:1021-1029）：0x1b →
+checkmode "binary" → luaU_undump；golua54 替换点 = loader.go Load:86-95 +
+LoadReader:282-284（LoadFile/LoadStdin 经 Load 自动继承）；str_dump
+（lstrlib.c）：strip = lua_toboolean(L,2)（truthy 非存在性）、checktype
+在 strip 读取之后、lua_dump ≠ 0 → "unable to dump given function"（native
+函数 = 非 Lclosure → lua_dump status 1 → 同错，实证探针）。**分配安全**
+（主提示词 §10 / ADR-0010 fuzz 抗辩）：官方 luaM_newvectorchecked 对恶意
+巨大计数依赖机器内存报 "not enough memory"；golua54 须预分配上限守卫，
+上限策略随 BC-003 定案并登记。**端序**：官方 dumpVector = 原生内存序
+（x86-64 LE）；golua54 写 LE（LE 平台与官方一致，平台边界记录文档）。
+**GC**：undump closure 与编译产物同构构造，markProto/GCChildProtos 自动
+覆盖 P 树（gc.go:1126），无新 GC 工作。**指令级一致已证**（CMP-002 disasm
+差分字节一致）→ dump 字节级相同为可达目标（BC-006 验收；分歧登记偏差）。
+**纪律**：goldens（官方 luac -o 字节流 + 错误探针捕获）先于钉扎；每任务
+一提交增量，走 CLAUDE.md §6 全环。
+
+| ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
+|---|---|---|---|---|---|---|---|
+| BC-001 | 格式常量 + dump 基元（ldump.c 逐字：dumpHeader/dumpSize/dumpByte/dumpVector/dumpLiteral/dumpString/dumpInt/dumpInteger/dumpNumber + Writer 面） | P0 | — | TODO | 官方探针 header 字节段相同 | dump 单元电池 + golden（官方 luac -o 捕获） | |
+| BC-002 | 全量 dump 序列化器（dumpFunction 全字段/dumpCode/dumpConstants 全 7 tag/dumpUpvalues/dumpProtos 递归/dumpDebug + strip 语义 + luaU_dump 入口 + writer 错误传播） | P0 | BC-001 | TODO | 语料 chunk（函数/嵌套/upvalue/locvars/lineinfo/abslineinfo/长短字符串/strip）与官方 luac -o 字节一致 | 单元 + golden 电池 | |
+| BC-003 | undump + 验证（lundump.c 逐字：loadUnsigned 溢出守卫/loadByte/loadInt/loadStringN 长短路/loadUpvalues 两阶段/loadFunction/loadDebug quirk/全部错误形 "%s: bad binary format (%s)" + 分配上限守卫） | P0 | BC-001 | TODO | 每错误形官方探针钉；dump→undump→dump 恒等 round-trip | 非法输入电池 + round-trip | |
+| BC-004 | loader 二进制路径整合（替换 loader.go Load:86-95 + LoadReader:282-284 BC-001 边界错误；LoadReader 流式 = ZIO 镜像取字节流；bin.lua/p19 探针翻转为加载+执行；LoadFile/LoadStdin 经 Load 自动继承） | P0 | BC-003 | TODO | 官方 .luac 文件/流两侧加载+执行成功；mode 't'/'b' 检查保留 | 集成 + 差分 | |
+| BC-005 | string.dump（lstrlib.c 逐字：strip truthy 语义/checktype 次序/"unable to dump given function"/native 函数路径/writer 收集）取代 ErrUnimplemented（STD-002 顺延行闭合） | P1 | BC-002 | TODO | string.dump(f)/string.dump(f,true) 官方 golden 字节一致；native 函数错误形钉 | 单元 + golden | |
+| BC-006 | 双向互操作（golua54 dump → 官方 lua/luac 执行与反汇编；官方 luac/lua dump → golua54 加载+执行；disasm 交叉核对（CMP-002 基础）；fuzz 抗辩：恶意 chunk 不 panic/OOM/挂起） | P0 | BC-004, BC-005 | TODO | 双向执行输出字节一致；fuzz 电池全绿 | 互操作差分 + fuzz | |
+
 ## Phase 5+（占位，随开发展开）
 
 COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已于上文
@@ -282,7 +335,7 @@ COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已�
 | COR-001..00n | Coroutine 完整 API 与语义（已展开为 «Phase 6» 节 COR-001..008——COR-001..007 DONE，COR-008 P3 覆盖率缺口归 SEC-001） | 进行中 |
 | GC-001..00n | GC：Root、写屏障、弱表、finalizer、增量/分代、collectgarbage（已展开为 «Phase 7» 节 GC-001..007——全 DONE，签核 2026-12-15） | DONE |
 | LIB-001..00n | 标准库十模块（已展开为 «Phase 8» 节 STD-001..009） | 进行中 |
-| BC-001..00n | 字节码：Binary chunk 读写、Header、Disassembler、Validator、双向互操作 + string.dump 序列化器（STD-002 登记顺延——现为 ErrUnimplemented 明确报错，lstrlib.c dump 依赖字节码序列化面；STD-006 消费方——internal/loader 对 0x1b 二进制签名报明确 BC-001 边界错误「cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)」，绝不模拟 undump，bin.lua/p19 探针钉） | TODO |
+| BC-001..00n | 字节码：Binary chunk 读写、Header、Disassembler、Validator、双向互操作 + string.dump 序列化器（已展开为 «Phase 9» 节 BC-001..006——Disassembler 已随 CMP-002 落地并差分验证；STD-002 dump 顺延行归 BC-005；STD-006 loader BC-001 边界错误「cannot load a binary chunk: …」归 BC-004 替换为真 undump，bin.lua/p19 探针翻转） | 进行中 |
 | API-001..00n | Go 嵌入 API | TODO |
 | CLI-001..00n | lua/luac CLI 与 REPL | TODO |
 | SEC-001..00n | 资源限制模式 | TODO |
