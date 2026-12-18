@@ -114,6 +114,7 @@ var pkgScriptMD5 = map[string]string{
 	"p32_reader_number.lua":  "935f04c2a1f294497101cc848a1184f5",
 	"p33_pathnum.lua":        "5bc7cf2bef2973b0d927e6e3086165fb",
 	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
+	"p35_fserrno.lua":        "0a134ea5771fdbcdf04b3c2d7e7ebdd6", // KI-032 closure capture
 }
 
 // pkgGoldenMD5 are the canonical golden-output hashes (the capture's stdout
@@ -148,6 +149,7 @@ var pkgGoldenMD5 = map[string]string{
 	"p32_reader_number.out":  "a06e5fc840605b657f02afe5f36e07d6",
 	"p33_pathnum.out":        "d310b1165f0fc4ce7a0cb8ee4bda5e15",
 	"p34_searchersbad.out":   "714e190b518187ed6026d1d8f833f31a",
+	"p35_fserrno.out":        "039720e30d88599209fc165c760a66ed", // KI-032 closure capture
 }
 
 // wantPkgHash asserts data's md5 matches want (the provenance-guard shape of
@@ -230,6 +232,11 @@ var goldenProbes = []string{
 	"p24_argname2", "p25_checkload", "p26_croot", "p28_pathkind",
 	"p29_reqbool", "p30_separgs", "p31_reader_raise", "p32_reader_number",
 	"p33_pathnum", "p34_searchersbad",
+	// KI-032 closure (2026-12-18): the loadfile errfile renderings for the
+	// reachable rare errnos (ENAMETOOLONG/ENOTDIR/EISDIR/ENOENT — read-only
+	// arms; ELOOP/permission live in the loader unit battery's t.TempDir
+	// fixtures).
+	"p35_fserrno",
 }
 
 func TestStd006GoldenProbes(t *testing.T) {

@@ -12,6 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"golua54/internal/runtime"
@@ -124,8 +126,11 @@ func TestLoadFileErrorArms(t *testing.T) {
 
 	t.Run("directory-read-error", func(t *testing.T) {
 		// os.Open on a directory SUCCEEDS on Linux; io.ReadAll then fails with
-		// EISDIR, hitting the errfile("read") arm (lauxlib.c:833) and strerror's
-		// IsDir branch.
+		// EISDIR (a PathError-carrying syscall.Errno 21), hitting the
+		// errfile("read") arm (lauxlib.c:833) and the table's glibc string —
+		// the official renders "cannot read <dir>: Is a directory" the same
+		// way (fopen succeeds on a directory, fread fails EISDIR; probe
+		// capture 2026-12-18).
 		dir := t.TempDir()
 		fn, errObj, gerr := LoadFile(L, dir, ModeNil, env)
 		if gerr != nil {
@@ -162,6 +167,62 @@ func TestLoadFileErrorArms(t *testing.T) {
 			t.Errorf("unreadable file loaded a function (%v); want nil", fn)
 		}
 		want := "cannot open " + name + ": Permission denied"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errfile = %q, want %q", got, want)
+		}
+	})
+
+	// The rare-errno errfile arms (KI-032 closure) pin the full official
+	// message shape end to end (reference-build captures 2026-12-18).
+	t.Run("symlink-loop", func(t *testing.T) {
+		dir := t.TempDir()
+		loop := filepath.Join(dir, "loop")
+		if err := os.Symlink("loop", loop); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		fn, errObj, gerr := LoadFile(L, loop, ModeNil, env)
+		if gerr != nil {
+			t.Fatalf("LoadFile: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("symlink loop loaded a function (%v); want nil", fn)
+		}
+		want := "cannot open " + loop + ": Too many levels of symbolic links"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errfile = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("not-dir-component", func(t *testing.T) {
+		dir := t.TempDir()
+		regular := filepath.Join(dir, "regular")
+		if err := os.WriteFile(regular, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		name := regular + "/sub"
+		fn, errObj, gerr := LoadFile(L, name, ModeNil, env)
+		if gerr != nil {
+			t.Fatalf("LoadFile: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("ENOTDIR path loaded a function (%v); want nil", fn)
+		}
+		want := "cannot open " + name + ": Not a directory"
+		if got := errObj.Str(); got != want {
+			t.Errorf("errfile = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("name-too-long", func(t *testing.T) {
+		name := filepath.Join(t.TempDir(), strings.Repeat("a", 300))
+		fn, errObj, gerr := LoadFile(L, name, ModeNil, env)
+		if gerr != nil {
+			t.Fatalf("LoadFile: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("ENAMETOOLONG path loaded a function (%v); want nil", fn)
+		}
+		want := "cannot open " + name + ": File name too long"
 		if got := errObj.Str(); got != want {
 			t.Errorf("errfile = %q, want %q", got, want)
 		}
@@ -214,12 +275,65 @@ func TestStrerror(t *testing.T) {
 		}
 	})
 
-	t.Run("fallback", func(t *testing.T) {
-		// A rare errno (or a synthetic error) falls back to the Go error text —
-		// the registered deviation (docs/compatibility/package.md).
+	// The rare-errno arms (KI-032 closure) pin the official capture set: the
+	// reference build's errfile renderings, probed 2026-12-18 (symlink loop /
+	// file-component path / 300-char component) and the host glibc's C
+	// strerror(3) strings for the table range.
+	t.Run("eloop", func(t *testing.T) {
+		dir := t.TempDir()
+		loop := filepath.Join(dir, "loop")
+		if err := os.Symlink("loop", loop); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		_, err := os.Open(loop)
+		if err == nil {
+			t.Fatal("expected an open error on a symlink loop")
+		}
+		if got := strerror(err); got != "Too many levels of symbolic links" {
+			t.Errorf("strerror(eloop) = %q, want %q", got, "Too many levels of symbolic links")
+		}
+	})
+
+	t.Run("not-dir", func(t *testing.T) {
+		dir := t.TempDir()
+		regular := filepath.Join(dir, "regular")
+		if err := os.WriteFile(regular, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Open(regular + "/sub")
+		if err == nil {
+			t.Fatal("expected an open error through a file component")
+		}
+		if got := strerror(err); got != "Not a directory" {
+			t.Errorf("strerror(not-dir) = %q, want %q", got, "Not a directory")
+		}
+	})
+
+	t.Run("name-too-long", func(t *testing.T) {
+		_, err := os.Open(filepath.Join(t.TempDir(), strings.Repeat("a", 300)))
+		if err == nil {
+			t.Fatal("expected an open error on a 300-char component")
+		}
+		if got := strerror(err); got != "File name too long" {
+			t.Errorf("strerror(name-too-long) = %q, want %q", got, "File name too long")
+		}
+	})
+
+	t.Run("unknown-errno", func(t *testing.T) {
+		// A number outside the table takes glibc's own "Unknown error %d"
+		// fallback (C probe: strerror(999) = "Unknown error 999").
+		if got := strerror(syscall.Errno(999)); got != "Unknown error 999" {
+			t.Errorf("strerror(999) = %q, want %q", got, "Unknown error 999")
+		}
+	})
+
+	t.Run("synthetic-fallback", func(t *testing.T) {
+		// A synthetic Go error (no Errno) has no official counterpart — the
+		// loader's file operations always carry one — and keeps its Go text
+		// (documented caliber, docs/compatibility/package.md).
 		err := errors.New("synthetic failure")
 		if got := strerror(err); got != "synthetic failure" {
-			t.Errorf("strerror(fallback) = %q, want %q", got, "synthetic failure")
+			t.Errorf("strerror(synthetic) = %q, want %q", got, "synthetic failure")
 		}
 	})
 }

@@ -44,6 +44,13 @@ package differential
 // p22_interleave (the registered drain-then-parse deviation would hang
 // golua54), p23/p24 (empty golden captures; funcnamefromcode is Phase 10).
 //
+// p35_fserrno (KI-032 closure, 2026-12-18) pins the loadfile errfile
+// renderings for the reachable rare errnos on BOTH sides live: the official
+// renders C strerror(errno) (host glibc), golua54 renders the same strings
+// through its Errno table (loader.go). The probe is read-only (fixtures
+// fl.lua + sub/ from the battery set); the ELOOP/permission arms live in the
+// loader unit battery's t.TempDir fixtures.
+//
 // The file-based probes run with cwd = a fresh temp dir holding the script +
 // the fixture set (sub/, fl.lua, fserr.lua, cmod.so), so their relative
 // package.path / loadfile targets resolve exactly as the capture did; the
@@ -104,6 +111,7 @@ var pkgDiffScriptMD5 = map[string]string{
 	"p32_reader_number.lua":  "935f04c2a1f294497101cc848a1184f5",
 	"p33_pathnum.lua":        "5bc7cf2bef2973b0d927e6e3086165fb",
 	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
+	"p35_fserrno.lua":        "0a134ea5771fdbcdf04b3c2d7e7ebdd6", // KI-032 closure capture
 }
 
 // pkgDiffGoldenMD5 are the stored stdout goldens the C-boundary channel
@@ -137,6 +145,7 @@ var pkgDiffComparable = []string{
 	"p24_argname2", "p25_checkload", "p26_croot", "p28_pathkind",
 	"p29_reqbool", "p30_separgs", "p31_reader_raise", "p32_reader_number",
 	"p33_pathnum", "p34_searchersbad",
+	"p35_fserrno", // KI-032 closure (2026-12-18): the rare-errno errfile renderings
 }
 
 // pkgDiffSetup writes the md5-guarded probe script + the fixture set into a

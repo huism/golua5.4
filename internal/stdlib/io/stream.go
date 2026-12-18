@@ -406,13 +406,17 @@ func strerror(en int) string {
 }
 
 // errnoMessages is the glibc C-locale strerror table for the errno range a
-// file operation can raise (errno.h, Linux/glibc).
+// file operation can raise (errno.h, Linux/glibc). Entries 5 (EIO) and 18
+// (EXDEV) carried musl-style strings until the KI-032 audit corrected them to
+// the host glibc's authoritative rendering (C strerror(3) probe, 2026-12-18);
+// both are latent for io's file operations (EXDEV unreachable, EIO device-only)
+// but the table must not drift from the official's rendering if they surface.
 var errnoMessages = map[int]string{
 	1:  "Operation not permitted",          // EPERM
 	2:  "No such file or directory",        // ENOENT
 	3:  "No such process",                  // ESRCH
 	4:  "Interrupted system call",          // EINTR
-	5:  "I/O error",                        // EIO
+	5:  "Input/output error",               // EIO
 	6:  "No such device or address",        // ENXIO
 	7:  "Argument list too long",           // E2BIG
 	8:  "Exec format error",                // ENOEXEC
@@ -425,7 +429,7 @@ var errnoMessages = map[int]string{
 	15: "Block device required",            // ENOTBLK
 	16: "Device or resource busy",          // EBUSY
 	17: "File exists",                      // EEXIST
-	18: "Cross-device link",                // EXDEV
+	18: "Invalid cross-device link",        // EXDEV
 	19: "No such device",                   // ENODEV
 	20: "Not a directory",                  // ENOTDIR
 	21: "Is a directory",                   // EISDIR
