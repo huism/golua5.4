@@ -1,17 +1,21 @@
-// Binary chunk dump side (BC-001): the verbatim Go mirror of the official
-// ldump.c writer primitives and chunk header (Lua 5.4.9). The full-proto
-// serializer (dumpFunction and the luaU_dump entry) lands with BC-002.
+// Binary chunk dump side (BC-001/BC-002): the verbatim Go mirror of the
+// official ldump.c writer primitives, chunk header, and full-proto
+// serializer (Lua 5.4.9).
 //
 // Empirical verification (2026-12-18): the official luac -o captures in
 // testdata/bytecode/official/ decode byte-for-byte under the mirrored
 // format — header constants, dumpSize base-128 encoding, dumpString
-// framing, and the raw integer/float payloads all match the captures.
+// framing, the raw integer/float payloads, and all seven constant tags
+// match the captures; the corpus dump test (dump_full_test.go) pins
+// golua54 output byte-identical to those captures.
 
 package bytecode
 
 import (
 	"encoding/binary"
 	"math"
+
+	"golua54/internal/value"
 )
 
 // Format constants — official ldump.h / lundump.h / llimits.h (Lua 5.4.9).
@@ -159,10 +163,192 @@ func (d *dumpState) dumpHeader() {
 
 // DumpHeader writes the chunk preamble to w and reports the first writer
 // failure (nil when the writer consumed every block). Exported for the
-// BC-001 golden test and tooling; the full-chunk entry (BC-002) composes
-// the header internally through the same dumpState.
+// BC-001 golden test and tooling; the full-chunk entry Dump composes the
+// header internally through the same dumpState.
 func DumpHeader(w Writer) error {
 	d := &dumpState{w: w}
 	d.dumpHeader()
 	return d.status
+}
+
+// Constant tags — the official makevariant values (lobject.h:42
+// `makevariant(t,v) = (t) | ((v) << 4)` over the basic types of lua.h:64-69),
+// empirically verified against the official captures on 2026-12-18 (t2/t3
+// probe chunks: 0x13 float, 0x04 short string, 0x14 long string, 0x03 int).
+// The string tag is length-driven on the dump side: the official stores the
+// variant inside the TString itself (lstring.c:223 `l <= LUAI_MAXSHORTLEN`
+// is short), golua54's value.Value carries no variant, so len(s) decides.
+const (
+	tagNil         byte = 0x00 // LUA_VNIL   = makevariant(LUA_TNIL, 0)
+	tagFalse       byte = 0x01 // LUA_VFALSE  = makevariant(LUA_TBOOLEAN, 0)
+	tagTrue        byte = 0x11 // LUA_VTRUE   = makevariant(LUA_TBOOLEAN, 1)
+	tagInt         byte = 0x03 // LUA_VNUMINT = makevariant(LUA_TNUMBER, 0)
+	tagFloat       byte = 0x13 // LUA_VNUMFLT = makevariant(LUA_TNUMBER, 1)
+	tagShortString byte = 0x04 // LUA_VSHRSTR = makevariant(LUA_TSTRING, 0)
+	tagLongString  byte = 0x14 // LUA_VLNGSTR = makevariant(LUA_TSTRING, 1)
+)
+
+// Dump writes the complete binary chunk of proto p to w — the Go face of
+// the official luaU_dump (ldump.c:217-229): dumpHeader, then the main
+// function's upvalue count byte (luaU_undump consumes it for
+// luaF_newLclosure, lundump.c), then dumpFunction with a NULL psource.
+// strip mirrors D.strip — the string.dump second argument is read as a
+// truthy boolean (lstrlib.c str_dump `lua_toboolean(L, 2)`). The returned
+// error is the first writer failure (nil when the writer consumed every
+// block).
+func Dump(p *Proto, w Writer, strip bool) error {
+	d := &dumpState{w: w, strip: strip}
+	d.dumpHeader()
+	d.dumpByte(byte(len(p.Upvalues)))
+	d.dumpFunction(p, "", true)
+	return d.status
+}
+
+// dumpFunction mirrors dumpFunction (ldump.c:183-198): field order =
+// source, linedefined, lastlinedefined, numparams, is_vararg,
+// maxstacksize, code, constants, upvalues, nested protos, debug info.
+// psource is the enclosing proto's source name; top marks the entry call
+// (the official passes a NULL psource there and the main chunk's
+// non-NULL source never compares equal to it). Under strip — or when a
+// proto inherits its parent's source (official lparser.c:749
+// `f->source = ls->source`, mirrored by funcstate.go:90) — the source
+// string collapses to NULL.
+func (d *dumpState) dumpFunction(p *Proto, psource string, top bool) {
+	d.dumpString(p.SourceName, d.strip || (!top && p.SourceName == psource))
+	d.dumpSize(uint64(p.Linedefined))
+	d.dumpSize(uint64(p.Lastlinedefined))
+	d.dumpByte(byte(p.NumParams))
+	d.dumpByte(byte(p.IsVararg))
+	d.dumpByte(byte(p.MaxStacksize))
+	d.dumpCode(p)
+	d.dumpConstants(p)
+	d.dumpUpvalues(p)
+	d.dumpProtos(p, p.SourceName)
+	d.dumpDebug(p)
+}
+
+// dumpCode mirrors dumpCode (ldump.c:104-107): the instruction count
+// followed by the raw Instruction vector. golua54 encodes each
+// instruction little-endian explicitly (the official dumps native memory
+// order — LE matches the official on LE platforms; see dumpInteger).
+func (d *dumpState) dumpCode(p *Proto) {
+	d.dumpSize(uint64(len(p.Code)))
+	buf := make([]byte, 4*len(p.Code))
+	for i, ins := range p.Code {
+		binary.LittleEndian.PutUint32(buf[4*i:], uint32(ins))
+	}
+	d.dumpBlock(buf)
+}
+
+// dumpConstants mirrors dumpConstants (ldump.c:112-135): the count
+// followed by the per-constant tag byte and payload. The official's
+// default arm carries the no-payload NIL/FALSE/TRUE tags behind a
+// lua_assert; golua54's Kind space is exactly those five kinds, so the
+// default arm is an internal-invariant panic (ADR-0008 safety net (a)).
+func (d *dumpState) dumpConstants(p *Proto) {
+	d.dumpSize(uint64(len(p.K)))
+	for _, v := range p.K {
+		switch v.Kind() {
+		case value.KindNil:
+			d.dumpByte(tagNil)
+		case value.KindBool:
+			if v.Bool() {
+				d.dumpByte(tagTrue)
+			} else {
+				d.dumpByte(tagFalse)
+			}
+		case value.KindInt:
+			d.dumpByte(tagInt)
+			d.dumpInteger(v.Int())
+		case value.KindFloat:
+			d.dumpByte(tagFloat)
+			d.dumpNumber(v.Float())
+		case value.KindString:
+			s := v.Str()
+			if len(s) <= maxShortLen {
+				d.dumpByte(tagShortString)
+			} else {
+				d.dumpByte(tagLongString)
+			}
+			d.dumpString(s, false)
+		default:
+			panic("bytecode: dumpConstants: unknown constant kind")
+		}
+	}
+}
+
+// dumpUpvalues mirrors dumpUpvalues (ldump.c:147-155): the count
+// followed by the instack/idx/kind byte triple of every descriptor.
+func (d *dumpState) dumpUpvalues(p *Proto) {
+	d.dumpSize(uint64(len(p.Upvalues)))
+	for _, u := range p.Upvalues {
+		var inStack byte
+		if u.InStack {
+			inStack = 1
+		}
+		d.dumpByte(inStack)
+		d.dumpByte(byte(u.Idx))
+		d.dumpByte(byte(u.Kind))
+	}
+}
+
+// dumpProtos mirrors dumpProtos (ldump.c:138-144): the nested protos are
+// dumped with the parent's source as their psource.
+func (d *dumpState) dumpProtos(p *Proto, psource string) {
+	d.dumpSize(uint64(len(p.P)))
+	for _, child := range p.P {
+		d.dumpFunction(child, psource, false)
+	}
+}
+
+// dumpDebug mirrors dumpDebug (ldump.c:158-180): the official per-field
+// pattern `n = (D->strip) ? 0 : size`, then the count and the payload
+// loop over n entries — under strip the four counts collapse to zero and
+// the payload vectors are skipped (dumpBlock's zero-size guard). The
+// upvalue-names count mirrors the reader-side quirk it must satisfy:
+// non-zero only when it equals the descriptor count (lundump.c
+// loadDebug `if (n != 0) n = f->sizeupvalues`).
+func (d *dumpState) dumpDebug(p *Proto) {
+	n := 0
+	if !d.strip {
+		n = len(p.LineInfo)
+	}
+	d.dumpSize(uint64(n))
+	if n > 0 {
+		buf := make([]byte, n)
+		for i := range p.LineInfo {
+			buf[i] = byte(p.LineInfo[i])
+		}
+		d.dumpBlock(buf)
+	}
+
+	n = 0
+	if !d.strip {
+		n = len(p.AbsLineInfo)
+	}
+	d.dumpSize(uint64(n))
+	for i := 0; i < n; i++ {
+		d.dumpSize(uint64(p.AbsLineInfo[i].Pc))
+		d.dumpSize(uint64(p.AbsLineInfo[i].Line))
+	}
+
+	n = 0
+	if !d.strip {
+		n = len(p.LocVars)
+	}
+	d.dumpSize(uint64(n))
+	for i := 0; i < n; i++ {
+		d.dumpString(p.LocVars[i].Name, false)
+		d.dumpSize(uint64(p.LocVars[i].StartPc))
+		d.dumpSize(uint64(p.LocVars[i].EndPc))
+	}
+
+	n = 0
+	if !d.strip {
+		n = len(p.Upvalues)
+	}
+	d.dumpSize(uint64(n))
+	for i := 0; i < n; i++ {
+		d.dumpString(p.Upvalues[i].Name, false)
+	}
 }
