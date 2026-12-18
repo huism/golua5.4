@@ -6,6 +6,18 @@
 
 ```text
 Current Phase: Phase 9（字节码互操作）进行中——
+               **BC-004 loader 二进制路径整合 DONE**（2026-12-18，
+               d08e9da：0x1b 分派翻转为 bytecode.Undump 真加载——
+               Load/LoadFile/LoadStdin 全量 chunk + LoadReader
+               pumpReader 流式（ZIO 填充协议镜像：每填充一调用、
+               EOZ→io.EOF、结构驱动无尾部 EOF 调用）；*runtime.Error
+               →errObj 通道保 goFail 优先；wrapUndumpedMain =
+               luaF_initupvals closed-nil + lua_load guarded slot-0
+               绑定（lapi.c:1098——0-upvalue 主 chunk 简单未绑定非
+               UB；登记偏差：病态 0 描述符 slot-0 引用 → VM 界检
+               诊断 vs 官方 release UB）；p37 探针 12 臂官方先捕获、
+               双通道 PASS；loader 覆盖 78.9%→82.8%（stash 基线
+               实测）；BC-002 行补登（3154698）。
                **BC-003 undump + 验证 DONE**（2026-12-18，cd07afc：
                lundump.c 逐字——loadUnsigned 上限钉（loadInt 最大可解码
                2^28-1 / loadSize 最大 2^63-1 / MaxUint64 十组编码拒绝）、
@@ -77,12 +89,21 @@ Current Phase: Phase 9（字节码互操作）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: BC-004 loader 二进制路径整合（Phase 9 P0——
-               loader.go Load:86-95/LoadReader:282-284 边界错误替换为
-               Undump 调用；详见 «Next Action»）；剩余 BC-005
-               （string.dump）/BC-006（双向互操作 + fuzz）；Phase 8
-               标准库 STD-001..009 全部落地，待复核签核（用户动作）
-Last Completed Task: BC-003 undump + 验证 DONE（2026-12-18，
+Current Task: BC-005 string.dump（Phase 9 P1——lstrlib.c luaB_dump
+               逐字：strip truthy 语义 / checktype 次序 /
+               "unable to dump given function" / native 函数路径 /
+               writer 收集；取代 ErrUnimplemented，STD-002 顺延行
+               闭合）；剩余 BC-006（双向互操作 + fuzz）闭合 Phase 9；
+               Phase 8 标准库 STD-001..009 全部落地，待复核签核
+               （用户动作）
+Last Completed Task: BC-004 loader 二进制路径整合 DONE（2026-12-18，
+               d08e9da——0x1b 分派翻转为 bytecode.Undump 真加载
+               （Load/LoadFile/LoadStdin 全量 chunk + LoadReader
+               pumpReader 流式）；p37 探针 12 臂官方先捕获，golden
+               字节一致 + live 差分双通道 PASS；1 项登记偏差（病态
+               slot-0 引用 VM 诊断 vs 官方 release UB）；loader 覆盖
+               78.9%→82.8%；BC-002 行补登）。
+               BC-003 undump + 验证 DONE（2026-12-18，
                cd07afc——lundump.c 逐字 + 官方探针电池先钉 +
                dump→undump→dump 恒等全语料字节级一致 + ~1850 变异电池
                零 panic；bytecode 覆盖 95.5%）。
@@ -196,7 +217,24 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**BC-003（cd07afc）**：
+               电池**先于实现捕获**再核对。**BC-004（d08e9da）**：p37 12 臂官方
+               5.4.9 先捕获（脚本/golden md5 双守卫
+               c0500a3f3d0afb76120274fbb1f7cf01 /
+               362507aa87dc0c1e9c56640ffcdc01f5）——loadfile/reader/
+               字符串三路 × 全量/截断 × mode t/b/tb 成员 × chunkname
+               四形（=bad→bad / @x/y.lua→x/y.lua / 裸名 / 二进制数据
+               无名→"binary string"）× t7env 自定义 env→99 × 语料
+               t1/t2/t4/t5/t6 执行；golden 字节一致 + live 差分
+               stdout 双通道一致；loader 电池：流式调用数 1/138/11
+               （结构驱动无 EOF 调用）+ 截断 2 调用 + mid-stream
+               raise + goFail 优先 + 9 变异/6 截断前缀精确官方消息 +
+               chunkname 归一化 + env 绑定 + LoadFile 臂 +
+               wrapUndumpedMain 0/1/3 描述符 + Dump round-trip +
+               pumpReader 契约；翻转：binary-signature-dispatch /
+               TestStd006BinaryBoundary / mode-rejection 注释；覆盖
+               78.9%→82.8%（stash 基线实测——新代码除 1 条已记载
+               防御语句外全覆盖）；suite exit 0 ×26 包 / race 清洁 /
+               vet / gofmt / pure-Go build 全绿。**BC-003（cd07afc）**：
                官方探针电池 33 chunks **先于实现捕获**再钉——九 header
                错误形 / 全结构偏移截断→"truncated chunk" / 溢出→
                "integer overflow" / 名字归一化七形（含 load() 字符串源
@@ -276,17 +314,20 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: BC-004 loader 二进制路径整合（Phase 9 P0，
-               依赖 BC-003 DONE cd07afc）：loader.go Load:86-95 +
-               LoadReader:282-284 的 BC-001 边界错误替换为 Undump 调用；
-               LoadReader 流式 = ZIO 镜像字节流 over generic_reader
-               协议（KI-031 约定：reader raise → *Error 透传；Go failure
-               → goErr）；LoadFile/LoadStdin 经 Load 自动继承；bin.lua/
-               p19 探针翻转为加载+执行；undumped proto 经 compileText
-               风格路径包装（main upvalue set = 单 _ENV 断言对官方 chunk
-               成立——BC-003 spot-check 已钉）。
-               随后 BC-005 string.dump（lstrlib.c 逐字，STD-002 顺延
-               闭合）、BC-006 双向互操作 + fuzz + Phase 9 文档批，
+Next Action: BC-005 string.dump（Phase 9 P1，依赖 BC-002 DONE
+               3154698 + BC-004 DONE d08e9da）：lstrlib.c luaB_dump
+               逐字——strip = lua_toboolean(L,2) 在 checktype 之前
+               读取（次序关键）、lua_settop(L,1) 仅留目标、非
+               Lclosure（native 函数同路）→ lua_dump status 1 →
+               "unable to dump given function"、writer 收集字节恒
+               返回 0；取代字符串库 ErrUnimplemented（STD-002 顺延
+               行闭合）。官方探针先捕获再实现：dump(f)/dump(f,true)/
+               非函数/native 函数/主 chunk/协程体形态 + round-trip
+               （dump→官方加载执行；luac -s strip 形）。
+               随后 BC-006 双向互操作（golua54 dump → 官方 lua/luac
+               执行与反汇编；官方 luac/lua → golua54 加载+执行；
+               disasm 交叉核对——CMP-002 基础；fuzz 电池：恶意
+               chunk 不 panic/OOM/挂起）+ Phase 9 文档批，
                再 Phase 10（Go API/CLI/REPL + SEC-001 + COR-008）。
                登记 follow-ups 维持（KI-028 funcnamefromcode /
                io.popen fd 放置——Phase 10）。
