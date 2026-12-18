@@ -22,9 +22,15 @@ package integration
 //     (whose __index is the string library); golua54 has no string metatable
 //     until STD-002 (KI-020), so getmetatable on a string reports nil. s03
 //     therefore checks getmetatable only for tables and numbers.
-//   - uncaught-error decoration: the official's "file:line: " prefix on an
-//     uncaught error is the CLI msghandler's (lua.c:135, Phase 10 — KI-026
-//     family); every error here is caught through pcall and compared BARE.
+//   - error decoration geometry: the official's "file:line: " prefix comes
+//     from luaL_error's luaL_where(L, 1) at raise time (lauxlib.c:235-243) —
+//     the position of the frame that called the C function ("" for a C caller,
+//     no line) — NOT from the CLI msghandler (lua.c:135-147), which only
+//     appends the traceback. Every raiser in this battery is called directly
+//     by pcall (a C caller frame), so luaL_where(1) yields "" and the caught
+//     errors compare BARE on both sides. The Lua-caller (decorated) arm and the
+//     full level counting are pinned by the b-probes in
+//     std001_base_golden_test.go.
 //
 // Coverage map:
 //   - s01: type over all kinds; tonumber standard (decimal/hex/float/space-

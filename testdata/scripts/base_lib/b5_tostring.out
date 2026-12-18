@@ -1,0 +1,11 @@
+nil	true	false
+42	1.5	2.0	0.33333333333333
+9.2233720368548e+18	inf	-0.0	2.0
+X
+42
+false	'__tostring' must return a string
+false	attempt to call a number value
+P
+table:	function:
+thread:
+W:

@@ -1,0 +1,2 @@
+assert=function collectgarbage=function dofile=function error=function getmetatable=function ipairs=function loadfile=function load=function next=function pairs=function pcall=function print=function warn=function rawequal=function rawlen=function rawget=function rawset=function select=function setmetatable=function tonumber=function tostring=function type=function xpcall=function 
+Lua 5.4

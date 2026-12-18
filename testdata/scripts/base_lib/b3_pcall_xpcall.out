@@ -1,0 +1,7 @@
+false	bad argument #1 to 'pcall' (value expected)
+false	bad argument #2 to 'xpcall' (function expected, got number)
+false	bad argument #2 to 'xpcall' (function expected, got no value)
+true	42
+false	b3_pcall_xpcall.lua:10: boom
+true	7
+false	handled:b3_pcall_xpcall.lua:10: boom
