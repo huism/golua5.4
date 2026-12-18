@@ -47,8 +47,12 @@ func callBase(t *testing.T, fn runtime.NativeFunc, args ...value.Value) []value.
 }
 
 // callBaseErr runs the native and returns the Lua error message. C-frame
-// errors arrive bare (the p39/p41b convention — the official's "file:line: "
-// decoration on uncaught output comes from the CLI msghandler, lua.c:135).
+// errors arrive bare (the p39/p41b convention): the official's raise-time
+// decoration — luaL_error -> luaL_where(L, 1) (lauxlib.c:235-243) — yields ""
+// for a C caller frame (no line), so the message carries no "src:line:" prefix.
+// The CLI msghandler (lua.c:135-147) only APPENDS the stack traceback to
+// uncaught output; it never adds the position prefix (the "src:line:" on a
+// Lua-frame error is luaL_where at the raise site, not the msghandler).
 func callBaseErr(t *testing.T, fn runtime.NativeFunc, args ...value.Value) string {
 	t.Helper()
 	L := runtime.NewState()

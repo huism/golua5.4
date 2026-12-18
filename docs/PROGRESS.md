@@ -43,56 +43,71 @@ Current Phase: Phase 8（标准库）进行中——**STD-009 Debug 库
                **STD-006 DONE**（loader+package 库；loader 85.7%/package
                86.6%）；**STD-005 DONE**（utf8 96.9%）；**STD-004 DONE**
                （math 93.0%）；**STD-003 DONE**；**STD-002 DONE**（KI-020
-               闭合）；STD-001 Base 核心子集（IN_PROGRESS——剩余
-               tostring/print/warn 随各自机制）
-Current Task: STD-001 Base 库收尾（IN_PROGRESS——剩余 tostring/print/warn
-               随各自依赖机制）+ 登记 follow-ups（见 «Next Action»）；Phase 8
-               剩余 COR-008（P3 归 SEC-001/Phase 10）、BC-001（string.dump 归
-               Phase 9）
-Last Completed Task: STD-009 Debug 库（DONE，2026-12-17——全链见 TASKS
-               «Phase 8» STD-009 行：A c63a554（debug 库 + harness 接线
-               pmain-mirror/LOADED 填充 + smoke 证明）、B 8c1e7df（d1-d9
-               golden 电池 8 字节一致）、C 0ca91ff（live 差分 9 探针两侧字节
-               一致）、D fbd1278（behaviors + internal 电池，debug 86.9%）、
-               文档批 = 本快照所属提交）
-Last Commit: fbd1278（test(stdlib): STD-009 debug behaviors + internal
-             coverage battery；此前 0ca91ff 差分 C、8c1e7df golden B、c63a554
-             库 + harness A；docs 批 = 本快照所属提交）
-Files Changed: docs 批（本提交）：docs/TASKS.md（STD-009 → DONE + 证据）、
-               docs/PROGRESS.md（本快照）、CHANGELOG.md（STD-009 条目）、
-               docs/compatibility/debug.md（新：debug 专矩阵 + 架构 + 登记
-               偏差 + 验证证据）、docs/compatibility/language.md（标准库行
-               STD-009 DONE 段 + 专矩阵指向 debug.md）、
-               docs/KNOWN_ISSUES.md（KI-040 REPL 单遍/KI-041 setcstacklimit/
-               KI-042 setmetatable 默认类型臂 + KI-030 观测缺口闭合更新）+
-               internal/stdlib/debug/library.go（偏差注记 4 修正——harness
-               已填充 package.loaded）（前一提交 fbd1278，2 文件）：
-               internal/stdlib/debug/behaviors_test.go + internal_test.go（新）
-Tests Executed: 2026-12-17 实测（全门重跑）：go build ./...；go vet ./...；
-               gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；go test ./... 全绿
-               （**0 FAIL**，26 测试包 ok）；go test -race（debug/runtime/
-               harness/integration）0 DATA RACE；golden 电池 d1-d8 8 探针
-               字节一致（md5 双守卫）+ live 差分 9 探针两侧字节一致（官方
-               5.4.9 参考构建在位；d9 错误通道装饰首行 stderr 对比）；覆盖
-               率（TD-004 纪律）：debug 包 **86.9%** ≥85%（剩余 = Push/
-               GetInfo/SetTop 错误体 + isCFunc 死臂（镜像官方）+
-               pushGlobalFuncName 防御臂不可达）；官方探针（全部 5.4.9 参考
-               实现真实运行、先于实现捕获）：/tmp/r2 round-2/3 探针
-               （typenames/coercions/method 臂/traceback 帧臂/名臂/hook firing/
-               thread locals/thread info/metatable 臂）+ /tmp/ulid.lua
-               （type(upvalueid) 两侧 "userdata" 核实）
-Actual Test Results: 全部通过（2026-12-17 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。A/B/C/D 首跑绿；B 8 探针 golden
-               首跑字节一致；C 9 探针 live 差分两侧字节一致；D behaviors/
-               internal 全钉过（覆盖 78.0% → 86.9%）。**核实裁定**：
-               type(lightuserdata) = "userdata"（luaT_typenames_ 两 userdata
-               标签共用——/tmp/ulid.lua 两侧一致），错误通道 = "light
-               userdata"（lauxlib.c 专用臂——TestDebugTypeErrorNames 钉）；
-               hook firing sethook 自触发（#log=2——两侧确定）；尾递归复用帧
-               （skipping 臂需非尾 store-into-local——P2/P2b 分开捕获）；
-               io.tmpfile() nuvalue=0（getuservalue/setuservalue 失败两侧
-               一致——has-value 臂为宿主领域，TestUserValueHasArms 经
-               lua_newuserdatauv seam 钉）。研究原件留 /tmp/r2。
+               闭合）；**STD-001 DONE**（2026-12-18：保真闭合——tostring/
+               print/warn + error/pcall/xpcall protect/render 族从 tests/harness
+               夹具迁出，落为 internal/stdlib/base 的 lbaselib.c 逐字镜像
+               （A d350f5e）；warn 通道闭合（warnfoff/warnfcont/warnfon +
+               checkcontrol，GC-006 顺延项消解——handler 写 ud State 的
+               L.Stderr()，主线程口径）；rawset 键错误保真修复（d8c52eb——
+               nil/NaN 键经 RaiseRunError 抛为 Lua 错误、pcall 可捕——官方
+               lua_rawset→luaH_newkey→luaG_runerror，C 帧裸消息）；b1-b8 官方
+               先捕获 golden 电池（B b797e8b）+ live 差分 vs 官方 5.4.9（C
+               ca86ff6）；覆盖电池（D 8ccb48e）：load 族单元（stdin 分支不可
+               单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
+               __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
+               （目标 ≥85%））
+Current Task: STD-001 Base 库保真闭合 DONE（2026-12-18）——Phase 8 标准库
+               九模块 STD-001..009 全部落地；剩余 = 登记 follow-ups（见
+               «Next Action»）与 COR-008（P3 归 SEC-001/Phase 10）、BC-001
+               （string.dump 归 Phase 9）；Phase 8 待复核签核
+Last Completed Task: STD-001 Base 库保真闭合（DONE，2026-12-18——全链见
+               TASKS «Phase 8» STD-001 行：A d350f5e（protect/render 族 +
+               warn 通道迁出 harness 夹具）、B b797e8b（b1-b8 golden 电池）、
+               C ca86ff6（live 差分）、fix d8c52eb（rawset 键错误保真）、
+               D 8ccb48e（覆盖电池 base 93.0%）、文档批 = 本快照所属提交）
+Last Commit: 8ccb48e（test(stdlib): STD-001 behaviors + coverage battery；
+             此前 d8c52eb rawset 保真 fix、ca86ff6 差分 C、b797e8b golden B、
+             d350f5e 库 + harness A；docs 批 = 本快照所属提交）
+Files Changed: docs 批（本提交）：docs/TASKS.md（STD-001 → DONE + 证据 +
+               commits）、docs/PROGRESS.md（本快照）、CHANGELOG.md（STD-001
+               条目）、docs/compatibility/base.md（新：base 专矩阵 + 架构 +
+               口径 + 验证证据）、docs/compatibility/language.md（标准库行
+               STD-001 闭合段 + 专矩阵指向 base.md）、
+               docs/KNOWN_ISSUES.md（KI-026 附注装饰归属修正——C 帧消息
+               raise 时即裸）、internal/stdlib/base/library_test.go
+               （callBaseErr 注释修正——raise-time 归属）+ 前序提交：
+               8ccb48e（D 覆盖电池：load_test.go 新 + library_test.go pairs/
+               rawget/rawset 扩展）、d8c52eb（rawset 键错误保真 fix + 回归
+               测试 + s02 golden）、ca86ff6（C live 差分）、b797e8b（B golden
+               电池）、d350f5e（A 库 + harness）
+Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./...；
+               gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；go test ./... 全绿；
+               golden 电池 b1-b8 字节一致（md5 双守卫；b6 golden = stderr
+               捕获、b8 差分专用无 golden）+ live 差分 8 探针两侧字节一致
+               （官方 5.4.9 参考构建在位）；覆盖率（TD-004 纪律）：base 包
+               81.0% → **93.0%** ≥85%（剩余 = 不可达 Push-failure 臂 +
+               LoadStdin 进程 stdin 臂——LoadStdin 读进程 os.Stdin 镜像官方
+               C stdin lauxlib.c:803-806，单元测试内不可重定向，文档注记）；
+               官方探针（全部 5.4.9 参考实现真实运行、先于实现捕获）：
+               rawset/rawget 缺参词表、装饰不对称（C 帧裸 vs VM Lua 帧
+               装饰）、load(42) 数字强转错误、reader 协议违例、无限 reader
+               悬挂同构
+Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
+               电池**先于实现捕获**再核对。A/B/C/D + fix 首跑绿；B 8 探针
+               golden 字节一致；C 8 探针 live 差分两侧字节一致；D 覆盖电池
+               全钉过（覆盖 81.0% → 93.0%）。**rawset 键错误保真 fix**
+               （d8c52eb）：*table.Error 曾以 Go 错误逃逸保护边界（官方
+               luaH_newkey→luaG_runerror = 可捕获 LUA 错误）→ 改
+               L.RaiseRunError 与 VM rawSet 同通道；回归双层
+               （TestRawsetNativeKeyErrors 裸口径 + s02 集成官方字节一致
+               golden "false\ttable index is nil"）。**核实裁定**：装饰
+               不对称——VM OP_SETTABLE 在 Lua 帧内 = 装饰（rk2.lua:1）、
+               rawset C 帧 = 裸（两侧一致）；load(42) 数字强转 =
+               "[string \"42\"]:1: unexpected symbol"（强转可观测）；无限
+               reader（load(function() return 42 end)）两侧悬挂 = 同构
+               保真（无守卫即正确行为，探针进程 kill -9）；LoadReader
+               raise = (nil, errObj) 对非 Go 错误（protected-parser 同构，
+               loader.go:165-204）。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                **STD-009 文档批登记（2026-12-17）**：KI-040（debug REPL
                单遍——命令行明确 raise 而非伪造 load+pcall，提示/EOF/cont
@@ -108,15 +123,17 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                KI-031 drain-then-parse；KI-032 strerror 罕见 errno；
                KI-033/034/035（io）；KI-036..039（os）；string.dump →
                BC-001；COR-008（P3，SEC-001）；TD-003 同步债；STD-001
-               剩余顺延 tostring/print/warn
+               已闭合（2026-12-18：tostring/print/warn + error/pcall/
+               xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: STD-009 DONE。Phase 8 剩余收尾：STD-001 Base 库保真闭合
-               （tostring/print/warn——随各自依赖机制）+ 登记 follow-ups：
+Next Action: STD-001 Base 库保真闭合 DONE（2026-12-18）——Phase 8 标准库
+               九模块 STD-001..009 全部落地，Phase 8 待复核签核。登记
+               follow-ups（非 Phase 8 阻塞）：
                (1) gsub 表替换 raw Get → GetIndexed（KI-027——官方 lua_gettable
                元方法感知 lstrlib.c:916-918，seam 就绪，先官方探针 __index
-               替换表形态再改）；(2) RanState userdata backing（KI-030——随
-               STD-009 debug.getupvalue 落地，现可观测 nups=0）；(3) atan2/
-               迭代器/funcName 调用点命名（KI-028——Phase 10
+               替换表形态再改）；(2) RanState userdata backing（KI-030——
+               debug.getupvalue 报 nups=0，官方 VCCL 可得 RanState userdata）；
+               (3) atan2/迭代器/funcName 调用点命名（KI-028——Phase 10
                funcnamefromcode）；(4) drain-then-parse 增量接线（KI-031——
                未实施，登记）；(5) strerror 罕见 errno（KI-032——登记）；
                (6) io.popen fd 放置双侧进程差分（Phase 10 CLI 差分——cmd/lua

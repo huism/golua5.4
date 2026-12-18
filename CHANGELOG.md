@@ -10,6 +10,37 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 8: STD-001 base library closure — DONE (d350f5e + b797e8b +
+  ca86ff6 + d8c52eb + 8ccb48e) — the deferred base surface migrated
+  from the tests/harness fixtures into internal/stdlib/base: the
+  error/protected-call family (protect.go — luaB_error's (int)-
+  truncated level semantics with the official cast probes, the object
+  arms, the level 2-4 traceback append; the finishpcall geometry
+  behind pcall/xpcall) and the rendering family (render.go — print's
+  multi-argument mid-write raise, tostring's luaL_tolstring arms
+  including the RAW __tostring getmetafield and the reference-kind
+  pointer arm under the registered cg06 caliber, warn's
+  checkstring-first + warnf composition protocol riding the
+  State.Warn channel (runtime/gcfin.go) — closing the GC-006
+  deferral). Fixed en route: the rawset key-error fidelity (see
+  "Fixed" above — d8c52eb). Coverage battery (8ccb48e): the
+  load-family layer (luaTolstring/optStringDefault/envOrDefault/
+  load_aux + the native paths — the stdin arms documented as
+  unit-untestable: LoadStdin reads the process os.Stdin, mirroring
+  the official's C stdin), pairs' __pairs metamethod + error
+  propagation, the rawget/rawset official missing-argument
+  vocabulary — base package coverage 81.0% → 93.0% (≥85%, §7).
+  Verification: testdata/scripts/base_lib carries the official 5.4.9
+  battery b1-b8 (goldens captured FIRST, md5-guarded in twin
+  integration/differential maps; b6's golden is a stderr capture, b8
+  is differential-only) — byte-exact end-to-end (s01-s06), plus an
+  8-probe live differential byte-exact on both sides. The infinite
+  reader (load(function() return 42 end)) hangs on BOTH sides —
+  isomorphic fidelity; no guard is the correct behavior. New
+  dedicated matrix: docs/compatibility/base.md; the language.md
+  stdlib line → ✅ (Phase 8's nine modules STD-001..009 all landed,
+  awaiting review).
+
 - Phase 8: STD-009 Debug library — DONE (c63a554 + 8c1e7df + 0ca91ff +
   fbd1278) — ldblib.c verbatim: the debug table (17 names in the official
   dblib[] registration order — debug/getuservalue/gethook/getinfo/getlocal/
@@ -2085,6 +2116,24 @@ Project versioning is independent from the Lua language version targeted
   corpus; SKIPs honestly when the reference build is absent.
 
 ### Fixed
+
+- Stdlib (base): rawset's key errors are now catchable Lua errors
+  (d8c52eb). The official luaB_rawset ends in lua_rawset →
+  luaH_newkey → luaG_runerror — a nil/NaN key raises as a Lua VALUE,
+  so pcall catches it. golua54's RawsetNative returned a bare
+  *table.Error (a Go error, not *runtime.Error) which escaped pcall's
+  asLuaError check and leaked past the protection boundary (the
+  official catches it, golua54 exited uncaught). Fix: raise via
+  L.RaiseRunError — the same channel as the VM's rawSet
+  (exec_table.go) — so the message rides the Lua error channel with
+  the correct frame geometry: the C frame (the rawset call) stays
+  BARE (the official's raise-time luaL_where(L,1) is "" for a C
+  frame), while OP_SETTABLE inside a Lua frame decorates
+  ("rk2.lua:1: table index is nil"). Probe-verified the decoration
+  asymmetry on both sides. Regression: TestRawsetNativeKeyErrors
+  (bare caliber — nil/NaN keys raise, a nil VALUE passes) + the s02
+  integration golden "false\ttable index is nil" (byte-exact against
+  the official).
 
 - Runtime: the dead-marking raise-site copy survives the library
   error xmove (COR-007 probe n09 — the one real divergence the matrix
