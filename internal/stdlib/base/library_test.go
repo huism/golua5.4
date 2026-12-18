@@ -504,12 +504,26 @@ func TestRawgetRawsetNative(t *testing.T) {
 	if got := callBase(t, RawgetNative, tbl.Wrap(), value.Int(3)); len(got) != 1 || got[0].Str() != "c" {
 		t.Errorf("after rawset, rawget(t,3) = %v, want c", got)
 	}
-	// error vocabulary (probe b06 lines 5-6).
+	// error vocabulary (probe b06 lines 5-6): the non-table arm, the missing
+	// argument (LUA_TNONE -> "got no value"), and the checkany arms (a missing
+	// key/value -> "value expected"; nil as a value passes — only absence fails).
 	if msg := callBaseErr(t, RawsetNative, value.Int(42), value.Int(1), value.Int(2)); msg != "bad argument #1 to 'rawset' (table expected, got number)" {
 		t.Errorf("rawset(42,1,2) = %q", msg)
 	}
+	if msg := callBaseErr(t, RawsetNative); msg != "bad argument #1 to 'rawset' (table expected, got no value)" {
+		t.Errorf("rawset() = %q", msg)
+	}
+	if msg := callBaseErr(t, RawsetNative, table.New().Wrap()); msg != "bad argument #2 to 'rawset' (value expected)" {
+		t.Errorf("rawset({}) = %q", msg)
+	}
+	if msg := callBaseErr(t, RawsetNative, table.New().Wrap(), value.Int(1)); msg != "bad argument #3 to 'rawset' (value expected)" {
+		t.Errorf("rawset({},1) = %q", msg)
+	}
 	if msg := callBaseErr(t, RawgetNative, value.Int(42), value.Int(1)); msg != "bad argument #1 to 'rawget' (table expected, got number)" {
 		t.Errorf("rawget(42,1) = %q", msg)
+	}
+	if msg := callBaseErr(t, RawgetNative); msg != "bad argument #1 to 'rawget' (table expected, got no value)" {
+		t.Errorf("rawget() = %q", msg)
 	}
 	if msg := callBaseErr(t, RawgetNative, table.New().Wrap()); msg != "bad argument #2 to 'rawget' (value expected)" {
 		t.Errorf("rawget({}) = %q", msg)
@@ -570,8 +584,8 @@ func TestNextNative(t *testing.T) {
 
 func TestPairsNativeDefault(t *testing.T) {
 	// probe b08 line 7: pairs over a table without __pairs yields
-	// (next, table, nil). The __pairs-metamethod path needs a real call frame
-	// (L.Call) and is covered end-to-end in tests/integration.
+	// (next, table, nil). The __pairs-metamethod path (L.Call) is covered by
+	// TestPairsNativeMetamethod below and end-to-end in tests/integration s04.
 	tbl := mkTable(t, value.Int(1), value.Int(7), value.Int(2), value.Int(8))
 	got := callBase(t, PairsNative, tbl.Wrap())
 	if len(got) != 3 {
@@ -588,6 +602,70 @@ func TestPairsNativeDefault(t *testing.T) {
 	}
 	if msg := callBaseErr(t, PairsNative); msg != "bad argument #1 to 'pairs' (value expected)" {
 		t.Errorf("pairs() = %q", msg)
+	}
+}
+
+// TestPairsNativeMetamethod covers the __pairs branch (lbaselib.c:288-294):
+// pairs calls the metamethod with the table as its single argument (lua_callk
+// -> L.Call, nargs = top-funcIdx-1) and returns its 3 results verbatim. The
+// bare state reaches the L.Call path (the vm blank import wires the executor);
+// the full frame geometry + the generic-for driving the returned iterator are
+// covered end-to-end in tests/integration s04.
+func TestPairsNativeMetamethod(t *testing.T) {
+	tbl := table.New()
+	if err := tbl.Set(value.Int(1), value.Int(7)); err != nil {
+		t.Fatal(err)
+	}
+	mt := table.New()
+	calls := 0
+	pm := runtime.WrapFunction(&runtime.Function{Native: func(L *runtime.State) (int, error) {
+		calls++
+		// The metamethod receives the table as its single argument; return an
+		// iterator triple (next, self, nil) — the official __pairs contract.
+		self := L.Get(L.Ci().Func + 1)
+		iter := runtime.WrapFunction(&runtime.Function{Native: NextNative})
+		return 3, L.PushMany([]value.Value{iter, self, value.Nil()})
+	}})
+	if err := mt.Set(value.Str("__pairs"), pm); err != nil {
+		t.Fatal(err)
+	}
+	tbl.SetMetatable(mt)
+
+	got := callBase(t, PairsNative, tbl.Wrap())
+	if calls != 1 {
+		t.Errorf("__pairs called %d times, want 1", calls)
+	}
+	if len(got) != 3 {
+		t.Fatalf("pairs(t) = %d results, want 3", len(got))
+	}
+	if got[0].Kind() != value.KindFunction {
+		t.Errorf("pairs(t)[0] = %s, want a function (the metamethod's iterator)", got[0].TypeName())
+	}
+	if !value.Equal(got[1], tbl.Wrap()) {
+		t.Errorf("pairs(t)[1] = %v, want the table (self)", got[1])
+	}
+	if !got[2].IsNil() {
+		t.Errorf("pairs(t)[2] = %v, want nil", got[2])
+	}
+}
+
+// TestPairsNativeMetamethodError: a raising __pairs propagates through pairs
+// unprotected (the official lua_callk carries no protection — probe:
+// pcall(pairs, t) catches the metamethod's error). The bare-state metamethod is
+// a native, so L.Raise stays bare; the "src:line:" decoration on a Lua __pairs
+// is error()'s own luaL_where (covered in protect_test.go), not pairs'.
+func TestPairsNativeMetamethodError(t *testing.T) {
+	tbl := table.New()
+	mt := table.New()
+	pm := runtime.WrapFunction(&runtime.Function{Native: func(L *runtime.State) (int, error) {
+		return 0, L.Raise(value.Str("pm boom"))
+	}})
+	if err := mt.Set(value.Str("__pairs"), pm); err != nil {
+		t.Fatal(err)
+	}
+	tbl.SetMetatable(mt)
+	if msg := callBaseErr(t, PairsNative, tbl.Wrap()); msg != "pm boom" {
+		t.Errorf("pairs(t) with a raising __pairs = %q, want \"pm boom\"", msg)
 	}
 }
 
