@@ -5,7 +5,21 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 9（字节码互操作）全 DONE，待复核签核——
+Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **API-001 公开嵌入 API（lua/ 包）DONE**（2026-12-18，
+               c55e940 + 文档批）：lua 包六文件（doc/errors/options/
+               state/value/api）+ runtime seams（Index2Stack/CloseRaw），
+               72 测试用例全绿——Close 后矩阵（变更→ErrStateClosed/
+               查询→空栈语义值）、栈官方口径链（索引寻址/insert·remove
+               负索引臂/SetTop 正负索引臂/lua_pop=lua_settop(-(n)-1)/
+               lua_remove=rotate+pop）、Value 转换·访问器官方 lua_to* 链、
+               Check* 词表逐字（interrror/"got X" 渲染含 metatable __name
+               臂 + light userdata 拼写）、tbc 截断 close 路由（正路/守卫/
+               截断前传播）；口径与词表全部经 2026-12-18 官方 5.4.9 参考
+               构建探针钉板（/tmp/apiconf：probe.c/settop.c/checkprobe.c）；
+               SetTop 委托缺陷自检修正（初版直传 runtime 绝对槽数——测试
+               暴露 Top=n-1 偏移→官方索引口径 setTopOfficial）。
+               Phase 9（字节码互操作）全 DONE，待复核签核——
                **BC-006 双向互操作 + fuzz DONE**（2026-12-18，
                3d2be75+9599bba+760d784：11 程序语料双向字节级
                相同——golua54 string.dump 输出与 luac -o / luac -s -o
@@ -115,11 +129,17 @@ Current Phase: Phase 9（字节码互操作）全 DONE，待复核签核——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——Phase 9 BC-001..006 全 DONE
-               （2026-12-18，待复核签核，用户动作）；Phase 8 标准库
-               STD-001..009 全部落地，待复核签核（用户动作）；
-               下一阶段 = Phase 10（详见 «Next Action»）
-Last Completed Task: BC-006 双向互操作 + fuzz DONE（2026-12-18，
+Current Task: 无进行中任务——Phase 10 API-001 公开嵌入 API DONE
+               （2026-12-18，c55e940 + 文档批）；下一步 = API-002
+               （详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
+               （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
+               全部落地，待复核签核（用户动作）
+Last Completed Task: API-001 公开嵌入 API（lua/ 包）DONE（2026-12-18，
+               c55e940 + 文档批——State 生命周期 + Close 后矩阵 / Stack
+               官方口径链 / Value 转换链 / Check* 词表逐字 / tbc 截断
+               close 路由，72 用例全绿；runtime seams Index2Stack +
+               CloseRaw；ADR-0006 R1 修订登记）。
+               BC-006 双向互操作 + fuzz DONE（2026-12-18，
                9599bba+760d784+3d2be75——11 程序语料双向字节级相同
                （dump 字节相同 luac -o/-s -o + 官方执行 golua54 dump
                stdout/exit/stderr 首行 + 反汇编三形 %p 归一交叉核对 +
@@ -254,7 +274,10 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**BC-006（9599bba+760d784+3d2be75）**：
+               电池**先于实现捕获**再核对。**API-001（c55e940）**：lua 包
+               72 用例全绿（Close 后矩阵/栈官方口径/Value 链/Check* 词表/
+               tbc close 路由）+ go test -race（lua/runtime）清洁 + 全 suite
+               绿 + gofmt/vet。**BC-006（9599bba+760d784+3d2be75）**：
                11 程序语料双向互操作电池全绿（dump 字节相同 luac -o /
                luac -s -o × full/strip；官方执行 golua54 dump
                stdout/exit/stderr 首行 + luac -l -l 反汇编三形 %p 归一
@@ -373,21 +396,21 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: Phase 9 闭合——BC-001..006 全 DONE（2026-12-18，
-               f7ce8a5+3154698+cd07afc+d08e9da+09fb52a+3d2be75+
-               9599bba+760d784+文档批），待复核签核（用户动作；
-               Phase 8 同待签核）。下一阶段 = Phase 10
-               （嵌入/CLI/安全）：① Go 嵌入 API（lua/ 包公开接口——
-               state/api/options/errors；examples/ embedding 族
-               实现验证）；② CLI cmd/lua + cmd/luac（全选项 + REPL +
-               msghandler traceback 渲染——interop 差分 stderr 首行
-               比较的 traceback 面在此落地，KI-026 深度偏差一并
-               复核）；③ SEC-001 资源限制（ADR-0010——CREDITS/
-               内存上限）；④ COR-008 随 SEC-001。Phase 10 已登记
-               （«Phase 10» 节：API-001..004 + CLI-001..002 +
-               SEC-001..003，2026-12-18）——起点 = API-001。
-               登记 follow-ups 维持（KI-028 funcnamefromcode /
-               io.popen fd 放置——Phase 10）。
+Next Action: Phase 10 进行中——API-001 公开嵌入 API DONE（2026-12-18，
+               c55e940 + 文档批：lua 包六文件 + runtime seams，72 用例
+               全绿，探针钉板口径与词表）。下一步 = API-002（高层便利层
+               + 错误模型：DoString/DoFile/LoadString/LoadFile/
+               LoadReader/Call/PCall/Gets/Sets/Register/OpenLibs/
+               OpenBaseLibs + *lua.Error + Go panic 保护边界捕获转换）；
+               其后 API-003（Userdata/Reference/Registry + 协程 API +
+               SetHook + WithContext + race 电池）、CLI-001/002（cmd/lua +
+               cmd/luac 官方 lua.c/luac.c 逐字——msghandler traceback
+               渲染在此落地，KI-026 深度偏差一并复核）、SEC-001..003
+               （ADR-0010 资源限制 + COR-008 复核伴随）、API-004
+               （examples 五族 + docs/api/ + embedding.md 兼容矩阵）。
+               Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
+               Phase 8 同待签核。登记 follow-ups 维持（KI-028
+               funcnamefromcode / io.popen fd 放置——Phase 10）。
                Phase 8 待复核签核（用户动作）；
                Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
                Phase 5 已签核（2026-12-14）。
@@ -405,6 +428,27 @@ Next Action: Phase 9 闭合——BC-001..006 全 DONE（2026-12-18，
 
 ## 最近完成
 
+- Phase 10 API-001 公开嵌入 API（lua/ 包）+ 文档批（c55e940 + 文档批，
+  2026-12-18，**API-001 → DONE**）：ADR-0006 第一层落地——lua 包六文件
+  （doc/errors/options/state/value/api）：State 生命周期（NewState +
+  流 Options / 幂等 Close / Close 后二分：变更类→ErrStateClosed，查询类→
+  确定空栈语义值，绝不 panic）、Stack 官方口径（index2stack 寻址；
+  SetTop/Pop/Remove 共用 close-aware settop——lua_pop=lua_settop(-(n)-1)
+  lua.h:405、lua_remove=rotate+pop lua.h:403，截断先跑 <close> 终结器
+  lapi.c:200-203（守卫 = tbc 表头达到新栈顶）+ __close 失败截断落地前
+  传播）、Value 精选包装（Type=官方 LUA_T* 编号；访问器=官方 lua_to* 链
+  含 l_strton 强转臂与失败默认 0/""；Is* 逐函数口径）、Check* 族消息体
+  逐字（interrror "number has no integer representation" / luaL_typeerror
+  "got X" 渲染含 metatable __name 臂 + light userdata 拼写）。runtime
+  seams：Index2Stack（官方 index2stack 为 lapi.c 文件内私有）+ CloseRaw
+  （裸 luaF_close + 失败时边界式帧恢复 frames/ci/nCCalls/top）。SetTop
+  委托缺陷自检修正：初版直传 runtime 绝对槽数制——测试暴露（Top=n-1
+  偏移）→ 官方索引口径 setTopOfficial（idx≥0→size=idx；idx<0→
+  size=gettop+idx+1，-(idx+1)≤gettop 边界验证报 OpError）。72 用例全绿
+  （口径/词表经 2026-12-18 官方 5.4.9 参考构建三组探针钉板：probe.c 索引
+  口径 / settop.c settop 口径 / checkprobe.c Check* 词表）；race 清洁 +
+  全 suite 绿 + gofmt/vet。ADR-0006 R1 修订登记；TASKS «Phase 10»
+  API-001 行 → DONE（证据列）。
 - Phase 8 STD-009 Debug 库 + 文档批（c63a554 + 8c1e7df + 0ca91ff +
   fbd1278 + 文档批，2026-12-17，**STD-009 → DONE**）：ldblib.c 全表面
   逐字——debug 表 17 名（官方 dblib[] 注册序）+ getinfo 栈几何/

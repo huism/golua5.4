@@ -10,6 +10,21 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 10: embedding API — API-001 DONE (c55e940): the public `lua`
+  package landed (ADR-0006's first layer): State lifecycle (NewState +
+  stream Options, idempotent Close, defined post-close contract —
+  mutations return ErrStateClosed, queries answer with empty-state
+  values, never a panic); the low-level stack API at the official C API
+  caliber throughout (index2stack addressing; SetTop/Pop/Remove route
+  one close-aware settop implementation mirroring lua_pop =
+  lua_settop(-(n)-1) and lua_remove = rotate + lua_pop, including the
+  close-on-truncation arm of lua_settop and error-before-truncation
+  propagation); the curated Value wrapper (official LUA_T* numbering,
+  official lua_to* conversion chains with the string-coercion arms and
+  failure defaults); and the Check* family with official message bodies
+  verbatim — every expectation probe-captured against the 5.4.9
+  reference build (2026-12-18). Runtime seams added: State.Index2Stack
+  and State.CloseRaw. 72 test cases; ADR-0006 revision R1 registered.
 - Phase 9: bytecode interop — DONE (BC-001..006; f7ce8a5 + 3154698 +
   cd07afc + d08e9da + 09fb52a + 3d2be75 + 9599bba + 760d784) — the
   binary-chunk surface closed end to end against the official 5.4.9

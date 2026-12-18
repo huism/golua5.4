@@ -78,3 +78,51 @@ Go 与 Lua 双向调用；多独立 State；Host 生命周期与错误边界；
 - API 行为测试：Close 后操作、Ref 失效、多 State 并行 race、
   ctx 取消、Go panic 穿透保护边界。
 - 文档：docs/api/ 完整 GoDoc + 使用指南（中英）。
+## 修订记录
+
+### R1 — API-001 落地签名钉板（2026-12-18，commit c55e940）
+
+按本 ADR「签名修订须更新 ADR」条款，记录 API-001（lua/ 包低层）
+落地时的修订与细化。全部语义先经 Lua 5.4.9 参考构建探针核验
+（2026-12-18，/tmp/apiconf：probe.c 索引口径 / settop.c settop 口径 /
+checkprobe.c Check* 词表），再钉入测试：
+
+1. **Close 后行为二分**（细化 Decision「所有操作返回 ErrStateClosed」）：
+   变更类操作（Push/Pop/Set/SetTop/Insert/Remove/Check* 族）返回
+   `ErrStateClosed`；查询类操作（无 error 通道：Top/Get/Type/Is* 族）
+   返回确定的空栈语义值（Top()=0、Get→Nil、Type→TypeNone、
+   IsNone→true、其余 Is*→false），任何情况下不 panic、不读过期数据。
+2. **Value 为精选包装而非内嵌**：`lua.Value` 不暴露 internal 类型。
+   API-001 中引用类型（table/function/userdata/thread）保持不透明
+   （仅类型检查与 Check* 校验参与），host 侧句柄随 API-002/003 落地。
+   Type 枚举 = 官方 LUA_T* 编号（TypeNone=-1 … TypeThread=8）；
+   TypeName = 官方 lua_typename 词表（两种 userdata 标签同渲染
+   "userdata"——ltm.h:69；"light userdata" 拼写仅存在于错误通道
+   lauxlib.c:199-201；TypeNone 渲染 "no value"）。
+3. **TypeError 宿主形态**：`TypeError{Index, Msg}`——Msg 为官方消息体
+   逐字（lauxlib.c 词表，探针钉板），以 "lua: index N: " 前缀替代官方
+   "bad argument #N to 'func'" 包装：宿主级调用无 C 函数上下文可名。
+4. **SetTop/Pop/Remove 共用 close-aware settop 口径**：官方
+   lua_pop 即 lua_settop(-(n)-1)（lua.h:405）、lua_remove 即 rotate +
+   lua_pop(1)（lua.h:403），故三者路由同一实现——截断先跑被弹出区间
+   的 <close> 终结器（lapi.c:200-203：luaF_close(newtop, CLOSEKTOP, 0)，
+   守卫 = tbc 表头达到新栈顶）；__close 失败在截断落地前传播（官方
+   自 lua_settop longjmp 时 L->top.p 未动）。新增 runtime seam
+   `State.CloseRaw`（裸 luaF_close + 失败时边界式帧状态恢复
+   frames/ci/nCCalls/top——公开层之上无保护边界，对照 ldo.c:984-990）
+   与 `State.Index2Stack`（官方 index2stack 为 lapi.c 文件内私有）。
+5. **SetTop 索引口径**（初版委托缺陷，测试暴露后修正）：公开口径 =
+   官方索引制而非 runtime 绝对槽数制——idx≥0 → 结果 size=idx（扩展填
+   nil/截断丢弃）；idx<0 → size=gettop+idx+1，边界 -(idx+1)≤gettop
+   （官方 "invalid new top" api_check 臂，越界报 OpError 而非官方
+   release UB）。
+6. **文档化偏差**（lua/doc.go 登记，embedding.md 随 API-004）：Push
+   栈耗尽返回错误（官方裸 push 预留余量 + longjmp "stack overflow"）；
+   Get 为 peek 不 push（官方 lua_get push 副本——组合 Get+Push 达成）；
+   Set 原位写入（官方无裸原位写，最接近为 lua_replace）。
+7. **Is*/to* 族官方口径精确**：Is* 保持逐函数口径（lua_isnumber 计
+   数字字符串——tonumber 宏 l_strton 臂 lapi.c:309-313；lua_isstring
+   计字符串与数字——cvt2str=ttisnumber lvm.h:17；lua_isuserdata 计
+   full+light lapi.c:322-325；其余 = 标签相等 lua.h:384-391）；Value
+   访问器实现官方 lua_tointeger/lua_tonumber/lua_tostring/
+   lua_toboolean 链（含 l_strton 强转臂与官方失败默认值 0/""）。
