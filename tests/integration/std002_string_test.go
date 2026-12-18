@@ -55,8 +55,10 @@ package integration
 // Excluded from this increment (registered, not faked):
 //   - function-value prints (t06:29-32 "function: 0x...") — reference
 //     addresses are not comparable between runs; s06 pins type() and the
-//     iterator-call shapes instead;
-//   - string.dump — BC-001 (ErrUnimplemented until the bytecode serializer).
+//     iterator-call shapes instead (s08 applies the same discipline to the
+//     lua_load slot-0 binding quirk: type() + identity, never the address).
+//
+// string.dump is covered since BC-005 (s08) — the BC-001 deferral is closed.
 //
 // Golden discipline (CLAUDE.md §6): every expectation below was captured
 // from the official reference build BEFORE the implementation ran, and the
@@ -348,6 +350,55 @@ print(pcall(function() return string.gsub("x", 42, "y") end))
 print(string.gsub("abc", "b", ""))
 `,
 		wantStdout: "heLLo\t2\nX X\t2\nhel!l!o\t2\na10b20c30\t3\naonebtwo\t2\na1btwo\t2\na1btwo\t2\nhello\t0\nHello\t1\nHello hello\t1\n-h-e-l-l-o-\t6\nabc\t4\nhe%%o\t2\nhello!\t1\ne hl lo\t2\nehllo\t2\nSPaSPbSP\t3\nheLlo\t1\na,b,c\t0\nhello\t0\n42\t1\n42\t1\n[a\x00b]\t1\nfalse\ts07.lua:28: invalid replacement value (a table)\nfalse\ts07.lua:29: invalid replacement value (a boolean)\nfalse\ts07.lua:30: bad argument #3 to 'gsub' (string/function/table expected, got nil)\nfalse\ts07.lua:31: bad argument #3 to 'gsub' (string/function/table expected, got boolean)\ntrue\tx\t0\nac\t1\n",
+	},
+	{
+		name: "s08.lua",
+		src: `-- STD-002 s08: string.dump battery (BC-005 close of the BC-001 deferral).
+-- Deterministic shapes only: sizes, equalities, pcall error strings, and
+-- round-trip execution -- no function values, no raw binary bytes, no
+-- addresses.
+local f = load("local x = 1\nreturn x + 1")
+-- strip flag truthiness: missing/nil/false full; true/0/"" stripped
+-- (lua_toboolean: only nil/false are false)
+local a = string.dump(f)
+local b = string.dump(f, false)
+local c = string.dump(f, true)
+print(#a, #b, #c, a == b, a == c)
+print(#string.dump(f, nil), #string.dump(f, 0), #string.dump(f, ""))
+-- argument-check order: strip is read BEFORE the function check, but the
+-- check still fires for a non-function first arg (bare shapes through pcall)
+print(pcall(string.dump, 42))
+print(pcall(string.dump))
+-- native functions: lua_dump isLfunction false -> status 1 -> bare error
+print(pcall(string.dump, print))
+print(pcall(string.dump, coroutine.yield))
+-- thread is not a function: checktype shape
+print(pcall(string.dump, coroutine.create(function() end)))
+-- extra args are dropped (lua_settop(L, 1)); strip still applies
+print(#string.dump(f, true, "x", "y"))
+-- round trip: dump -> load -> execute (both strip forms)
+print(assert(load(a))())
+print(assert(load(c))())
+-- capturing closure: dump serializes the upvalue DESCRIPTOR, not the
+-- captured value -- and lua_load's nupvalues>=1 guard binds slot 0 to
+-- the globals table REGARDLESS of the descriptor's meaning (the
+-- main-chunk binding applied to any loaded chunk, lapi.c:1098): the
+-- clone's 'return v' reads the globals, not the captured 7. Pinned by
+-- identity + type, never by printing the table address.
+local mk = load("local v = 7\nreturn function() return v end")
+local g = mk()
+print(type(g), g())
+print(#string.dump(g))
+local cl = assert(load(string.dump(g)))()
+print(type(cl), cl == _G)
+`,
+		// Official capture 2026-12-18: script md5
+		// bc388b3c05f48d0e5e391071c0f64d23 -> stdout md5
+		// 13e4e586b34416d6a18a65583e570c10 (/tmp/bc005/capture/s08.out).
+		// The dump format is golua54-fixed (LE, Instruction=4/Integer=8/
+		// Number=8 — BC-001), so the sizes below are deterministic on any
+		// host; the goldens were captured on the x86-64 LE reference.
+		wantStdout: "112\t112\t73\ttrue\tfalse\n112\t73\t73\nfalse\tbad argument #1 to 'string.dump' (function expected, got number)\nfalse\tbad argument #1 to 'string.dump' (function expected, got no value)\nfalse\tunable to dump given function\nfalse\tunable to dump given function\nfalse\tbad argument #1 to 'string.dump' (function expected, got thread)\n73\n2\n2\nfunction\t7\n108\ntable\ttrue\n",
 	},
 	{
 		name: "s09.lua",

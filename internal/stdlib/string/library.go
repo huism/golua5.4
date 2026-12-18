@@ -1,8 +1,8 @@
 // Package string implements the Lua 5.4 string library (lstrlib.c) as a
 // function-by-function port: len, sub, reverse, lower, upper, rep, byte,
 // char, dump, find, match, gmatch, gsub, format, pack, packsize, unpack
-// (STD-002 commits A-D; dump's serializer is BC-001 and reports
-// ErrUnimplemented).
+// (STD-002 commits A-D; dump serializes through BC-002's luaU_dump
+// mirror — BC-005).
 //
 // Pattern matching goes through internal/pattern — the verbatim port of the
 // lstrlib.c pattern core. The Go regexp package is deliberately NOT used:
@@ -44,9 +44,6 @@
 //     lua_tolstring converts only numbers — cvt2str, lapi.c; probed: a table
 //     with __tostring returning "5" still fails tonum, so the deviation is
 //     faithful, not a gap).
-//   - string.dump reports ErrUnimplemented (the bytecode serializer is
-//     BC-001; the official's argument checks run first, so the goldens'
-//     "function expected, got number" shape is preserved).
 //   - The base library's argError stays bare (registered in the base
 //     package doc); this package is faithful. The two policies differ
 //     because the base goldens (b01-b09) were pinned bare — reconciling
@@ -235,8 +232,8 @@ func getendpos(L *runtime.State, arg int, def int64, length int, fname string) (
 // strlibRegs is the official strlib[] registration table (lstrlib.c:1829-1848)
 // in official order — the complete set (pack/packsize/unpack landed in
 // STD-002 commit D, appended after "upper" exactly as the official does; the
-// table is NOT alphabetical). dump is registered but reports
-// ErrUnimplemented (BC-001).
+// table is NOT alphabetical). dump serializes through BC-002's luaU_dump
+// mirror (BC-005).
 var strlibRegs = []struct {
 	name string
 	fn   runtime.NativeFunc

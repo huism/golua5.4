@@ -390,7 +390,9 @@ func TestCharNative(t *testing.T) {
 	}
 }
 
-// ---- str_dump (golden t09: argument checks run, dump is BC-001) ----
+// ---- str_dump (golden t09: argument checks + the native-function error
+// arm — BC-005 closed the BC-001 ErrUnimplemented boundary; the
+// byte-identity battery for Lua closures lives in dump_test.go) ----
 
 func TestDumpNative(t *testing.T) {
 	if got := callBaseErr(t, DumpNative, value.Int(42)); got !=
@@ -401,19 +403,22 @@ func TestDumpNative(t *testing.T) {
 		"bad argument #1 to 'string.dump' (function expected, got no value)" {
 		t.Errorf("dump() error = %q", got)
 	}
-	// A real function: the serializer is BC-001 — the explicit
-	// ErrUnimplemented (CLAUDE.md §6), NOT a fake success.
+	// A native function (the official CClosure): lua_dump's isLfunction
+	// is false -> status 1 -> str_dump's bare "unable to dump given
+	// function" (lstrlib.c:239-240, lapi.c:1117-1120). The bare state
+	// has no Lua caller frame, so libError's where(1) prefix is empty —
+	// the pcall-direct shape the official probes pin.
 	fn := runtime.WrapFunction(&runtime.Function{
 		Native: func(L *runtime.State) (int, error) { return 0, nil },
 	})
 	L := mustState(t, fn)
 	_, err := DumpNative(L)
-	var unimpl *runtime.ErrUnimplemented
-	if !errors.As(err, &unimpl) {
-		t.Fatalf("dump(function) err = %v (%T), want *runtime.ErrUnimplemented", err, err)
+	var luaErr *runtime.Error
+	if !errors.As(err, &luaErr) {
+		t.Fatalf("dump(native) err = %v (%T), want *runtime.Error", err, err)
 	}
-	if unimpl.What != "string.dump" {
-		t.Errorf("ErrUnimplemented.What = %q, want %q", unimpl.What, "string.dump")
+	if luaErr.Value.Str() != "unable to dump given function" {
+		t.Errorf("dump(native) error = %q", luaErr.Value.Str())
 	}
 }
 

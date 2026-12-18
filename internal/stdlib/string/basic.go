@@ -9,6 +9,7 @@ package string
 import (
 	"strings"
 
+	"golua54/internal/bytecode"
 	"golua54/internal/runtime"
 	"golua54/internal/value"
 )
@@ -208,17 +209,30 @@ func CharNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Str(string(b)))
 }
 
-// DumpNative is the str_dump entry (lstrlib.c:230-247): the official reads
-// the strip flag BEFORE the function check (the order is observable in the
-// error shape) and then serializes the function. The serializer is BC-001
-// (bytecode interop); until then the argument checks run first — the golden
-// t09 shape "bad argument #1 to 'string.dump' (function expected, got
-// number)" is preserved — and the dump itself reports ErrUnimplemented
-// (CLAUDE.md §6: unimplemented features error explicitly and are registered
-// in TASKS.md).
+// DumpNative mirrors str_dump (lstrlib.c:233-245): the official reads the
+// strip flag with lua_toboolean BEFORE the function check (lstrlib.c:235 —
+// the order is observable: strip truthiness decides the debug sections
+// while a non-function first argument still reports "function expected"),
+// truncates the stack to the function (lua_settop(L, 1), lstrlib.c:237, so
+// lua_dump reads it at top-1 — lapi.c:1116; golua54 passes the proto
+// explicitly and the result moveresults takes the last nres values, so
+// extra arguments have no observable effect here and the truncation is not
+// mirrored), and raises the bare "unable to dump given function" through
+// libError (the luaL_error mirror: where(1) prefix when a Lua caller frame
+// exists, bare through a pcall/C caller) exactly when lua_dump fails. The
+// official lua_dump (lapi.c:1111-1123) returns status 1 for anything that
+// is not an isLfunction closure — native functions included — because the
+// str_dump collector writer always returns 0 (lstrlib.c:221-228).
+//
+// The serialization itself is bytecode.Dump (BC-002's luaU_dump mirror)
+// over the closure's proto; the collector appends every block and returns
+// nil unconditionally, so Dump's writer-failure channel stays empty — a
+// non-nil error there is an internal invariant, surfaced not swallowed.
+// The byte-identity goldens (official captures D1-D5) live in dump_test.go;
+// the end-to-end shapes in tests/integration's s08 program.
 func DumpNative(L *runtime.State) (int, error) {
 	const fname = "dump"
-	_ = toBoolean(L, 2) // strip: read before the type check (official order)
+	strip := toBoolean(L, 2) // read before the type check (official order)
 	v, ok := stackArg(L, 1)
 	if !ok || v.Kind() != value.KindFunction {
 		got := "no value"
@@ -227,5 +241,34 @@ func DumpNative(L *runtime.State) (int, error) {
 		}
 		return 0, typeError(L, 1, fname, "function", got)
 	}
-	return 0, &runtime.ErrUnimplemented{What: "string.dump"}
+	f, isFunc := runtime.AsFunction(v)
+	if !isFunc {
+		// Every KindFunction value wraps a *Function (WrapFunction is
+		// the only constructor) — an internal invariant, not a
+		// representable state.
+		panic("string.dump: function value without a *Function payload")
+	}
+	if f.Closure == nil {
+		// A native (the official CClosure/VLCF): lua_dump's
+		// isLfunction is false -> status 1 -> the official's bare
+		// "unable to dump given function".
+		return 0, libError(L, "unable to dump given function")
+	}
+	proto, isProto := f.Closure.Proto.(*bytecode.Proto)
+	if !isProto {
+		// Every golua54 closure carries a *bytecode.Proto (compiler,
+		// undumper, and VM construction sites) — internal invariant.
+		panic("string.dump: closure proto is not a *bytecode.Proto")
+	}
+	var buf []byte
+	collect := func(data []byte) error {
+		buf = append(buf, data...)
+		return nil // the official collector always returns 0 (lstrlib.c:227)
+	}
+	if err := bytecode.Dump(proto, collect, strip); err != nil {
+		// Unreachable: the collector never fails and Dump's only error
+		// channel is writer failure. Surfaced, not swallowed.
+		return 0, err
+	}
+	return 1, L.Push(value.Str(string(buf)))
 }
