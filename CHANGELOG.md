@@ -2117,6 +2117,32 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Loader + io: strerror fidelity for the rare-errno set — KI-032
+  closed (f645632). The official errfile (lauxlib.c:750-759/833)
+  renders file open/read failures through C strerror(errno);
+  golua54 mapped only the common errnos to the glibc strings and
+  fell back to Go error text on rare ones (ELOOP/ENOTDIR/
+  ENAMETOOLONG/... — registered 2026-12-17, STD-006 docs batch).
+  Fix: strerror extracts the syscall.Errno from the error chain
+  (errors.As — every open/read failure is a PathError wrapping an
+  Errno, probe-verified for ENOENT/EISDIR/ELOOP/ENOTDIR/
+  ENAMETOOLONG/EACCES) and renders through a host-glibc C-locale
+  table (1-40, the authoritative strings captured via a C
+  strerror(3) probe); outside the table, glibc's own "Unknown
+  error %d" fallback. A synthetic Go error (no Errno) keeps its Go
+  text — the loader's file operations always carry an errno, so
+  there is no official counterpart (documented caliber). Also
+  corrected the io errnoMessages table: entries 5 (EIO) and 18
+  (EXDEV) carried musl-style strings; now the host glibc's
+  authoritative renderings. Batteries: p35_fserrno — the official
+  capture taken first (md5-guarded, read-only arms:
+  ENAMETOOLONG/ENOTDIR/EISDIR/ENOENT), wired into the integration
+  golden battery (25) and the live differential (comparable 25);
+  the ELOOP/permission arms live in the loader unit battery
+  (t.TempDir fixtures), which grew to 14 arms (TestStrerror 8 +
+  TestLoadFileErrorArms 6). Loader union coverage 85.4% (76/89)
+  ≥85%.
+
 - Stdlib (math) + runtime: the RNG state now lives in the official's
   shape — a FULL userdata shared as upvalue 1 by the random/randomseed
   C closures (3e5c968 — KI-030 closure). The official setrandfunc

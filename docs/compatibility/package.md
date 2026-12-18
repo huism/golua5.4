@@ -32,7 +32,7 @@ goldens 官方 5.4.9 **先捕获**，md5 防漂移守卫内嵌于 Go 测试
 |---|---|---|
 | KI-001 | C 扩展加载 | 设计边界（ADR-0010）：loadlib/searcher_C/Croot 报明确边界错误，绝不伪造成功。STD-006 落地边界表面（上表 ❌ 行）。 |
 | KI-031 | drain-then-parse | golua54 lexer/parser 一次性整段编译 → reader 协议先 drain 至 EOF/raise 再编译；官方解析器驱动 lexer、解析错误即时停调 reader。仅「解析错误后且 reader 永不返回 nil」的调用计数可观测（golua54 持续 drain，此类语料挂起故排除——p22_interleave 登记不跑）。良态 reader 与 reader-raise 两侧一致。 |
-| KI-032 | strerror 罕见 errno | errfile 渲染：常见 errno（not-exist/is-dir/permission）映射 glibc 同串字节一致；罕见 errno 回退 Go 错误文本（文档化选择）。 |
+| KI-032 | ~~strerror 罕见 errno~~ **已闭合（2026-12-18，f645632）** | errfile 渲染：loader 从错误链提取 syscall.Errno（errors.As），1-40 以宿主 glibc C-locale 串表渲染（C strerror(3) 探针权威捕获），表外走 glibc 自身 "Unknown error %d"；合成 Go 错误（无 Errno）保留 Go 文本——loader 文件操作恒携 errno，无官方对应物（口径）。io 表 EIO/EXDEV musl 串一并更正。p35_fserrno 双通道 + loader 单元 14 臂钉。 |
 | KI-028(5) | funcName 双通道 | **复核一致（非偏差）**：pkgFuncName 与官方精确一致——Lua 调用帧臂裸注册名 + Where(1) 装饰；C 边界臂 package.loaded 字段扫描模块前缀形；require 全局字面名。p23/p24 官方捕获 golden 字节一致。调用点名/局部别名通道维持 Phase 10 边界（funcnamefromcode）。 |
 
 ## 刻意跳过的钉（登记原因，非掩盖）
@@ -76,3 +76,10 @@ goldens 官方 5.4.9 **先捕获**，md5 防漂移守卫内嵌于 Go 测试
   （0 DATA RACE）。
 - **提交链**：5667244（A 核心）+ c6bbfec（B 电池）+ 4d6336b（C 差分）
   + a706f4c（reader-raise 修复）+ 4bddab7（扩展 + .so 夹具追踪）。
+- **KI-032 闭合批（2026-12-18，f645632）**：strerror Errno 表渲染
+  （errors.As 提取 syscall.Errno → glibc C-locale 1-40 串表，C
+  strerror(3) 探针权威捕获；表外 "Unknown error %d" glibc 回退；合成
+  Go 错误保留 Go 文本——口径）+ io 表 EIO/EXDEV musl→glibc 更正 +
+  p35_fserrno 官方探针先捕获接线 integration golden（25）/差分
+  comparable（25）双通道 + loader 单元扩至 LoadFile 六臂 / strerror
+  八臂；loader union 实测 85.4%（76/89）。
