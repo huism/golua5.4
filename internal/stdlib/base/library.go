@@ -553,6 +553,14 @@ func RawgetNative(L *runtime.State) (int, error) {
 
 // RawsetNative is the luaB_rawset mirror: the raw assignment table[key]=value
 // (no __newindex); returns the table. Arg 1 a table, args 2 and 3 existing.
+// A nil/NaN key raises the official "table index is nil"/"... is NaN" as a LUA
+// error: the official lua_rawset -> luaH_newkey -> luaG_runerror (ltable.c)
+// throws a catchable Lua value, so this converts table.Set's *table.Error
+// through RaiseRunError — the same channel the VM's OP_SETTABLE rawSet takes.
+// rawset is a C frame, so RaiseRunError leaves the message bare (the official
+// decorates only a Lua erroring frame): pcall(rawset, {}, nil, 1) yields
+// "table index is nil" with no "src:line:" prefix, even from a Lua caller
+// (regression: TestRawsetNativeKeyErrors below).
 func RawsetNative(L *runtime.State) (int, error) {
 	const fname = "rawset"
 	v1, ok := stackArg(L, 1)
@@ -572,7 +580,10 @@ func RawsetNative(L *runtime.State) (int, error) {
 	k, _ := stackArg(L, 2)
 	val, _ := stackArg(L, 3)
 	if err := tbl.Set(k, val); err != nil {
-		return 0, err
+		// The official raises the key error as a Lua value (luaH_newkey ->
+		// luaG_runerror), so pcall catches it; a bare *table.Error would
+		// otherwise escape the protection boundary as a Go error.
+		return 0, L.RaiseRunError(err.Error())
 	}
 	L.RegisterTableStore(tbl, k, val) // GC-005 eager child registration seam
 	return 1, L.Push(v1)              // return the table

@@ -86,8 +86,9 @@ print(pcall(select, 0))`,
 		{
 			name: "s02.lua",
 			src: `-- STD-001 s02: assert (all-arguments return, custom message); the raw*
--- family (rawlen table/string, rawget hit/miss, rawset store + len, rawequal
--- number-by-value + object identity) + the rawlen type error.
+-- family (rawlen table/string, rawget hit/miss, rawset store + len + the
+-- nil-key LUA error a protected caller catches, rawequal number-by-value +
+-- object identity) + the rawlen type error.
 print(assert(1, "x", "y"))
 print(pcall(assert, false, "custom"))
 local t = {[1]="a", [2]="b", k="v"}
@@ -96,6 +97,7 @@ print(rawget(t, 1), rawget(t, "k"), rawget(t, 99))
 rawset(t, 3, "c")
 print(t[3], #t)
 print(rawequal(1, 1.0), rawequal(t, t))
+print(pcall(rawset, {}, nil, 1))
 print(pcall(rawlen, 42))`,
 			golden: "1\tx\ty\n" +
 				"false\tcustom\n" +
@@ -103,6 +105,7 @@ print(pcall(rawlen, 42))`,
 				"a\tv\tnil\n" +
 				"c\t3\n" +
 				"true\ttrue\n" +
+				"false\ttable index is nil\n" +
 				"false\tbad argument #1 to 'rawlen' (table or string expected, got number)\n",
 		},
 		{

@@ -516,6 +516,28 @@ func TestRawgetRawsetNative(t *testing.T) {
 	}
 }
 
+// TestRawsetNativeKeyErrors is the STD-001 fidelity regression: a nil/NaN key
+// must raise the official message as a LUA error (lua_rawset -> luaH_newkey ->
+// luaG_runerror), so a protected caller catches it. Before the fix rawset
+// returned the bare *table.Error, which escaped pcall's asLuaError as a Go
+// error (the official catches it — divergence). callBaseErr matching
+// *runtime.Error is exactly the property pcall keys off. rawset is a C frame,
+// so the message stays bare (no "src:line:").
+func TestRawsetNativeKeyErrors(t *testing.T) {
+	tbl := table.New()
+	if msg := callBaseErr(t, RawsetNative, tbl.Wrap(), value.Nil(), value.Int(1)); msg != "table index is nil" {
+		t.Errorf("rawset({}, nil, 1) = %q, want \"table index is nil\"", msg)
+	}
+	if msg := callBaseErr(t, RawsetNative, tbl.Wrap(), value.Float(math.NaN()), value.Int(1)); msg != "table index is NaN" {
+		t.Errorf("rawset({}, nan, 1) = %q, want \"table index is NaN\"", msg)
+	}
+	// A nil VALUE is fine (checkany passes; only the key errors).
+	got := callBase(t, RawsetNative, tbl.Wrap(), value.Int(1), value.Nil())
+	if len(got) != 1 || !value.Equal(got[0], tbl.Wrap()) {
+		t.Errorf("rawset({}, 1, nil) = %v, want the table", got)
+	}
+}
+
 // ---- luaB_next / luaB_pairs ----
 
 func TestNextNative(t *testing.T) {
