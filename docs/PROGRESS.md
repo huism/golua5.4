@@ -6,6 +6,16 @@
 
 ```text
 Current Phase: Phase 9（字节码互操作）进行中——
+               **BC-005 string.dump DONE**（2026-12-18，
+               09fb52a：str_dump 逐字——strip truthy 语义
+               （missing/nil/false→全量；true/0/""→stripped）先于
+               checktype、native 函数→裸 "unable to dump given
+               function"（lua_dump isLfunction 假→status 1）、
+               bytecode.Dump 收集器序列化；官方 golden 字节一致
+               D1-D5 六形 hex 精确（源文本逐字/"=named" 前缀原样/
+               strip 形/upvalue 描述符/lineinfo 形）；s08 电池 13 臂
+               golden 官方先捕获（lua_load slot-0 绑定 quirk 恒等钉
+               cl==_G）；string 覆盖 92.3%）。
                **BC-004 loader 二进制路径整合 DONE**（2026-12-18，
                d08e9da：0x1b 分派翻转为 bytecode.Undump 真加载——
                Load/LoadFile/LoadStdin 全量 chunk + LoadReader
@@ -89,14 +99,15 @@ Current Phase: Phase 9（字节码互操作）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: BC-005 string.dump（Phase 9 P1——lstrlib.c luaB_dump
-               逐字：strip truthy 语义 / checktype 次序 /
-               "unable to dump given function" / native 函数路径 /
-               writer 收集；取代 ErrUnimplemented，STD-002 顺延行
-               闭合）；剩余 BC-006（双向互操作 + fuzz）闭合 Phase 9；
-               Phase 8 标准库 STD-001..009 全部落地，待复核签核
-               （用户动作）
-Last Completed Task: BC-004 loader 二进制路径整合 DONE（2026-12-18，
+Current Task: BC-006 双向互操作 + fuzz（Phase 9 P0 末任务——详见
+               «Next Action»）；Phase 8 标准库 STD-001..009 全部
+               落地，待复核签核（用户动作）
+Last Completed Task: BC-005 string.dump DONE（2026-12-18，
+               09fb52a——str_dump 逐字镜像取代 ErrUnimplemented
+               （STD-002 顺延闭合）；官方 golden 字节一致 D1-D5 六形
+               hex 精确 + s08 电池 13 臂官方先捕获；lua_load slot-0
+               绑定 quirk 恒等钉；string 覆盖 92.3%）。
+               BC-004 loader 二进制路径整合 DONE（2026-12-18，
                d08e9da——0x1b 分派翻转为 bytecode.Undump 真加载
                （Load/LoadFile/LoadStdin 全量 chunk + LoadReader
                pumpReader 流式）；p37 探针 12 臂官方先捕获，golden
@@ -217,7 +228,19 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**BC-004（d08e9da）**：p37 12 臂官方
+               电池**先于实现捕获**再核对。**BC-005（09fb52a）**：官方 hex 先捕获（D1-D5 六形 +
+               strip 形，/tmp/bc005 md5 链载于 dump_test.go 头部）——
+               golua54 string.dump 输出 hex 精确一致 + 尺寸守卫；
+               strip truthy 8 臂表（missing/nil/false→全量；
+               true/0/""/非零/非空串→stripped）；额外参数丢弃；
+               dump→load→execute round-trip（双 strip 形）+ 捕获闭包
+               slot-0 quirk（clone()→env 表，lapi.c:1098 守卫）；
+               s08 13 臂 harness golden 官方先捕获字节一致（脚本/
+               golden md5 双守卫 bc388b3c…/13e4e586…）；
+               TestDumpNative native 臂翻转为裸 "unable to dump
+               given function"；string 覆盖 92.3%；gofmt/vet/
+               pure-Go/suite exit 0 ×26 包/string+integration race
+               全绿。**BC-004（d08e9da）**：p37 12 臂官方
                5.4.9 先捕获（脚本/golden md5 双守卫
                c0500a3f3d0afb76120274fbb1f7cf01 /
                362507aa87dc0c1e9c56640ffcdc01f5）——loadfile/reader/
@@ -314,21 +337,19 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: BC-005 string.dump（Phase 9 P1，依赖 BC-002 DONE
-               3154698 + BC-004 DONE d08e9da）：lstrlib.c luaB_dump
-               逐字——strip = lua_toboolean(L,2) 在 checktype 之前
-               读取（次序关键）、lua_settop(L,1) 仅留目标、非
-               Lclosure（native 函数同路）→ lua_dump status 1 →
-               "unable to dump given function"、writer 收集字节恒
-               返回 0；取代字符串库 ErrUnimplemented（STD-002 顺延
-               行闭合）。官方探针先捕获再实现：dump(f)/dump(f,true)/
-               非函数/native 函数/主 chunk/协程体形态 + round-trip
-               （dump→官方加载执行；luac -s strip 形）。
-               随后 BC-006 双向互操作（golua54 dump → 官方 lua/luac
-               执行与反汇编；官方 luac/lua → golua54 加载+执行；
-               disasm 交叉核对——CMP-002 基础；fuzz 电池：恶意
-               chunk 不 panic/OOM/挂起）+ Phase 9 文档批，
-               再 Phase 10（Go API/CLI/REPL + SEC-001 + COR-008）。
+Next Action: BC-006 双向互操作 + fuzz（Phase 9 P0 末任务，依赖
+               BC-004 DONE d08e9da + BC-005 DONE 09fb52a）：
+               ① golua54 dump → 官方 lua/luac 执行与反汇编
+               （luac -l disasm 交叉核对——CMP-002 基础；官方
+               加载 golua54 字节 chunk 执行成功）；② 官方 luac/lua
+               dump → golua54 加载+执行（BC-004 链已有——p37/t 语料
+               复用扩展）；③ fuzz 电池：恶意 chunk 不 panic/OOM/
+               挂起（ADR-0010 有界增量读已有——fuzz 面 =
+               dump→undump→load 端到端 + 随机字节变异）；
+               ④ Phase 9 文档批（TASKS BC-006 行 + PROGRESS +
+               CHANGELOG + KNOWN_ISSUES + 兼容文档）闭合 Phase 9。
+               随后 Phase 10（Go API/CLI/REPL + SEC-001 +
+               COR-008）。
                登记 follow-ups 维持（KI-028 funcnamefromcode /
                io.popen fd 放置——Phase 10）。
                Phase 8 待复核签核（用户动作）；
