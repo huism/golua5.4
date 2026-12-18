@@ -5,7 +5,28 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 8（标准库）进行中——**STD-009 Debug 库
+Current Phase: Phase 9（字节码互操作）进行中——
+               **BC-003 undump + 验证 DONE**（2026-12-18，cd07afc：
+               lundump.c 逐字——loadUnsigned 上限钉（loadInt 最大可解码
+               2^28-1 / loadSize 最大 2^63-1 / MaxUint64 十组编码拒绝）、
+               loadStringN 长短两路有界增量、五段 loader 官方顺序 +
+               loadDebug quirk、checkHeader 九错误形、名字归一化七形；
+               官方探针电池 33 chunks 先捕获再钉；三项登记偏差全探针
+               钉——有界增量读替代计数信任预分配 / 未知常量 tag 立即
+               "corrupted chunk" 拒绝 / sizeupvalues 字节 vs 描述符计数
+               不等立即拒绝；dump→undump→dump 恒等 round-trip 全语料
+               字节级一致 + ~1850 单字节变异电池零 panic；bytecode
+               覆盖 95.5%）。
+               **BC-002 全量 dump serializer DONE**（2026-12-18，
+               3154698：语料 t1-t6 + t1s strip 形态官方 luac -o 捕获
+               字节级一致——"(for state)"×3 / abslineinfo 锚点 / LOADI
+               立即数 / 专用 op 不入 k 全保真；覆盖 95.1%）。
+               **BC-001 dump 基元 DONE**（2026-12-18，f7ce8a5 +
+               d7c0ffd：ldump.c 基元逐字 + Writer 面 status latch +
+               官方 golden 语料四捕获 md5 双守卫；MaxUint64 官方不对称
+               钉扎）。
+               Phase 8（标准库）STD-001..009 全部落地，待复核签核
+               （用户动作）——**STD-009 Debug 库
                DONE**（2026-12-17：ldblib.c 全表面逐字——debug 表 17 名官方
                dblib[] 注册序 + getinfo 栈几何/"flnSrtu" 选项矩阵/treatstackoption
                + getlocal·setlocal 活动帧局部（含协程挂起体）+ getupvalue·
@@ -56,13 +77,16 @@ Current Phase: Phase 8（标准库）进行中——**STD-009 Debug 库
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: KI-031 流式 reader 闭合 DONE（2026-12-18，
-               f822dfb——ZIO 镜像泵 + p36 双电池；lexer pumped 接线 +
-               protectedRun *Error 透传）——Phase 8 标准库九模块 STD-001..009
-               全部落地；剩余 = 登记 follow-ups（见 «Next Action»）与
-               COR-008（P3 归 SEC-001/Phase 10）、BC-001（string.dump 归
-               Phase 9）；Phase 8 待复核签核
-Last Completed Task: KI-031 drain-then-parse 闭合（f822dfb，
+Current Task: BC-004 loader 二进制路径整合（Phase 9 P0——
+               loader.go Load:86-95/LoadReader:282-284 边界错误替换为
+               Undump 调用；详见 «Next Action»）；剩余 BC-005
+               （string.dump）/BC-006（双向互操作 + fuzz）；Phase 8
+               标准库 STD-001..009 全部落地，待复核签核（用户动作）
+Last Completed Task: BC-003 undump + 验证 DONE（2026-12-18，
+               cd07afc——lundump.c 逐字 + 官方探针电池先钉 +
+               dump→undump→dump 恒等全语料字节级一致 + ~1850 变异电池
+               零 panic；bytecode 覆盖 95.5%）。
+               KI-031 drain-then-parse 闭合（f822dfb，
                2026-12-18——官方 ZIO 几何逐字镜像：lexer.NewPumped
                填充回调 + 粘滞 EOZ（lzio.h:20/lzio.c:23-34——nil 与空串
                同为 EOZ）；LoadReader 泵闭环（每 generic_reader 调用一
@@ -172,7 +196,23 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**KI-031（f822dfb）**：
+               电池**先于实现捕获**再核对。**BC-003（cd07afc）**：
+               官方探针电池 33 chunks **先于实现捕获**再钉——九 header
+               错误形 / 全结构偏移截断→"truncated chunk" / 溢出→
+               "integer overflow" / 名字归一化七形（含 load() 字符串源
+               默认 chunkname = 源文本本身之实证，lbaselib.c:395——
+               二进制数据无名→"binary string"；reader 版默认 "=(load)"
+               →"(load)"）/ 容错两例实证（未知 tag 级联→"truncated
+               chunk"；sizeupvalues 字节不等 release 加载并运行正常）；
+               round-trip 恒等全语料（t1-t6 + t1s strip + t1→strip
+               交叉）字节级一致；手工规范 chunk 钉 40/41 字符串边界；
+               变异电池七 golden ~1850 单字节变异（XOR 0xff）零 panic、
+               错误通道全 *runtime.Error + 官方语法（loaded/rejected：
+               t1 37/43、t2 110/52、t3 118/49、t4 77/60、t5 144/72、
+               t6 1365/712、t1s 22/42）；bytecode 覆盖 95.5%
+               （checkSize 100%）；suite/race/gofmt/vet/pure-Go build
+               全绿。BC-001/BC-002 证据在 TASKS «Phase 9» 行
+               （f7ce8a5/3154698）。**KI-031（f822dfb）**：
                p36_stream 双通道首跑绿（s1-s6 六臂——官方捕获字节一致）；
                泵实现首跑暴露空串 prime 偏差（"" 被当数据触发第二次
                fill——s2 臂 reader 调用计数分歧），修正为 lzio.c:31-32
@@ -236,24 +276,21 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: KI-031 流式 reader 闭合 DONE（f822dfb，
-               2026-12-18——ZIO 镜像泵 + p36 双电池；p22 捕获不接线
-               ——CLI msghandler traceback Phase 10/KI-026）。
-               KI-032 strerror 罕见 errno 闭合 DONE（f645632，
-               2026-12-18——Errno 表渲染 + p35 双电池；io 表 EIO/
-               EXDEV 更正）。KI-030 RanState userdata backing 闭合
-               DONE（3e5c968，2026-12-18——C 闭包上值数组 + VCCL 臂 +
-               m09 双电池；损坏形态 UB 分歧登记）。KI-027 gsub 表替换
-               闭合 DONE（f989e9f，2026-12-18——GetIndexed(3, key)
-               切换；官方探针先捕获 + s09 e2e golden + 裸态单元电池）。
-               STD-001 Base 库保真闭合 DONE（2026-12-18）——Phase 8
-               标准库九模块 STD-001..009 全部落地，Phase 8 待复核签核。
-               登记 follow-ups（非 Phase 8 阻塞）：
-               (1) atan2/迭代器/funcName 调用点命名（KI-028——Phase 10
-               funcnamefromcode）；(2) io.popen fd 放置双侧进程
-               差分（Phase 10 CLI 差分——cmd/lua 现为边界占位）。
-               COR-008（P3）随 SEC-001；BC-001（string.dump）归 Phase 9。
-               随后 Phase 9（字节码互操作）/ Phase 10（Go API/CLI/REPL）。
+Next Action: BC-004 loader 二进制路径整合（Phase 9 P0，
+               依赖 BC-003 DONE cd07afc）：loader.go Load:86-95 +
+               LoadReader:282-284 的 BC-001 边界错误替换为 Undump 调用；
+               LoadReader 流式 = ZIO 镜像字节流 over generic_reader
+               协议（KI-031 约定：reader raise → *Error 透传；Go failure
+               → goErr）；LoadFile/LoadStdin 经 Load 自动继承；bin.lua/
+               p19 探针翻转为加载+执行；undumped proto 经 compileText
+               风格路径包装（main upvalue set = 单 _ENV 断言对官方 chunk
+               成立——BC-003 spot-check 已钉）。
+               随后 BC-005 string.dump（lstrlib.c 逐字，STD-002 顺延
+               闭合）、BC-006 双向互操作 + fuzz + Phase 9 文档批，
+               再 Phase 10（Go API/CLI/REPL + SEC-001 + COR-008）。
+               登记 follow-ups 维持（KI-028 funcnamefromcode /
+               io.popen fd 放置——Phase 10）。
+               Phase 8 待复核签核（用户动作）；
                Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
                Phase 5 已签核（2026-12-14）。
 ```
