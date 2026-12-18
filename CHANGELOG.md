@@ -10,6 +10,29 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Phase 10: embedding API — API-002 DONE (3d9cb2b): the execution
+  surface of the public `lua` package (ADR-0006's second layer):
+  DoString/DoFile (run-and-discard), LoadString/LoadFile/LoadReader
+  (the internal/loader seams consumed verbatim — the three-way
+  chunk/errObj/goErr contract), Call(name, args...)/PCall (results
+  collected by value, the stack restored on both paths); global access
+  at the official getglobal/setglobal caliber (auxgetstr/auxsetstr — a
+  read on a hit is raw, a read on a miss fires __index, a write on a
+  miss fires __newindex, a write on a hit overwrites raw; probe api4);
+  OpenLibs/OpenBaseLibs at the luaL_requiref sequence (registry
+  _LOADED probe with truthy short-circuit, LOADED[modname] written
+  before the global); the host-boundary error model (*lua.Error
+  preserving the original Lua object plus a debug.traceback-caliber
+  frame snapshot, the Go-panic boundary converting without crossing the
+  API — ADR-0008); and the GoFunc raise caliber (a registered function
+  raises through lua_error, so the xpcall handler fires at the raise
+  site — probe mini2; the bare Str(err.Error()) custom-raise contract
+  stands in for the official's two decoration paths). Runtime/stdlib
+  seams: debug.TracebackString and package.LoadedTable. Load-phase
+  goldens probe-captured (mini5/mini6: chunkname forms, the 45-char
+  LUA_IDSIZE truncation, mode-mismatch wording, =name/@file
+  decoration); the nested host-PCall errfunc caliber pinned (probe
+  nest — luaD_pcall ef=0). ADR-0006 revision R2 registered.
 - Phase 10: embedding API — API-001 DONE (c55e940): the public `lua`
   package landed (ADR-0006's first layer): State lifecycle (NewState +
   stream Options, idempotent Close, defined post-close contract —

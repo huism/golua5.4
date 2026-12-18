@@ -126,3 +126,55 @@ checkprobe.c Check* 词表），再钉入测试：
    full+light lapi.c:322-325；其余 = 标签相等 lua.h:384-391）；Value
    访问器实现官方 lua_tointeger/lua_tonumber/lua_tostring/
    lua_toboolean 链（含 l_strton 强转臂与官方失败默认值 0/""）。
+
+### R2 — API-002 落地口径钉板（2026-12-19，commit 3d9cb2b）
+
+按本 ADR「签名修订须更新 ADR」条款，记录 API-002（lua/ 包执行面）
+落地时的修订与细化。全部语义先经 Lua 5.4.9 参考构建探针核验
+（2026-12-19，/tmp/apiconf：api4.c getglobal/setglobal 元方法口径 /
+api2.c 注册函数命名 / mini5.c·mini6.c load-phase 金板 / nest.c 嵌套
+errfunc 口径），再钉入测试：
+
+1. **getglobal/setglobal 元方法口径**（auxgetstr lapi.c:639-653 /
+   auxsetstr lapi.c:829-844，探针 api4）：Gets/Sets/Register/OpenLibs
+   全部路由元方法感知的 GetIndexed/SetIndexed seam——命中读为 raw
+   （fastget，__index 不触发）、未命中读触发 __index（luaV_finishget）、
+   未命中写触发 __newindex（luaV_finishset）、命中写为 raw 覆盖
+   （luaV_finishfastset，__newindex 不触发）。每个宿主操作受保护：
+   __index/__newindex raise 以 *Error 原样返回且帧状态恢复（ADR-0008）。
+2. **luaL_requiref 序列**（lauxlib.c:996-1013）：OpenLibs 取 registry
+   _LOADED 探针（truthy 短路——第二次 open 复用表并重设 global），
+   LOADED[modname] 先于 global 写入，两写均元方法感知（setfield/
+   setglobal 口径）。OpenBaseLibs = requiref("_G") 逐字（LOADED["_G"]
+   镜像喂 debug.traceback 命名扫描）。package.loaded 别名同一 registry
+   _LOADED（loadlib.c:747-751）。
+3. **GoFunc raise 口径**：注册函数经 lua_error（lapi.c:1239 →
+   luaG_errormsg ldebug.c:835-846）raise——xpcall handler 在 raise site
+   触发（探针 mini2 C-m），其单结果替代对象。bare Str(err.Error())
+   自定义 raise 契约替代官方两装饰路径（luaL_where 调用者帧前缀 /
+   luaG_runerror Lua 帧装饰）——Go 无对应 C 函数帧概念。
+4. **宿主边界 errfunc 口径**（luaD_pcall ef=0，ldo.c:976-991，探针
+   nest）：protectedCall 为 ef=0 形——保护区间内安装"无 handler"、
+   其后恢复；嵌套宿主 PCall 内的 raise 不触发外层 xpcall handler
+   （嵌套边界捕获 raw 对象）。Lua 侧 pcall/xpcall builtin 经 PcallK
+   （cont.go path 1）自带 save/install/restore。
+5. **load-phase 金板**（探针 mini5/mini6）：chunkname 约定（"=name"
+   渲染裸名、"@file" 渲染裸路径、plain source "[string ...]" 形）；
+   45 字符 LUA_IDSIZE 截断（LUA_IDSIZE 60 − PRE/RETS/POS/NUL，
+   luaO_chunkid lobject.c:567）；mode 失配词表无装饰（checkmode 先于
+   parse）；执行期装饰携帧链快照、load-phase Traceback 为空。
+6. **PCall by-value / DoString 丢弃**（细化 Decision）：PCall 收集结果
+   入 []Value（LUA_MULTRET 口径），成功与错误两路均恢复栈；DoString
+   丢弃结果（官方留 MULTRET 区于栈——Go 宿主脚本运行入口无 stray
+   栈之用，文档化偏差）。
+7. **Traceback 捕获 level 0**（细化）：*Error.Traceback = 错误点的
+   debug.traceback 口径帧快照（level 0 = 最内帧，无消息前缀），在
+   error-return 路径（帧完整）或 Go panic 展开期间捕获。
+   debug.TracebackString seam（stdlib/debug）。
+8. **errfile 口径为官方词表而非偏差**：文件 open/read 失败以 *Error
+   携官方 "cannot open <name>: <reason>" 词表（lauxlib.c:750-759/
+   811/833——loader strerror 表渲染 glibc 字符串）。LoadStdin 先例
+   仅 govern 中途 reader 读失败（Go-level，文档化偏差）。
+9. **文档化偏差**（lua/doc.go 登记，embedding.md 随 API-004）：
+   LoadReader 单次 io.ReadAll 排空 reader（官方增量流式）；中途 reader
+   读失败为 Go-level error（官方流式 reader 无 Go-error 通道）。

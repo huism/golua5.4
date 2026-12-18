@@ -6,6 +6,21 @@
 
 ```text
 Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **API-002 嵌入执行 API（lua/ 包执行面）DONE**
+               （2026-12-19，3d9cb2b + 文档批）：lua 包执行面四文件
+               （execute/load/library/wire）+ 错误边界（*lua.Error 保留
+               原对象 + debug.traceback 口径帧快照 + Go panic 转换不穿透
+               API，ADR-0008）+ seams（debug.TracebackString、
+               package.LoadedTable），测试电池全绿——双向调用/vararg/
+               表参数转换/panic 边界/error 转换规则/元方法口径（探针
+               api4：getglobal/setglobal auxgetstr·auxsetstr）/命名
+               （api2）/load-phase 金板（mini5/mini6：chunkname 形 +
+               45 字符 LUA_IDSIZE 截断 + mode 词表 + =name/@file 装饰）/
+               嵌套 errfunc（nest：luaD_pcall ef=0）；口径经 2026-12-19
+               官方 5.4.9 参考构建探针钉板；GoFunc raise = lua_error/
+               luaG_errormsg（xpcall handler 在 raise site 触发，bare
+               Str(err.Error()) 自定义 raise 契约替代官方两装饰路径）；
+               ADR-0006 R2 修订登记。
                **API-001 公开嵌入 API（lua/ 包）DONE**（2026-12-18，
                c55e940 + 文档批）：lua 包六文件（doc/errors/options/
                state/value/api）+ runtime seams（Index2Stack/CloseRaw），
@@ -129,12 +144,20 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——Phase 10 API-001 公开嵌入 API DONE
-               （2026-12-18，c55e940 + 文档批）；下一步 = API-002
+Current Task: 无进行中任务——Phase 10 API-002 嵌入执行 API
+               DONE（2026-12-19，3d9cb2b + 文档批）；下一步 = API-003
                （详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: API-001 公开嵌入 API（lua/ 包）DONE（2026-12-18，
+Last Completed Task: API-002 嵌入执行 API（lua/ 包执行面）DONE（2026-12-19，
+               3d9cb2b + 文档批——执行面四文件 execute/load/library/wire /
+               错误边界 *lua.Error（保留原对象 + debug.traceback 口径帧快照
+               + Go panic 转换不穿透 API，ADR-0008）/ 元方法感知全局访问
+               （auxgetstr·auxsetstr）/ luaL_requiref 序列 / GoFunc raise =
+               lua_error（xpcall handler 在 raise site 触发）/ 嵌套宿主 PCall
+               errfunc 口径（luaD_pcall ef=0），测试电池全绿；seams
+               TracebackString + LoadedTable；ADR-0006 R2 修订登记）。
+               API-001 公开嵌入 API（lua/ 包）DONE（2026-12-18，
                c55e940 + 文档批——State 生命周期 + Close 后矩阵 / Stack
                官方口径链 / Value 转换链 / Check* 词表逐字 / tbc 截断
                close 路由，72 用例全绿；runtime seams Index2Stack +
@@ -273,8 +296,17 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                消息）→ m09 integration + differential 双电池字节一致 +
                TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
                go test -race（runtime/gc/math/debug）清洁
-Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
-               电池**先于实现捕获**再核对。**API-001（c55e940）**：lua 包
+Actual Test Results: 全部通过（2026-12-19 实测）。golden 纪律：官方探针/
+               电池**先于实现捕获**再核对。**API-002（3d9cb2b）**：lua 包
+               执行面电池全绿——双向调用/vararg/表参数转换/panic
+               边界/error 转换规则/元方法口径（探针 api4：
+               getglobal/setglobal auxgetstr·auxsetstr）/命名（api2）/
+               load-phase 金板（mini5/mini6：chunkname 形 + 45 字符
+               LUA_IDSIZE 截断 + mode 词表 + =name/@file 装饰）/嵌套
+               errfunc（nest：luaD_pcall ef=0）+ go test -race
+               （lua/runtime/base）清洁 + 全 suite 绿（26 包 0 FAIL）+
+               gofmt/vet clean（2026-12-19 实测）。
+               **API-001（c55e940）**：lua 包
                72 用例全绿（Close 后矩阵/栈官方口径/Value 链/Check* 词表/
                tbc close 路由）+ go test -race（lua/runtime）清洁 + 全 suite
                绿 + gofmt/vet。**BC-006（9599bba+760d784+3d2be75）**：
@@ -396,13 +428,10 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: Phase 10 进行中——API-001 公开嵌入 API DONE（2026-12-18，
-               c55e940 + 文档批：lua 包六文件 + runtime seams，72 用例
-               全绿，探针钉板口径与词表）。下一步 = API-002（高层便利层
-               + 错误模型：DoString/DoFile/LoadString/LoadFile/
-               LoadReader/Call/PCall/Gets/Sets/Register/OpenLibs/
-               OpenBaseLibs + *lua.Error + Go panic 保护边界捕获转换）；
-               其后 API-003（Userdata/Reference/Registry + 协程 API +
+Next Action: Phase 10 进行中——API-002 嵌入执行 API DONE（2026-12-19，
+               3d9cb2b + 文档批：lua 包执行面四文件 + 错误边界 + seams，
+               测试电池全绿，探针钉板口径）。下一步 = API-003
+               （Userdata/Reference/Registry + 协程 API +
                SetHook + WithContext + race 电池）、CLI-001/002（cmd/lua +
                cmd/luac 官方 lua.c/luac.c 逐字——msghandler traceback
                渲染在此落地，KI-026 深度偏差一并复核）、SEC-001..003
@@ -428,6 +457,32 @@ Next Action: Phase 10 进行中——API-001 公开嵌入 API DONE（2026-12-18�
 
 ## 最近完成
 
+- Phase 10 API-002 嵌入执行 API（lua/ 包执行面）+ 文档批
+  （3d9cb2b + 文档批，2026-12-19，**API-002 → DONE**）：ADR-0006 第二层
+  落地——lua 包执行面四文件（execute/load/library/wire）+ 错误边界
+  （errors.go *Error/classifyBoundaryError）+ seams（debug.
+  TracebackString 帧快照、package.LoadedTable _LOADED 获取）：执行面
+  （DoString/DoFile run-and-discard + LoadString/LoadFile/LoadReader
+  三方 chunk/errObj/goErr 契约 + Call/PCall by-value 收集，成功错误两路
+  恢复栈）、全局访问 = 官方 getglobal/setglobal 元方法口径（auxgetstr
+  lapi.c:639-653 / auxsetstr lapi.c:829-844——命中读 raw / 未命中读触发
+  __index / 未命中写触发 __newindex / 命中写 raw 覆盖，探针 api4；每宿主
+  操作受保护，元方法 raise 以 *Error 返回且帧恢复）、OpenLibs/
+  OpenBaseLibs = luaL_requiref 序列（lauxlib.c:996-1013——registry
+  _LOADED 探针 truthy 短路 + LOADED[modname] 先于 global + 两写元方法
+  感知；OpenBaseLibs = requiref("_G") 逐字）、GoFunc raise = lua_error
+  （lapi.c:1239 → luaG_errormsg ldebug.c:835-846——xpcall handler 在
+  raise site 触发，探针 mini2；bare Str(err.Error()) 自定义 raise 契约
+  替代官方 luaL_where/luaG_runerror 两装饰路径）、宿主边界 errfunc 口径
+  （luaD_pcall ef=0，ldo.c:976-991——嵌套宿主 PCall 不触发外层 xpcall
+  handler，嵌套边界捕获 raw 对象，探针 nest）。错误模型 *lua.Error
+  （保留原对象 + debug.traceback 口径帧快照 + Go panic 转换不穿透 API，
+  ADR-0008）。load-phase 金板官方先捕获（mini5/mini6：chunkname 形 +
+  45 字符 LUA_IDSIZE 截断 + mode 词表 + =name/@file 装饰）。测试电池
+  全绿（双向调用/vararg/表参数转换/panic 边界/error 转换规则/元方法
+  口径/命名/load-phase 金板/嵌套 errfunc）+ race 清洁 + 全 suite 绿 +
+  gofmt/vet。ADR-0006 R2 修订登记；TASKS «Phase 10» API-002 行 → DONE
+  （证据列）。
 - Phase 10 API-001 公开嵌入 API（lua/ 包）+ 文档批（c55e940 + 文档批，
   2026-12-18，**API-001 → DONE**）：ADR-0006 第一层落地——lua 包六文件
   （doc/errors/options/state/value/api）：State 生命周期（NewState +
