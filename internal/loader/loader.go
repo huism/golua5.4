@@ -20,6 +20,16 @@
 // decoration; a well-behaved reader sees the same count on both sides
 // (chunks plus the one nil call — the main chunk needs EOF).
 //
+// Architecture — binary chunks (BC-004): a source whose first byte is
+// LUA_SIGNATURE[0] (0x1b) goes through bytecode.Undump (the luaU_undump /
+// lundump.c mirror) instead of the lexer — the collected-source path feeds a
+// strings.Reader, LoadReader feeds a pumpReader over the same pump (one
+// generic_reader call per fill, EOZ = io.EOF, a reader raise panicking
+// through Undump's frame to the protection boundary — the official longjmp
+// mirror; ldo.c:1021-1029). The undumped main proto is bound exactly as the
+// official binds a freshly parsed main closure: luaF_initupvals closed-nil
+// slots, then lua_load's slot-0 environment binding (lapi.c:1098-1104).
+//
 // Error contract: every entry point returns (fn, errObj, err) where
 //
 //	fn     the loaded callable (a wrapped closure) on success, nil on failure;
@@ -42,6 +52,7 @@ import (
 	"strings"
 	"syscall"
 
+	"golua54/internal/bytecode"
 	"golua54/internal/compiler"
 	"golua54/internal/lexer"
 	"golua54/internal/parser"
@@ -63,15 +74,16 @@ const ModeNil = "\x00"
 const ModeDefault = "bt"
 
 // binarySignature is LUA_SIGNATURE[0] (ldo.c:1022): the first byte of a
-// precompiled chunk. golua54 has no undumper (BC-001); a chunk with this
-// signature that passes the binary mode check hits the explicit boundary
-// error below rather than a fake success (CLAUDE.md §6, KI-001 family).
+// precompiled chunk. A chunk with this signature that passes the binary mode
+// check goes through bytecode.Undump (BC-004 — the luaU_undump/lundump.c
+// mirror), never a fake success (CLAUDE.md §6).
 const binarySignature = 0x1b
 
-// Load compiles src (already-collected source text) as a chunk named
-// chunkname and returns the wrapped closure with its _ENV upvalue bound to
-// env. This is the core of the official lua_load (lapi.c:1087) minus the
-// streaming reader (the source is collected by the caller).
+// Load compiles src (already-collected source text) — or undumps it when it
+// carries the binary signature (BC-004) — as a chunk named chunkname and
+// returns the wrapped closure with its _ENV upvalue bound to env. This is
+// the core of the official lua_load (lapi.c:1087) minus the streaming
+// reader (the source is collected by the caller).
 //
 // chunkname follows the official convention ('@file', '=name', or a plain
 // string); it is the proto source and the parse-error decoration prefix
@@ -87,11 +99,21 @@ func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value
 		if msg, bad := checkmode(mode, 'b', "binary"); bad {
 			return value.Nil(), value.Str(msg), nil
 		}
-		// BC-001 boundary: the undumper is not implemented. The official would
-		// luaU_undump here (and succeed for a valid chunk); golua54 must not
-		// fake success or simulate, so it reports the boundary explicitly as a
-		// Lua-level error (pcall-catchable, clearly non-official).
-		return value.Nil(), value.Str("cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)"), nil
+		// BC-004: the official luaU_undump (lundump.c:312-335) runs over the
+		// bytes after the signature byte. The collected source is an
+		// in-memory stream here (LoadFile/LoadStdin funnel through Load; the
+		// reader path feeds Undump a pumpReader over the same pump instead).
+		proto, uerr := bytecode.Undump(strings.NewReader(src[1:]), chunkname)
+		if uerr != nil {
+			var luaErr *runtime.Error
+			if errors.As(uerr, &luaErr) {
+				return value.Nil(), luaErr.Value, nil
+			}
+			// A raw Go I/O failure has no official counterpart; strings.Reader
+			// only answers io.EOF, so this arm is defensive.
+			return value.Nil(), value.Nil(), uerr
+		}
+		return wrapUndumpedMain(proto, env), value.Nil(), nil
 	}
 	if msg, bad := checkmode(mode, 't', "text"); bad {
 		return value.Nil(), value.Str(msg), nil
@@ -133,6 +155,72 @@ func compileText(lex *lexer.Lexer, chunkname string, env value.Value) (value.Val
 	return fn, value.Nil(), nil
 }
 
+// wrapUndumpedMain binds an undumped main proto exactly as the official binds
+// a freshly undumped main closure: luaF_initupvals (lfunc.c:48-59) creates
+// every upvalue slot as a CLOSED upvalue holding nil ("make it closed":
+// uv->v.p points at the slot's own storage), then lua_load binds slot 0 to
+// the environment table when nupvalues >= 1 (lapi.c:1098-1104). The
+// caller-supplied env is that binding — the default L.Globals(), or load's
+// explicit env argument (load_aux's setupvalue override, lbaselib.c:323-337).
+//
+// The compiled path above asserts its upvalue shape (the compiler's
+// main-chunk contract); the undumped path deliberately does not: the
+// official's matching assert is debug-only (ldo.c:1030 lua_assert), and a
+// hostile chunk may carry any descriptor count. Slots are bound as the
+// official binds them — lua_load guards the slot-0 binding with
+// nupvalues >= 1 (lapi.c:1098), so a 0-upvalue main chunk is simply left
+// unbound. Code referencing an upvalue outside the set then hits the VM's
+// bounds-checked diagnostic (upvalueAt -> *ErrIllegalInstruction — a
+// Go-level error, never a panic or a Lua value), where a release-build
+// official would read upvals[0] out of bounds (undefined behavior). The
+// official luac never emits a 0-upvalue main chunk (every main chunk
+// carries the _ENV upvalue), so that arm is pathological input only — the
+// registered BC-004 deviation is the diagnostic instead of UB.
+func wrapUndumpedMain(proto *bytecode.Proto, env value.Value) value.Value {
+	ups := make([]*runtime.Upvalue, len(proto.Upvalues))
+	for i := range ups {
+		ups[i] = runtime.NewClosedUpvalue(value.Nil()) // luaF_initupvals: closed nil slot
+	}
+	if len(ups) >= 1 {
+		ups[0] = runtime.NewClosedUpvalue(env) // lua_load slot-0 binding (lapi.c:1098-1104)
+	}
+	return runtime.WrapFunction(&runtime.Function{
+		Closure: &runtime.Closure{Proto: proto, Upvalues: ups},
+	})
+}
+
+// pumpReader adapts the reader pump to the io.Reader face bytecode.Undump
+// consumes (BC-004): the official luaU_undump pulls the chunk bytes through
+// the same ZIO the reader feeds (ldo.c:1024 passes p->z straight through),
+// so Read serves bytes from the current pump chunk and refills through pump
+// on exhaustion — one generic_reader call per fill, EOZ (pump's nil/empty
+// result) as io.EOF. A Lua raise inside a pump call panics *runtime.Error
+// through Read and Undump's frame to the protection boundary — the official
+// longjmp mirror. pump never answers (chunk, true) with an empty chunk (the
+// empty-string result is EOZ at the fill itself, lzio.c:31-32), so the
+// refill loop terminates.
+type pumpReader struct {
+	pump func() ([]byte, bool)
+	cur  []byte
+}
+
+// Read implements io.Reader.
+func (p *pumpReader) Read(dst []byte) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	for len(p.cur) == 0 {
+		chunk, ok := p.pump()
+		if !ok {
+			return 0, io.EOF
+		}
+		p.cur = chunk
+	}
+	n := copy(dst, p.cur)
+	p.cur = p.cur[n:]
+	return n, nil
+}
+
 // LoadReader loads from a reader function (the generic_reader protocol,
 // lbaselib.c:370-384), streaming chunks into the lexer exactly as the
 // official streams them through ZIO (lzio.c) — the parser drives the lexer
@@ -162,7 +250,7 @@ func compileText(lex *lexer.Lexer, chunkname string, env value.Value) (value.Val
 //     whether one more fill runs before the error is reported).
 //
 // A single protection boundary wraps the whole parse region (mode dispatch +
-// first-byte fill + lexer + parser + compiler) where the official
+// first-byte fill + lexer + parser + compiler, or undump) where the official
 // luaD_protectedparser sits, so a raise at any depth restores the state
 // fields and closes the unwound region exactly as the official does. A
 // well-behaved reader (terminating with nil) sees the same call count as
@@ -279,9 +367,24 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 				fn, errObj = value.Nil(), value.Str(msg)
 				return nil
 			}
-			// BC-001 boundary: same as Load (the undumper is not implemented).
-			fn, errObj = value.Nil(),
-				value.Str("cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)")
+			// BC-004: the official luaU_undump (lundump.c:312-335) reads the
+			// rest of the chunk through the same stream (ldo.c:1024 passes
+			// p->z straight through) — the pump adapts to io.Reader in
+			// pumpReader below. The format error rides the errObj channel (not
+			// the panic channel) so the goFail priority below is preserved
+			// exactly as the text path's parse-error routing gives it; a
+			// pumpReader can only answer io.EOF, so the raw-Go-error arm is
+			// defensive.
+			proto, uerr := bytecode.Undump(&pumpReader{pump: pump, cur: first[1:]}, chunkname)
+			if uerr != nil {
+				var luaErr *runtime.Error
+				if errors.As(uerr, &luaErr) {
+					fn, errObj = value.Nil(), luaErr.Value
+					return nil
+				}
+				return uerr
+			}
+			fn = wrapUndumpedMain(proto, env)
 			return nil
 		}
 		if msg, bad := checkmode(mode, 't', "text"); bad {
@@ -336,7 +439,8 @@ func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.V
 // luaL_loadfilex NULL-filename path, lauxlib.c:803-806: chunkname "=stdin",
 // lf.f = stdin). skipComment applies exactly as for a file (the official runs
 // skipcomment on the stdin stream too, lauxlib.c:813), and the binary
-// signature hits the same BC-001 boundary (no freopen — the filename is NULL).
+// signature goes through the same undump path as Load (BC-004; no freopen —
+// the filename is NULL).
 // A stdin read failure is a Go-level error: the official's errfile("read")
 // path needs a real file to name, and a stdin read error has no Lua file
 // behind it (registered deviation — pathological; in practice stdin is /dev/null,

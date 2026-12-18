@@ -86,9 +86,9 @@ func TestCheckmode(t *testing.T) {
 }
 
 // TestLoadBinaryModeRejection covers the binary-signature + mode check that
-// runs BEFORE the BC-001 boundary: a chunk carrying 0x1b with a text-only mode
-// is rejected by checkmode (ldo.c:1021-1029 checks the mode first), never
-// reaching the "no undumper" boundary.
+// runs BEFORE the undump: a chunk carrying 0x1b with a text-only mode is
+// rejected by checkmode (ldo.c:1021-1029 checks the mode first), never
+// reaching bytecode.Undump.
 func TestLoadBinaryModeRejection(t *testing.T) {
 	L := runtime.NewState()
 	src := "\x1bLua\x0d" // binary signature + junk
@@ -584,9 +584,10 @@ func TestLoadReaderStreamed(t *testing.T) {
 
 	t.Run("binary-signature-dispatch", func(t *testing.T) {
 		// The first-byte dispatch runs through the pumped path too: a
-		// signature chunk hits the BC-001 boundary (default mode), and a
-		// text-only mode rejects it before the boundary (the official's
-		// checkmode order, ldo.c:1021-1029).
+		// signature chunk reaches the undumper (BC-004), whose checkHeader
+		// reports the version mismatch (byte 4 = 0x0d != 0x54) decorated
+		// with the chunkname, and a text-only mode rejects it before the
+		// undump (the official's checkmode order, ldo.c:1021-1029).
 		L := newState()
 		reader, _ := chunkReader("\x1bLua\r\x1a\njunk")
 		fn, errObj, gerr := LoadReader(L, reader, "(load)", ModeDefault, L.Globals().Wrap())
@@ -594,9 +595,9 @@ func TestLoadReaderStreamed(t *testing.T) {
 			t.Fatalf("LoadReader: %v", gerr)
 		}
 		if !fn.IsNil() {
-			t.Errorf("fn = %v; want nil on a binary chunk", fn)
+			t.Errorf("fn = %v; want nil on a corrupted binary chunk", fn)
 		}
-		want := "cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)"
+		want := "(load): bad binary format (version mismatch)"
 		if got := errObj.Str(); got != want {
 			t.Errorf("errObj = %q, want %q", got, want)
 		}

@@ -118,6 +118,7 @@ var pkgDiffScriptMD5 = map[string]string{
 	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
 	"p35_fserrno.lua":        "0a134ea5771fdbcdf04b3c2d7e7ebdd6", // KI-032 closure capture
 	"p36_stream.lua":         "fd2a0e7c809ceaaa95fc61329239406e", // KI-031 closure capture
+	"p37_binary_load.lua":    "c0500a3f3d0afb76120274fbb1f7cf01", // BC-004 capture
 }
 
 // pkgDiffGoldenMD5 are the stored stdout goldens the C-boundary channel
@@ -129,14 +130,24 @@ var pkgDiffGoldenMD5 = map[string]string{
 }
 
 // pkgDiffFixtures are copied into every probe's temp dir: the file-based
-// probes' relative targets (sub/hello.lua, sub/dir/mod.lua, fl.lua, fserr.lua)
-// and the 0-byte cmod.so searcher_C needs to find for the boundary channel.
+// probes' relative targets (sub/hello.lua, sub/dir/mod.lua, fl.lua, fserr.lua),
+// the 0-byte cmod.so searcher_C needs to find for the boundary channel, and
+// the p37 binary-load fixtures (t1/t2/t4/t5/t6luac.bin are md5-verified
+// copies of the official t1/t2/t4/t5/t6 luac captures — the corpusMD5 set;
+// t7env.bin is the official luac output over "return x" —
+// 2f8d0395a567c29f3ba0d5d72c7d5758).
 var pkgDiffFixtures = []string{
 	"sub/hello.lua",
 	"sub/dir/mod.lua",
 	"fl.lua",
 	"fserr.lua",
 	"cmod.so",
+	"t1luac.bin",
+	"t2luac.bin",
+	"t4luac.bin",
+	"t5luac.bin",
+	"t6luac.bin",
+	"t7env.bin",
 }
 
 // pkgDiffComparable are the probes where the official and golua54 must agree
@@ -157,6 +168,12 @@ var pkgDiffComparable = []string{
 	// chunk-end parse-error stop with a never-nil reader, and the
 	// pcall-wrapped raise shape).
 	"p36_stream",
+	// BC-004 (2026-12-18): the binary-chunk loading battery — loadfile /
+	// function-reader / string-path arms over the official .luac captures,
+	// the checkmode membership semantics, the lundump error decorations
+	// ("=bad" -> "bad", "=(load)" -> "(load)", binary-data default ->
+	// "binary string"), and the load() env binding (slot-0 _ENV override).
+	"p37_binary_load",
 }
 
 // pkgDiffSetup writes the md5-guarded probe script + the fixture set into a

@@ -119,6 +119,7 @@ var pkgScriptMD5 = map[string]string{
 	"p34_searchersbad.lua":   "69aca99da45a2e26d6ecf811cebb2668",
 	"p35_fserrno.lua":        "0a134ea5771fdbcdf04b3c2d7e7ebdd6", // KI-032 closure capture
 	"p36_stream.lua":         "fd2a0e7c809ceaaa95fc61329239406e", // KI-031 closure capture
+	"p37_binary_load.lua":    "c0500a3f3d0afb76120274fbb1f7cf01", // BC-004 capture
 }
 
 // pkgGoldenMD5 are the canonical golden-output hashes (the capture's stdout
@@ -155,6 +156,7 @@ var pkgGoldenMD5 = map[string]string{
 	"p34_searchersbad.out":   "714e190b518187ed6026d1d8f833f31a",
 	"p35_fserrno.out":        "039720e30d88599209fc165c760a66ed", // KI-032 closure capture
 	"p36_stream.out":         "af774238ac0c5cfe5b8a339dac1b5ee2", // KI-031 closure capture
+	"p37_binary_load.out":    "362507aa87dc0c1e9c56640ffcdc01f5", // BC-004 capture
 }
 
 // wantPkgHash asserts data's md5 matches want (the provenance-guard shape of
@@ -247,6 +249,14 @@ var goldenProbes = []string{
 	// chunk-end parse-error stop with a never-nil reader, and the
 	// pcall-wrapped raise shape).
 	"p36_stream",
+	// BC-004 (2026-12-18): the binary-chunk loading battery — loadfile /
+	// function-reader / string-path arms over the official .luac captures
+	// (t1luac.bin/t4luac.bin/t7env.bin fixtures), the checkmode strchr
+	// membership semantics ('t'/'b'/'tb'), the lundump error decorations
+	// ("=bad" -> "bad", "=(load)" -> "(load)", binary-data default chunkname
+	// -> "binary string"), and the load() env binding (slot-0 _ENV override:
+	// the official-compiled "return x" reads env.x).
+	"p37_binary_load",
 }
 
 func TestStd006GoldenProbes(t *testing.T) {
@@ -369,22 +379,23 @@ func TestStd006CBoundary(t *testing.T) {
 
 func TestStd006BinaryBoundary(t *testing.T) {
 	L := runtime.NewState()
-	// BC-001: a chunk carrying the binary signature (0x1b) reaches golua54's
-	// explicit "no undumper" boundary instead of the official luaU_undump
-	// (which would succeed for a valid chunk or report "bad binary format").
-	// The official p19 golden ("bin.lua: bad binary format (version mismatch)")
-	// is a dlopen-era artifact; golua54 reports the registered boundary and
-	// never simulates an undump (CLAUDE.md §1/§6, KI-001 family).
+	// BC-004: a chunk carrying the binary signature (0x1b) now goes through
+	// the real undumper (bytecode.Undump). bin.lua ("\x1bLua\x00garbage")
+	// has the correct signature but the wrong version byte (0x00 != 0x54),
+	// so checkHeader reports the version mismatch decorated with the chunk
+	// name (lundump.c error()) — the official p19 golden shape
+	// ("bin.lua: bad binary format (version mismatch)"); here the chunk name
+	// is the absolute fixture path the caller passed to LoadFile.
 	binPath := filepath.Join(pkgLibDir, "bin.lua")
 	fn, errObj, gerr := loader.LoadFile(L, binPath, loader.ModeNil, L.Globals().Wrap())
 	if gerr != nil {
 		t.Fatalf("LoadFile: %v", gerr)
 	}
 	if !fn.IsNil() {
-		t.Errorf("binary chunk loaded a function (%v); want nil (BC-001 boundary)", fn)
+		t.Errorf("corrupted binary chunk loaded a function (%v); want nil", fn)
 	}
-	want := "cannot load a binary chunk: precompiled chunk support is not implemented (BC-001)"
+	want := binPath + ": bad binary format (version mismatch)"
 	if got := errObj.Str(); got != want {
-		t.Errorf("BC-001 message = %q, want %q", got, want)
+		t.Errorf("version-mismatch message = %q, want %q", got, want)
 	}
 }

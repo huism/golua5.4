@@ -1,0 +1,15 @@
+1
+42
+nil	attempt to load a binary chunk (mode is 't')
+function
+nil	attempt to load a text chunk (mode is 'b')
+nil	bad: bad binary format (version mismatch)
+nil	(load): bad binary format (truncated chunk)
+nil	binary string: bad binary format (truncated chunk)
+99
+1.5	hello	42	nil	true	false	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+1
+2
+3
+7
+1	3
