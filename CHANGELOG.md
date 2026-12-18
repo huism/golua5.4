@@ -2117,6 +2117,26 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Stdlib (string): gsub's table replacement is now metamethod-aware
+  (f989e9f — KI-027 closure). The official add_value indexes the
+  replacement table via lua_gettable (lstrlib.c:916-918): luaV_gettable
+  takes the raw hit first and follows the __index chain on a miss — but
+  golua54 read the raw table, so an __index-carrying replacement was
+  silently ignored. Fix: addValue's table arm rides
+  State.GetIndexed(3, key) — the lua_geti/luaV_finishget mirror (the
+  STD-003 seam) — addressing the replacement as gsub's arg 3
+  (frame-relative); GetIndexed restores top, so the match loop's stack
+  geometry is untouched, and the defensive AsTable payload arm goes
+  with it (the official has no such check). Verified FIRST against the
+  official 5.4.9 (the probe goldens captured before the fix): the
+  function/table/false/number/raise arms, raw-hit-wins-over-__index and
+  the missing-key keep. Also corrected the KI-027 registration's number
+  example — a __index returning 42 stringifies to "42" (lua_isstring
+  counts numbers), it does NOT raise "invalid replacement value".
+  Regression: TestGsubTableMetamethod (bare geometry) + the s09 e2e
+  probe (the official-captured golden pins the Lua-frame decorated
+  raise end to end).
+
 - Stdlib (base): rawset's key errors are now catchable Lua errors
   (d8c52eb). The official luaB_rawset ends in lua_rawset →
   luaH_newkey → luaG_runerror — a nil/NaN key raises as a Lua VALUE,
