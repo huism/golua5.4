@@ -176,8 +176,13 @@ func wantTable(t *testing.T, L *runtime.State, idx int) *table.Table {
 }
 
 // wantLuaErr checks the Lua-error channel: the *Error value must be the
-// exact string message. Test protos leave LineInfo empty (makeProto), so
-// raiseRunError does not decorate (LineAt = -1) and goldens are bare.
+// exact string message. Test protos carry no source and no lineinfo
+// (makeProto/execProtoK): the official luaG_runerror (ldebug.c:848-860)
+// decorates every Lua frame unconditionally — no line gate — rendering a
+// missing source as "?" (ldebug.c:827-828) and a missing lineinfo as -1
+// (luaG_getfuncline, ldebug.c:86-88), so the goldens carry the "?:-1: "
+// prefix verbatim (BC-006; the empty-vs-NULL source conflation itself is
+// registered as KI-043 and pinned in tests/differential).
 func wantLuaErr(t *testing.T, err error, want string) {
 	t.Helper()
 	var e *runtime.Error

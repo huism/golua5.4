@@ -67,13 +67,17 @@ func (L *State) RaiseRunError(msg string) error {
 
 // raiseRunError raises a runtime error with the official message and
 // decoration rule (luaG_runerror, ldebug.c:848-860): "src:line: " is
-// prepended only when the erroring frame is a Lua function (isLua) and
-// its prototype resolves a line; C-frame errors arrive bare (probe p39
-// A-E vs F, p41b inner value). The message then passes through the
-// errfunc mechanism before surfacing. The result is always an *Error.
+// prepended whenever the erroring frame is a Lua function (isLua) — the
+// official has NO line gate (getcurrentline renders the resolved line
+// verbatim, -1 when the proto carries no lineinfo: luaG_getfuncline,
+// ldebug.c:86-88 — probe 2026-12-18, a stripped chunk's runtime error
+// decorates "?:-1: " on both sides). C-frame errors arrive bare (probe
+// p39 A-E vs F, p41b inner value); that arm is the IsLua check alone.
+// The message then passes through the errfunc mechanism before surfacing.
+// The result is always an *Error.
 func (L *State) raiseRunError(msg string) error {
 	if ci := L.Ci(); ci.IsLua() {
-		if src, line, ok := L.frameSourceLine(ci); ok && line > 0 {
+		if src, line, ok := L.frameSourceLine(ci); ok {
 			msg = addInfo(msg, src, line)
 		}
 	}

@@ -438,7 +438,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a string value (constant 's')")
+		wantLuaErr(t, err, "?:-1: attempt to perform arithmetic on a string value (constant 's')")
 	})
 
 	t.Run("table + int has no suffix", func(t *testing.T) {
@@ -454,7 +454,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err, "?:-1: attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("int + table blames the table", func(t *testing.T) {
@@ -469,7 +469,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err, "?:-1: attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("bitwise on string blames with constant suffix", func(t *testing.T) {
@@ -485,7 +485,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform bitwise operation on a string value (constant 's')")
+		wantLuaErr(t, err, "?:-1: attempt to perform bitwise operation on a string value (constant 's')")
 	})
 
 	t.Run("bitwise on table blames the table", func(t *testing.T) {
@@ -499,7 +499,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform bitwise operation on a table value")
+		wantLuaErr(t, err, "?:-1: attempt to perform bitwise operation on a table value")
 	})
 
 	t.Run("non-integral float has no integer representation", func(t *testing.T) {
@@ -515,7 +515,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "number has no integer representation")
+		wantLuaErr(t, err, "?:-1: number has no integer representation")
 
 		// 1 & 1.5: p1 convertible -> blame p2 (the float register); float
 		// K -> kind NULL -> bare as well.
@@ -529,7 +529,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L2 := runtime.NewState()
 		err2 := runExecErr(t, L2, p2, nil, 1)
-		wantLuaErr(t, err2, "number has no integer representation")
+		wantLuaErr(t, err2, "?:-1: number has no integer representation")
 	})
 
 	t.Run("bnot on non-integral float", func(t *testing.T) {
@@ -544,7 +544,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "number has no integer representation")
+		wantLuaErr(t, err, "?:-1: number has no integer representation")
 	})
 
 	t.Run("bnot on string is a bitwise message", func(t *testing.T) {
@@ -558,7 +558,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform bitwise operation on a string value (constant 's')")
+		wantLuaErr(t, err, "?:-1: attempt to perform bitwise operation on a string value (constant 's')")
 	})
 
 	t.Run("unm on string/table is an arithmetic message", func(t *testing.T) {
@@ -572,7 +572,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a string value (constant 's')")
+		wantLuaErr(t, err, "?:-1: attempt to perform arithmetic on a string value (constant 's')")
 
 		p2 := execProtoK(4, nil,
 			bytecode.NewABC(bytecode.OpNewtable, 0, 0, 0, 0),
@@ -582,7 +582,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L2 := runtime.NewState()
 		err2 := runExecErr(t, L2, p2, nil, 1)
-		wantLuaErr(t, err2, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err2, "?:-1: attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("idiv by zero", func(t *testing.T) {
@@ -596,7 +596,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to divide by zero")
+		wantLuaErr(t, err, "?:-1: attempt to divide by zero")
 	})
 
 	t.Run("mod by zero", func(t *testing.T) {
@@ -609,7 +609,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform 'n%0'")
+		wantLuaErr(t, err, "?:-1: attempt to perform 'n%0'")
 	})
 
 	t.Run("K-form division by zero", func(t *testing.T) {
@@ -621,7 +621,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to divide by zero")
+		wantLuaErr(t, err, "?:-1: attempt to divide by zero")
 
 		p2 := execProtoK(4, k,
 			bytecode.NewAsBx(bytecode.OpLoadi, 0, 7),
@@ -630,7 +630,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L2 := runtime.NewState()
 		err2 := runExecErr(t, L2, p2, nil, 1)
-		wantLuaErr(t, err2, "attempt to perform 'n%0'")
+		wantLuaErr(t, err2, "?:-1: attempt to perform 'n%0'")
 	})
 
 	t.Run("non-number arithmetic K is a golua54 boundary", func(t *testing.T) {
@@ -675,7 +675,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err, "?:-1: attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("SHRI on non-integral float reaches the paired MMBINI", func(t *testing.T) {
@@ -692,7 +692,7 @@ func TestExecArithErrors(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "number has no integer representation")
+		wantLuaErr(t, err, "?:-1: number has no integer representation")
 	})
 }
 
@@ -838,9 +838,9 @@ func TestExecUnaryNotLen(t *testing.T) {
 			load bytecode.Instruction // puts the offending value into R0
 			want string
 		}{
-			{"number", bytecode.NewAsBx(bytecode.OpLoadi, 0, 5), "attempt to get length of a number value"},
-			{"boolean", bytecode.NewABC(bytecode.OpLoadtrue, 0, 0, 0, 0), "attempt to get length of a boolean value"},
-			{"nil", bytecode.NewABC(bytecode.OpLoadnil, 0, 0, 0, 0), "attempt to get length of a nil value"},
+			{"number", bytecode.NewAsBx(bytecode.OpLoadi, 0, 5), "?:-1: attempt to get length of a number value"},
+			{"boolean", bytecode.NewABC(bytecode.OpLoadtrue, 0, 0, 0, 0), "?:-1: attempt to get length of a boolean value"},
+			{"nil", bytecode.NewABC(bytecode.OpLoadnil, 0, 0, 0, 0), "?:-1: attempt to get length of a nil value"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				p := execProtoK(4, nil,
@@ -902,7 +902,7 @@ func TestExecUnaryNotLen(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "attempt to get length of a function value")
+		wantLuaErr(t, err, "?:-1: attempt to get length of a function value")
 	})
 }
 
@@ -994,7 +994,7 @@ func TestExecMmBinFamily(t *testing.T) {
 		// (p1 blamed; NEWTABLE-less preloaded register -> no suffix).
 		_, _, err3 := runMm(t, preloadTable(t, false), preloadTable(t, false),
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), 4)
-		wantLuaErr(t, err3, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err3, "?:-1: attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("MMBIN fast path success skips the fallback", func(t *testing.T) {
@@ -1123,7 +1123,7 @@ func TestExecMmBinFamily(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = Execute(L3, ci3)
-		wantLuaErr(t, err, "attempt to perform arithmetic on a table value")
+		wantLuaErr(t, err, "?:-1: attempt to perform arithmetic on a table value")
 	})
 
 	t.Run("MMBIN K form", func(t *testing.T) {
@@ -1142,7 +1142,7 @@ func TestExecMmBinFamily(t *testing.T) {
 		)
 		L := runtime.NewState()
 		err := runExecErr(t, L, p, nil, 1)
-		wantLuaErr(t, err, "number has no integer representation")
+		wantLuaErr(t, err, "?:-1: number has no integer representation")
 
 		// table & K[0]: trybinTM(table, K, TM_BAND) with __band on the
 		// table -> executed (VM-007): the TM receives (table, immediate)

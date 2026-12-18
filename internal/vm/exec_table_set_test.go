@@ -88,13 +88,13 @@ func TestExecSetTable(t *testing.T) {
 		// (luaH_newkey -> luaG_runerror "table index is nil").
 		tv, _ := newTable()
 		wantLuaErr(t, setRunErr(t, tv, value.Nil(), value.Int(7), std),
-			"table index is nil")
+			"?:-1: table index is nil")
 	})
 
 	t.Run("NaN key raises the official table error", func(t *testing.T) {
 		tv, _ := newTable()
 		wantLuaErr(t, setRunErr(t, tv, value.Float(math.NaN()), value.Int(7), std),
-			"table index is NaN")
+			"?:-1: table index is NaN")
 	})
 
 	t.Run("integral float key stores at the integer slot", func(t *testing.T) {
@@ -116,7 +116,7 @@ func TestExecSetTable(t *testing.T) {
 		// typeerror(5, "index") — probe-verified the message says
 		// "index", not "newindex".
 		wantLuaErr(t, setRunErr(t, value.Int(5), value.Str("x"), value.Int(7), std),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("function __newindex executes (finishset, lvm.c:354-360)", func(t *testing.T) {
@@ -147,7 +147,7 @@ func TestExecSetTable(t *testing.T) {
 		tv, tbl := newTable()
 		setMT(t, tbl, "__newindex", value.Int(7))
 		wantLuaErr(t, setRunErr(t, tv, value.Str("x"), value.Int(7), std),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("__newindex table chain sets through", func(t *testing.T) {
@@ -279,7 +279,7 @@ func TestExecSetI(t *testing.T) {
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
 		wantLuaErr(t, setRunErr(t, value.Int(5), value.Int(7),
 			bytecode.NewABC(bytecode.OpSeti, 0, 1, 1, 0)),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("RK value from the constant pool (k=1)", func(t *testing.T) {
@@ -373,7 +373,7 @@ func TestExecSetField(t *testing.T) {
 		wantLuaErr(t, setRunErr(t, value.Int(5), value.Int(7),
 			[]value.Value{value.Str("x")},
 			bytecode.NewABC(bytecode.OpSetfield, 0, 0, 1, 0)),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("constant key is not a string", func(t *testing.T) {
@@ -477,7 +477,7 @@ func TestExecSetTabup(t *testing.T) {
 		k := []value.Value{value.Str("x")}
 		loadK(&k, 1, value.Int(7))
 		wantLuaErr(t, runUpErr(t, value.Int(5), pWith(t, k, std, ret)),
-			"attempt to index a number value (upvalue 'e')")
+			"?:-1: attempt to index a number value (upvalue 'e')")
 	})
 
 	t.Run("upvalue index outside the upvalue set", func(t *testing.T) {
@@ -570,7 +570,7 @@ func TestExecSelf(t *testing.T) {
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
 		wantLuaErr(t, selfRunErr(t, value.Int(5), value.Str("x"), std),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("constant key form (k=1)", func(t *testing.T) {

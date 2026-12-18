@@ -113,19 +113,28 @@ func TestRaiseRunErrorDecoration(t *testing.T) {
 	tests := []struct {
 		name string
 		lua  bool
+		src  string
 		line int
 		want string
 	}{
-		{"Lua frame decorates", true, 5, "chunk.lua:5: boom"},
-		{"Lua frame without line stays bare", true, 0, "boom"},
-		{"Lua frame with negative line stays bare", true, -1, "boom"},
-		{"C frame stays bare", false, 5, "boom"},
+		{"Lua frame decorates", true, "=chunk.lua", 5, "chunk.lua:5: boom"},
+		// The official luaG_runerror (ldebug.c:848-860) has NO line gate:
+		// getcurrentline renders the resolved line verbatim (-1 when the
+		// proto carries no lineinfo — luaG_getfuncline, ldebug.c:86-88), and
+		// luaG_addinfo renders a NULL source as "?" (ldebug.c:827-828).
+		// Probe 2026-12-18 (BC-006): a stripped chunk's runtime error
+		// decorates "?:-1: " on both sides. The former arms pinned
+		// golua54's line>0 gate — a registered deviation, fixed with BC-006.
+		{"Lua frame with negative line decorates -1", true, "=chunk.lua", -1, "chunk.lua:-1: boom"},
+		{"Lua frame with line 0 decorates 0", true, "=chunk.lua", 0, "chunk.lua:0: boom"},
+		{"stripped chunk (empty source, no lineinfo) decorates ?: -1", true, "", -1, "?:-1: boom"},
+		{"C frame stays bare", false, "=chunk.lua", 5, "boom"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			L := NewState()
 			if tt.lua {
-				pushLuaFrame(L, "=chunk.lua", tt.line, 3)
+				pushLuaFrame(L, tt.src, tt.line, 3)
 			} else {
 				// A C frame: push a native function value and a CistC frame.
 				idx := pushNative(L, func(L *State) (int, error) { return 0, nil })

@@ -115,7 +115,7 @@ func TestForNumericStepZero(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			L := runtime.NewState()
 			err := runExecErr(t, L, numForStream(tc.k, tc.init, tc.limit, tc.step), nil, 1)
-			wantLuaErr(t, err, "'for' step is zero")
+			wantLuaErr(t, err, "?:-1: 'for' step is zero")
 		})
 	}
 }
@@ -194,22 +194,22 @@ func TestForNumericBadOperands(t *testing.T) {
 			bytecode.NewAsBx(bytecode.OpLoadi, 1, 1),
 			bytecode.NewABx(bytecode.OpLoadk, 2, 0), // true
 			bytecode.NewAsBx(bytecode.OpLoadi, 3, 1),
-			"bad 'for' limit (number expected, got boolean)"},
+			"?:-1: bad 'for' limit (number expected, got boolean)"},
 		{"float-branch limit", []value.Value{value.Float(1), value.Bool(true), value.Float(1)},
 			bytecode.NewABx(bytecode.OpLoadk, 1, 0), // 1.0 (init)
 			bytecode.NewABx(bytecode.OpLoadk, 2, 1), // true (limit)
 			bytecode.NewABx(bytecode.OpLoadk, 3, 2), // 1.0 (step)
-			"bad 'for' limit (number expected, got boolean)"},
+			"?:-1: bad 'for' limit (number expected, got boolean)"},
 		{"float-branch step", []value.Value{value.Float(1), value.Float(3), value.Bool(true)},
 			bytecode.NewABx(bytecode.OpLoadk, 1, 0), // 1.0 (init)
 			bytecode.NewABx(bytecode.OpLoadk, 2, 1), // 3.0 (limit)
 			bytecode.NewABx(bytecode.OpLoadk, 3, 2), // true (step)
-			"bad 'for' step (number expected, got boolean)"},
+			"?:-1: bad 'for' step (number expected, got boolean)"},
 		{"float-branch initial value", []value.Value{value.Bool(true), value.Float(1), value.Float(1)},
 			bytecode.NewABx(bytecode.OpLoadk, 1, 0), // true (init)
 			bytecode.NewABx(bytecode.OpLoadk, 2, 1), // 1.0 (limit)
 			bytecode.NewABx(bytecode.OpLoadk, 3, 2), // 1.0 (step)
-			"bad 'for' initial value (number expected, got boolean)"},
+			"?:-1: bad 'for' initial value (number expected, got boolean)"},
 		// A non-numeric string exercises the toNumberFloat string branch's
 		// FAILURE path (luaV_tonumber_ lvm.c:105-117: l_strton fails -> the
 		// tonumber macro fails): the integer branch's limit coercion falls
@@ -218,7 +218,7 @@ func TestForNumericBadOperands(t *testing.T) {
 			bytecode.NewAsBx(bytecode.OpLoadi, 1, 1),
 			bytecode.NewABx(bytecode.OpLoadk, 2, 0), // "abc"
 			bytecode.NewAsBx(bytecode.OpLoadi, 3, 1),
-			"bad 'for' limit (number expected, got string)"},
+			"?:-1: bad 'for' limit (number expected, got string)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

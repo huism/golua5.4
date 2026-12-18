@@ -237,9 +237,15 @@ func TestCallErrorDecoratedFromLuaFrame(t *testing.T) {
 	}
 }
 
-func TestCallErrorBareWhenLuaFrameHasNoLine(t *testing.T) {
-	// A Lua frame whose current instruction resolves to no line (line <= 0)
-	// decorates nothing (luaL_where currentline > 0 rule).
+func TestCallErrorDecoratesLuaFrameLineZero(t *testing.T) {
+	// luaG_runerror (ldebug.c:848-860) has NO line gate: a Lua frame
+	// decorates "src:line: " with the resolved line verbatim — line 0
+	// included (getcurrentline renders it as-is; only a missing lineinfo
+	// yields -1, luaG_getfuncline, ldebug.c:86-88). Probe 2026-12-18
+	// (BC-006): a stripped chunk's runtime error decorates "?:-1: " on
+	// both sides. The former arm pinned golua54's line>0 gate — a
+	// luaL_where (lauxlib.c) rule the raise path never had — fixed with
+	// BC-006; see also error_test.go TestRaiseRunErrorDecoration.
 	L := NewState()
 	proto := &fakeProto{src: "=chunk.lua", line: 0}
 	fn := WrapFunction(&Function{Closure: &Closure{Proto: proto}})
@@ -255,7 +261,7 @@ func TestCallErrorBareWhenLuaFrameHasNoLine(t *testing.T) {
 	if !errors.As(err, &e) {
 		t.Fatalf("err = %v, want *Error", err)
 	}
-	if got, want := e.Error(), "attempt to call a number value"; got != want {
+	if got, want := e.Error(), "chunk.lua:0: attempt to call a number value"; got != want {
 		t.Errorf("message = %q, want %q", got, want)
 	}
 }

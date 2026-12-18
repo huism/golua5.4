@@ -256,7 +256,7 @@ func TestExecGetTable(t *testing.T) {
 		tv, tbl := tblXY(t)
 		setMT(t, tbl, "__index", value.Int(7))
 		wantLuaErr(t, getErr(t, tv, value.Str("z"), std),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("__index nil counts as absent", func(t *testing.T) {
@@ -271,11 +271,11 @@ func TestExecGetTable(t *testing.T) {
 		// typeerror(t, "index"). Preloaded registers carry no suffix
 		// (LOADK of a number is not a nameable constant).
 		wantLuaErr(t, getErr(t, value.Int(5), value.Str("x"), std),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 		wantLuaErr(t, getErr(t, value.Bool(false), value.Str("x"), std),
-			"attempt to index a boolean value")
+			"?:-1: attempt to index a boolean value")
 		wantLuaErr(t, getErr(t, value.Nil(), value.Str("x"), std),
-			"attempt to index a nil value")
+			"?:-1: attempt to index a nil value")
 	})
 
 	t.Run("register windows A/B/C", func(t *testing.T) {
@@ -368,7 +368,7 @@ func TestExecGetI(t *testing.T) {
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
 		wantLuaErr(t, getErr(t, value.Int(5), bytecode.NewABC(bytecode.OpGeti, 0, 1, 1, 0)),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("register windows A/B", func(t *testing.T) {
@@ -460,7 +460,7 @@ func TestExecGetField(t *testing.T) {
 
 	t.Run("non-table object raises the index typeerror", func(t *testing.T) {
 		wantLuaErr(t, runFieldErr(t, field(t, value.Int(5), []value.Value{value.Str("x")}, 0)),
-			"attempt to index a number value")
+			"?:-1: attempt to index a number value")
 	})
 
 	t.Run("register windows A/B", func(t *testing.T) {
@@ -557,7 +557,7 @@ func TestExecGetTabup(t *testing.T) {
 		// (probe-verified against the reference binary).
 		k := []value.Value{value.Str("x")}
 		wantLuaErr(t, runUpErr(t, value.Int(5), pWith(t, k, std, ret)),
-			"attempt to index a number value (upvalue 'e')")
+			"?:-1: attempt to index a number value (upvalue 'e')")
 	})
 
 	t.Run("upvalue index outside the upvalue set", func(t *testing.T) {
@@ -652,7 +652,7 @@ func TestExecTableChains(t *testing.T) {
 		p := execProtoK(4, k, i0, i1,
 			bytecode.NewABC(bytecode.OpGettable, 0, 1, 2, 0),
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
-		wantLuaErr(t, getXErr(t, p), "attempt to index a number value")
+		wantLuaErr(t, getXErr(t, p), "?:-1: attempt to index a number value")
 	})
 
 	t.Run("cyclic __index hits MAXTAGLOOP", func(t *testing.T) {
@@ -666,7 +666,7 @@ func TestExecTableChains(t *testing.T) {
 		p := execProtoK(4, k, i0, i1,
 			bytecode.NewABC(bytecode.OpGettable, 0, 1, 2, 0),
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
-		wantLuaErr(t, getXErr(t, p), "'__index' chain too long; possible loop")
+		wantLuaErr(t, getXErr(t, p), "?:-1: '__index' chain too long; possible loop")
 	})
 
 	t.Run("cyclic __newindex hits MAXTAGLOOP", func(t *testing.T) {
@@ -681,6 +681,6 @@ func TestExecTableChains(t *testing.T) {
 		p := execProtoK(4, k, i0, i1, i2,
 			bytecode.NewABC(bytecode.OpSettable, 0, 1, 2, 0),
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
-		wantLuaErr(t, getXErr(t, p), "'__newindex' chain too long; possible loop")
+		wantLuaErr(t, getXErr(t, p), "?:-1: '__newindex' chain too long; possible loop")
 	})
 }

@@ -179,26 +179,26 @@ func TestExecConcat(t *testing.T) {
 		// luaG_concaterror: p1 not string/number-convertible -> p1.
 		wantLuaErr(t, concatRunErr(t,
 			[]value.Value{value.Bool(true), value.Str("x")}, two),
-			"attempt to concatenate a boolean value")
+			"?:-1: attempt to concatenate a boolean value")
 	})
 
 	t.Run("boolean second operand shifts the blame", func(t *testing.T) {
 		// p1 is a string -> p1 = p2 (the boolean).
 		wantLuaErr(t, concatRunErr(t,
 			[]value.Value{value.Str("a"), value.Bool(true)}, two),
-			"attempt to concatenate a boolean value")
+			"?:-1: attempt to concatenate a boolean value")
 	})
 
 	t.Run("table operand", func(t *testing.T) {
 		tv, _ := newTable()
 		wantLuaErr(t, concatRunErr(t, []value.Value{tv, value.Str("x")}, two),
-			"attempt to concatenate a table value")
+			"?:-1: attempt to concatenate a table value")
 	})
 
 	t.Run("nil operand", func(t *testing.T) {
 		wantLuaErr(t, concatRunErr(t,
 			[]value.Value{value.Nil(), value.Str("x")}, two),
-			"attempt to concatenate a nil value")
+			"?:-1: attempt to concatenate a nil value")
 	})
 
 	t.Run("middle operand of a chain is blamed", func(t *testing.T) {
@@ -208,7 +208,7 @@ func TestExecConcat(t *testing.T) {
 		wantLuaErr(t, concatRunErr(t,
 			[]value.Value{value.Str("a"), tv, value.Str("b")},
 			bytecode.NewABC(bytecode.OpConcat, 0, 3, 0, 0)),
-			"attempt to concatenate a table value")
+			"?:-1: attempt to concatenate a table value")
 	})
 
 	t.Run("function __concat executes (tryconcatTM, ltm.c:167-172)", func(t *testing.T) {
@@ -270,7 +270,7 @@ func TestExecConcat(t *testing.T) {
 		setMT(t, tbl, "__concat", value.Int(5))
 		wantLuaErr(t, concatRunErr(t,
 			[]value.Value{value.Str("a"), tv}, two),
-			"attempt to call a number value (metamethod 'concat')")
+			"?:-1: attempt to call a number value (metamethod 'concat')")
 	})
 
 	t.Run("windows A / A+B-1 and the B=0 guard", func(t *testing.T) {
