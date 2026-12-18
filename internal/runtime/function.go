@@ -23,6 +23,26 @@ type Function struct {
 	// a Call on a Closure-valued function reports the unimplemented
 	// boundary rather than faking success (CLAUDE.md §6).
 	Closure *Closure
+
+	// Upvals is the C-closure upvalue array — the official CClosure
+	// .upvalue[] (lobject.h): PLAIN values, NOT shared UpVal boxes.
+	// debug.setupvalue replaces the slot in place (no reference semantics
+	// through the closure); the official math random family carries the
+	// shared RanState userdata across the random/randomseed closures
+	// (lmathlib.c setrandfunc: lua_newuserdatauv + luaL_setfuncs n=1 —
+	// KI-030 closure, 2026-12-18). nil = the native carries no upvalues
+	// (the common case — every other native). The GC traverses the slots
+	// like the official traverseCclosure (lgc.c:599-604).
+	Upvals []value.Value
+
+	// upvalIDs caches the lightuserdata tokens State.UpvalueID mints for
+	// the Upvals slots. The official lua_upvalueid returns the slot
+	// address &f->upvalue[n-1] (lapi.c:1438-1441) — stable per closure;
+	// golua54 mints ONE LightUserData object per slot so repeated calls
+	// compare EQUAL (value.Equal is pointer identity for reference kinds).
+	// Like the Upvalue idObj token it is never chained into the Lua-layer
+	// GC (Go reachability via the cache suffices).
+	upvalIDs []value.Value
 }
 
 // NativeFunc is a Go function callable from the runtime (the official

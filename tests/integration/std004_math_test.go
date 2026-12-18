@@ -56,6 +56,7 @@ var mathLibDir = filepath.Join("..", "..", "testdata", "scripts", "math_lib")
 var mathNames = []string{
 	"m00.lua", "m01.lua", "m02.lua", "m03.lua", "m04.lua",
 	"m05.lua", "m06.lua", "m07.lua", "m08.lua", "err1.lua",
+	"m09.lua", // KI-030 closure (2026-12-18): the RNG upvalue structure
 }
 
 // mathScriptMD5 are the canonical script hashes (GOLDENS.md5, recorded
@@ -73,6 +74,7 @@ var mathScriptMD5 = map[string]string{
 	"m07.lua":  "bcd225fd90b79057eb96bc447dfcab3b",
 	"m08.lua":  "94562b2df2fedae8959e8e742d220ade",
 	"err1.lua": "bc1a4030695cba3e6038964255b67c17",
+	"m09.lua":  "7d731e2806f579141657c31956ce81d5", // KI-030 closure capture
 }
 
 // mathGoldenMD5 are the canonical golden-output hashes (same capture log).
@@ -87,6 +89,7 @@ var mathGoldenMD5 = map[string]string{
 	"m07.out":  "442f72fee40e9fe4d2271f1d047e1b1c",
 	"m08.out":  "e5041a51b73a28f1ace392b8f268f065",
 	"err1.out": "cf0a7a2de5006f826c4ae452be80dfe3",
+	"m09.out":  "9458991f28d8f6d1864a72317c65bc55", // KI-030 closure capture
 }
 
 // wantMathHash asserts data's md5 matches want (the provenance-guard shape of

@@ -531,15 +531,16 @@ func auxUpvalue(L *runtime.State, get bool) (int, error) {
 	}
 	funcIdx := L.Ci().Func + 1
 	var name string
+	var found bool
 	if get {
-		name, err = L.GetUpvalue(funcIdx, n) // pushes the upvalue's value
+		name, found, err = L.GetUpvalue(funcIdx, n) // pushes the upvalue's value
 	} else {
-		name, err = L.SetUpvalue(funcIdx, n) // pops the value on success
+		name, found, err = L.SetUpvalue(funcIdx, n) // pops the value on success
 	}
 	if err != nil {
 		return 0, err
 	}
-	if name == "" { // NULL
+	if !found { // aux_upvalue NULL (lapi.c) — zero results, NOT the "" VCCL name
 		return 0, nil
 	}
 	if err := L.Push(value.Str(name)); err != nil {

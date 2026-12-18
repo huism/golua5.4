@@ -1,0 +1,14 @@
+#	userdata	nil
+2
+true
+userdata
+true
+false
+0
+nil
+1
+true	nil
+false	bad argument #1 to 'debug.upvaluejoin' (Lua function expected)
+true
+[]
+#	number

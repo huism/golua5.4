@@ -70,10 +70,10 @@
 //
 // # Registered deviations
 //
-//   - The RNG state (RanState) is captured by the random/randomseed closures
-//     instead of living in a full-upvalue userdata (golua54 has no userdata
-//     creation API yet). The state is unobservable from Lua code until the debug
-//     library (STD-009) lands; the streams are bit-identical either way.
+//   - After debug.setupvalue replaces the RNG upvalue with a non-userdata
+//     value, the official dereferences lua_touserdata's NULL and segfaults
+//     (exit 139, verified 2026-12-18 — no official message exists);
+//     golua54 raises a clear Lua error instead (KNOWN_ISSUES KI-030).
 //   - randseed seeds from time.Now().Unix() and the reflect-derived address of
 //     the State instead of time(NULL) and (size_t)L — the pure-Go equivalent of
 //     the C pointer, no unsafe. The default seed is non-reproducible by design
@@ -671,8 +671,8 @@ var compatFuncs = []struct {
 
 // NewLib builds the math library table, mirroring luaopen_math (lmathlib.c:782):
 // the function tables, then the pi/huge/maxinteger/mininteger constants, then
-// the RNG (setrandfunc). L seeds the RNG from time + address; the RanState is
-// captured by the random/randomseed closures (see the package doc).
+// the RNG (setrandfunc: the RanState userdata shared as upvalue 1 by both
+// closures; L seeds it from time + address).
 func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := luaTable.New()
 	set := func(name string, v value.Value) error {
@@ -703,17 +703,25 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	if err := set("mininteger", value.Int(minInteger)); err != nil {
 		return value.Nil(), err
 	}
-	// setrandfunc (lmathlib.c:653): the official allocates a RanState userdata
-	// and seeds it; golua54 captures the state in the two closures.
+	// setrandfunc (lmathlib.c:653-659) verbatim: allocate the RanState
+	// FULL userdata (nuvalue=0), seed it, then register both natives with
+	// nupvalues=1 — luaL_setfuncs pushes the SAME userdata value into each
+	// closure's own upvalue array (two separate slices here, mirroring the
+	// official two CClosure upvalue[] allocations: debug.upvalueid tokens
+	// are per-slot addresses, so sharing one slice would collapse the
+	// cross-closure distinctness the m09 golden pins).
 	state := new(RanState)
 	randseed(L, state)
-	if err := set("random", wrap(func(L *runtime.State) (int, error) {
-		return mathRandom(L, state)
+	ud := L.NewUserdata(state)
+	if err := set("random", runtime.WrapFunction(&runtime.Function{
+		Native: mathRandomUpval,
+		Upvals: []value.Value{ud},
 	})); err != nil {
 		return value.Nil(), err
 	}
-	if err := set("randomseed", wrap(func(L *runtime.State) (int, error) {
-		return mathRandomseed(L, state)
+	if err := set("randomseed", runtime.WrapFunction(&runtime.Function{
+		Native: mathRandomseedUpval,
+		Upvals: []value.Value{ud},
 	})); err != nil {
 		return value.Nil(), err
 	}

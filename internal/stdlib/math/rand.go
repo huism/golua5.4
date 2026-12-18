@@ -28,10 +28,12 @@ import (
 	"golua54/internal/value"
 )
 
-// RanState is the official RanState: four Rand64 words. golua54 keeps it as a
-// Go struct captured by the random/randomseed closures (the official stores
-// it in a full-upvalue userdata; the state is unobservable from Lua code
-// until the debug library lands — registered note in PROGRESS).
+// RanState is the official RanState: four Rand64 words. It lives in the
+// FULL userdata the official setrandfunc allocates (lmathlib.c:653-659 —
+// lua_newuserdatauv(sizeof(RanState), 0)), shared as upvalue 1 by the
+// random/randomseed C closures (KI-030 closure, 2026-12-18): the debug
+// library observes it (m09 battery — type(ud) = "userdata", no metatable,
+// one shared state across the two closures).
 type RanState [4]uint64
 
 const (
@@ -171,6 +173,53 @@ func randomInterval(L *runtime.State, state *RanState, rv uint64, low, up int64)
 	}
 	p := project(rv, uint64(up)-uint64(low), state)
 	return 1, L.Push(value.Int(int64(p + uint64(low))))
+}
+
+// randStateOf extracts the shared RanState from the CALLING closure's
+// upvalue 1 — the official math_random/math_randomseed read
+// ((RanState*)lua_touserdata(L, 1)) (lmathlib.c:575/639): at the native
+// boundary the frame's function slot holds the closure, whose upvalue 1 is
+// the RanState userdata (setrandfunc, lmathlib.c:653-659). ok=false is the
+// corrupted-slot arm: debug.setupvalue replaced the slot with anything but
+// the RanState userdata (a number the official dereferences as NULL and a
+// foreign userdata it reinterprets as RanState — both UB). The official
+// SEGFAULTS on the number arm (verified 2026-12-18: exit 139 — no official
+// error message exists); golua54 raises a clear Lua error for every
+// corrupted shape instead (registered divergence, KNOWN_ISSUES KI-030).
+func randStateOf(L *runtime.State) (*RanState, bool) {
+	f, ok := runtime.AsFunction(L.Get(L.Ci().Func))
+	if !ok || len(f.Upvals) == 0 {
+		return nil, false
+	}
+	u, ok := runtime.UserDataObjOf(f.Upvals[0])
+	if !ok {
+		return nil, false
+	}
+	st, ok := u.Data.(*RanState)
+	if !ok {
+		return nil, false
+	}
+	return st, true
+}
+
+// mathRandomUpval/mathRandomseedUpval are the setrandfunc natives (the
+// official math_random/math_randomseed bodies): they fetch the shared
+// RanState through upvalue 1 and delegate to the pure engines, which keep
+// their explicit-state signatures for the unit tests.
+func mathRandomUpval(L *runtime.State) (int, error) {
+	state, ok := randStateOf(L)
+	if !ok {
+		return 0, libError(L, "invalid RNG state: upvalue 1 was replaced (the official crashes here)")
+	}
+	return mathRandom(L, state)
+}
+
+func mathRandomseedUpval(L *runtime.State) (int, error) {
+	state, ok := randStateOf(L)
+	if !ok {
+		return 0, libError(L, "invalid RNG state: upvalue 1 was replaced (the official crashes here)")
+	}
+	return mathRandomseed(L, state)
 }
 
 // mathRandomseed mirrors math_randomseed (lmathlib.c:638-650): with no

@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"golua54/internal/runtime"
+	luaTable "golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -332,4 +333,182 @@ func TestRandomseedNilErrors(t *testing.T) {
 	var state RanState
 	_, err := drawSeed(t, &state, value.Nil())
 	wantLuaErr(t, err, "bad argument #1 to 'math.randomseed' (number expected, got nil)")
+}
+
+// --- KI-030: the setrandfunc upvalue structure ------------------------------
+
+// rngUpvalCall runs a wrapper native (mathRandomUpval/mathRandomseedUpval) on
+// a fresh bare state carrying the shared RanState as upvalue 1 of the closure,
+// over a synthetic frame with the official geometry (Ci().Func = the closure
+// slot, args at Ci().Func+1... — the frame the VM call site builds).
+func rngUpvalCall(t *testing.T, fn runtime.NativeFunc, state *RanState,
+	args ...value.Value) ([]value.Value, error) {
+	t.Helper()
+	L := runtime.NewState()
+	ud := L.NewUserdata(state)
+	if err := L.Push(runtime.WrapFunction(&runtime.Function{Native: fn, Upvals: []value.Value{ud}})); err != nil {
+		t.Fatal(err)
+	}
+	funcIdx := L.Top() - 1
+	if err := L.PushMany(args); err != nil {
+		t.Fatal(err)
+	}
+	L.PushFrame(&runtime.CallInfo{Func: funcIdx, Top: L.Top() + runtime.MinStack})
+	n, err := fn(L)
+	if err != nil {
+		return nil, err
+	}
+	if n < 0 || n > L.GetTop() {
+		t.Fatalf("nresults = %d, top = %d", n, L.GetTop())
+	}
+	start := L.Top() - n
+	out := make([]value.Value, n)
+	for i := range out {
+		out[i] = L.Get(start + i)
+	}
+	return out, nil
+}
+
+// TestRandomUpvalStream pins the wrapper natives' stream invariance: the
+// upvalue-1 read (the official lua_touserdata(L, 1), lmathlib.c:575/639)
+// drives the SAME engine as the direct-state tests — seed(1,2) then three
+// draws equal m06's golden stream head.
+func TestRandomUpvalStream(t *testing.T) {
+	var state RanState
+	if _, err := rngUpvalCall(t, mathRandomseedUpval, &state, value.Int(1), value.Int(2)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"0.44949358084855551", "0.22576880156399304", "0.73957236111052194"}
+	for i, w := range want {
+		res, err := rngUpvalCall(t, mathRandomUpval, &state)
+		if err != nil {
+			t.Fatalf("draw %d: %v", i, err)
+		}
+		if len(res) != 1 || res[0].Kind() != value.KindFloat || res[0].Float() != parseFloat(t, w) {
+			t.Errorf("draw %d = %s, want %s", i, renderResults(res), w)
+		}
+	}
+}
+
+// corruptCall replaces the closure's RNG upvalue with `replace` (the
+// debug.setupvalue corruption path) and runs fn, returning the raw error.
+func corruptCall(t *testing.T, fn runtime.NativeFunc, replace func(*runtime.State) value.Value) error {
+	t.Helper()
+	L := runtime.NewState()
+	var state RanState
+	ud := L.NewUserdata(&state)
+	if err := L.Push(runtime.WrapFunction(&runtime.Function{Native: fn, Upvals: []value.Value{ud}})); err != nil {
+		t.Fatal(err)
+	}
+	funcIdx := L.Top() - 1
+	if err := L.Push(replace(L)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := L.SetUpvalue(funcIdx, 1); err != nil {
+		t.Fatal(err)
+	}
+	L.PushFrame(&runtime.CallInfo{Func: funcIdx, Top: L.Top() + runtime.MinStack})
+	_, err := fn(L)
+	return err
+}
+
+// TestRandomCorruptedUpvalue pins KI-030's registered divergence: after
+// debug.setupvalue replaces the RNG upvalue the official dereferences
+// lua_touserdata's NULL (number arm — SEGFAULT, exit 139, verified
+// 2026-12-18) or reinterprets a foreign userdata as RanState (UB); golua54
+// raises a clear Lua error for every corrupted shape. No official message
+// exists, so the message is golua54's own.
+func TestRandomCorruptedUpvalue(t *testing.T) {
+	const wantMsg = "invalid RNG state: upvalue 1 was replaced (the official crashes here)"
+	arms := []struct {
+		name    string
+		replace func(*runtime.State) value.Value
+	}{
+		{"number", func(L *runtime.State) value.Value { return value.Int(42) }},
+		{"foreign userdata", func(L *runtime.State) value.Value { return L.NewUserdata("not a RanState") }},
+		{"string", func(L *runtime.State) value.Value { return value.Str("rng") }},
+	}
+	for _, c := range []struct {
+		name string
+		fn   runtime.NativeFunc
+	}{
+		{"random", mathRandomUpval},
+		{"randomseed", mathRandomseedUpval},
+	} {
+		for _, arm := range arms {
+			t.Run(c.name+"/"+arm.name, func(t *testing.T) {
+				wantLuaErr(t, corruptCall(t, c.fn, arm.replace), wantMsg)
+			})
+		}
+	}
+}
+
+// TestRandomUpvalStructure pins the NewLib registration shape against the
+// official setrandfunc (lmathlib.c:653-659): both natives are C closures
+// carrying ONE upvalue — the SAME RanState userdata value — in SEPARATE
+// upvalue arrays (the official allocates one CClosure upvalue[] per
+// closure, so debug.upvalueid tokens are distinct per closure; the m09
+// golden battery pins the e2e shape).
+func TestRandomUpvalStructure(t *testing.T) {
+	L := runtime.NewState()
+	v, err := NewLib(L)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl, ok := luaTable.AsTable(v)
+	if !ok {
+		t.Fatal("NewLib did not return a table")
+	}
+	fv, sv := tbl.Get(value.Str("random")), tbl.Get(value.Str("randomseed"))
+	ff, ok1 := runtime.AsFunction(fv)
+	sf, ok2 := runtime.AsFunction(sv)
+	if !ok1 || !ok2 {
+		t.Fatal("math.random/randomseed must be functions")
+	}
+	if ff.Closure != nil || sf.Closure != nil {
+		t.Error("the RNG natives must be C closures (Native), not Lua closures")
+	}
+	if len(ff.Upvals) != 1 || len(sf.Upvals) != 1 {
+		t.Fatalf("nupvalues = %d/%d, want 1/1 (setrandfunc's luaL_setfuncs n=1)",
+			len(ff.Upvals), len(sf.Upvals))
+	}
+	ud := ff.Upvals[0]
+	if ud.Kind() != value.KindUserdata {
+		t.Errorf("upvalue 1 kind = %v, want userdata (the RanState block)", ud.Kind())
+	}
+	u, ok := runtime.UserDataObjOf(ud)
+	if !ok {
+		t.Fatal("upvalue 1 is not a userdata object")
+	}
+	if _, ok := u.Data.(*RanState); !ok {
+		t.Errorf("userdata payload = %T, want *RanState", u.Data)
+	}
+	// One SHARED state value across the two closures...
+	if !value.Equal(sf.Upvals[0], ud) {
+		t.Error("randomseed's upvalue 1 must be the SAME RanState userdata")
+	}
+	// ...but separate slot arrays (the official's per-closure allocation).
+	if len(ff.Upvals) > 0 && len(sf.Upvals) > 0 && &sf.Upvals[0] == &ff.Upvals[0] {
+		t.Error("the closures must carry separate upvalue arrays")
+	}
+	// upvalueid tokens: distinct per closure (m09 golden line 6: false),
+	// stable per closure+slot.
+	if err := L.Push(fv); err != nil {
+		t.Fatal(err)
+	}
+	if err := L.Push(sv); err != nil {
+		t.Fatal(err)
+	}
+	idA, okA := L.UpvalueID(L.Top()-2, 1)
+	idA2, _ := L.UpvalueID(L.Top()-2, 1)
+	idB, okB := L.UpvalueID(L.Top()-1, 1)
+	if !okA || !okB {
+		t.Fatal("expected every RNG upvalue id to resolve")
+	}
+	if idA.Object() != idA2.Object() {
+		t.Error("the upvalueid token must be stable per closure+slot")
+	}
+	if idA.Object() == idB.Object() {
+		t.Error("distinct closures must yield distinct upvalueid tokens")
+	}
 }

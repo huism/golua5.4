@@ -215,7 +215,7 @@ func TestUpvalueJoin(t *testing.T) {
 	if err := L.Push(value.Int(42)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := L.SetUpvalue(i1, 1); err != nil {
+	if _, _, err := L.SetUpvalue(i1, 1); err != nil {
 		t.Fatal(err)
 	}
 	if !value.Equal(uvB.Value, value.Int(42)) {
@@ -252,9 +252,9 @@ func TestGetSetUpvalue(t *testing.T) {
 	}
 	funcIdx := L.Top() - 1
 
-	name, err := L.GetUpvalue(funcIdx, 1)
-	if err != nil || name != "x" {
-		t.Fatalf("GetUpvalue(1) = (%q, %v), want (\"x\", nil)", name, err)
+	name, found, err := L.GetUpvalue(funcIdx, 1)
+	if err != nil || !found || name != "x" {
+		t.Fatalf("GetUpvalue(1) = (%q, %v, %v), want (\"x\", true, nil)", name, found, err)
 	}
 	if got := L.Get(L.Top() - 1); !value.Equal(got, value.Int(10)) {
 		t.Errorf("upvalue 1 value = %v, want 10", got)
@@ -266,7 +266,7 @@ func TestGetSetUpvalue(t *testing.T) {
 	if err := L.Push(dbgClosure(pNoName, NewClosedUpvalue(value.Int(5)))); err != nil {
 		t.Fatal(err)
 	}
-	name, err = L.GetUpvalue(L.Top()-1, 1)
+	name, _, err = L.GetUpvalue(L.Top()-1, 1)
 	if err != nil || name != "(no name)" {
 		t.Errorf("GetUpvalue unnamed = (%q, %v), want (\"(no name)\", nil)", name, err)
 	}
@@ -276,7 +276,7 @@ func TestGetSetUpvalue(t *testing.T) {
 	if err := L.Push(value.Int(99)); err != nil {
 		t.Fatal(err)
 	}
-	name, err = L.SetUpvalue(funcIdx, 2)
+	name, _, err = L.SetUpvalue(funcIdx, 2)
 	if err != nil || name != "y" {
 		t.Fatalf("SetUpvalue(2) = (%q, %v), want (\"y\", nil)", name, err)
 	}
@@ -287,13 +287,119 @@ func TestGetSetUpvalue(t *testing.T) {
 		t.Errorf("top after setupvalue = %d, want %d (value popped)", L.Top(), funcIdx+1)
 	}
 
-	// Out of range -> NULL, nothing pushed/popped.
+	// Out of range -> NULL (found=false), nothing pushed/popped.
 	topBefore := L.Top()
-	if name, err := L.GetUpvalue(funcIdx, 3); err != nil || name != "" {
-		t.Errorf("GetUpvalue(3) = (%q, %v), want (\"\", nil)", name, err)
+	if name, found, err := L.GetUpvalue(funcIdx, 3); err != nil || found || name != "" {
+		t.Errorf("GetUpvalue(3) = (%q, %v, %v), want (\"\", false, nil)", name, found, err)
 	}
 	if L.Top() != topBefore {
 		t.Error("failed GetUpvalue must not touch the stack")
+	}
+}
+
+// --- VCCL upvalue arms (KI-030: C closures carrying an upvalue array) -------
+
+// The official CClosure family: math.random/randomseed each hold the shared
+// RanState userdata in their OWN upvalue[] array (setrandfunc, lmathlib.c:
+// 653-659 — luaL_setfuncs with n=1). The VCCL arms of GetUpvalue/
+// SetUpvalue/UpvalueID (and the GetInfo 'u' count) operate on the plain
+// slots — no shared UpVal boxes. The m09 golden battery pins the e2e shape.
+func TestUpvalueVCCLArms(t *testing.T) {
+	L := NewState()
+	ud := L.NewUserdata("rng")
+	native := func(L *State) (int, error) { return 0, nil }
+	f1 := &Function{Native: native, Upvals: []value.Value{ud}}
+	f2 := &Function{Native: native, Upvals: []value.Value{ud}} // separate array
+	if err := L.Push(WrapFunction(f1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := L.Push(WrapFunction(f2)); err != nil {
+		t.Fatal(err)
+	}
+	i1, i2 := L.Top()-2, L.Top()-1
+
+	// GetUpvalue: name "" (the VCCL arm has no debug name), the raw slot.
+	name, found, err := L.GetUpvalue(i1, 1)
+	if err != nil || !found || name != "" {
+		t.Fatalf("GetUpvalue(1) = (%q, %v, %v), want (\"\", true, nil)", name, found, err)
+	}
+	if got := L.Get(L.Top() - 1); got.Object() != ud.Object() {
+		t.Errorf("upvalue 1 = %v, want the shared userdata", got)
+	}
+	L.Pop(1)
+
+	// Out of range and a native without upvalues report NULL (found=false),
+	// without touching the stack.
+	topBefore := L.Top()
+	if _, found, _ := L.GetUpvalue(i1, 2); found {
+		t.Error("GetUpvalue(2) must report NULL (nupvalues=1)")
+	}
+	if err := L.Push(WrapFunction(&Function{Native: native})); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := L.GetUpvalue(L.Top()-1, 1); found {
+		t.Error("a native without upvalues must report NULL")
+	}
+	L.Pop(1)
+	if L.Top() != topBefore {
+		t.Error("failed GetUpvalue must not touch the stack")
+	}
+
+	// SetUpvalue replaces the slot in place and pops the value; the sibling
+	// closure's separate array is untouched (the official allocates one
+	// upvalue[] per closure).
+	if err := L.Push(value.Int(42)); err != nil {
+		t.Fatal(err)
+	}
+	name, found, err = L.SetUpvalue(i1, 1)
+	if err != nil || !found || name != "" {
+		t.Fatalf("SetUpvalue(1) = (%q, %v, %v), want (\"\", true, nil)", name, found, err)
+	}
+	if !value.Equal(f1.Upvals[0], value.Int(42)) {
+		t.Errorf("f1 slot = %v, want 42", f1.Upvals[0])
+	}
+	if f2.Upvals[0].Object() != ud.Object() {
+		t.Error("SetUpvalue must not touch the sibling closure's slot")
+	}
+	if L.Top() != i2+1 {
+		t.Errorf("top after setupvalue = %d, want %d (value popped)", L.Top(), i2+1)
+	}
+
+	// UpvalueID: one stable token per closure+slot (the official slot
+	// address, lapi.c:1438-1441), DISTINCT across closures — the m09
+	// golden pins cross-closure false.
+	idA, okA := L.UpvalueID(i1, 1)
+	idA2, _ := L.UpvalueID(i1, 1)
+	idB, okB := L.UpvalueID(i2, 1)
+	if !okA || !okB {
+		t.Fatal("expected every VCCL upvalue id to resolve")
+	}
+	if idA.Kind() != value.KindLightUserdata {
+		t.Errorf("id kind = %v, want lightuserdata", idA.Kind())
+	}
+	if idA.Object() != idA2.Object() {
+		t.Error("the VCCL id token must be stable per closure+slot")
+	}
+	if idA.Object() == idB.Object() {
+		t.Error("distinct closures must yield distinct id tokens")
+	}
+	if _, ok := L.UpvalueID(i1, 2); ok {
+		t.Error("upvalue id beyond the array must be NULL")
+	}
+
+	// GetInfo 'u': a C closure WITH upvalues reports its count (the
+	// official f->c.nupvalues, ldebug.c:346 — math.random -> 1) with the
+	// !LuaClosure defaults (isvararg=1, nparams=0).
+	if err := L.Push(WrapFunction(f1)); err != nil {
+		t.Fatal(err)
+	}
+	var ar Debug
+	if _, err := L.GetInfo(">u", &ar); err != nil {
+		t.Fatal(err)
+	}
+	if ar.NUps != 1 || !ar.IsVararg || ar.NParams != 0 {
+		t.Errorf("'u' fields = nups %d vararg %v nparams %d, want 1/true/0",
+			ar.NUps, ar.IsVararg, ar.NParams)
 	}
 }
 

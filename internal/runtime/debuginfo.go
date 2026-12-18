@@ -25,12 +25,13 @@ package runtime
 // name == NULL <=> namewhat == "" (auxgetinfo, ldebug.c:361-367) lets the
 // stdlib recover it from Debug.NameWhat.
 //
-// C-closure upvalue boundary (KI-030): the official VCCL closures carry a
-// TValue upvalue array (lua_pushcclosure), so debug.getupvalue/getinfo 'u'
-// see math.random's RanState capture. golua54 natives capture state through
-// Go closures and carry NO upvalue array, so the VCCL arm of aux_upvalue /
-// lua_upvalueid reports every n out of range (NULL) and getinfo 'u' reports
-// nups = 0 for C functions. Registered follow-up (docs/PROGRESS.md).
+// C-closure upvalue boundary (KI-030 closure, 2026-12-18): the official VCCL
+// closures carry a plain TValue upvalue array (CClosure.upvalue[],
+// lobject.h), so debug.getupvalue/getinfo 'u' see math.random's RanState
+// capture. golua54 natives carry Function.Upvals (the same plain-slot shape)
+// — the math random family mounts the shared RanState userdata there; every
+// other native carries none (n out of range -> NULL, nups = 0, exactly the
+// official's arms for upvalue-less C closures).
 
 import (
 	"strings"
@@ -200,13 +201,14 @@ func (L *State) SetLocal(ar *Debug, n int) (name string, err error) {
 // "(no name)" / NULL distinctions collapsed — see below), the *Upvalue, and
 // ok. The VLCL arm returns the closure's upvalue and its proto debug name
 // ("(no name)" for a NULL name, lapi.c:1374-1377); the VCCL arm (C closure)
-// and every other value report NULL — golua54 natives carry no upvalue array
-// (Go closure capture, KI-030), so n is always out of range there.
+// and every other value report NULL — the C-closure slot read lives in
+// GetUpvalue/SetUpvalue/UpvalueID's own f.Closure == nil arms (Function.
+// Upvals, KI-030), which do not produce an *Upvalue box.
 //
 // The official distinguishes three name outcomes: "" (VCCL — no debug name),
 // "(no name)" (VLCL with a NULL proto name), and the proto's name. golua54
-// keeps "(no name)" verbatim; the VCCL "" arm is unreachable (no C-closure
-// upvalues), so a found upvalue always carries a non-empty name here.
+// keeps "(no name)" verbatim; the VCCL "" arm is handled in the callers'
+// native arms, so a VLCL found upvalue always carries a non-empty name here.
 func (L *State) auxUpvalue(funcindex, n int) (name string, uv *Upvalue, ok bool) {
 	f, isFunc := AsFunction(L.Get(funcindex))
 	if !isFunc {
@@ -230,46 +232,104 @@ func (L *State) auxUpvalue(funcindex, n int) (name string, uv *Upvalue, ok bool)
 }
 
 // GetUpvalue mirrors lua_getupvalue (lapi.c:1383-1392): resolve upvalue n of
-// the function at funcindex and push its current value. Returns the name
-// ("" = NULL, nothing pushed). The value read follows the open/closed
-// distinction (UpvalueValue: open upvalues dereference the OWNING thread's
-// slot, closed ones the stored value).
-func (L *State) GetUpvalue(funcindex, n int) (name string, err error) {
-	name, uv, ok := L.auxUpvalue(funcindex, n)
-	if ok {
-		if err = L.Push(L.UpvalueValue(uv)); err != nil {
-			return "", err
-		}
+// the function at funcindex and push its current value. found=false is the
+// official NULL arm (out of range / not a closure — aux_upvalue, lapi.c:
+// 1356-1380); found=true carries the name: "" = the VCCL arm (the C closure
+// has no debug names, lapi.c:1365), "(no name)" = a VLCL with a NULL proto
+// name, otherwise the proto's name. The VLCL value read follows the
+// open/closed distinction (UpvalueValue: open upvalues dereference the
+// OWNING thread's slot, closed ones the stored value); the VCCL value is
+// the plain slot (CClosure.upvalue[], lobject.h).
+func (L *State) GetUpvalue(funcindex, n int) (name string, found bool, err error) {
+	f, isFunc := AsFunction(L.Get(funcindex))
+	if !isFunc {
+		return "", false, nil // default: not a closure (lapi.c:1379)
 	}
-	return name, nil
+	if f.Closure == nil {
+		// VCCL arm (lapi.c:1359-1365): the plain slot, name "".
+		if n < 1 || n > len(f.Upvals) {
+			return "", false, nil // 'n' not in [1, f->nupvalues]
+		}
+		if err = L.Push(f.Upvals[n-1]); err != nil {
+			return "", false, err
+		}
+		return "", true, nil
+	}
+	name, uv, ok := L.auxUpvalue(funcindex, n)
+	if !ok {
+		return "", false, nil
+	}
+	if err = L.Push(L.UpvalueValue(uv)); err != nil {
+		return "", false, err
+	}
+	return name, true, nil
 }
 
 // SetUpvalue mirrors lua_setupvalue (lapi.c:1395-1408): pop the value on top
 // of the stack and write it through upvalue n of the function at funcindex.
-// Returns the name ("" = NULL, the value is left on the stack for db_setupvalue
-// to... actually the official pops BEFORE the write, so on NULL the value stays
-// — see ldblib.c auxupvalue). The write rides SetUpvalue's barrier (the
-// official luaC_barrier(L, owner, val), lapi.c:1404).
-func (L *State) SetUpvalue(funcindex, n int) (name string, err error) {
+// found=false is the NULL arm — the value stays on the stack (the official
+// pops only when aux_upvalue found the slot, lapi.c:1400-1403; see ldblib.c
+// auxupvalue). found=true carries the name ("" = VCCL). The writes ride the
+// official barriers: the VLCL write the Upvalue box's (luaC_barrier(L, owner,
+// val), lapi.c:1404-1405), the VCCL write the CLOSURE's (obj2gco(f)).
+func (L *State) SetUpvalue(funcindex, n int) (name string, found bool, err error) {
+	fv := L.Get(funcindex)
+	f, isFunc := AsFunction(fv)
+	if !isFunc {
+		return "", false, nil // default: not a closure (lapi.c:1379)
+	}
+	if f.Closure == nil {
+		// VCCL arm: the plain slot write, owner = the closure object.
+		if n < 1 || n > len(f.Upvals) {
+			return "", false, nil
+		}
+		L.Pop(1) // L->top.p-- (lapi.c:1403)
+		val := L.Get(L.top)
+		f.Upvals[n-1] = val // setobj (lapi.c:1404)
+		if obj := fv.Object(); obj != nil {
+			L.barrierForward(&obj.GC, val) // luaC_barrier(L, obj2gco(f), val)
+		}
+		return "", true, nil
+	}
 	name, uv, ok := L.auxUpvalue(funcindex, n)
 	if !ok {
-		return "", nil
+		return "", false, nil
 	}
 	L.Pop(1)                         // L->top.p-- (lapi.c:1403)
 	L.WriteUpvalue(uv, L.Get(L.top)) // setobj + luaC_barrier (lapi.c:1404-1405)
-	return name, nil
+	return name, true, nil
 }
 
 // UpvalueID mirrors lua_upvalueid (lapi.c:1432-1452): the identity token of
 // upvalue n of the function at funcindex. The VLCL arm returns the *Upvalue's
 // cached lightuserdata token (two closures sharing an upvalue yield EQUAL
-// tokens, official suite closure.lua:253-259); VCCL / VLCF / non-function
-// report NULL — golua54 natives carry no upvalue array (KI-030), matching the
-// official's light-C-function / out-of-range arms. ok=false is the NULL arm.
+// tokens, official suite closure.lua:253-259); the VCCL arm (lapi.c:1438-
+// 1441) returns the SLOT address &f->upvalue[n-1] — distinct per closure
+// (the official randfuncs closures hold separate upvalue arrays), stable
+// per closure+index (golua54 caches one LightUserData per slot: value.Equal
+// is pointer identity for reference kinds). VLCF / non-function report
+// NULL. ok=false is the NULL arm.
 func (L *State) UpvalueID(funcindex, n int) (id value.Value, ok bool) {
-	f, isFunc := AsFunction(L.Get(funcindex))
-	if !isFunc || f.Closure == nil {
+	fv := L.Get(funcindex)
+	f, isFunc := AsFunction(fv)
+	if !isFunc {
 		return value.Nil(), false // api_check "function expected" is debug-only
+	}
+	if f.Closure == nil {
+		// VCCL arm: the slot address, minted once per slot (Function.
+		// upvalIDs — the cache is only as stable as the slice: Upvals is
+		// fixed at closure creation, mirroring the official flexible array).
+		if n < 1 || n > len(f.Upvals) {
+			return value.Nil(), false
+		}
+		slot := &f.Upvals[n-1]
+		if f.upvalIDs == nil {
+			f.upvalIDs = make([]value.Value, len(f.Upvals))
+		}
+		if f.upvalIDs[n-1].IsNil() { // not yet created: mint the stable token
+			f.upvalIDs[n-1] = L.LightUserData(slot)
+		}
+		return f.upvalIDs[n-1], true
 	}
 	if n < 1 || n > len(f.Closure.Upvalues) {
 		return value.Nil(), false // getupvalref's nullup arm (lapi.c:1424-1427)
@@ -424,12 +484,21 @@ func (L *State) GetInfo(what string, ar *Debug) (bool, error) {
 				ar.Currentline = -1
 			}
 		case 'u':
-			if cl == nil { // f == NULL or !LuaClosure (ldebug.c:345-356)
+			// nups = (f == NULL) ? 0 : (LuaClosure ? sizeupvalues :
+			// f->c.nupvalues) (ldebug.c:345-356) — a C closure WITH
+			// upvalues reports its count (KI-030 closure: math.random's
+			// RanState slot -> 1).
+			if f == nil {
 				ar.NUps = 0
+			} else if cl == nil {
+				ar.NUps = len(f.Upvals)
+			} else {
+				ar.NUps = len(cl.Closure.Upvalues)
+			}
+			if cl == nil { // !LuaClosure (ldebug.c:347-350)
 				ar.IsVararg = true
 				ar.NParams = 0
 			} else {
-				ar.NUps = len(cl.Closure.Upvalues)
 				ar.IsVararg = cl.Closure.Proto.HasVararg()
 				ar.NParams = cl.Closure.Proto.ParamCount()
 			}

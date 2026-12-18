@@ -45,6 +45,7 @@ var mathDiffDir = filepath.Join("..", "..", "testdata", "scripts", "math_lib")
 var mathDiffNames = []string{
 	"m00.lua", "m01.lua", "m02.lua", "m03.lua", "m04.lua",
 	"m05.lua", "m06.lua", "m07.lua", "m08.lua", "err1.lua",
+	"m09.lua", // KI-030 closure (2026-12-18): the RNG upvalue structure
 }
 
 // mathDiffScriptMD5 are the canonical script hashes (GOLDENS.md5, captured
@@ -61,6 +62,7 @@ var mathDiffScriptMD5 = map[string]string{
 	"m07.lua":  "bcd225fd90b79057eb96bc447dfcab3b",
 	"m08.lua":  "94562b2df2fedae8959e8e742d220ade",
 	"err1.lua": "bc1a4030695cba3e6038964255b67c17",
+	"m09.lua":  "7d731e2806f579141657c31956ce81d5", // KI-030 closure capture
 }
 
 func TestMathLibraryDifferential(t *testing.T) {

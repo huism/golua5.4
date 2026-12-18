@@ -708,7 +708,16 @@ func (L *State) traverseObject(o *value.Object) int {
 	case value.KindFunction:
 		f, ok := o.Payload.(*Function)
 		if !ok || f.Closure == nil {
-			return 1 // native leaf (traverseCclosure: 1 + nupvalues; golua54 natives carry none)
+			// traverseCclosure (lgc.c:599-604): 1 + nupvalues — the native's
+			// C-closure upvalue slots (Function.Upvals; the math random family
+			// carries the shared RanState userdata, KI-030) are marked as plain
+			// values. Empty for every other native — the common case.
+			work := 1
+			for _, up := range f.Upvals {
+				L.markValue(up)
+				work++
+			}
+			return work
 		}
 		// traverseLclosure (lgc.c:610-618): 1 + nupvalues — the proto
 		// object marking becomes the direct content walk (protos are not
