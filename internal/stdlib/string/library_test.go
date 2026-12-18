@@ -21,6 +21,7 @@ import (
 	"golua54/internal/runtime"
 	"golua54/internal/table"
 	"golua54/internal/value"
+	_ "golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
 )
 
 // callStr runs the native on a fresh bare state and returns the first result
@@ -790,6 +791,97 @@ func TestGsubReplacements(t *testing.T) {
 	got = callBase(t, GsubNative, value.Str("x"), value.Str("x"), mkTableStr(t))
 	if got[0].Str() != "x" || got[1].Int() != 1 {
 		t.Errorf("empty table gsub = (%q, %d)", got[0].Str(), got[1].Int())
+	}
+}
+
+// TestGsubTableMetamethod pins the metamethod-aware table replacement arm
+// (KI-027 closure — the official add_value indexes the replacement table via
+// lua_gettable (lstrlib.c:916-918), so an __index-carrying table is honored;
+// golua54 read the raw table until this fix). The probe sources: the official
+// 5.4.9 capture s09.lua (goldens captured FIRST) and the bare-state arms
+// below. The index key is the FIRST CAPTURE (capture 0) — the raw key value
+// luaV_finishget dispatches with, string here ("%a(%d)" captures digits).
+// Bare-state caliber: the __index metamethods are natives (the GetIndexed
+// hook's apiCtx makes the savestate a no-op, tmmeta.go), and a raise stays
+// BARE (C caller frame) — the Lua-frame decorated shape is pinned by the s09
+// end-to-end probe.
+func TestGsubTableMetamethod(t *testing.T) {
+	// mkRepl builds an empty replacement table whose METATABLE carries the
+	// given __index (the official setmetatable(t, {__index = ...}) shape).
+	mkRepl := func(t *testing.T, idx value.Value) value.Value {
+		t.Helper()
+		mt := table.New()
+		if err := mt.Set(value.Str("__index"), idx); err != nil {
+			t.Fatal(err)
+		}
+		tbl := table.New()
+		tbl.SetMetatable(mt)
+		return tbl.Wrap()
+	}
+	mmNative := func(f runtime.NativeFunc) value.Value {
+		return runtime.WrapFunction(&runtime.Function{Native: f})
+	}
+	// __index FUNCTION arm: called with (table, key); the key is the first
+	// capture (official capture: "F:1 F:2 F:3").
+	mmFn := mkRepl(t, mmNative(func(L *runtime.State) (int, error) {
+		k := L.Get(L.Ci().Func + 2) // self at +1, key at +2
+		return 1, L.Push(value.Str("F:" + k.Str()))
+	}))
+	got := callBase(t, GsubNative, value.Str("a1 b2 c3"), value.Str("%a(%d)"), mmFn)
+	if got[0].Str() != "F:1 F:2 F:3" || got[1].Int() != 3 {
+		t.Errorf(`__index function = (%q, %d), want ("F:1 F:2 F:3", 3)`, got[0].Str(), got[1].Int())
+	}
+	// __index TABLE arm: a chain-table hit replaces, a miss keeps the
+	// original (the official s09 capture: "a1 b2 z9" — every key misses).
+	base := mkTableStr(t, value.Str("1"), value.Str("one"))
+	tblChain := mkRepl(t, base)
+	got = callBase(t, GsubNative, value.Str("a1 b2"), value.Str("%a(%d)"), tblChain)
+	// The hit replaces the WHOLE match ("a1" -> "one"); the miss keeps it.
+	if got[0].Str() != "one b2" || got[1].Int() != 2 {
+		t.Errorf(`__index table = (%q, %d), want ("one b2", 2)`, got[0].Str(), got[1].Int())
+	}
+	// __index false: the original text is kept, the count still increments
+	// (the official's toboolean arm — s09 capture "a1").
+	tblFalse := mkRepl(t, mmNative(func(L *runtime.State) (int, error) {
+		return 1, L.Push(value.Bool(false))
+	}))
+	got = callBase(t, GsubNative, value.Str("a1"), value.Str("%a(%d)"), tblFalse)
+	if got[0].Str() != "a1" || got[1].Int() != 1 {
+		t.Errorf(`__index false = (%q, %d), want ("a1", 1)`, got[0].Str(), got[1].Int())
+	}
+	// __index number: stringified through the official lua_isstring arm
+	// (s09 capture "42").
+	tblNum := mkRepl(t, mmNative(func(L *runtime.State) (int, error) {
+		return 1, L.Push(value.Int(42))
+	}))
+	got = callBase(t, GsubNative, value.Str("a1"), value.Str("%a(%d)"), tblNum)
+	if got[0].Str() != "42" || got[1].Int() != 1 {
+		t.Errorf(`__index number = (%q, %d), want ("42", 1)`, got[0].Str(), got[1].Int())
+	}
+	// __index raising: the error propagates through gsub unprotected (the
+	// official lua_callk carries no protection) — bare in this geometry.
+	tblBoom := mkRepl(t, mmNative(func(L *runtime.State) (int, error) {
+		return 0, L.Raise(value.Str("mm boom"))
+	}))
+	if msg := callBaseErr(t, GsubNative, value.Str("a1"), value.Str("%a(%d)"), tblBoom); msg != "mm boom" {
+		t.Errorf("raising __index = %q, want \"mm boom\"", msg)
+	}
+	// Raw hit wins over __index (luaV_gettable: fastget first, __index only
+	// on a miss — s09 capture "RAW MM").
+	raw := table.New()
+	if err := raw.Set(value.Str("1"), value.Str("RAW")); err != nil {
+		t.Fatal(err)
+	}
+	mt := table.New()
+	if err := mt.Set(value.Str("__index"), runtime.WrapFunction(&runtime.Function{Native: func(L *runtime.State) (int, error) {
+		return 1, L.Push(value.Str("MM"))
+	}})); err != nil {
+		t.Fatal(err)
+	}
+	raw.SetMetatable(mt)
+	got = callBase(t, GsubNative, value.Str("a1 b2"), value.Str("%a(%d)"), raw.Wrap())
+	if got[0].Str() != "RAW MM" || got[1].Int() != 2 {
+		t.Errorf(`raw-over-__index = (%q, %d), want ("RAW MM", 2)`, got[0].Str(), got[1].Int())
 	}
 }
 

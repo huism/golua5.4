@@ -350,6 +350,39 @@ print(string.gsub("abc", "b", ""))
 		wantStdout: "heLLo\t2\nX X\t2\nhel!l!o\t2\na10b20c30\t3\naonebtwo\t2\na1btwo\t2\na1btwo\t2\nhello\t0\nHello\t1\nHello hello\t1\n-h-e-l-l-o-\t6\nabc\t4\nhe%%o\t2\nhello!\t1\ne hl lo\t2\nehllo\t2\nSPaSPbSP\t3\nheLlo\t1\na,b,c\t0\nhello\t0\n42\t1\n42\t1\n[a\x00b]\t1\nfalse\ts07.lua:28: invalid replacement value (a table)\nfalse\ts07.lua:29: invalid replacement value (a boolean)\nfalse\ts07.lua:30: bad argument #3 to 'gsub' (string/function/table expected, got nil)\nfalse\ts07.lua:31: bad argument #3 to 'gsub' (string/function/table expected, got boolean)\ntrue\tx\t0\nac\t1\n",
 	},
 	{
+		name: "s09.lua",
+		src: `-- STD-002 s09: gsub table replacement is metamethod-aware (KI-027 closure —
+-- the official add_value indexes via lua_gettable, lstrlib.c:916-918). The
+-- index key is the FIRST CAPTURE (capture 0): "%a(%d)" indexes "1"/"2"/"9".
+-- The __index function is called with (table, key).
+local t = setmetatable({}, {__index = function(tb, k) return "F:" .. k end})
+print(string.gsub("a1 b2 c3", "%a(%d)", t))
+-- __index table arm: a miss keeps the original text.
+local base = {a = "A"}
+local t2 = setmetatable({}, {__index = base})
+print(string.gsub("a1 b2 z9", "%a(%d)", t2))
+-- __index false: original kept, count still increments.
+local t3 = setmetatable({}, {__index = function() return false end})
+print(string.gsub("a1", "%a(%d)", t3))
+-- __index number: stringified through the official lua_isstring arm.
+local t4 = setmetatable({}, {__index = function() return 42 end})
+print(string.gsub("a1", "%a(%d)", t4))
+-- __index raising: the decorated Lua-frame error rides pcall.
+local t5 = setmetatable({}, {__index = function() error("boom") end})
+print(pcall(function() return string.gsub("a1", "%a(%d)", t5) end))
+-- Plain table: raw hits only (no metatable).
+local t6 = {["1"] = "one"}
+print(string.gsub("a1 b2", "%a(%d)", t6))
+-- Raw hit wins over __index (luaV_gettable: raw first, __index on miss).
+local t7 = setmetatable({["1"] = "RAW"}, {__index = function() return "MM" end})
+print(string.gsub("a1 b2", "%a(%d)", t7))
+-- Missing key, no metatable: nil keeps the original.
+local t8 = {}
+print(string.gsub("a1 z9", "%a(%d)", t8))
+`,
+		wantStdout: "F:1 F:2 F:3\t3\na1 b2 z9\t3\na1\t1\n42\t1\nfalse\ts09.lua:18: boom\none b2\t2\nRAW MM\t2\na1 z9\t2\n",
+	},
+	{
 		name: "t08.lua",
 		src: `-- STD-002 t08: the string metatable — getmetatable(""), __index = string
 -- library, method sugar, arithmetic coercion via the arith metamethods

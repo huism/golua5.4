@@ -3,14 +3,12 @@ package string
 // str_gsub and its helpers (add_s, add_value), ported from lstrlib.c:869-1000.
 // The replacement may be a string (with %n/%0/%% references), a number
 // (stringified), a function (called with all captures, lua_call = callnoyield)
-// or a table (indexed by the first capture). Registered deviation: the table
-// read is a raw Get, but the official uses lua_gettable (lstrlib.c:916-918 —
-// metamethod-aware, an __index-carrying replacement table is honored). The
-// GetIndexed seam now exists (STD-003, runtime/tableapi.go — the table
-// library's metamethod-aware lua_geti mirror); switching add_value's table
-// arm to it is a registered follow-up (PROGRESS «Next Action»). The subject
-// advances character by character past non-matches; the e != lastmatch rule
-// keeps empty matches from spinning.
+// or a table (indexed by the first capture via lua_gettable —
+// lstrlib.c:916-918; metamethod-aware through the State.GetIndexed seam
+// since the KI-027 closure, 2026-12-18: an __index-carrying replacement
+// table is honored, the raw hit wins, a raise rides the error channel).
+// The subject advances character by character past non-matches; the
+// e != lastmatch rule keeps empty matches from spinning.
 
 import (
 	"strconv"
@@ -18,7 +16,6 @@ import (
 
 	"golua54/internal/pattern"
 	"golua54/internal/runtime"
-	"golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -142,13 +139,14 @@ func addValue(L *runtime.State, b *strings.Builder, ms *pattern.MatchState,
 		}
 		return addResult(L, b, src, s, e, res)
 	case value.KindTable:
-		// push_onecapture(ms, 0, s, e) + lua_gettable(L, 3). Raw Get: the
-		// __index dispatch of the official lua_gettable is a registered
-		// deviation (package doc).
-		tbl, ok := table.AsTable(repl)
-		if !ok {
-			return false, libError(L, "gsub: internal: table value lost its payload")
-		}
+		// push_onecapture(ms, 0, s, e) + lua_gettable(L, 3): the get is
+		// METAMETHOD-AWARE (KI-027 closure — the official add_value
+		// dispatches the replacement table's __index; luaV_gettable takes
+		// the raw hit first and follows the __index chain on a miss).
+		// State.GetIndexed is the lua_geti/luaV_finishget mirror (the
+		// STD-003 seam); the replacement is gsub's arg 3 — frame-relative
+		// index 3 — and GetIndexed restores top, so the match loop's stack
+		// geometry is untouched.
 		init, length, isPosition, err := ms.GetOneCapture(0, s, e)
 		if err != "" {
 			return false, libError(L, "%s", err)
@@ -159,7 +157,11 @@ func addValue(L *runtime.State, b *strings.Builder, ms *pattern.MatchState,
 		} else {
 			key = value.Str(src[init : init+length])
 		}
-		return addResult(L, b, src, s, e, tbl.Get(key))
+		v, gerr := L.GetIndexed(3, key)
+		if gerr != nil {
+			return false, gerr
+		}
+		return addResult(L, b, src, s, e, v)
 	default: // LUA_TNUMBER or LUA_TSTRING: add_s, something changed
 		var news string
 		if repl.Kind() == value.KindString {
