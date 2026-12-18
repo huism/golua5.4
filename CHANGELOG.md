@@ -2117,6 +2117,36 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Stdlib (math) + runtime: the RNG state now lives in the official's
+  shape — a FULL userdata shared as upvalue 1 by the random/randomseed
+  C closures (3e5c968 — KI-030 closure). The official setrandfunc
+  (lmathlib.c:653-659) allocates the RanState via lua_newuserdatauv and
+  registers both natives with luaL_setfuncs n=1, so the debug family
+  observes the state; golua54 carried it in a Go closure capture
+  instead, and debug.getupvalue reported nups=0 with NULL for every
+  index. Fix: Function.Upvals — the official CClosure.upvalue[] plain
+  slots (not shared UpVal boxes) — with the VCCL arms of
+  GetUpvalue/SetUpvalue/UpvalueID (lapi.c:1356-1452: the (name, value)
+  two-result protocol, the "" VCCL name, the NULL zero-result arm keyed
+  on found, the per-slot lightuserdata id token cached per
+  closure+index — the official slot address, distinct across closures
+  because the official allocates one upvalue[] per closure), the
+  GetInfo 'u' count (ldebug.c:345-356 — math.random reports nups=1),
+  and the GC traverse (traverseCclosure, lgc.c:599-604 marks each
+  slot). The math registration mirrors setrandfunc verbatim; the RNG
+  stream is bit-identical (m06/m07 goldens byte-invariant). Registered
+  divergence (UB crusade): after debug.setupvalue corrupts the RNG
+  upvalue the official dereferences lua_touserdata's NULL and
+  SEGFAULTS (exit 139, verified 2026-12-18 — no official message
+  exists); golua54 raises a clear Lua error for every corrupted shape.
+  Verified FIRST against the official 5.4.9: the m09 probe battery
+  (md5-guarded) — including the type-name finding that
+  type(debug.upvalueid(...)) is "userdata" on BOTH sides (the official
+  5.4 type table maps light userdata to "userdata", ltm.c:30 —
+  "lightuserdata" is a LuaJIT name). Regression: TestUpvalueVCCLArms
+  (bare geometry) + the math structure/stream/corruption battery + the
+  m09 integration and differential runs.
+
 - Stdlib (string): gsub's table replacement is now metamethod-aware
   (f989e9f — KI-027 closure). The official add_value indexes the
   replacement table via lua_gettable (lstrlib.c:916-918): luaV_gettable

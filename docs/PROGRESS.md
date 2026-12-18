@@ -56,12 +56,24 @@ Current Phase: Phase 8（标准库）进行中——**STD-009 Debug 库
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: STD-001 Base 库保真闭合 DONE（2026-12-18）+ KI-027 gsub 表
-               替换闭合（f989e9f，2026-12-18——GetIndexed 切换）——Phase 8
-               标准库九模块 STD-001..009 全部落地；剩余 = 登记 follow-ups
-               （见 «Next Action»）与 COR-008（P3 归 SEC-001/Phase 10）、
-               BC-001（string.dump 归 Phase 9）；Phase 8 待复核签核
-Last Completed Task: KI-027 gsub 表替换元方法感知闭合（f989e9f，2026-12-18
+Current Task: KI-030 RanState userdata backing 闭合 DONE（2026-12-18，
+               3e5c968——C 闭包上值数组 + VCCL 臂 + m09 双电池；损坏形态
+               UB 分歧登记）+ KI-027 gsub 表替换闭合（f989e9f，2026-12-18
+               ——GetIndexed 切换）——Phase 8 标准库九模块 STD-001..009
+               全部落地；剩余 = 登记 follow-ups（见 «Next Action»）与
+               COR-008（P3 归 SEC-001/Phase 10）、BC-001（string.dump 归
+               Phase 9）；Phase 8 待复核签核
+Last Completed Task: KI-030 RanState userdata backing 闭合（3e5c968，
+               2026-12-18——Function.Upvals C 闭包上值数组（官方
+               CClosure.upvalue[] plain slots）+ debug 族 VCCL 臂（(name,
+               value) 双结果/"" 名/NULL 零结果/槽地址 token 缓存）+
+               getinfo 'u' 计数 + GC 逐槽遍历（traverseCclosure）+ math
+               setrandfunc 镜像注册（两闭包独立 upvalue 数组）；官方 m09
+               探针先捕获 + integration/differential 双电池 +
+               TestUpvalueVCCLArms 裸态单元 + math 结构/流/损坏三电池；
+               m06/m07 RNG golden 字节不变；损坏形态 UB 分歧登记——官方
+               SEGFAULT exit 139 实测无官方消息，golua54 raise 清晰错误）+
+               KI-027 gsub 表替换元方法感知闭合（f989e9f，2026-12-18
                ——add_value 表分支 GetIndexed(3, key) 切换；官方探针先捕获 +
                s09 e2e golden + TestGsubTableMetamethod 裸态单元六臂）+
                STD-001 Base 库保真闭合（DONE，2026-12-18——全链见
@@ -69,18 +81,20 @@ Last Completed Task: KI-027 gsub 表替换元方法感知闭合（f989e9f，2026
                warn 通道迁出 harness 夹具）、B b797e8b（b1-b8 golden 电池）、
                C ca86ff6（live 差分）、fix d8c52eb（rawset 键错误保真）、
                D 8ccb48e（覆盖电池 base 93.0%）、文档批 0bd0372）
-Last Commit: f989e9f（fix(stdlib): KI-027 gsub table replacement —
-             metamethod-aware via GetIndexed；此前 0bd0372 STD-001 文档批、
-             8ccb48e D 覆盖电池、d8c52eb rawset 保真 fix、ca86ff6 差分 C、
-             b797e8b golden B、d350f5e 库 + harness A；本 docs 批 = 本快照
-             所属提交）
+Last Commit: 3e5c968（fix(stdlib): KI-030 RanState userdata backing —
+             C-closure upvalues；此前 d036fd6 KI-027 文档批、f989e9f KI-027
+             fix、0bd0372 STD-001 文档批、8ccb48e D 覆盖电池、d8c52eb
+             rawset 保真 fix、ca86ff6 差分 C、b797e8b golden B、d350f5e
+             库 + harness A；本 docs 批 = 本快照所属提交）
 Files Changed: docs 批（本提交）：docs/PROGRESS.md（本快照）、CHANGELOG.md
-               （KI-027 闭合 Fixed 条目）、docs/KNOWN_ISSUES.md（KI-027 →
-               闭合 + 原登记数字例核实更正）、docs/compatibility/language.md
-               （标准库行 gsub 闭合段）+ 前序提交：f989e9f（KI-027 fix：
-               gsub.go GetIndexed 切换 + TestGsubTableMetamethod + s09 e2e
-               golden）、0bd0372（STD-001 文档批：TASKS/PROGRESS/base.md
-               新/language.md/CHANGELOG/KI-026 附注/callBaseErr 注释）
+               （KI-030 闭合 Fixed 条目）、docs/KNOWN_ISSUES.md（KI-030 →
+               闭合 + UB 分歧登记 + type 名表核实）、docs/compatibility/
+               debug.md（C 闭包上值行 + 登记偏差行）、docs/compatibility/
+               language.md（标准库行 KI-030 闭合段）+ 前序提交：3e5c968
+               （KI-030 fix：function.go Upvals/upvalIDs + debuginfo.go
+               VCCL 三臂/GetInfo 'u' + gc.go traverseCclosure + funcs.go
+               found 语义 + math setrandfunc 镜像/randStateOf/损坏臂 +
+               m09 电池双接线 + TestUpvalueVCCLArms + math 三电池）
 Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./...；
                gofmt -l（清洁）；CGO_ENABLED=0 CLI 构建；go test ./... 全绿；
                golden 电池 b1-b8 字节一致（md5 双守卫；b6 golden = stderr
@@ -94,7 +108,16 @@ Tests Executed: 2026-12-18 实测（全门重跑）：go build ./...；go vet ./
                装饰）、load(42) 数字强转错误、reader 协议违例、无限 reader
                悬挂同构；KI-027：官方探针先捕获（s09 形态：function/table/
                false/number/raise/raw-命中优先/miss-保留）+ 链式表命中期望
-               官方复核（"one b2"——整 match 替换非仅捕获位）+ 全门重跑绿
+               官方复核（"one b2"——整 match 替换非仅捕获位）+ 全门重跑绿；
+               KI-030：官方 m09 探针先捕获（md5 7d731e...——VCCL 上值全
+               形态：(name,value) 双结果/"" 名/越界零结果/upvalueid 槽
+               地址 + 跨闭包 false/getinfo nups=1/setupvalue plain 值语义）
+               + type(debug.upvalueid) = "userdata" 形态核实（官方源码
+               ltm.c:30 类型名表 full/light 同名——"lightuserdata" 是
+               LuaJIT 习惯名）+ 损坏形态 SEGFAULT 实测（exit 139，无官方
+               消息）→ m09 integration + differential 双电池字节一致 +
+               TestUpvalueVCCLArms 五段 + math 结构/流/损坏三电池 +
+               go test -race（runtime/gc/math/debug）清洁
 Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官方探针/
                电池**先于实现捕获**再核对。A/B/C/D + fix 首跑绿；B 8 探针
                golden 字节一致；C 8 探针 live 差分两侧字节一致；D 覆盖电池
@@ -113,16 +136,23 @@ Actual Test Results: 全部通过（2026-12-18 实测）。golden 纪律：官�
                loader.go:165-204）。KI-027：原登记数字例核实更正——
                __index 返回 42 → 官方 "42" 字符串化（lua_isstring 对数字
                为真），非 "invalid replacement value"；修复后 s09 golden
-               字节一致 + 裸态单元六臂过。
+               字节一致 + 裸态单元六臂过。KI-030：m09 golden 字节一致
+               （integration + differential 两侧）；TestUpvalueVCCLArms
+               全过（首跑断言笔误即改——top=i2+1 非 i2）；math 三电池全
+               过（损坏六段 = 2 natives × 3 替换形态 number/foreign
+               userdata/string）；m06/m07 RNG golden 字节不变（流位级
+               不动——setrandfunc 镜像只改承载不改引擎）；全门重跑
+               （build/vet/gofmt/test ./... 26 包 ok）+ -race 清洁。
 Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                **STD-009 文档批登记（2026-12-17）**：KI-040（debug REPL
                单遍——命令行明确 raise 而非伪造 load+pcall，提示/EOF/cont
                两侧字节一致）、KI-041（setcstacklimit 报告编译期 MaxCCalls
                无可增长栈——两侧输出字节一致 200）、KI-042（setmetatable
                默认类型臂 number/bool/function/thread 明确 raise 而非
-               G(L)->mt 槽——table/userdata/string 臂忠实）、KI-030 更新
-               （C 闭包上值观测缺口闭合——getupvalue 报 nups=0/NULL，官方
-               VCCL 可得 RanState userdata，登记偏差维持）。
+               G(L)->mt 槽——table/userdata/string 臂忠实）、KI-030 闭合
+               （3e5c968——RanState userdata backing：C 闭包上值数组 +
+               VCCL 臂 + m09 双电池；损坏形态 UB 分歧登记——官方
+               SEGFAULT exit 139 vs golua54 清晰错误）。
                **既有登记维持**：KI-027 已闭合（f989e9f——GetIndexed
                切换 + s09 golden，原登记数字例核实更正）；KI-028 参数错误名通道（Phase 10
                funcnamefromcode）；KI-029 Go libm 1-ulp 残余风险；
@@ -132,19 +162,21 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: KI-027 gsub 表替换闭合 DONE（f989e9f，2026-12-18——
-               GetIndexed(3, key) 切换；官方探针先捕获 + s09 e2e golden +
-               裸态单元电池）。STD-001 Base 库保真闭合 DONE（2026-12-18）
-               ——Phase 8 标准库九模块 STD-001..009 全部落地，Phase 8 待
-               复核签核。登记 follow-ups（非 Phase 8 阻塞）：
-               (1) RanState userdata backing（KI-030——debug.getupvalue
-               报 nups=0，官方 VCCL 可得 RanState userdata）；
-               (2) atan2/迭代器/funcName 调用点命名（KI-028——Phase 10
-               funcnamefromcode）；(3) drain-then-parse 增量接线（KI-031——
-               未实施，登记）；(4) strerror 罕见 errno（KI-032——登记）；
-               (5) io.popen fd 放置双侧进程差分（Phase 10 CLI 差分——cmd/lua
-               现为边界占位）；(6) io errnoMessages EXDEV "Cross-device link"
-               vs 权威 "Invalid cross-device link"（潜在，io 内不可观测）。
+Next Action: KI-030 RanState userdata backing 闭合 DONE（3e5c968，
+               2026-12-18——C 闭包上值数组 + VCCL 臂 + m09 双电池；
+               损坏形态 UB 分歧登记）。KI-027 gsub 表替换闭合 DONE
+               （f989e9f，2026-12-18——GetIndexed(3, key) 切换；官方探针
+               先捕获 + s09 e2e golden + 裸态单元电池）。STD-001 Base
+               库保真闭合 DONE（2026-12-18）——Phase 8 标准库九模块
+               STD-001..009 全部落地，Phase 8 待复核签核。登记
+               follow-ups（非 Phase 8 阻塞）：
+               (1) atan2/迭代器/funcName 调用点命名（KI-028——Phase 10
+               funcnamefromcode）；(2) drain-then-parse 增量接线
+               （KI-031——未实施，登记）；(3) strerror 罕见 errno
+               （KI-032——登记）；(4) io.popen fd 放置双侧进程差分
+               （Phase 10 CLI 差分——cmd/lua 现为边界占位）；(5) io
+               errnoMessages EXDEV "Cross-device link" vs 权威 "Invalid
+               cross-device link"（潜在，io 内不可观测）。
                COR-008（P3）随 SEC-001；BC-001（string.dump）归 Phase 9。
                随后 Phase 9（字节码互操作）/ Phase 10（Go API/CLI/REPL）。
                Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
