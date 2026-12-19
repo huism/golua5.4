@@ -569,3 +569,26 @@ func TestClosedExecuteMethods(t *testing.T) {
 		t.Errorf("Gets after close = %v, want ErrStateClosed", gerr)
 	}
 }
+
+func TestBareReturnRegisterWindowShapes(t *testing.T) {
+	// Regression (2026-12-19): the bare return emits A = freereg, which
+	// legitimately lands OUTSIDE the register window when the body's last
+	// local fills the top slot — the official encoding (luac -l of
+	// "local x = 1 / local y = 2 / local z = 3" is "RETURN 3 1 1" over a
+	// 3-slot window; reference probe 2026-12-19), which the VM window check
+	// exempts for the zero-result form (execReturn). These shapes compile
+	// to exactly that encoding; every one must run clean.
+	s := newExecState(t)
+	for _, src := range []string{
+		"local x = 1\nlocal y = 2\nlocal z = 3",
+		"local a, b, c = 1, 2, 3",
+		"local function f()\n\tlocal a = 1\n\tlocal b = 2\nend\nf()",
+		"do local a = 1\nlocal b = 2 end",
+		"local function g() local a = 1 return a end\nreturn g()",
+		"for i = 1, 3 do local x = i end\nlocal tail = 1",
+	} {
+		if err := s.DoString(src); err != nil {
+			t.Errorf("DoString(%q): %v", src, err)
+		}
+	}
+}

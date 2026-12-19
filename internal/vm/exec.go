@@ -330,14 +330,45 @@ func (x *execCtx) dispatch(op bytecode.OpCode, i bytecode.Instruction) error {
 // boundary) — a documented superset; the official ignores C/k for these
 // two opcodes. The window check, vararg func restore, raw top set, and
 // poscall mirror the official OP_RETURN case; k=1 (top lift + the
-// upvalue/__close chain, VM-008) is implemented inline below.
+// upvalue/__close chain, VM-008) is implemented inline below. The window
+// check yields to the freereg bound for the zero-result form: the official
+// emits A = freereg for bare returns and never validates it (RA(i) is
+// unchecked arithmetic; freereg ≤ maxstack) — see the n == 0 arm.
 func (x *execCtx) execReturn(i bytecode.Instruction) error {
-	aIdx, err := x.regIdx(i.A(), "A")
-	if err != nil {
-		return err
-	}
 	n := i.B() - 1 // number of results (lvm.c:1726)
-	if n < 0 {     // B=0: not fixed — take what is available (lvm.c:1728-1729)
+	var aIdx int
+	if n == 0 {
+		// Zero-result form (B == 1): A is the freereg slot, not a live
+		// register. luaK_ret emits A = freereg at body end (lparser.c:760)
+		// and luaK_finish promotes RETURN0/1 to OP_RETURN in place
+		// (lcode.c:1854-1859) keeping that A — freereg ≤ maxstack, so the
+		// legitimate form places A at [0, fsize], exactly ONE PAST the
+		// register window when the body's last local fills the top slot:
+		// the official disassembly of "local x = 1 / local y = 2 / local z = 3"
+		// is "RETURN 3 1 1" over a 3-slot window (probe 2026-12-19,
+		// reference build), and the reference runs it clean. The official
+		// never validates A here: RA(i) is unchecked pointer arithmetic
+		// (lvm.c:1725) and its only use — "L->top.p = ra + n" (lvm.c:1741) —
+		// is overwritten by poscall. golua54 keeps the freereg slot but
+		// rejects anything beyond the proto's maxstack: no official compiler
+		// emits it (freereg ≤ maxstack), so it is a hand-built or corrupted
+		// proto — report, never trust (the package's structural-violation
+		// policy).
+		if a := i.A(); a < 0 || a > x.fsize {
+			return x.illegal("register A=" + strconv.Itoa(a) +
+				" beyond the bare-return freereg bound [0," + strconv.Itoa(x.fsize) + "]")
+		}
+		aIdx = x.base + i.A()
+	} else {
+		// Result-reading forms (fixed n >= 1 or the B == 0 variable form): A
+		// names real registers — window-check.
+		var err error
+		aIdx, err = x.regIdx(i.A(), "A")
+		if err != nil {
+			return err
+		}
+	}
+	if n < 0 { // B=0: not fixed — take what is available (lvm.c:1728-1729)
 		n = x.L.Top() - aIdx
 		if n < 0 {
 			// Malformed frame geometry (ra above top): the official release
