@@ -33,9 +33,9 @@ func EventName(event int) string {
 	return "?" + strconv.Itoa(event)
 }
 
-// Disassemble writes the luac -l -l style listing of p and its nested
-// protos (depth-first, official PrintFunction order: header, code,
-// debug sections, children).
+// Disassemble writes the full luac -l -l style listing of p and its
+// nested protos (depth-first, official PrintFunction order: header,
+// code, debug sections, children).
 //
 // Format parity with the official luac (luac.c PrintCode:334 /
 // PrintHeader:668 / PrintDebug:688): mnemonics (lopnames.h), operand
@@ -56,13 +56,21 @@ func EventName(event int) string {
 //   - Constant kinds outside {nil, bool, int, float, string} print
 //     "?" (official "?<tag>", "cannot happen" for well-formed protos).
 func Disassemble(p *Proto, w io.Writer) error {
-	d := &disassembler{w: w}
+	return DisassembleListing(p, w, true)
+}
+
+// DisassembleListing writes the listing of p and its nested protos with
+// the official full flag (PrintFunction, luac.c:716-723): the debug
+// sections (constants/locals/upvalues) print only when full — the plain
+// `luac -l` listing carries the headers and code alone.
+func DisassembleListing(p *Proto, w io.Writer, full bool) error {
+	d := &disassembler{w: w, full: full}
 	d.printFunction(p)
 	return d.err
 }
 
-// DisassembleString returns the listing as a string (golden tests and
-// diagnostics).
+// DisassembleString returns the full listing as a string (golden tests
+// and diagnostics).
 func DisassembleString(p *Proto) string {
 	var b strings.Builder
 	// errors never occur writing to a strings.Builder.
@@ -71,8 +79,9 @@ func DisassembleString(p *Proto) string {
 }
 
 type disassembler struct {
-	w   io.Writer
-	err error
+	w    io.Writer
+	err  error
+	full bool // official PrintFunction full flag: print the debug sections
 }
 
 func (d *disassembler) printf(format string, args ...any) {
@@ -84,12 +93,15 @@ func (d *disassembler) printf(format string, args ...any) {
 	}
 }
 
-// printFunction mirrors the official PrintFunction (luac.c:716):
-// header, code, debug, children — depth-first in proto order.
+// printFunction mirrors the official PrintFunction (luac.c:716-723):
+// header, code, debug sections (full form only — the plain `luac -l`
+// listing stops at the code), children — depth-first in proto order.
 func (d *disassembler) printFunction(p *Proto) {
 	d.printHeader(p)
 	d.printCode(p)
-	d.printDebug(p)
+	if d.full {
+		d.printDebug(p)
+	}
 	for _, sub := range p.P {
 		d.printFunction(sub)
 	}

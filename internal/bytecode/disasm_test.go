@@ -659,3 +659,61 @@ func TestPluralAndVarargMark(t *testing.T) {
 		t.Error("varargMark mismatch")
 	}
 }
+
+// TestDisassembleListingShort pins the official full-flag gate
+// (PrintFunction, luac.c:716-723): the plain `luac -l` listing carries
+// the headers and code alone — the constants/locals/upvalues debug
+// sections print only in the full form (`luac -l -l`). The expected
+// short form is the full listing reconstructed minus every debug
+// section (marker line + its tab-indented body lines).
+func TestDisassembleListingShort(t *testing.T) {
+	full := DisassembleString(d1Proto())
+	var shortB strings.Builder
+	if err := DisassembleListing(d1Proto(), &shortB, false); err != nil {
+		t.Fatalf("DisassembleListing: %v", err)
+	}
+	short := shortB.String()
+
+	isMarker := func(ln string) bool {
+		return strings.HasPrefix(ln, "constants (") ||
+			strings.HasPrefix(ln, "locals (") ||
+			strings.HasPrefix(ln, "upvalues (")
+	}
+	var want strings.Builder
+	inSection := false
+	lines := strings.Split(full, "\n")
+	// The Split artifact: the listing ends with "\n", so the final
+	// element is "" — a terminator, not a line. (A blank line between
+	// protos is real and lands mid-slice.)
+	if n := len(lines); n > 0 && lines[n-1] == "" {
+		lines = lines[:n-1]
+	}
+	for _, ln := range lines {
+		if inSection {
+			if strings.HasPrefix(ln, "\t") {
+				continue // section body line
+			}
+			// The section ends at the first non-indented line — but a
+			// following marker starts the next section (a proto with
+			// zero constants runs its sections back to back).
+			inSection = false
+			if isMarker(ln) {
+				inSection = true
+				continue
+			}
+		} else if isMarker(ln) {
+			inSection = true
+			continue
+		}
+		want.WriteString(ln)
+		want.WriteByte('\n')
+	}
+	if short != want.String() {
+		t.Errorf("short listing differs from the full listing minus the debug sections:\n--- short ---\n%s\n--- want ---\n%s", short, want.String())
+	}
+	// The headers and code survive the gate.
+	if !strings.Contains(short, "main <d1.lua:0,0>") ||
+		!strings.Contains(short, "function <d1.lua:2,4>") {
+		t.Errorf("short listing lost the proto headers:\n%s", short)
+	}
+}
