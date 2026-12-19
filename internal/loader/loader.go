@@ -549,6 +549,13 @@ func strerror(err error) string {
 	return fmt.Sprintf("Unknown error %d", int(errno)) // glibc's own fallback
 }
 
+// StrError is the exported caliber of strerror: the glibc C-locale
+// rendering a file-operation error carries. cmd/luac's cannot() messages
+// (luac.c:48-52 — open/write/close failures on the dump target) share
+// the loader's open/read table, so the CLI and the load paths render
+// the same errno strings from one source.
+func StrError(err error) string { return strerror(err) }
+
 // errnoMessages is the glibc C-locale strerror table for the errno range a
 // file open/read can raise (errno.h, Linux/glibc — the strings are the host
 // glibc's own, captured authoritatively through a C strerror(3) probe over
