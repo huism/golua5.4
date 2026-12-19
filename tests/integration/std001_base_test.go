@@ -56,6 +56,9 @@ package integration
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"golua54/tests/harness"
@@ -241,5 +244,42 @@ print(pcall(iter, t, "x"))`,
 				t.Errorf("output mismatch for %s:\ngot:\n%q\nwant:\n%q", p.name, got, p.golden)
 			}
 		})
+	}
+}
+
+// TestDofileYieldResume pins the dofile yield-resume-return path (the
+// files.lua:190-201 "test yielding during 'dofile'" shape, CONF-001). A
+// chunk that yields inside dofile suspends through the resume worker's
+// common poscall branch (ldo.c:828-835) — the yield resumptions never
+// touch dofile's C frame. The RETURN resumption is different: unroll
+// reaches dofile's frame and finishCcall (ldo.c:734-754) must complete it
+// through the continuation lua_callk saved on the frame (lapi.c:1015-1016:
+// k != NULL && yieldable -> ci->u.c.k = k before the yieldable luaD_call).
+// Without that producer the frame arrived at finishCcall with K == nil and
+// tripped the explicit Phase 10 boundary (cont.go:236) — files.lua died at
+// :204 ("assert(f(200) == 100 + 200 * 101)", the third resumption).
+//
+// Golden captured FIRST from the official Lua 5.4.9 reference build
+// (2026-12-19, probe /tmp/dfprobe.lua): the first resumption returns the
+// chunk's first yield (10), the second its second yield (20), the third
+// the chunk's return value (100 + 200*101 = 20300).
+func TestDofileYieldResume(t *testing.T) {
+	dir := t.TempDir()
+	chunk := filepath.Join(dir, "yield-chunk.lua")
+	body := "local x, z = coroutine.yield(10)\nlocal y = coroutine.yield(20)\nreturn x + y * z\n"
+	if err := os.WriteFile(chunk, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := fmt.Sprintf(`-- df01: dofile across yields — the chunk yields twice, then returns.
+local g = coroutine.wrap(dofile)
+print("d1", g(%q))
+print("d2", g(100, 101))
+print("d3", g(200))`, chunk)
+	var out bytes.Buffer
+	if err := harness.Run("df01.lua", src, &out); err != nil {
+		t.Fatalf("run df01.lua: %v", err)
+	}
+	if want := "d1\t10\nd2\t20\nd3\t20300\n"; out.String() != want {
+		t.Errorf("output mismatch:\ngot:\n%q\nwant:\n%q", out.String(), want)
 	}
 }

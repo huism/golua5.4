@@ -157,7 +157,7 @@ func LoadfileNative(L *runtime.State) (int, error) {
 	return loadAux(L, fn, errObj)
 }
 
-// ---- luaB_dofile (lbaselib.c:421-430) ----
+// ---- luaB_dofile (lbaselib.c:409-421) ----
 
 // DofileNative is the luaB_dofile mirror: fname = optstring(1, NULL) (the
 // same stdin path as loadfile), the official NULL mode (luaL_loadfile =
@@ -169,15 +169,21 @@ func LoadfileNative(L *runtime.State) (int, error) {
 //     load_aux would have returned (dofile never runs load_aux). golua54
 //     mirrors that with L.Raise — the loader's message carries the compiler's
 //     own chunk decoration; lua_error adds no luaL_where on this path.
-//   - success CALLS the chunk: lua_callk(L, 0, LUA_MULTRET, 0, dofilecont).
-//     lua_callk (lapi.c:256-272) takes the yieldable path exactly when
-//     k != NULL && yieldable(L) — dofile's k is non-NULL, so the branch is
-//     purely on yieldability; golua54 mirrors the same branch (Call when
-//     L.Yieldable(), CallNoYield otherwise). The continuation dofilecont
-//     (gettop-1 — all results) is equivalent to returning Top-funcIdx results
-//     after the call; the yield-across-dofile resumption machinery is the
-//     COR-002/003 family (a chunk that yields inside dofile propagates the
-//     yield error here rather than re-entering a continuation — registered).
+//   - success CALLS the chunk through the lua_callk mirror (lbaselib.c:420,
+//     lapi.c:1004-1023): lua_settop(L, 1) first (lbaselib.c:417 — exactly
+//     the first-argument slot stays below the results), then with the thread
+//     yieldable the continuation dofilecont is saved on THIS C frame
+//     (ci->u.c.k / ci->u.c.ctx, lapi.c:1015-1016) and the call runs through
+//     the yieldable L.Call (luaD_call, lapi.c:1016); otherwise
+//     L.CallNoYield (luaD_callnoyield, lapi.c:1018). The continuation is
+//     what carries a yield across the frame: the yield resumptions poscall
+//     through the resume worker's common branch (ldo.c:828-835), and the
+//     RETURN resumption unrolls through this frame, where finishCcall
+//     (ldo.c:749) runs dofilecont and completes the interrupted call
+//     (files.lua:190-201 "test yielding during 'dofile'"; the CONF-001
+//     regression is TestDofileYieldResume). The synchronous completion runs
+//     the continuation directly — the official 'return dofilecont(L, 0, 0)'
+//     (lbaselib.c:421).
 func DofileNative(L *runtime.State) (int, error) {
 	fnameStr, isFile := luaTolstring(L, 1)
 	mode := loader.ModeNil
@@ -205,21 +211,55 @@ func DofileNative(L *runtime.State) (int, error) {
 		// value load_aux never renders for dofile).
 		return 0, L.Raise(errObj)
 	}
-	funcIdx := L.Top()
+	// lua_settop(L, 1) (lbaselib.c:417): keep exactly the first-argument slot
+	// below the chunk's results. The official C-frame base is ci->func+1, so
+	// index 1 is Ci().Func+1 and top becomes Ci().Func+2 — with zero arguments
+	// (stdin mode) the official still counts that slot (lua_settop moves top
+	// unconditionally), and dofilecont's gettop-1 arithmetic subtracts it; the
+	// mirror keeps both completion paths in one geometry. Extra arguments
+	// (dofile("f", ...)) are discarded here exactly as the official discards
+	// them.
+	if err := L.SetTop(L.Ci().Func + 2); err != nil {
+		return 0, err
+	}
+	funcIdx := L.Top() // Ci().Func+2 — the chunk slot (official base+1)
 	if err := L.Push(fn); err != nil {
 		return 0, err
 	}
-	var cerr error
+	// lua_callk(L, 0, LUA_MULTRET, 0, dofilecont) (lbaselib.c:420):
+	// lapi.c:1013-1018 — with a continuation AND the thread yieldable, save
+	// it on the CURRENT C frame (this dofile frame) and run the yieldable
+	// L.Call; otherwise L.CallNoYield. The saved continuation carries a yield
+	// across the frame: the yield resumptions poscall through the resume
+	// worker's common branch (ldo.c:828-835), and the RETURN resumption
+	// unrolls through this frame, where finishCcall (ldo.c:749) runs
+	// dofilecont and completes the interrupted call.
 	if L.Yieldable() {
-		cerr = L.Call(funcIdx, runtime.MultRet)
+		ci := L.Ci()
+		ci.K = dofileCont
+		ci.Ctx = 0
+		if err := L.Call(funcIdx, runtime.MultRet); err != nil { // luaD_call
+			return 0, err
+		}
 	} else {
-		cerr = L.CallNoYield(funcIdx, runtime.MultRet)
+		if err := L.CallNoYield(funcIdx, runtime.MultRet); err != nil { // lapi.c:1018
+			return 0, err
+		}
 	}
-	if cerr != nil {
-		return 0, cerr
-	}
-	// dofilecont = lua_gettop(L) - 1: the chunk's results sit at
-	// funcIdx..top-1 (the slots below funcIdx — dofile's own arguments — are
-	// discarded when the frame pops).
-	return L.Top() - funcIdx, nil
+	// return dofilecont(L, 0, 0) (lbaselib.c:421): the synchronous completion
+	// — the chunk returned without yielding, so the continuation runs directly
+	// on the results L.Call left at the stack top.
+	return dofileCont(L, runtime.StatusOK, 0)
+}
+
+// dofileCont mirrors dofilecont (lbaselib.c:409-412): the status and context
+// are unused (only to match the lua_KFunction prototype) — after the chunk's
+// call completes, the results sit at the frame base+1 slot up (the official
+// lua_settop(L, 1) keeps exactly one slot below them), so the count is
+// lua_gettop(L) - 1. In golua54 geometry the official base is Ci().Func+1
+// and Top() is the first free slot, so gettop-1 is Top() - (Ci().Func + 2).
+// Runs both from the synchronous dofile body (lbaselib.c:421) and from
+// finishCcall (ldo.c:749) after a yield resumption (files.lua:190-201).
+func dofileCont(L *runtime.State, status runtime.ThreadStatus, ctx runtime.KContext) (int, error) {
+	return L.Top() - (L.Ci().Func + 2), nil
 }
