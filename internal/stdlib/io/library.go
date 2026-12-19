@@ -106,7 +106,16 @@ func NewLib(L *runtime.State) (value.Value, error) {
 		return tbl.Set(value.Str(name), v)
 	}
 	for _, r := range iolibReg {
-		if err := set(r.name, runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
+		// SEC-003 surface trim: a trimmed function stays visible in the
+		// table shape but raises the registered message on every call.
+		// (Scope: the library-level table only — the file-method table
+		// and the stdio fields are governed by the whole-library trim;
+		// registered in security.md.)
+		v := runtime.WrapFunction(&runtime.Function{Native: r.fn})
+		if L.TrimFunc("io", r.name) {
+			v = runtime.TrimmedFuncValue("io", r.name)
+		}
+		if err := set(r.name, v); err != nil {
 			return value.Nil(), err
 		}
 	}

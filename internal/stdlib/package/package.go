@@ -97,8 +97,8 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	// pk_funcs (loadlib.c:682-692) registration order: loadlib, searchpath
 	// (the two real functions); preload/cpath/path/searchers/loaded are the
 	// official's NULL placeholders, filled below.
-	setFunc(pkg, "loadlib", makeLoadlib())
-	setFunc(pkg, "searchpath", makeSearchpath())
+	setFuncTrimmed(pkg, L, "loadlib", makeLoadlib())
+	setFuncTrimmed(pkg, L, "searchpath", makeSearchpath())
 
 	// createsearcherstable (loadlib.c:701-719): the four predefined searchers
 	// in order (preload, Lua, C, Croot), each capturing the package table.
@@ -132,7 +132,11 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	if globals == nil {
 		return value.Nil(), fmt.Errorf("package: no global table installed (call runtime.State.SetGlobals or use NewState's registry slot)")
 	}
-	if err := globals.Set(value.Str("require"), runtime.WrapFunction(&runtime.Function{Native: makeRequire(pkg)})); err != nil {
+	requireVal := runtime.WrapFunction(&runtime.Function{Native: makeRequire(pkg)})
+	if L.TrimFunc("package", "require") {
+		requireVal = runtime.TrimmedFuncValue("package", "require")
+	}
+	if err := globals.Set(value.Str("require"), requireVal); err != nil {
 		return value.Nil(), err
 	}
 	return pkg.Wrap(), nil
@@ -339,6 +343,12 @@ func makeSearcherLua(pkg *table.Table) runtime.NativeFunc {
 		filename, notFound := searchpath(name, pathStr, ".", dirSep)
 		if filename == "" {
 			return 1, L.Push(value.Str(notFound)) // module not found in this path
+		}
+		// SEC-003 path jail: require's resolved module file must sit
+		// inside a root (the module resolution surface itself is
+		// governed by the package-library trims — registered).
+		if err := L.CheckPath(filename); err != nil {
+			return 0, err
 		}
 		// luaL_loadfile(L, filename): the chunk loader binds the global env.
 		fn, errObj, lerr := loader.LoadFile(L, filename, loader.ModeNil, L.Globals().Wrap())
@@ -695,6 +705,19 @@ func errString(v value.Value) string {
 // setFunc registers a native function under a string key.
 func setFunc(t *table.Table, name string, fn runtime.NativeFunc) {
 	_ = t.Set(value.Str(name), runtime.WrapFunction(&runtime.Function{Native: fn}))
+}
+
+// setFuncTrimmed is setFunc with the SEC-003 surface trim: a trimmed
+// name installs the raising stub instead of the real native (the
+// package-library functions: loadlib/searchpath/require — require itself
+// is registered on the global table by the official caliber, loadlib.c:
+// 752-754, but its trim name stays library-qualified).
+func setFuncTrimmed(t *table.Table, L *runtime.State, name string, fn runtime.NativeFunc) {
+	v := runtime.WrapFunction(&runtime.Function{Native: fn})
+	if L.TrimFunc("package", name) {
+		v = runtime.TrimmedFuncValue("package", name)
+	}
+	_ = t.Set(value.Str(name), v)
 }
 
 // setFuncRaw registers a native function under an integer key (the searcher

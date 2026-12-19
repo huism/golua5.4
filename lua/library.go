@@ -300,11 +300,42 @@ func (s *State) OpenLibs(names ...string) error {
 		if len(names) > 0 && !containsName(names, op.name) {
 			continue
 		}
+		// SEC-003: the capability surface — a disabled library never
+		// opens for real. An explicit open request for it is a host
+		// error (the host asked by name); a full open installs the stub
+		// table (every field access raises the registered message).
+		trimmed := s.L.TrimLib(op.name)
+		if trimmed && len(names) > 0 {
+			return fmt.Errorf("lua: library %q is disabled by the capability policy", op.name)
+		}
+		if trimmed && op.name == "package" {
+			// require is the package library's global-owned surface (the
+			// official registers it on _G, loadlib.c:752-754) — the
+			// disabled library takes it down with the registered raising
+			// stub too, so the trim message fires on require as well as
+			// on the package global (trim name stays library-qualified).
+			reqStub := runtime.TrimmedFuncValue("package", "require")
+			if err := s.globalAccess(func(objIdx int) error {
+				return s.L.SetIndexed(objIdx, value.Str("require"), reqStub)
+			}); err != nil {
+				return fmt.Errorf("lua: set require: %w", err)
+			}
+		}
 		lib := loaded.Get(value.Str(op.name)) // requiref's LOADED probe
 		if !lib.IsTrue() {
-			opened, err := op.open(s)
-			if err != nil {
-				return fmt.Errorf("lua: open %s library: %w", op.name, err)
+			var opened value.Value
+			if trimmed {
+				stub, err := s.disabledLibStub(op.name)
+				if err != nil {
+					return err
+				}
+				opened = stub
+			} else {
+				var err error
+				opened, err = op.open(s)
+				if err != nil {
+					return fmt.Errorf("lua: open %s library: %w", op.name, err)
+				}
 			}
 			lib = opened
 			if err := s.tableAccess(loaded, func(objIdx int) error {
@@ -334,6 +365,23 @@ func (s *State) OpenLibs(names ...string) error {
 // form) for them.
 func (s *State) OpenBaseLibs() error {
 	return s.OpenLibs("_G")
+}
+
+// disabledLibStub builds the stub table for a capability-disabled library
+// (SEC-003): an empty table whose METATABLE __index raises the registered
+// "capability disabled: <lib>" message — the official dispatch caliber (the
+// metamethod lives on the metatable, luaV_finishget's getmeta path). The
+// table shape mirrors the official: calling the stub itself stays the
+// official's "attempt to call a table value", pairs() sees nothing, and
+// every field access raises.
+func (s *State) disabledLibStub(name string) (value.Value, error) {
+	tbl := table.New()
+	mt := table.New()
+	if err := mt.Set(value.Str("__index"), runtime.TrimmedLibValue(name)); err != nil {
+		return value.Nil(), err
+	}
+	tbl.SetMetatable(mt)
+	return tbl.Wrap(), nil
 }
 
 func knownLibName(name string) bool { return containsName(allLibNames, name) }

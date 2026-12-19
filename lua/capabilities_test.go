@@ -8,6 +8,8 @@ package lua
 // that lands with the library wiring.
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -112,5 +114,275 @@ func TestCapabilitiesComposeWithLimitsAndContext(t *testing.T) {
 	}
 	if got := globalString(t, s, "result"); got != "3" {
 		t.Errorf("result = %q, want 3", got)
+	}
+}
+
+// --- enforcement battery (the acceptance criterion: 每项裁剪触发明确错误) ---
+//
+// Script-level pins through the public surface: the whole-library stub
+// tables, the per-function raising stubs, the process/env posture, the
+// path jail across every gated native, the exemption family, and the
+// default-mode regression. The decoration shape (caller Lua frame's line
+// via the luaL_where(1) caliber) rides the messages; the bare-form pins
+// live in the runtime mechanism battery.
+
+func TestDisabledLibStubs(t *testing.T) {
+	// A disabled library's global becomes the stub table: every field
+	// access raises the registered library message (the official table
+	// shape — the stub call itself stays the official table-call error).
+	cases := []struct{ lib, access string }{
+		{"io", `local f = io.read`},
+		{"os", `local f = os.clock`},
+		{"debug", `local f = debug.traceback`},
+		{"package", `local f = package.searchpath`},
+	}
+	for _, c := range cases {
+		t.Run(c.lib, func(t *testing.T) {
+			s := newCapped(t, Capabilities{DisabledLibs: []string{c.lib}})
+			err := s.DoString(c.access)
+			if err == nil {
+				t.Fatalf("accessing a %s field did not raise", c.lib)
+			}
+			want := "capability disabled: " + c.lib
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %q, want it to contain %q", err.Error(), want)
+			}
+		})
+	}
+
+	// require is the package library's global-owned surface: the disabled
+	// library takes it down with the registered stub too.
+	s := newCapped(t, Capabilities{DisabledLibs: []string{"package"}})
+	err := s.DoString(`require("anything")`)
+	if err == nil {
+		t.Fatal("require did not raise under a disabled package library")
+	}
+	if !strings.Contains(err.Error(), "capability disabled: package") {
+		t.Errorf("error = %q, want the library message on require", err.Error())
+	}
+}
+
+func TestDisabledFuncStubs(t *testing.T) {
+	s := newCapped(t, Capabilities{DisabledFuncs: []string{
+		"io.open", "os.execute", "os.getenv", "debug.gethook",
+		"package.searchpath", "_G.dofile",
+	}})
+	cases := []struct{ name, script, want string }{
+		{"io.open", `io.open("/etc/hostname")`, "capability disabled: io.open"},
+		{"os.execute", `os.execute("true")`, "capability disabled: os.execute"},
+		{"os.getenv", `os.getenv("PATH")`, "capability disabled: os.getenv"},
+		{"debug.gethook", `debug.gethook()`, "capability disabled: debug.gethook"},
+		{"package.searchpath", `package.searchpath("x", "y")`, "capability disabled: package.searchpath"},
+		// The base gate fires BEFORE the file access: the nonexistent
+		// path proves the ordering (a file error would mean the gate
+		// ran late).
+		{"_G.dofile", `dofile("/nonexistent-capability-probe.lua")`, "capability disabled: _G.dofile"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := s.DoString(c.script)
+			if err == nil {
+				t.Fatalf("%s did not raise", c.name)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("error = %q, want it to contain %q", err.Error(), c.want)
+			}
+		})
+	}
+}
+
+func TestProcessSpawnPosture(t *testing.T) {
+	// The ADR's default posture under the surface: process spawning off.
+	s := newCapped(t, Capabilities{})
+	err := s.DoString(`io.popen("echo hi")`)
+	if err == nil || !strings.Contains(err.Error(), "capability disabled: io.popen") {
+		t.Errorf("io.popen under the default posture = %v, want the registered raise", err)
+	}
+	// Env reads stay allowed unless opted out.
+	if err := s.DoString(`result = type(os.getenv("PATH"))`); err != nil {
+		t.Errorf("env read under the default posture: %v", err)
+	}
+
+	// The opt-in re-enables spawning (a harmless command runs).
+	s2 := newCapped(t, Capabilities{AllowProcessSpawn: true})
+	if err := s2.DoString(`os.execute("true")`); err != nil {
+		t.Errorf("os.execute with AllowProcessSpawn: %v", err)
+	}
+	if err := s2.DoString(`result = io.popen("echo ok"):read("a")`); err != nil {
+		t.Errorf("io.popen with AllowProcessSpawn: %v", err)
+	} else if got := globalString(t, s2, "result"); !strings.Contains(got, "ok") {
+		t.Errorf("popen result = %q, want it to contain ok", got)
+	}
+
+	// The env opt-out.
+	s3 := newCapped(t, Capabilities{DisableEnvRead: true})
+	err = s3.DoString(`os.getenv("PATH")`)
+	if err == nil || !strings.Contains(err.Error(), "capability disabled: os.getenv") {
+		t.Errorf("os.getenv under DisableEnvRead = %v, want the registered raise", err)
+	}
+}
+
+func TestPathJailEnforcement(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "inside.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newCapped(t, Capabilities{FileRoots: []string{root}})
+
+	// Inside the root: the open succeeds.
+	if err := s.DoString(`f = io.open("` + root + `/inside.txt", "r") result = tostring(f ~= nil)`); err != nil {
+		t.Fatalf("inside-root open: %v", err)
+	}
+	if got := globalString(t, s, "result"); got != "true" {
+		t.Errorf("inside-root open result = %q, want true", got)
+	}
+
+	// Outside the root: every gated native raises the fixed message.
+	outside := []string{"/etc/hostname"}
+	cases := []struct{ name, script string }{
+		{"io.open", `pcall(io.open, "` + outside[0] + `")`},
+		{"io.lines", `pcall(io.lines, "` + outside[0] + `")`},
+		{"io.input", `pcall(io.input, "` + outside[0] + `")`},
+		{"io.output", `pcall(io.output, "` + outside[0] + `")`},
+		{"os.remove", `pcall(os.remove, "` + outside[0] + `")`},
+		{"os.rename from", `pcall(os.rename, "` + outside[0] + `", "` + root + `/x")`},
+		{"os.rename to", `pcall(os.rename, "` + root + `/inside.txt", "/tmp/cap-jail-target")`},
+		{"dofile", `pcall(dofile, "` + outside[0] + `")`},
+		{"loadfile", `pcall(loadfile, "` + outside[0] + `")`},
+		// Relative paths resolve against the cwd (outside the root here).
+		{"io.open relative", `pcall(io.open, "../cap-jail-relative.txt")`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if err := s.DoString(`local ok, err = ` + c.script + ` result = ok and "allowed" or err`); err != nil {
+				t.Fatalf("script: %v", err)
+			}
+			got := globalString(t, s, "result")
+			if strings.HasPrefix(got, "allowed") {
+				t.Errorf("%s passed the jail", c.name)
+			}
+			if !strings.Contains(got, "file access outside capability roots") {
+				t.Errorf("%s error = %q, want the registered fixed message", c.name, got)
+			}
+		})
+	}
+}
+
+func TestPathJailRequireArm(t *testing.T) {
+	root := t.TempDir()
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "jailmod.lua"), []byte("return 42"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "outmod.lua"), []byte("return 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newCapped(t, Capabilities{FileRoots: []string{root}})
+
+	// A module inside the root loads.
+	if err := s.DoString(`package.path = "` + root + `/?.lua;" .. package.path
+	result = require("jailmod")`); err != nil {
+		t.Fatalf("inside-root require: %v", err)
+	}
+	if got := globalString(t, s, "result"); got != "42" {
+		t.Errorf("require result = %q, want 42", got)
+	}
+
+	// A module outside the root: the resolved file path trips the jail.
+	s2 := newCapped(t, Capabilities{FileRoots: []string{root}})
+	if err := s2.DoString(`package.path = "` + other + `/?.lua;" .. package.path
+	local ok, err = pcall(require, "outmod")
+	result = ok and "allowed" or err`); err != nil {
+		t.Fatalf("script: %v", err)
+	}
+	if got := globalString(t, s2, "result"); !strings.Contains(got, "file access outside capability roots") {
+		t.Errorf("outside-root require = %q, want the jail rejection", got)
+	}
+}
+
+func TestJailExemptions(t *testing.T) {
+	// Registered exemptions: the OS-managed temp objects carry no host
+	// path exposure (the host trims them per-function if it wants).
+	root := t.TempDir()
+	s := newCapped(t, Capabilities{FileRoots: []string{root}})
+	if err := s.DoString(`
+		result = (pcall(io.tmpfile) and "tmpfile-ok" or "tmpfile-blocked")
+		local nok, nerr = pcall(os.tmpname)
+		if not nok then result = "tmpname:" .. nerr end
+	`); err != nil {
+		t.Fatalf("exemption script: %v", err)
+	}
+	if got := globalString(t, s, "result"); got != "tmpfile-ok" {
+		t.Errorf("exemption result = %q, want tmpfile-ok", got)
+	}
+}
+
+func TestDisabledLibExplicitOpenRequest(t *testing.T) {
+	// An explicit OpenLibs request for a disabled library is a host
+	// error (the host asked by name); a full open stubs silently.
+	s := NewState(WithCapabilities(Capabilities{DisabledLibs: []string{"io"}}))
+	t.Cleanup(s.Close)
+	err := s.OpenLibs("io")
+	if err == nil {
+		t.Fatal("explicit OpenLibs(io) under a disabled io did not error")
+	}
+	if !strings.Contains(err.Error(), "disabled by the capability policy") {
+		t.Errorf("error = %q, want the policy wording", err.Error())
+	}
+	// The full open succeeds (stubs installed).
+	s2 := newCapped(t, Capabilities{DisabledLibs: []string{"io"}})
+	if err := s2.OpenLibs("string", "table"); err != nil {
+		t.Errorf("partial open without io: %v", err)
+	}
+}
+
+func TestCapabilityCoroutineInheritance(t *testing.T) {
+	// The group caliber: a coroutine body runs under its creator's
+	// policy — the process posture and the jail both fire inside.
+	root := t.TempDir()
+	s := newCapped(t, Capabilities{FileRoots: []string{root}})
+	if err := s.DoString(`
+		local co = coroutine.create(function() os.execute("true") end)
+		local ok1, err1 = coroutine.resume(co)
+		local co2 = coroutine.create(function() io.open("/etc/hostname") end)
+		local ok2, err2 = coroutine.resume(co2)
+		result = tostring(ok1) .. "|" .. tostring(ok2) .. "|" .. tostring(err1) .. "|" .. tostring(err2)
+	`); err != nil {
+		t.Fatalf("inheritance script: %v", err)
+	}
+	got := globalString(t, s, "result")
+	if !strings.Contains(got, "capability disabled: os.execute") {
+		t.Errorf("coroutine process gate = %q", got)
+	}
+	if !strings.Contains(got, "file access outside capability roots") {
+		t.Errorf("coroutine jail gate = %q", got)
+	}
+}
+
+func TestDefaultModeUntrimmed(t *testing.T) {
+	// The default-mode regression: without WithCapabilities the surface
+	// is exactly the official-compatible default (every gate idle).
+	s := NewState()
+	t.Cleanup(s.Close)
+	if err := s.OpenLibs(); err != nil {
+		t.Fatalf("OpenLibs: %v", err)
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "free.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DoString(`
+		assert(type(io) == "table" and type(os) == "table")
+		assert(type(debug) == "table" and type(package) == "table")
+		assert(type(require) == "function")
+		assert(os.execute("true"))
+		assert(io.open("` + root + `/free.txt"))
+		assert(type(os.getenv("PATH")) == "string" or os.getenv("PATH") == nil)
+		result = "untrimmed"
+	`); err != nil {
+		t.Fatalf("default-mode script: %v", err)
+	}
+	if got := globalString(t, s, "result"); got != "untrimmed" {
+		t.Errorf("result = %q", got)
 	}
 }

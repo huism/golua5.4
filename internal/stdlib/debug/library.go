@@ -93,7 +93,13 @@ var dbgReg = []regEntry{
 func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := table.New()
 	for _, r := range dbgReg {
-		if err := tbl.Set(value.Str(r.name), runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
+		// SEC-003 surface trim (the debug library table — see the io
+		// constructor's note).
+		v := runtime.WrapFunction(&runtime.Function{Native: r.fn})
+		if L.TrimFunc("debug", r.name) {
+			v = runtime.TrimmedFuncValue("debug", r.name)
+		}
+		if err := tbl.Set(value.Str(r.name), v); err != nil {
 			return value.Nil(), err
 		}
 	}

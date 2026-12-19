@@ -184,6 +184,20 @@ func (p *capabilityPolicy) trimmed(lib, name string) *CapabilityError {
 	return nil
 }
 
+// CheckFunc raises the resolved capability error when (lib, name) is
+// trimmed — the native-wiring gate for the call-time families (the base
+// FS entries loadfile/dofile consult it for their per-function trims;
+// the path natives gate their arguments through CheckPath). nil when the
+// policy is inactive or the name is allowed.
+func (L *State) CheckFunc(lib, name string) error {
+	if p := L.caps; p != nil {
+		if capErr := p.trimmed(lib, name); capErr != nil {
+			return L.raiseInterrupt(capErr)
+		}
+	}
+	return nil
+}
+
 // raiseTrimmed raises the resolved capability error for (lib, name)
 // through the official decoration split (raiseInterrupt: the caller Lua
 // frame's line decorates from the native C frame; frame-less stays bare).

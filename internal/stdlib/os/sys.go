@@ -168,6 +168,10 @@ func osRemoveNative(L *runtime.State) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// SEC-003 path jail (argument trim — registered).
+	if err := L.CheckPath(filename); err != nil {
+		return 0, err
+	}
 	if err := os.Remove(filename); err != nil {
 		return fileResult(L, false, filename, errnoOf(err))
 	}
@@ -184,6 +188,14 @@ func osRenameNative(L *runtime.State) (int, error) {
 	}
 	to, err := checkString(L, 2, "os.rename")
 	if err != nil {
+		return 0, err
+	}
+	// SEC-003 path jail: both endpoints must sit inside a root (the
+	// rename must not move a file out of, or into, the jail unattended).
+	if err := L.CheckPath(from); err != nil {
+		return 0, err
+	}
+	if err := L.CheckPath(to); err != nil {
 		return 0, err
 	}
 	if err := os.Rename(from, to); err != nil {

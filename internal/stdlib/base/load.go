@@ -137,6 +137,16 @@ func LoadfileNative(L *runtime.State) (int, error) {
 	var fn, errObj value.Value
 	var goErr error
 	if isFile {
+		// SEC-003: the base FS entries gate at call time (the base
+		// constructor has no policy seam) — the per-function trim and
+		// the path jail. The stdin arm reads the host-provided stream,
+		// not a path (registered exemption).
+		if err := L.CheckFunc("_G", "loadfile"); err != nil {
+			return 0, err
+		}
+		if err := L.CheckPath(fnameStr); err != nil {
+			return 0, err
+		}
 		fn, errObj, goErr = loader.LoadFile(L, fnameStr, mode, env)
 	} else {
 		fn, errObj, goErr = loader.LoadStdin(L, mode, env)
@@ -175,6 +185,14 @@ func DofileNative(L *runtime.State) (int, error) {
 	var fn, errObj value.Value
 	var goErr error
 	if isFile {
+		// SEC-003: the base FS entries gate at call time (see
+		// LoadfileNative's note) — trim + jail; the stdin arm is exempt.
+		if err := L.CheckFunc("_G", "dofile"); err != nil {
+			return 0, err
+		}
+		if err := L.CheckPath(fnameStr); err != nil {
+			return 0, err
+		}
 		fn, errObj, goErr = loader.LoadFile(L, fnameStr, mode, env)
 	} else {
 		fn, errObj, goErr = loader.LoadStdin(L, mode, env)

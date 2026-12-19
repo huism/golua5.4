@@ -30,6 +30,12 @@ func ioOpenNative(L *runtime.State) (int, error) {
 	if !checkMode(mode) {
 		return 0, argError(L, 2, fb, "invalid mode")
 	}
+	// SEC-003 path jail: the filename argument must sit inside a root
+	// (the gate raises the registered fixed message; the argument trim
+	// the surface trims cannot see).
+	if err := L.CheckPath(fname); err != nil {
+		return 0, err
+	}
 	f, en := openFile(fname, mode)
 	if f == nil {
 		return fileResult(L, false, fname, en)
@@ -82,6 +88,11 @@ func checkModep(mode string) bool {
 // "cannot open file '%s' (%s)" on failure — note this is a bare raise, NOT
 // fileresult). Used by g_iofile (io.input/io.output names) and io.lines.
 func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
+	// SEC-003 path jail: the shared open chokepoint gates the name
+	// (io.input/io.output/io.lines all funnel through here).
+	if err := L.CheckPath(fname); err != nil {
+		return value.Nil(), err
+	}
 	f, en := openFile(fname, mode)
 	if f == nil {
 		return value.Nil(), raiseIoError(L, fmt.Sprintf("cannot open file '%s' (%s)", fname, strerror(en)))

@@ -71,7 +71,14 @@ var osReg = []regEntry{
 func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := table.New()
 	for _, r := range osReg {
-		if err := tbl.Set(value.Str(r.name), runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
+		// SEC-003 surface trim (the os library table — see the io
+		// constructor's note): os.execute/io.popen default off and
+		// os.getenv opt-out resolve here at build time.
+		v := runtime.WrapFunction(&runtime.Function{Native: r.fn})
+		if L.TrimFunc("os", r.name) {
+			v = runtime.TrimmedFuncValue("os", r.name)
+		}
+		if err := tbl.Set(value.Str(r.name), v); err != nil {
 			return value.Nil(), err
 		}
 	}
