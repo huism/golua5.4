@@ -633,11 +633,22 @@ func NextNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Nil())
 }
 
-// ---- luaB_pairs (lbaselib.c:284-296) ----
+// ---- luaB_pairs (lbaselib.c:279-297) ----
+
+// pairsCont mirrors pairscont (lbaselib.c:280-283): the lua_callk
+// continuation of the __pairs metamethod call. All three arguments are
+// unused in the official — it simply returns 3, the generic-for's
+// (iterator, state, control) triple. It runs from finishCcall (ldo.c:749)
+// with LUA_YIELD when a yield inside __pairs unrolls through the pairs
+// frame, completing the interrupted luaD_call.
+func pairsCont(L *runtime.State, status runtime.ThreadStatus, ctx runtime.KContext) (int, error) {
+	return 3, nil
+}
 
 // PairsNative is the luaB_pairs mirror. Without a __pairs metamethod it
 // returns the default traversal (next, table, nil); with one it calls the
-// metamethod with the table as its single argument and returns its 3 results.
+// metamethod with the table as its single argument (via the lua_callk
+// shape below) and returns its 3 results.
 func PairsNative(L *runtime.State) (int, error) {
 	const fname = "pairs"
 	if err := checkAny(L, 1, fname); err != nil {
@@ -654,15 +665,41 @@ func PairsNative(L *runtime.State) (int, error) {
 			if err := L.Push(v1); err != nil { // 'self' argument
 				return 0, err
 			}
-			if err := L.Call(funcIdx, 3); err != nil { // lua_callk(L, 1, 3, ...)
-				return 0, err
+			// The official calls the metamethod with lua_callk (lbaselib.c:
+			// 293: lua_callk(L, 1, 3, 0, pairscont)) — lapi.c:1013-1019:
+			// with a continuation AND the thread yieldable, the
+			// continuation is saved on the CURRENT C frame (this pairs
+			// frame: ci->u.c.k / ci->u.c.ctx) and the call runs through
+			// the yieldable luaD_call; otherwise luaD_callnoyield. The
+			// continuation is what carries a yield across the frame:
+			// coroutine.yield() inside __pairs unrolls through this pairs
+			// frame, where finishCcall (ldo.c:734-754) runs it with
+			// LUA_YIELD and the generic-for still receives its
+			// (iterator, state, control) triple (nextvar.lua:805-821
+			// "testing yield inside __pairs"). CONF-001/B9.
+			if L.Yieldable() {
+				ci := L.Ci()
+				ci.K = pairsCont
+				ci.Ctx = 0
+				if err := L.Call(funcIdx, 3); err != nil { // luaD_call (lapi.c:1016)
+					return 0, err
+				}
+			} else {
+				if err := L.CallNoYield(funcIdx, 3); err != nil { // lapi.c:1018
+					return 0, err
+				}
 			}
 			return 3, nil
 		}
 	}
-	// No __pairs: return (next, table, nil).
-	nextFn := runtime.WrapFunction(&runtime.Function{Native: NextNative})
-	if err := L.PushMany([]value.Value{nextFn, v1, value.Nil()}); err != nil {
+	// No __pairs: return (next, table, nil). The official pushes the
+	// REGISTERED luaB_next itself (lbaselib.c:287: lua_pushcfunction) —
+	// light C function values compare by function pointer, so
+	// select(1, pairs(t)) == next holds. golua54 function identity is
+	// ref-object pointer identity: the canonical shared value (used for
+	// both the global registration and this push) mirrors the pointer
+	// sharing. CONF-001/B6 family.
+	if err := L.PushMany([]value.Value{nextValue, v1, value.Nil()}); err != nil {
 		return 0, err
 	}
 	return 3, nil
@@ -710,18 +747,39 @@ func IpairsAuxNative(L *runtime.State) (int, error) {
 	return 2, nil // two results: the index and the value
 }
 
+// ipairsAuxValue / nextValue are the canonical light C function values for
+// the two natives the official pushes as VALUES rather than registering as
+// globals only (CONF-001/B6, official light C function identity = the C
+// function pointer, lbaselib.c:287/316):
+//
+//   - ipairsaux: luaB_ipairs pushes it on every call (lbaselib.c:316), so
+//     ipairs{} == ipairs{} holds (official nextvar.lua:72). A fresh
+//     wrapper per call would compare unequal under golua54's ref-object
+//     identity.
+//   - luaB_next: luaB_pairs pushes the REGISTERED next itself
+//     (lbaselib.c:287), so select(1, pairs(t)) == next holds; OpenBase
+//     registers this same value for the global.
+//
+// Package-level so the value is minted once and immortal — the official
+// function pointers are process-lifetime too.
+var (
+	ipairsAuxValue = runtime.WrapFunction(&runtime.Function{Native: IpairsAuxNative})
+	nextValue      = runtime.WrapFunction(&runtime.Function{Native: NextNative})
+)
+
 // IpairsNative is the luaB_ipairs mirror: checkany(1) — nil passes (probe),
 // a missing argument is "value expected" — then the three results
 // (ipairsaux, t, 0): the iteration function, the state, and the initial
-// control value (an INTEGER 0, not nil).
+// control value (an INTEGER 0, not nil). The iteration function is the
+// canonical shared value (ipairsAuxValue — the official pushes the same
+// light C function pointer every time).
 func IpairsNative(L *runtime.State) (int, error) {
 	const fname = "ipairs"
 	if err := checkAny(L, 1, fname); err != nil {
 		return 0, err
 	}
 	v1, _ := stackArg(L, 1)
-	iter := runtime.WrapFunction(&runtime.Function{Native: IpairsAuxNative})
-	return 3, L.PushMany([]value.Value{iter, v1, value.Int(0)})
+	return 3, L.PushMany([]value.Value{ipairsAuxValue, v1, value.Int(0)})
 }
 
 // ---- luaopen_base (lbaselib.c:537-548) ----
@@ -771,8 +829,15 @@ var openBaseRegs = []struct {
 // needs.
 func OpenBase(env *table.Table) error {
 	for _, r := range openBaseRegs {
-		if err := env.Set(value.Str(r.name),
-			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
+		v := runtime.WrapFunction(&runtime.Function{Native: r.fn})
+		if r.name == "next" {
+			// The official luaB_pairs pushes the registered luaB_next
+			// itself (lbaselib.c:287) — one canonical value shared with
+			// PairsNative so select(1, pairs(t)) == next holds under
+			// golua54's ref-object function identity (CONF-001/B6).
+			v = nextValue
+		}
+		if err := env.Set(value.Str(r.name), v); err != nil {
 			return err
 		}
 	}
