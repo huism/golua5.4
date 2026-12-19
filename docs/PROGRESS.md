@@ -6,6 +6,31 @@
 
 ```text
 Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **CLI-001 cmd/lua 官方命令行解释器 DONE**
+               （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
+               文档批）：lua.c 逐字镜像——选项表（-e/-i/-l mod/
+               -l g=mod/-v/-E/-W/--/-）+ print_usage 错误形 + args 表
+               逐字（createargtable+pushargs；handleScript chunk 栈序 =
+               lua.c:262——luaL_loadfile 留 chunk 于栈顶 + pushargs 推表后
+               lua_remove）+ msghandler（lauxlib.c:131-160——
+               "…	skipping N levels" 截断/upvalue 命名/"(...tail
+               calls...)" 标记，深递归探针字节一致——KI-026 CLI 复核
+               通过）+ REPL 会话 + SIGINT 中断面（laction/lstop 镜像：
+               首信号装一次性哨兵、次信号落默认处置；组共享中断单元 vs
+               官方 globalL-only 偏差登记 KI-044(5)）+ tty 三平台臂
+               （ModeCharDevice 探针，KI-044(3)）；伴随三修复+回归钉：
+               中断一次性重置 + errfunc 抑制窗（971b1d5——SIGINT
+               "error in error handling" 根因；runtime 5 例 + lua 公开
+               errfunc 例）、loader 词法错误 chunkID 装饰（0c4c832——
+               影响全部加载路径 file/-e/stdin/REPL）、coroutine 参数
+               错误 A1 名通道升级（f7432ec——10 例官方 cor_* 探针
+               字节一致，coroutine 不在 KI-028 登记列表）；电池：
+               cli_diff 37 差分 + REPL 5 + smoke 7、cli_sigint 6 官方
+               金板（nest/top/repl/e/loop/catch——含 pcall 捕获续行
+               一次性口径）+ vm/runtime 中断装饰机制钉；全门
+               build/vet/gofmt/CGO_ENABLED=0 + go test + -race 全过；
+               偏差登记 KI-044（banner/checkversion/tty 探针/Go 级
+               失败面/中断面），KI-003 更新。
                **API-003 协程/引用/Userdata/Hook 公开 API DONE**
                （2026-12-19，ba23019 + a16eae6 + 文档批）：lua 包
                API-003 面（coroutine/ref/userdata/hook 四新文件 +
@@ -445,21 +470,20 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: Phase 10 进行中——API-003 协程/引用/Userdata/Hook 公开
-               API DONE（2026-12-19，ba23019 + a16eae6 + 文档批：
-               API-003 面四文件 + 组共享中断机制 + p1-p4 探针钉板口径 +
-               ctx 取消/多 State 并行 race 电池全绿；bare-return freereg
-               界伴随修复在内）。下一步 = CLI-001（cmd/lua 官方 lua.c
-               逐字——options/print_usage/REPL/msghandler traceback
-               渲染在此落地（KI-026 深度偏差一并复核）、SIGINT 经
-               SetInterrupt  seam、-v/-E/-W、LUA_INIT）、CLI-002
-               （cmd/luac 官方 luac.c 逐字——options/列表 %p 归一/
-               dump 字节同一）、SEC-001..003（ADR-0010 资源限制 +
+Next Action: Phase 10 进行中——CLI-001 cmd/lua 官方命令行解释器
+               DONE（2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9
+               + 文档批：lua.c 逐字镜像 + SIGINT 中断面 + 伴随三修复
+               + 差分/REPL/smoke/SIGINT 电池全绿；KI-026 CLI 复核
+               通过，偏差登记 KI-044）。下一步 = CLI-002（cmd/luac
+               官方 luac.c 逐字——选项表/-l 列表/dump 字节同一、
+               %p 归一）、SEC-001..003（ADR-0010 资源限制 +
                COR-008 复核伴随）、API-004（examples 五族 + docs/api/ +
                embedding.md 兼容矩阵）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
-               funcnamefromcode / io.popen fd 放置——Phase 10）。
+               funcnamefromcode——base/string/table/math/utf8 维持登记
+               策略，coroutine 已随 CLI-001 升级全 A1 通道 / io.popen
+               fd 放置——Phase 10）。
                Phase 8 待复核签核（用户动作）；
                Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
                Phase 5 已签核（2026-12-14）。
