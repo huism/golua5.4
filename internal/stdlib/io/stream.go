@@ -1,6 +1,7 @@
 package iolib
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"golua54/internal/platform"
 	"golua54/internal/runtime"
 )
 
@@ -31,10 +33,17 @@ import (
 //   - the read-side mechanics: the ungetc pushback slot, the ferror latch
 //     (readErr), the setvbuf record, the tmpfile path.
 //
-// The official's FILE buffering has no golua54 counterpart: the channels are
-// unbuffered by construction (writes go straight through — the harness's
-// ordering contract depends on it), so flush is a no-op success and setvbuf
-// validates + records only (registered deviations — see the package doc).
+// The official's FILE buffering is mirrored for file handles (the glibc
+// model, probe-verified against the reference host 2026-12-19): writes
+// buffer per the setvbuf mode (full default / line / no), the width is the
+// regular file's st_blksize (BUFSIZ otherwise — the setvbuf size argument
+// is record-only, glibc ignores it when buf == NULL, the shape the official
+// always uses), and the pending data flushes at newline (line mode), buffer
+// full, seek, explicit flush, close, and the switch to "no". Standard host
+// channels stay write-through (the registered simplification — the
+// official's stdout/stderr stdio buffering is unobservable through
+// host-owned channels: the capture-at-exit ordering and the popen
+// fflush(NULL) sequence both come out identical).
 type Stream struct {
 	// file is the backing *os.File for regular/tmpfile handles and — as one
 	// pipe end — popen handles; nil for standard handles (host channels).
@@ -68,12 +77,34 @@ type Stream struct {
 	// official's ferror is read-side).
 	readErr error
 
+	// ro marks a handle with no write direction (the bare "r" fopen mode,
+	// the popen read end): glibc fails every write on such a stream
+	// immediately with EBADF — buffering never applies, and the check is
+	// per call (probe popenbuf2, 2026-12-19: even an explicit user-buffer
+	// setvbuf does not change it, and clearerr does not re-enable writes).
+	// Set at construction from the mode grammar; standard host handles leave
+	// it false — their direction rides the host resolver's nil writer
+	// (writeRaw's EBADF arm).
+	ro bool
+
 	// vbufMode/vbufSize record the last successful f_setvbuf (liolib.c:
-	// 723-733). The official's setvbuf changes the FILE's buffering; the
-	// golua54 channels are unbuffered, so the call validates and records
-	// only (registered deviation — buffering is host-owned).
+	// 723-733). vbufMode drives the write routing ("no" direct, "line"
+	// newline-flushed, "full"/unset buffered — the glibc default for
+	// regular files); vbufSize is RECORD-ONLY: glibc ignores the size when
+	// buf == NULL (the shape the official always uses, liolib.c:731 —
+	// probe: a size-100 request still buffered to the st_blksize width),
+	// so the effective width comes from bufSize instead.
 	vbufMode string
 	vbufSize int
+
+	// wbuf is the pending write buffer of a file handle (the official
+	// FILE*'s stdio buffer). Standard host channels never buffer — their
+	// writes go straight through (writeRaw).
+	wbuf []byte
+
+	// bufSizeVal caches bufSize's first resolution (the width is fixed per
+	// handle: st_blksize does not change under setvbuf).
+	bufSizeVal int
 
 	// tmpPath is the tmpfile()'s on-disk path — the official's tmpfile()
 	// (liolib.c:303-308) creates an unlinked file that fclose removes; Go's
@@ -104,8 +135,15 @@ const (
 // lua_Number) = 1024 on the reference build) — the read chunk size. The
 // official's chunking is unobservable (read_line accumulates across chunks;
 // read_all/read_chars stop at a short read), so golua54 uses it only as its
-// chunk width.
+// chunk width. It is also the setvbuf size argument's default (liolib.c:729
+// luaL_optinteger(L, 3, LUAL_BUFFERSIZE)) — recorded, not applied (glibc
+// ignores the size when buf == NULL; bufSize is the effective width).
 const lualBufferSize = 1024
+
+// glibcBufsiz is glibc's BUFSIZ (stdio.h:100 = 8192) — the _IO_file_
+// doallocate fallback width for non-regular files (pipes, sockets, unknown
+// stat backends); regular files take st_blksize instead (bufSize).
+const glibcBufsiz = 8192
 
 // isClosed mirrors isclosed (liolib.c:155): closef == NULL.
 func (s *Stream) isClosed() bool { return s.closeKind == closeNone }
@@ -200,13 +238,14 @@ func (s *Stream) read(p []byte) (int, error) {
 	return total, nil
 }
 
-// write mirrors fwrite (liolib.c:681): writes all of p or fails partway;
-// returns the count and the error (nil on success). Write failures do NOT
-// latch into readErr (the official's ferror is read-side; g_write checks
-// fwrite's count). A write-only channel restriction (nil writer) fails with
-// EBADF — the official's fwrite on a non-writable FILE* (probe: writing
-// io.stdin) fails the same way at the g_write status level.
-func (s *Stream) write(p []byte) (int, error) {
+// writeRaw is fwrite's immediate channel shape (the official's unbuffered
+// mode and every flush point's underlying write): writes all of p or fails
+// partway; returns the count and the error (nil on success). Write failures
+// do NOT latch into readErr (the official's ferror is read-side; g_write
+// checks fwrite's count). A write-only channel restriction (nil writer)
+// fails with EBADF — the official's fwrite on a non-writable FILE* (probe:
+// writing io.stdin) fails the same way at the g_write status level.
+func (s *Stream) writeRaw(p []byte) (int, error) {
 	_, w := s.channels()
 	if w == nil {
 		return 0, syscall.EBADF
@@ -225,14 +264,111 @@ func (s *Stream) write(p []byte) (int, error) {
 	return total, nil
 }
 
+// write mirrors fwrite into the FILE's stdio buffer (the g_write channel,
+// liolib.c:681): file handles buffer per the C-stdio model; standard host
+// channels write straight through (writeRaw). The model, probe-verified
+// against glibc on the reference host (2026-12-19 — files.lua:669-694, the
+// /tmp/setvbuf* battery, and the /tmp/popenbuf* direction probes):
+//
+//   - read-only handles (ro) fail immediately with EBADF whatever the mode
+//     (glibc's direction rule — probe popenbuf2: buffering and even an
+//     explicit user-buffer setvbuf do not change it).
+//   - "no" mode: direct I/O, errors immediate (the official's _IONBF).
+//   - buffered modes ("full" default, "line"): p appends to wbuf; in line
+//     mode a '\n' flushes the buffer up to and including it (probe: a
+//     pending "x" plus "a\n" reached the disk as "xa\n" in one write);
+//     then the buffer-full flush loop runs — glibc's fill loop (probe: 5000
+//     bytes into a 4096 width flushed 4096 and kept 904 pending; 9000
+//     flushed 2x4096 + 808; a 4095-byte pending plus 2 flushed 4096).
+//   - errors surface where the actual I/O happens: a buffered append never
+//     fails on its own (the official's fwrite buffers — the I/O error shows
+//     up at the next flush point), while a newline/buffer-full flush that
+//     fails returns the error here (g_write's status arm -> fileresult).
+func (s *Stream) write(p []byte) (int, error) {
+	if s.host != nil {
+		return s.writeRaw(p) // standard handles: write-through
+	}
+	if s.ro {
+		// glibc's direction rule (probe popenbuf2 A/B/C): a stream with no
+		// write direction fails every write immediately with EBADF —
+		// buffering never applies, and the check is per call (clearerr
+		// does not re-enable writes).
+		return 0, syscall.EBADF
+	}
+	if s.vbufMode == "no" {
+		return s.writeRaw(p) // unbuffered: direct I/O, immediate errors
+	}
+	s.wbuf = append(s.wbuf, p...)
+	if s.vbufMode == "line" {
+		if i := bytes.IndexByte(s.wbuf, '\n'); i >= 0 {
+			if _, err := s.writeRaw(s.wbuf[:i+1]); err != nil {
+				return 0, err // the remainder stays pending (retry at a flush point)
+			}
+			s.wbuf = append(s.wbuf[:0], s.wbuf[i+1:]...)
+		}
+	}
+	size := s.bufSize()
+	for len(s.wbuf) >= size {
+		if _, err := s.writeRaw(s.wbuf[:size]); err != nil {
+			return 0, err // the remainder stays pending
+		}
+		s.wbuf = append(s.wbuf[:0], s.wbuf[size:]...)
+	}
+	return len(p), nil
+}
+
+// flushBuf writes the pending buffer — every flush point's shared body (the
+// official fflush's effect at close, seek, explicit flush, the switch to
+// "no"). Returns the write error (nil when nothing is pending). A failed
+// flush drops the pending bytes (the official loses them at the failing
+// fflush/fclose too — last-error semantics ride the caller's channel).
+func (s *Stream) flushBuf() error {
+	if len(s.wbuf) == 0 {
+		return nil
+	}
+	buf := s.wbuf
+	s.wbuf = nil
+	_, err := s.writeRaw(buf)
+	return err
+}
+
+// bufSize is the effective write-buffer width — glibc's
+// _IO_file_doallocate: a regular file takes st_blksize, everything else
+// (pipes, sockets, unknown stat backends) BUFSIZ (8192). The setvbuf size
+// argument never reaches the width: glibc ignores it when buf == NULL (the
+// shape the official always uses, liolib.c:731 — probe: a size-100 request
+// still buffered a 5000-byte write to the st_blksize width, and a size-
+// 8192 request flushed at 4096). Cached at the first resolution; the
+// standard handles never ask (write-through).
+func (s *Stream) bufSize() int {
+	if s.bufSizeVal > 0 {
+		return s.bufSizeVal
+	}
+	size := glibcBufsiz
+	if st, err := s.file.Stat(); err == nil && st.Mode().IsRegular() {
+		if bs, ok := platform.FileBlksize(s.file); ok && bs > 0 {
+			size = int(bs)
+		}
+	}
+	s.bufSizeVal = size
+	return size
+}
+
 // seek mirrors l_fseek/l_ftell (liolib.c:116-143, 703-720): regular files
 // seek through the *os.File (fseeko/ftello — 64-bit off_t == golua54's
 // int64 offset, so the official's range argcheck is the identity); host
 // channels are not seekable — the official's stdin/stdout on a pipe/terminal
 // fail with ESPIPE (probe zz6: io.output().seek -> "Illegal seek" 29).
+// glibc's fseek flushes the pending buffer before repositioning (probe: a
+// buffered write reached the disk at the seek, before any close), so the
+// flush runs first — a failing flush reports its errno (the official's fseek
+// error arm).
 func (s *Stream) seek(offset int64, whence int) (int64, int) {
 	if s.file == nil {
 		return 0, int(syscall.ESPIPE)
+	}
+	if err := s.flushBuf(); err != nil {
+		return 0, errnoOf(err)
 	}
 	pos, err := s.file.Seek(offset, whence)
 	if err != nil {
@@ -242,13 +378,19 @@ func (s *Stream) seek(offset int64, whence int) (int64, int) {
 }
 
 // closeFileRaw performs the raw fclose (io_fclose's body, liolib.c:246-250):
-// a tmpfile's unlinked-on-close semantics (os.CreateTemp keeps the path
+// the pending buffer flushes first (the official's fclose flushes — probe:
+// the close made a buffered write visible; a flush failure sets the errno
+// and the close still happens, glibc's fclose shape), then the file close,
+// then a tmpfile's unlinked-on-close semantics (os.CreateTemp keeps the path
 // linked — the official's tmpfile() unlinks immediately, so removal rides
 // close). Returns the errno (0 = success).
 func (s *Stream) closeFileRaw() int {
 	var en int
+	if err := s.flushBuf(); err != nil && en == 0 {
+		en = errnoOf(err)
+	}
 	if s.file != nil {
-		if err := s.file.Close(); err != nil {
+		if err := s.file.Close(); err != nil && en == 0 {
 			en = errnoOf(err)
 		}
 		s.file = nil
@@ -338,16 +480,24 @@ func tmpFile() (*os.File, string, int) {
 	return f, f.Name(), 0
 }
 
-// lPopen mirrors the POSIX l_popen (liolib.c:56-57): fflush(NULL) +
-// popen(cmd, mode). golua54 spawns "sh -c cmd" and keeps one end of a pipe
-// (the *os.File the Stream carries — the read/write directions ride the same
-// file-channel path, so the wrong direction fails with EBADF exactly like
-// the official's read-only/write-only popen FILE*); the child holds the
-// dup'd other end, which the parent closes right after Start (the official's
-// popen never holds both ends). Mode "r" reads the child's stdout; "w"
-// writes to the child's stdin (l_checkmodep admits exactly these two,
-// liolib.c:90-92). fflush is unobservable — golua54's channels are
-// unbuffered.
+// lPopen mirrors the POSIX l_popen (liolib.c:59: fflush(NULL) +
+// popen(cmd, mode)). golua54 spawns "sh -c cmd" and keeps one end of a pipe
+// (the *os.File the Stream carries; the ro flag marks the read end so a
+// write fails with EBADF exactly like the official's read-only popen
+// FILE* — probe popenbuf Q1); the child holds the dup'd other end, which
+// the parent closes right after Start (the official's popen never holds both
+// ends). The child's stdio inherits the parent's the POSIX way: stderr
+// always, stdout too in "w" mode (Go's exec discards unset ends, so both
+// are wired explicitly — probe: files.lua's "Hangup" and the shell's
+// "not found" message). Mode "r" reads the child's stdout; "w" writes to
+// the child's stdin (l_checkmodep admits exactly these two, liolib.c:90-92).
+// The official's leading fflush(NULL) flushes EVERY open output stream
+// before the spawn; golua54 tracks no global open-stream list, so other
+// handles' pending buffers stay pending across the spawn (registered
+// deviation — observable only when the child or a later read touches a file
+// another handle wrote before that handle's own flush point; the official
+// suite does not test it: files.lua's popen section closes its handles
+// before the child reads).
 //
 // A spawn failure returns the errno (0 = success): the official's
 // fileresult(0, filename) arm keys off popen returning NULL. On a host
@@ -360,10 +510,20 @@ func lPopen(cmd, mode string) (*os.File, *exec.Cmd, int) {
 	if err != nil {
 		return nil, nil, errnoOf(err)
 	}
+	// POSIX popen's stdio inheritance: the child's stderr always rides the
+	// parent's (fd 2), and a "w"-mode child's stdout rides the parent's too
+	// (only its stdin is the pipe). Go's exec discards unset ends, so both
+	// inherit explicitly — probe: files.lua's "Hangup" and the shell's
+	// "not found" message reach the terminal under the official, and were
+	// lost under the discard. The process fds are the faithful mirror (the
+	// official's popen child inherits fd 1/2 regardless of any Lua-level
+	// stream swap).
+	c.Stderr = os.Stderr
 	if mode == "r" {
 		c.Stdout = w
 	} else {
 		c.Stdin = r
+		c.Stdout = os.Stdout
 	}
 	if err := c.Start(); err != nil {
 		r.Close()

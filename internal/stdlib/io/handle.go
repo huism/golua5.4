@@ -259,22 +259,32 @@ func ioOutputNative(L *runtime.State) (int, error) {
 	return gIoFile(L, ioOutput, "w", "io.output")
 }
 
-// ioFlushNative mirrors io_flush (liolib.c:736-741): getiofile validates the
-// default output, then fileresult. golua54's channels are unbuffered — nothing
-// is pending — so the flush is a no-op success (registered deviation).
+// ioFlushNative mirrors io_flush (liolib.c:737-741): getiofile validates the
+// default output handle, then fileresult(fflush == 0) — the real flush of the
+// pending buffer. File handles buffer per the C-stdio model (Stream.write),
+// so the pending bytes go out here; standard host channels never buffer, so
+// their flushBuf is a no-op success.
 func ioFlushNative(L *runtime.State) (int, error) {
-	if _, err := getIoFile(L, ioOutput); err != nil {
+	s, err := getIoFile(L, ioOutput)
+	if err != nil {
 		return 0, err
+	}
+	if err := s.flushBuf(); err != nil {
+		return fileResult(L, false, "", errnoOf(err))
 	}
 	return fileResult(L, true, "", 0)
 }
 
-// fFlushNative mirrors f_flush (liolib.c:743-745): tofile validates, then the
-// no-op-success flush.
+// fFlushNative mirrors f_flush (liolib.c:743-745): tofile validates, then
+// fileresult(fflush == 0) — the real flush of the pending buffer.
 func fFlushNative(L *runtime.State) (int, error) {
 	const fb = "?"
-	if _, err := tofile(L, 1, fb); err != nil {
+	s, err := tofile(L, 1, fb)
+	if err != nil {
 		return 0, err
+	}
+	if err := s.flushBuf(); err != nil {
+		return fileResult(L, false, "", errnoOf(err))
 	}
 	return fileResult(L, true, "", 0)
 }
@@ -315,10 +325,17 @@ func fSeekNative(L *runtime.State) (int, error) {
 }
 
 // fSetvbufNative mirrors f_setvbuf (liolib.c:723-733): checkoption(2, NULL,
-// {no,full,line}) + optinteger(3, LUAL_BUFFERSIZE), then setvbuf. The
-// buffering effect is host-owned (golua54's channels are unbuffered), so the
-// call validates + records + succeeds (registered deviation — the official's
-// setvbuf can fail on allocation).
+// {no,full,line}) + optinteger(3, LUAL_BUFFERSIZE), then setvbuf. Two
+// glibc facts shape the body (probes against the reference host, 2026-12-19):
+// the switch to "no" flushes the pending buffer first (a pending "xy" was
+// visible right after setvbuf(_IONBF); full/full and cross-mode switches
+// preserve it), and the size argument never reaches the buffer width — glibc
+// ignores size when buf == NULL, the shape the official always uses
+// (liolib.c:731 passes NULL), allocating st_blksize at the first I/O instead.
+// So vbufSize is recorded (golua54 exposes it via nothing observable — the
+// official never reads it back either) while vbufMode drives the routing.
+// The official's setvbuf can fail on allocation; golua54's Go-managed buffers
+// cannot (registered deviation, iolib package doc).
 func fSetvbufNative(L *runtime.State) (int, error) {
 	const fb = "?"
 	s, err := tofile(L, 1, fb)
@@ -333,7 +350,14 @@ func fSetvbufNative(L *runtime.State) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	s.vbufMode = []string{"no", "full", "line"}[op]
+	mode := []string{"no", "full", "line"}[op]
+	if mode == "no" && len(s.wbuf) > 0 {
+		// glibc's unbuffered switch flushes the pending bytes first.
+		if err := s.flushBuf(); err != nil {
+			return fileResult(L, false, "", errnoOf(err))
+		}
+	}
+	s.vbufMode = mode
 	s.vbufSize = int(sz)
 	return fileResult(L, true, "", 0)
 }

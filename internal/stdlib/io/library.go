@@ -12,10 +12,17 @@
 // buffers per test through State.SetStreams). Regular/tmpfile handles wrap an
 // *os.File; popen handles wrap one end of a pipe to a spawned "sh -c cmd"
 // child (the other end belongs to the child; io_pclose closes the parent's
-// end and waits — Stream.proc). The official's FILE buffering has no golua54
-// counterpart: the channels are unbuffered by construction (writes go
-// straight through), so flush is a no-op success and setvbuf validates +
-// records only (registered deviations — see docs/KNOWN_ISSUES.md).
+// end and waits — Stream.proc). The official's FILE buffering is mirrored on
+// the file handles: writes accumulate in Stream.wbuf per the C-stdio model
+// ("no" goes direct, "full" flushes at the st_blksize width, "line" flushes
+// up to '\n'; seek/close/flush/setvbuf("no") flush the pending bytes —
+// glibc's _IO_file_doallocate/_IO_setvbuf shape, pinned by probes on the
+// reference host 2026-12-19), and the setvbuf size argument is recorded but
+// never applied (glibc ignores it when buf == NULL — the shape liolib.c:731
+// always uses). The standard host channels stay write-through (registered
+// simplification, conformance-observably equivalent: capture-at-exit
+// ordering and popen ordering are identical; the official's standard FILE*s
+// are host-owned streams golua54 cannot buffer on the host side).
 //
 // The name channel for argument errors rides the STD-007 A1 seam
 // (runtime.State.ArgName): the "method" kind drives the official luaL_argerror
@@ -29,7 +36,9 @@
 //     luaL_prepbuffsize OOMs ("not enough memory", probe zz5 — machine-
 //     dependent); golua54 streams in lualBufferSize chunks and reads to EOF.
 //   - f_setvbuf: the official's setvbuf can fail on allocation; golua54's
-//     channels are unbuffered, so the call validates + records + succeeds.
+//     Go-managed buffers cannot, so the call never fails on allocation.
+//     Everything else is mirrored: mode routing, the switch-to-"no" flush,
+//     and the size argument recorded-but-ignored (glibc's NULL-buf quirk).
 //   - read_number's decimal point: the official reads it from the locale
 //     (lua_getlocaledecpoint); golua54 accepts '.' only (no locale layer).
 //   - io.popen spawns "sh -c cmd" (the official's POSIX popen(3) arm). A
@@ -37,7 +46,12 @@
 //     official's ISO C arm instead raises "'popen' not supported" (liolib.c:
 //     76-79) — golua54 fails loudly rather than mimicking a platform that
 //     does not apply. The Windows mode grammar ([rw][bt]?, liolib.c:63-66)
-//     is not mirrored (the POSIX l_checkmodep gates everywhere).
+//     is not mirrored (the POSIX l_checkmodep gates everywhere). The
+//     official's leading fflush(NULL) (liolib.c:59) flushes every open
+//     output stream before the spawn; golua54 tracks no global open-stream
+//     list, so other handles' pending buffers stay pending across it
+//     (observable only on a cross-handle file visibility the official suite
+//     does not test).
 package iolib
 
 import (

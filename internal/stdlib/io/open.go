@@ -7,6 +7,7 @@ package iolib
 
 import (
 	"fmt"
+	"strings"
 
 	"golua54/internal/runtime"
 	"golua54/internal/value"
@@ -40,7 +41,7 @@ func ioOpenNative(L *runtime.State) (int, error) {
 	if f == nil {
 		return fileResult(L, false, fname, en)
 	}
-	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile}))
+	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode)}))
 }
 
 // ioTmpfileNative mirrors io_tmpfile (liolib.c:303-308): tmpfile(); failure
@@ -84,6 +85,16 @@ func checkModep(mode string) bool {
 	return mode == "r" || mode == "w"
 }
 
+// modeWritable reports whether the fopen mode grammar grants a write
+// direction — everything but the bare "r" arm (openFile's flag switch is the
+// reference: "r" -> O_RDONLY, every other mode O_RDWR/O_WRONLY). The 'b'
+// suffixes are inert (l_checkmode grammar), so they are trimmed before the
+// test. glibc fails every write on a read-only stream immediately with
+// EBADF (probe popenbuf2) — the ro flag carries that rule into Stream.write.
+func modeWritable(mode string) bool {
+	return strings.TrimRight(mode, "b") != "r"
+}
+
 // opencheck mirrors opencheck (liolib.c:263-268): open the file (RAISES
 // "cannot open file '%s' (%s)" on failure — note this is a bare raise, NOT
 // fileresult). Used by g_iofile (io.input/io.output names) and io.lines.
@@ -97,7 +108,7 @@ func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
 	if f == nil {
 		return value.Nil(), raiseIoError(L, fmt.Sprintf("cannot open file '%s' (%s)", fname, strerror(en)))
 	}
-	return newFileHandle(L, &Stream{file: f, closeKind: closeFile}), nil
+	return newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode)}), nil
 }
 
 // fLinesNative mirrors f_lines (liolib.c:383-386): tofile validates, then
@@ -218,6 +229,6 @@ func ioPopenNative(L *runtime.State) (int, error) {
 	if f == nil {
 		return fileResult(L, false, filename, en)
 	}
-	s := &Stream{file: f, proc: proc, closeKind: closePopen}
+	s := &Stream{file: f, proc: proc, closeKind: closePopen, ro: mode == "r"}
 	return 1, L.Push(newFileHandle(L, s))
 }
