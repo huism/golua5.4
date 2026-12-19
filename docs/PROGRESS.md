@@ -6,8 +6,9 @@
 
 ```text
 Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
-               **Phase 11 兼容性完善已登记（2026-12-19，docs/TASKS.md
-               «Phase 11» 节：CONF-001/FZ-001/CI-001/DOC-001）**——
+               **Phase 11 兼容性完善进行中（2026-12-19 登记，
+               docs/TASKS.md «Phase 11» 节：CONF-001/FZ-001/CI-001/
+               DOC-001；CI-001 DONE，FZ-001 进行中）**——
                Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
@@ -267,14 +268,31 @@ Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: Phase 11 登记完成（2026-12-19，docs/TASKS.md «Phase 11» 节
-               CONF-001/FZ-001/CI-001/DOC-001 + 占位行展开注记）；
-               执行顺序（既定）= CI-001 快赢先行（test-differential.sh
-               对齐 + fuzz 定时 job）→ FZ-001 → DOC-001 → CONF-001
-               （大锚）；Phase 9 BC-001..006 全 DONE
+Current Task: **CI-001 CI 完善收尾 DONE**（2026-12-19，ca5dabb + 文档批）；
+               进行中 = FZ-001 fuzz 表面对齐（Phase 11 执行顺序：
+               CI-001 → FZ-001 → DOC-001 → CONF-001 大锚）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: API-004 examples 五族 + docs/api + 兼容矩阵 DONE
+Last Completed Task: CI-001 CI 完善收尾 DONE（2026-12-19，ca5dabb +
+               文档批——.github/workflows/fuzz.yml 每周 cron + dispatch
+               逐靶 120s、crasher 失败 job、不保留跨 run 语料缓存；
+               Makefile fuzz 靶三处既有缺陷实测修复（FUZZTIME ?= 误置
+               recipe 内 shell error 127、./internal/... 无 fuzz 靶
+               （五靶全在 tests/fuzz/，go test -list 核实）、-fuzz=.
+               多靶拒绝改逐靶循环；make fuzz 两模式实跑绿）；
+               scripts/test-differential.sh 委托 Go 差分电池实跑
+               （移除 stale「lands with LEX-010」SKIP 分支与不存在的
+               cases/ 检查；cases/ shell runner 评估弃用登记）；
+               test-conformance.sh SKIP 措辞改指 CONF-001；
+               platform.md «测试与 CI 策略» CI-001 复核记录（原生
+               矩阵/仅构建验证 cross-compile/race/coverage/
+               reference-tests/fuzz 定时）+ «已知平台边界» 节
+               （KI-044(3) TTY 探针通道/Windows LLP64/32 位大端
+               矩阵外）；workflow.md §3 差分约定同步 + §5 Fuzz 约定
+               实际五靶。门禁：gofmt/vet/build 绿 + 全量 go test
+               ./... exit 0 + 差分电池实跑绿（参考在位）+ bash -n +
+               YAML 解析过）。
+               API-004 examples 五族 + docs/api + 兼容矩阵 DONE
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批——
                examples 四族自验证 walkthrough + CI 逐步验证 + docs/api
                五文档中文指南 + README 真索引 + embedding.md 官方对照
@@ -622,8 +640,12 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                官方套件一致性 harness P1 / FZ-001 fuzz 表面对齐 P1 /
                CI-001 CI 完善收尾 P2 / DOC-001 全部差异记录审计 P2；
                占位行 CI-001..00n / DOC-001..00n 已注记展开）。
-               执行顺序 = CI-001 快赢先行 → FZ-001 → DOC-001 →
-               CONF-001（大锚）。随后 Phase 12 性能/安全/
+               **CI-001 DONE**（2026-12-19，ca5dabb + 文档批：fuzz
+               定时 job + Makefile fuzz 靶修复 + 差分脚本对齐 +
+               矩阵记录）。进行中 = **FZ-001 fuzz 表面对齐**
+               （SECURITY.md 声称靶面逐项核对 + 缺口补靶或措辞
+               修正）。随后 DOC-001 → CONF-001（大锚）。再后
+               Phase 12 性能/安全/
                发布（Profiling、审计、文档/API、构建、RC、最终验收；
                SEC-002/SEC-003 受限开销复测——security.md 双模式
                声明承诺）。
