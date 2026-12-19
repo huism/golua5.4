@@ -6,6 +6,34 @@
 
 ```text
 Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **CLI-002 cmd/luac 官方编译器前端 DONE**
+               （2026-12-19，4376837 + 7a3f6b5 + 文档批）：luac.c
+               逐字镜像——doargs（选项环 -l 计数 / -o NULL·空·"-x"
+               拒绝 + 裸 "-" stdout 哨兵 / -p / -s / -v 计数 / -- 跳过
+               含 version 补偿 / 无文件名 quirk luac.c:111-115 以
+               "luac.out" 代 pseudo-input / argc-1 版本捷径）+ pmain
+               （逐文件 load——"-" 走 stdin——combine/list/dump 序）+
+               combine（n==1 直通；n>1 以 n 份 FUNCTION 占位
+               "(function()end)();\n" 编译包装 chunk，chunkname
+               "=(luac)"（luac.c:151——od -tx1 字节核实 equals-paren
+               形，'=' 前缀经 PrintHeader 剥除渲染 <(luac):0,0>），
+               子 proto 就地换槽 + upvalue 0 instack=0）+
+               usage/cannot/fatal 错误面（strerror 经 loader.StrError
+               导出）+ dumpProto（-o - stdout / 文件臂 / cannot
+               open·write·close）；伴随 disasm 全量 flag（PrintFunction
+               full gate luac.c:716-723——DisassembleListing(p,w,full)，
+               Disassemble 保持全量形金板不变，短形单测钉"全量减
+               debug 节"重构）；电池 luac_diff_test 五组：listing 差分
+               14 例（地址归一字节一致——单文件/combine 子 upvalue
+               instack 注记/closures/empty/stdin/同文件两次/
+               parse-only+listing/strip 保留 listing/混合 combine/
+               binary listing/stripped listing）、产物 8 例（字节一致
+               + re-dump 同一 + 交叉链 + KI-043 stripped 全量 redump
+               形状钉——恰 2 字节 0x80/0x81 @ offset 32 + 尾字节）、
+               错误面 16 例、版本 5 例、smoke 无参考 11 例；全门
+               build/vet/gofmt/CGO_ENABLED=0 + go test + -race 全过；
+               偏差登记 KI-045（横幅 / %p 归一 / stdin Go 级 /
+               stdout 不 close / listing 写错误忽略），KI-003 更新。
                **CLI-001 cmd/lua 官方命令行解释器 DONE**
                （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
                文档批）：lua.c 逐字镜像——选项表（-e/-i/-l mod/
@@ -186,12 +214,23 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——Phase 10 API-002 嵌入执行 API
-               DONE（2026-12-19，3d9cb2b + 文档批）；下一步 = API-003
-               （详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
+Current Task: 无进行中任务——Phase 10 CLI-002 cmd/luac 官方编译器前端
+               DONE（2026-12-19，4376837 + 7a3f6b5 + 文档批）；下一步 =
+               SEC-001..003（详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: API-002 嵌入执行 API（lua/ 包执行面）DONE（2026-12-19，
+Last Completed Task: CLI-002 cmd/luac 官方编译器前端 DONE（2026-12-19，
+               4376837 + 7a3f6b5 + 文档批——luac.c 逐字镜像 + disasm
+               listing 全量 flag + 五组电池全绿；偏差登记 KI-045）。
+               CLI-001 cmd/lua 官方命令行解释器 DONE（2026-12-19，
+               971b1d5 + 0c4c832 + f7432ec + faa46c9 + 43fe8a0 + 文档批
+               71a32a7——lua.c 逐字镜像 + SIGINT 中断面 + 伴随三修复 +
+               差分/REPL/smoke/SIGINT 电池全绿；偏差登记 KI-044）。
+               API-003 协程/引用/Userdata/Hook 公开 API DONE（2026-12-19，
+               ba23019 + a16eae6 + 文档批——lua 包 API-003 面四文件 +
+               runtime 中断机制（组共享中断单元）+ 官方探针钉板 +
+               bare-return freereg 界修复）。
+               API-002 嵌入执行 API（lua/ 包执行面）DONE（2026-12-19，
                3d9cb2b + 文档批——执行面四文件 execute/load/library/wire /
                错误边界 *lua.Error（保留原对象 + debug.traceback 口径帧快照
                + Go panic 转换不穿透 API，ADR-0008）/ 元方法感知全局访问
@@ -470,15 +509,16 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: Phase 10 进行中——CLI-001 cmd/lua 官方命令行解释器
-               DONE（2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9
-               + 文档批：lua.c 逐字镜像 + SIGINT 中断面 + 伴随三修复
-               + 差分/REPL/smoke/SIGINT 电池全绿；KI-026 CLI 复核
-               通过，偏差登记 KI-044）。下一步 = CLI-002（cmd/luac
-               官方 luac.c 逐字——选项表/-l 列表/dump 字节同一、
-               %p 归一）、SEC-001..003（ADR-0010 资源限制 +
-               COR-008 复核伴随）、API-004（examples 五族 + docs/api/ +
-               embedding.md 兼容矩阵）。
+Next Action: Phase 10 进行中——CLI-002 cmd/luac 官方编译器前端
+               DONE（2026-12-19，4376837 + 7a3f6b5 + 文档批：luac.c
+               逐字镜像 + disasm listing 全量 flag + 五组电池全绿；
+               偏差登记 KI-045）；CLI-001 cmd/lua DONE（2026-12-19，
+               971b1d5 + 0c4c832 + f7432ec + faa46c9 + 43fe8a0 +
+               文档批：lua.c 逐字镜像 + SIGINT 中断面 + 伴随三修复 +
+               差分/REPL/smoke/SIGINT 电池全绿；KI-026 CLI 复核
+               通过，偏差登记 KI-044）。下一步 = SEC-001..003
+               （ADR-0010 资源限制 + COR-008 复核伴随）、API-004
+               （examples 五族 + docs/api/ + embedding.md 兼容矩阵）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
                funcnamefromcode——base/string/table/math/utf8 维持登记
@@ -501,6 +541,35 @@ Next Action: Phase 10 进行中——CLI-001 cmd/lua 官方命令行解释器
 
 ## 最近完成
 
+- Phase 10 CLI-002 cmd/luac 官方编译器前端
+  （4376837 + 7a3f6b5 + 文档批，2026-12-19，**CLI-002 → DONE**）：
+  luac.c 逐字镜像——doargs（选项环 -l 计数 / -o NULL·空·"-x" 拒绝 +
+  裸 "-" stdout 哨兵 / -p / -s / -v 计数 / -- 跳过含 version 补偿 /
+  无文件名 quirk luac.c:111-115 以 "luac.out" 代 pseudo-input /
+  argc-1 版本捷径）+ pmain（逐文件 load——"-" 走 stdin——
+  combine/list/dump 序）+ combine（n==1 直通；n>1 以 n 份 FUNCTION
+  占位 "(function()end)();\n" 编译包装 chunk，chunkname "=(luac)"
+  ——od -tx1 字节核实 equals-paren 形，子 proto 就地换槽 + upvalue 0
+  instack=0）+ usage/cannot/fatal 错误面（strerror 经
+  loader.StrError 导出）+ dumpProto（-o - stdout / 文件臂 /
+  cannot open·write·close）；伴随 disasm 全量 flag（PrintFunction
+  full gate luac.c:716-723——DisassembleListing(p,w,full)，短形单测
+  钉"全量减 debug 节"重构）；电池 luac_diff_test 五组（listing 差分
+  14 例地址归一字节一致 / 产物 8 例 + re-dump 同一 + 交叉链 +
+  KI-043 形状钉 / 错误面 16 例 / 版本 5 例 / smoke 无参考 11 例）；
+  门禁 build/vet/gofmt/CGO_ENABLED=0 + go test + -race 全过；偏差
+  登记 KI-045、KI-003 更新。
+- Phase 10 CLI-001 cmd/lua 官方命令行解释器
+  （971b1d5 + 0c4c832 + f7432ec + faa46c9 + 43fe8a0 + 文档批
+  71a32a7，2026-12-19，**CLI-001 → DONE**）：lua.c 逐字镜像——
+  选项表（-e/-i/-l mod / -l g=mod / -v / -E / -W / -- / -）+
+  print_usage 错误形 + args 表逐字 + msghandler（lauxlib.c:131-160）
+  + REPL 会话 + SIGINT 中断面（laction/lstop 镜像 + 组共享中断单元）
+  + tty 三平台臂；伴随三修复 + 回归钉（中断一次性重置 + errfunc
+  抑制窗 / loader 词法错误 chunkID 装饰 / coroutine 参数错误 A1 名
+  通道）；电池 cli_diff 37 差分 + REPL 5 + smoke 7 + cli_sigint 6
+  官方金板 + vm/runtime 中断装饰机制钉；偏差登记 KI-044、KI-003
+  更新。
 - Phase 10 API-003 协程/引用/Userdata/Hook 公开 API + 中断机制
   （ba23019 + a16eae6 + 文档批，2026-12-19，**API-003 → DONE**）：
   lua 包 API-003 面四新文件（coroutine.go CreateThread/Resume/Yield/
