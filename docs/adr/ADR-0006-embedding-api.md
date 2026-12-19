@@ -255,3 +255,39 @@ close 几何 / p4_hook.c hook firing 顺序），再钉入测试：
     Raise 通道）——单点维护 raise 契约。
 11. **Value.Userdata() 访问器**：payload 往返（opaque-block 口径——
     GC 不追踪 payload）；light userdata 报 false（无 payload）。
+
+### R4 — API-004 签名收敛评审（2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）
+
+按本 ADR「签名修订须更新 ADR」条款，API-004（examples 五族 +
+docs/api 五文档 + compatibility/embedding.md 矩阵）做签名收敛评审，
+并登记 R3 之后新增的公开表面。
+
+1. **R3 后新增公开表面**（均为「选项 + 字段结构体」形，既有 API
+   签名零修订）：
+   - `WithLimits(Limits)` + `Limits` 十字段——SEC-001 四预算项
+     （InstructionBudget/MaxStackSlots/MaxCCalls/MaxCoroutines）+
+     SEC-002 六项（MemoryBudget/MaxStringLen/MaxTableNodes/
+     MaxChunkSize/MaxParseDepth/PatternBudget）；0 = 官方镜像/关，
+     负值 NewState panic（选项面无法返回错误契约）；逐字段口径与
+     持续性分档见 compatibility/security.md。WithContext 为 R3 已有
+     （组共享中断单元）；其与指令预算的配对（ADR-0010）随 SEC-001
+     落地，签名不变。
+   - `WithCapabilities(Capabilities)` + `Capabilities` 五字段——SEC-003
+     （DisabledLibs/DisabledFuncs/FileRoots/AllowProcessSpawn/
+     DisableEnvRead）；选项面校验 panic 契约：DisabledLibs 限
+     io/os/debug/package、DisabledFuncs "<lib>.<fn>" 格式且库 ∈ 可
+     裁剪集、FileRoots 非空且 Abs 解析；零值 = ADR 默认姿态（进程
+     启动关、env 读取允许、无 jail、无裁剪），**存在性**激活面。
+   - CLI `--sandbox`（cmd/lua 扩展——非 lua 包 API；usage 块保持
+     逐字官方，选项登记 SECURITY.md，决策注释 printUsage）。
+2. **收敛评审方法**：examples 五族（embedding/native_function/
+   userdata/coroutine/sandbox——每子目录独立 `go run`，CI test job
+   逐步验证）与 docs/api 五文档（state/values/calling/limits/
+   errors）作为探针面——全部自验证探针绿证明签名可用性与 Go 习惯
+   化；lua 包公开符号全清单与 docs/compatibility/embedding.md 矩阵
+   逐项对照，「未公开表面登记」为诚实清单（lua_Alloc、C table API
+   族、upvalue C API、uv 用户值槽、lua_checkstack 公开形、
+   luaL_Buffer、lua_gc 步进、版本常量）。
+3. **结论**：既有签名零修订（R1-R3 钉板维持）；三个新选项面结构
+   同构（Option + 字段结构体 + 校验 panic + NewState 安装 + 组继承），
+   无需签名修订。API 稳定性承诺的落地文档 = embedding.md 矩阵。

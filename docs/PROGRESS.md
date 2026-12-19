@@ -6,6 +6,29 @@
 
 ```text
 Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
+               （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
+               examples 四族落地（embedding——生命周期/执行/栈 API/
+               错误边界/并行多 State/post-Close 二分契约；
+               native_function——Register/NewFunction/多返回/varargs/
+               TypeName 词表/错误通道/panic 边界；userdata——payload
+               往返/Go 侧 SetMetatable/__tostring·__index 分发/身份经
+               存储/登记拒绝；coroutine——yieldability 守卫/Lua 侧管线/
+               CreateThread 栈锚 + Reference 锚定/Resume 状态词汇表/
+               GoFunc yield 契约（c-resume2 形）/CloseThread 状态开关）
+               ——每族自验证 main 包（探针全中登记结果、失配非零退出），
+               CI test job 逐步 go run 验证（五族含 sandbox）；docs/api
+               五文档落地（state/values/calling/limits/errors——中文
+               指南保留英文术语，口径逐条引 R1-R3/探针日期）+ README
+               真索引；compatibility/embedding.md 矩阵（官方 C API
+               对照——生命周期/栈/转换/调用/加载/userdata·registry·
+               协程·hook/错误/扩展表面/边界/未公开表面诚实清单）；
+               ADR-0006 R4 签名收敛评审（既有签名零修订；R3 后新增
+               公开表面登记：WithLimits 十字段/WithCapabilities 五字段/
+               CLI --sandbox——均「选项 + 字段结构体」同构）。全部探针
+               形态先经实测核验再钉板（scratch 探针包，用毕即删）：
+               userdata 元方法分发、TypeName 渲染、panic 转换措辞、
+               yield 守卫消息、dead-Resume 错误对象。
                **SEC-003 能力裁剪 + 边界声明 DONE**
                （2026-12-19，03d2701 + b864b95 + f8bc383 + 文档批）：
                能力裁剪策略机制（runtime/capability.go——组共享不可变
@@ -241,12 +264,20 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——SEC 阶段能力裁剪 SEC-003 DONE
-               （2026-12-19，03d2701 + b864b95 + f8bc383 + 文档批）；
-               下一步 = API-004（详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
+Current Task: 无进行中任务——API-004 examples 五族 + docs/api + 兼容矩阵
+               DONE（2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）；
+               下一步 = Phase 11 兼容性完善（详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: SEC-003 能力裁剪 + 边界声明 DONE（2026-12-19，
+Last Completed Task: API-004 examples 五族 + docs/api + 兼容矩阵 DONE
+               （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批——
+               examples 四族自验证 walkthrough + CI 逐步验证 + docs/api
+               五文档中文指南 + README 真索引 + embedding.md 官方对照
+               矩阵 + ADR-0006 R4 签名收敛评审；ADR-0006 Validation
+               全项达成：五族可编译可运行（CI 验证）+ API 行为测试
+               （既有电池：Close 后操作/Ref 失效/多 State 并行 race/
+               ctx 取消/Go panic 保护边界）+ 文档 GoDoc（lua 包）完整）。
+               SEC-003 能力裁剪 + 边界声明 DONE（2026-12-19，
                03d2701 + b864b95 + f8bc383 + 文档批——能力裁剪策略机制
                （组共享不可变单元 / 解析单点 / jail fail-closed / 类型化
                cause）+ WithCapabilities 选项面（校验 panic 契约 / 零值
@@ -557,7 +588,11 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: SEC 阶段完成——SEC-003 能力裁剪 + 边界声明
+Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩阵
+               DONE（2026-12-19，cd91182 + e798eba + a0b3768 + 文档批：
+               examples 四族自验证 + CI 验证 + docs/api 五文档 +
+               embedding.md 矩阵 + ADR-0006 R4）；SEC 阶段完成——
+               SEC-003 能力裁剪 + 边界声明
                DONE（2026-12-19，03d2701 + b864b95 + f8bc383 + 文档批：
                能力裁剪策略机制 + WithCapabilities 选项面 + 强制接线 +
                CLI --sandbox + 三层电池全绿 + examples/sandbox 可运行 +
@@ -577,10 +612,11 @@ Next Action: SEC 阶段完成——SEC-003 能力裁剪 + 边界声明
                （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
                43fe8a0 + 文档批：lua.c 逐字镜像 + SIGINT 中断面 +
                伴随三修复 + 差分/REPL/smoke/SIGINT 电池全绿；KI-026
-               CLI 复核通过，偏差登记 KI-044）。下一步 = API-004
-               （examples 五族 + docs/api/ + embedding.md 兼容矩阵），
-               随后 Phase 11 兼容矩阵收尾、Phase 12 性能/安全/发布
-               （SEC-002/SEC-003 受限开销复测——security.md 双模式
+               CLI 复核通过，偏差登记 KI-044）。下一步 = Phase 11
+               兼容性完善（官方套件、差分、Fuzz、跨平台、全部差异
+               记录——兼容矩阵收尾评审），随后 Phase 12 性能/安全/
+               发布（Profiling、审计、文档/API、构建、RC、最终验收；
+               SEC-002/SEC-003 受限开销复测——security.md 双模式
                声明承诺）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
