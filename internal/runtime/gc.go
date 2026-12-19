@@ -496,10 +496,17 @@ func (L *State) sweepStep(nextState int, nextList **gc.Header) int {
 // Finalizer runs are NOT here: the official freeobj never calls __gc —
 // finalized objects ride the tobefnz list and GCTM runs them post-sweep
 // (GC-006, lgc.c:913; gcfin.go).
+//
+// SEC-001: a reclaimed thread also releases its live-coroutine slot —
+// the official reclaims unanchored threads (g03/f13 goldens), so the
+// group's coroutine budget must not count a thread the collector has
+// already freed. The release is idempotent (the threadCounted bool): a
+// thread that finished earlier released its slot at the finish.
 func sweepOnDead(h *gc.Header) {
 	if o, ok := h.Owner.(*value.Object); ok {
 		if st, ok := o.Payload.(*State); ok {
 			st.CloseUpvalues(0) // level 0: close ALL open upvalues
+			st.releaseThreadCount()
 		}
 	}
 }

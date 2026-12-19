@@ -167,6 +167,34 @@ type State struct {
 	// (coroutines suspend/resume), so no other thread observes the window.
 	interruptRaising atomic.Bool
 
+	// budget is the group-shared resource-budget cell (SEC-001, ADR-0010):
+	// nil unless a restricted-mode budget is configured (ApplyLimits on the
+	// main thread), inherited by every coroutine through newState — the
+	// same group-sharing pattern as the interrupt cell. With no cell the
+	// budget gates (CheckBudget, CheckCoroutineLimit) are single nil
+	// checks: ADR-0010's near-zero-overhead default mode.
+	budget *budgetCell
+
+	// threadCounted marks this thread as holding a slot in the group's
+	// live-coroutine count (takeCoroutineSlot / releaseThreadCount,
+	// budget.go): set at NewThread when the budget cell exists, cleared on
+	// the first permanent finish — completion, error death, close, or GC
+	// reclamation. The bool makes the release idempotent.
+	threadCounted bool
+
+	// maxStack is the usable stack-slot cap of this thread — the
+	// configured MaxStackSlots or the official default (MaxStack,
+	// LUAI_MAXSTACK). growStack and the overflow arm read the thread's
+	// own cap; newState copies the creator's value (the ceiling is a
+	// group property installed before any user code runs).
+	maxStack int
+
+	// maxCCalls is the nested non-yieldable C-call depth cap of this
+	// thread — the configured MaxCCalls or the official default (MaxCCalls
+	// constant, LUAI_MAXCCALLS). checkCStack, ccall and the resume chain
+	// read the thread's own cap.
+	maxCCalls int
+
 	// threadObj is the cached LUA_TTHREAD object for this thread — the
 	// official thread GC object IS the lua_State's own LX header (lstate.h:
 	// 320-327): one per lua_State, so every push of the same thread yields
@@ -300,6 +328,12 @@ func newState(parent *State) *State {
 		// basehookcount 0, hookCount 0 (= resethookcount of basehookcount),
 		// oldPc 0.
 		allowHook: true, // preinit_thread: L->allowhook = 1 (lstate.c:265)
+		// SEC-001 defaults: the official compile-time ceilings (LUAI_MAXSTACK
+		// luaconf.h:749, LUAI_MAXCCALLS llimits.h:255) — ApplyLimits replaces
+		// them on the main thread before any user code runs, and a coroutine
+		// inherits the creator's values below.
+		maxStack:  MaxStack,
+		maxCCalls: MaxCCalls,
 	}
 	if parent != nil {
 		// lua_newthread: share the creator's global_State and mainthread
@@ -311,6 +345,13 @@ func newState(parent *State) *State {
 		// group — a coroutine polls the creator's hook (and whatever the
 		// host installs on it later, whenever the coroutine was created).
 		L.interrupt = parent.interrupt
+		// SEC-001: the budget cell and the per-thread ceilings are group
+		// properties — a coroutine inherits the creator's configured limits
+		// (ApplyLimits runs on the main thread before any user code, and the
+		// ceilings never change afterwards).
+		L.budget = parent.budget
+		L.maxStack = parent.maxStack
+		L.maxCCalls = parent.maxCCalls
 		L.nCCalls = 0
 		// STD-007: the host I/O channels are process-global in the
 		// official (stdio.h) — every thread sees the same FILE*. The
@@ -701,25 +742,27 @@ func (L *State) SetTopUnfilled(n int) error {
 }
 
 // growStack mirrors luaD_growstack (ldo.c:268-300): double the usable
-// size, clamped to what was asked and to MaxStack; beyond MaxStack the
-// stack moves to ErrorStackSize and "stack overflow" is raised. Growing
-// while already handling an overflow (size > MaxStack) raises "error in
-// error handling" (ldo.c:271-277, ldo.c:200-211).
+// size, clamped to what was asked and to the thread's cap (maxStack —
+// the configured MaxStackSlots or the official MaxStack default); beyond
+// the cap the stack moves to cap+200 (the official ERRORSTACKSIZE arm,
+// ldo.c:196) and "stack overflow" is raised. Growing while already
+// handling an overflow (size > cap) raises "error in error handling"
+// (ldo.c:271-277, ldo.c:200-211).
 func (L *State) growStack(n int) error {
 	size := len(L.stack)
-	if size > MaxStack {
+	if size > L.maxStack {
 		// Handling a stack overflow already: cannot grow further.
 		return L.raiseErrErr()
 	}
 	newSize := 2 * size
 	needed := L.top + n
-	if newSize > MaxStack {
-		newSize = MaxStack
+	if newSize > L.maxStack {
+		newSize = L.maxStack
 	}
 	if newSize < needed {
 		newSize = needed
 	}
-	if newSize <= MaxStack {
+	if newSize <= L.maxStack {
 		L.reallocStack(newSize)
 		L.CheckGC() // checkstackGC (ldo.h:40-60): step once the stack grew
 		return nil
@@ -727,7 +770,7 @@ func (L *State) growStack(n int) error {
 	// Stack overflow (ldo.c:289-294): reserve the error stack so the
 	// message can still be built, then raise with the official decoration
 	// rule (source:line when the erroring frame is a Lua function).
-	L.reallocStack(ErrorStackSize)
+	L.reallocStack(L.maxStack + 200)
 	return L.raiseRunError("stack overflow")
 }
 

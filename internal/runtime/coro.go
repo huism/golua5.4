@@ -188,6 +188,14 @@ func NewThread(parent *State) *State {
 	// chains every thread from birth — the thread GC object IS the LX
 	// header, luaM_newobject(LUA_TTHREAD)).
 	L1 := newState(parent)
+	// SEC-001: take the live-coroutine slot — the budget cell exists only
+	// when a coroutine cap is configured (takeCoroutineSlot no-ops
+	// otherwise); the slot releases on the thread's first permanent finish
+	// (completion / error death / close / GC sweep). The cap itself is
+	// enforced at the creation entry points (cocreate, CreateThread) via
+	// CheckCoroutineLimit BEFORE this runs — NewThread is the slot taker,
+	// not the gate.
+	L1.takeCoroutineSlot()
 	// Hook inheritance (lua_newthread, lstate.c:306-310): the new thread
 	// arms the creator's hook function, mask and period — a coroutine
 	// created under a tracing main thread is traced too (the official
@@ -299,6 +307,11 @@ func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 	}
 	L.status = StatusOK  // "so it can run __close metamethods"
 	L.errfunc = slotNone // L->errfunc = 0
+	// SEC-001: the reset makes the thread finished whatever the __close
+	// pass below returns (a failed close still leaves the reset done — the
+	// registered divergence's "close failed" arm) — release the slot; the
+	// bool guard no-ops when an earlier finish already released it.
+	L.releaseThreadCount()
 	// The error object for the errobj placement: a dead-from-error thread
 	// carries it at top (COR-004's seterrorobj pushed it there); the
 	// official's seterrorobj copies it from top-1 (probe p4b).

@@ -119,6 +119,16 @@ func Execute(L *runtime.State, ci *runtime.CallInfo) error {
 		if err := L.CheckInterrupt(); err != nil {
 			return err
 		}
+		// SEC-001 budget gate (ADR-0010's instruction-count mechanism): the
+		// same instruction-boundary point. The HasBudget test is the
+		// inlinable form — default mode (no budget cell) pays one
+		// perfectly-predicted branch per dispatch and never enters the
+		// countdown call; restricted mode decrements the shared cell here.
+		if L.HasBudget() {
+			if err := L.CheckBudget(); err != nil {
+				return err
+			}
+		}
 		// vmfetch trap gate (lvm.c:1146-1152): the hook check runs before
 		// the fetch. isIT (lopcodes.h:396: the 'IT' opmode flag && B == 0)
 		// tells TraceExec whether the instruction reads top — a top-

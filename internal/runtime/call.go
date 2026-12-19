@@ -155,7 +155,7 @@ func (L *State) CallNoYield(funcIdx, nresults int) error {
 // (no count), while TFORCALL and the host API route through Call (count).
 func (L *State) ccall(funcIdx, nresults, inc int) error {
 	L.nCCalls += inc
-	if L.NCCalls() >= MaxCCalls {
+	if L.NCCalls() >= L.maxCCalls {
 		// The official also runs checkstackp(L, 0, func) here to release
 		// its EXTRA_STACK margin; golua54 bound-checks every push instead
 		// (state.go Push), so there is no margin to release.

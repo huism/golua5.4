@@ -263,6 +263,14 @@ func cocreate(L *runtime.State, name string) (*runtime.State, error) {
 		// luaL_typeerror (a missing argument reads LUA_TNONE -> "no value").
 		return nil, typeError(L, 1, name, "function")
 	}
+	// SEC-001: the coroutine cap gates the creation entry — the official
+	// lua_newthread has no counterpart (a golua54 restricted-mode budget,
+	// ADR-0010): at the cap the raise is the lcorolib house style
+	// ("too many active coroutines"), decorated and catchable like every
+	// Lua error. The cap check precedes the slot take (NewThread).
+	if err := L.CheckCoroutineLimit(); err != nil {
+		return nil, err
+	}
 	nl := runtime.NewThread(L) // lua_newthread
 	if err := L.Push(runtime.NewThreadValue(nl)); err != nil {
 		return nil, err

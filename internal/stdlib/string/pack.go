@@ -626,12 +626,14 @@ func UnpackNative(L *runtime.State) (int, error) {
 		}
 		pos += ntoalign // skip alignment
 		// luaL_checkstack(L, 2, "too many results") (lauxlib.c:383-391): the
-		// item + the next position must fit; beyond LUAI_MAXSTACK the
-		// official raises through luaL_error with the "(too many results)"
-		// suffix (golden t03: 1000005 x "i1" -> "stack overflow (too many
-		// results)"). growStack fails exactly when top+space > MaxStack, so
-		// the budget pre-check mirrors lua_checkstack's failure condition.
-		if L.Top()+2 > runtime.MaxStack {
+		// item + the next position must fit; beyond the thread's stack cap
+		// (LUAI_MAXSTACK by default, SEC-001's MaxStackSlots when
+		// configured) the official raises through luaL_error with the
+		// "(too many results)" suffix (golden t03: 1000005 x "i1" ->
+		// "stack overflow (too many results)"). growStack fails exactly
+		// when top+space > cap, so the budget pre-check mirrors
+		// lua_checkstack's failure condition.
+		if L.Top()+2 > L.StackLimit() {
 			return 0, libError(L, "stack overflow (%s)", "too many results")
 		}
 		if err := L.CheckStack(2); err != nil {

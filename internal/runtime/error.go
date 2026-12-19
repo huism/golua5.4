@@ -148,20 +148,28 @@ func (L *State) raiseErrErr() *ErrErrHandling {
 	return &ErrErrHandling{Err: Error{Value: value.Str("error in error handling")}}
 }
 
-// checkCStack mirrors luaE_checkcstack (lstate.c:170-175): at exactly
-// MaxCCalls nested C calls the official raises "C stack overflow"; at
-// MaxCCalls/10*11 (220) or beyond — reachable only while errors are being
-// handled and the count leaks upward (the official longjmp skips the
-// ccall decrement) — it raises "error in error handling" instead. Both
-// tests read the MASKED count (getCcalls, lstate.h:107 — the official
-// macro): a raw comparison would misfire once the noyield half is set
-// (bit 16 makes the raw value >= 220 always true, masking the == 200
+// checkCStack mirrors luaE_checkcstack (lstate.c:170-175): at exactly the
+// thread's cap (maxCCalls — the configured MaxCCalls or the official
+// MaxCCalls default) nested C calls the official raises "C stack
+// overflow"; at cap/10*11 (220 at the default) or beyond — reachable only
+// while errors are being handled and the count leaks upward (the official
+// longjmp skips the ccall decrement) — it raises "error in error handling"
+// instead. Both tests read the MASKED count (getCcalls, lstate.h:107 — the
+// official macro): a raw comparison would misfire once the noyield half is
+// set (bit 16 makes the raw value >= 220 always true, masking the == 200
 // "C stack overflow" case) — COR-001's nyci port.
 func (L *State) checkCStack() error {
-	if L.NCCalls() == MaxCCalls {
+	limit := L.maxCCalls
+	if L.NCCalls() == limit {
 		return L.raiseRunError("C stack overflow")
 	}
-	if L.NCCalls() >= MaxCCalls/10*11 {
+	// The leak arm scales with the cap: at the official 200 the threshold
+	// is 220, but cap/10*11 underflows to 0 for caps below 10 — a small
+	// configured cap would report "error in error handling" at legitimate
+	// depths. Floor the threshold at the cap itself: past the cap the
+	// count only ever leaks upward, so the err-err arm keeps its meaning
+	// (a leaked count beyond any depth) at every cap.
+	if L.NCCalls() >= max(limit/10*11, limit) {
 		return L.raiseErrErr()
 	}
 	return nil

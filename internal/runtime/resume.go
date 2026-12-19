@@ -215,7 +215,7 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 	} else {
 		L.nCCalls = 0
 	}
-	if L.NCCalls() >= MaxCCalls { // ldo.c:875-876
+	if L.NCCalls() >= L.maxCCalls { // ldo.c:875-876
 		L.resumeError("C stack overflow", nargs)
 		return StatusErrRun, 0, nil
 	}
@@ -247,6 +247,11 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 		// Completed: the official rawrunprotected returns 0 (the worker is
 		// void; L->status stays LUA_OK) and *nresults = top-(ci->func+1)
 		// (ldo.c:891) — GetTop, the relative lua_gettop (lapi.c:176-178).
+		// SEC-001: a completed coroutine is finished — release its
+		// live-coroutine slot (the official auxstatus reports "dead" for
+		// the completed shape; the bool guard keeps the release
+		// idempotent against a later close).
+		L.releaseThreadCount()
 		return L.status, L.GetTop(), nil
 	default:
 		var luaErr *Error
@@ -259,6 +264,9 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 			// after the branch): nres = top - (ci->func+1).
 			errcode := errcodeOf(err)
 			L.status = errcode // ldo.c:884 — "mark thread as 'dead'"
+			// SEC-001: error death is permanent ("cannot resume dead
+			// coroutine" on every later resume) — release the slot.
+			L.releaseThreadCount()
 			// The official raise-site copy invariant (ldo.c:104-107):
 			// seterrorobj's default arm copies top-1 with setobjs2s (copies
 			// without moving), so a dead thread keeps the error object BOTH
