@@ -28,7 +28,8 @@ if [ ! -x "$GOLUA_BIN" ]; then
 fi
 
 # The conformance harness (driving upstream all.lua against golua54 and
-# classifying results) is not implemented yet. Tracked in docs/TASKS.md.
-echo "SKIP conformance: harness not implemented yet (see docs/TASKS.md, Phase 8/11 tasks)."
+# classifying results) is not implemented yet. Tracked in docs/TASKS.md
+# «Phase 11» CONF-001 (registered 2026-12-19).
+echo "SKIP conformance: harness not implemented yet (see docs/TASKS.md CONF-001)."
 echo "  reference suite present at: $REF_TESTS"
 exit 0

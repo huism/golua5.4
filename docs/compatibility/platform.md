@@ -69,14 +69,42 @@ fail、永不静默过；ADR-0009）；单元测试（pack_test.go）以
 `nativeHex(leHex, beHex)`（`platform.NativeLittleEndian` 驱动）与
 amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
 
-## 测试与 CI 策略
+## 测试与 CI 策略（CI-001 复核记录，2026-12-19）
 
-- **交叉编译**（全矩阵 + s390x/ppc64/mips/mips64/riscv64/386/arm/
-  wasm/aix 等外部目标）：验证构建标签隔离可编译、公共路径无分支。
-- **原生运行**：仅矩阵目标（当前开发/CI 宿主 = linux/amd64）；
-  golden 字节对比仅在捕获宿主运行。
+- **原生运行**（ci.yml test job：ubuntu/macos/windows × go
+  1.25.x/stable）：全电池（unit/integration/differential/
+  regression/examples 五族独立运行）。
+- **交叉编译**（ci.yml cross-compile job：linux/darwin/windows ×
+  amd64/arm64，CGO_ENABLED=0）：验证构建标签隔离可编译、公共
+  路径无分支。**仅构建验证**——不声称交叉编译二进制在构建之外
+  被「测试」（诚实注记随 job 注释入库）。矩阵外外部目标
+  （s390x/ppc64/mips/mips64/riscv64/386/arm/wasm/aix 等）为
+  best-effort（见上文「矩阵外目标」），扩展时逐目标重导出并
+  登记本表。
+- **race job**（ubuntu，tooling 允许 cgo）：`go test -race`。
+- **coverage job**（ubuntu）：coverprofile + 函数摘要。
+- **reference-tests job**（ubuntu）：CI 内构建官方参考
+  （scripts/setup-reference.sh --ci）后跑 conformance +
+  differential 脚本（参考缺失时脚本诚实 SKIP）。
+- **fuzz 定时 job**（.github/workflows/fuzz.yml，CI-001 落地）：
+  每周固定时长逐靶扫描（FuzzLexer/FuzzParser/FuzzChunkLoad/
+  FuzzTable/FuzzBudget 各 120s），crasher 失败 job；种子语料
+  随主 test job 常规运行。
+- golden 字节对比仅在捕获宿主（x86-64 LE LP64）运行；其余宿主
+  守卫 t.Skipf 带原因（skip 永不静默过）。
 - `internal/platform` 无测试文件（纯常量包），经 string 包测试驱动；
   string 包总覆盖 92.4% ≥85%（§7 stdlib 门）。
+
+### 已知平台边界（登记指向）
+
+- TTY 探针通道（KI-044(3)）：纯 Go ModeCharDevice 探针
+  （internal/platform.IsTTY；Windows 臂 GetConsoleMode）而非
+  isatty(0)/_isatty——管道 stdin 差分场景两侧字节一致，偏差面
+  为探针通道本身。
+- Windows LLP64（`long`=4）：官方 C 构建同行为（MSVC sizeof
+  (long)=4），忠实镜像而非偏差（数据模型矩阵上文）。
+- 32 位 GOARCH / 大端目标：矩阵外 best-effort，分歧注记承载于
+  size_other.go / endian_big.go 注释（上文「矩阵外目标」）。
 
 ## 变更纪律
 

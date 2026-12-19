@@ -6,14 +6,19 @@
 # non-fixed randomness). Failures keep script, seed, versions, both
 # outputs, and a minimal repro (project rules §22).
 #
+# The differential harness is the Go battery in tests/differential/
+# (lexer/parser/compiler/bytecode/disasm/vm/runtime/value/stdlib/CLI
+# differential tests against the reference build; inputs live in
+# testdata/scripts/<family>/). There is no separate cases/ shell
+# runner: evaluated and dropped 2026-12-19 (CI-001) — the Go battery
+# is the harness, and failure artifacts stay in test logs while
+# minimal repros are pinned as regression tests per project rules.
+#
 # Honesty policy:
 #  - reference missing        -> SKIP with reason, exit 0
-#  - harness not implemented  -> SKIP with reason + task ID, exit 0
 set -euo pipefail
 
 REF_LUA="${GOLUA54_REF_LUA:-$HOME/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua}"
-GOLUA_BIN="${GOLUA54_BIN:-$(pwd)/bin/lua}"
-CASES_DIR="$(pwd)/tests/differential/cases"
 
 if [ ! -x "$REF_LUA" ]; then
   echo "SKIP differential: official Lua 5.4.9 reference not found."
@@ -22,16 +27,7 @@ if [ ! -x "$REF_LUA" ]; then
   exit 0
 fi
 
-if [ ! -x "$GOLUA_BIN" ]; then
-  echo "SKIP differential: golua54 binary not built (run 'make build' first)."
-  exit 0
-fi
-
-if [ ! -d "$CASES_DIR" ] || [ -z "$(ls -A "$CASES_DIR" 2>/dev/null)" ]; then
-  echo "SKIP differential: no cases yet in $CASES_DIR (lands with Phase 1)."
-  exit 0
-fi
-
-# Differential harness not implemented yet (lands with LEX-010).
-echo "SKIP differential: harness not implemented yet (see docs/TASKS.md LEX-010)."
-exit 0
+# The Go battery locates the reference binaries itself
+# (GOLUA54_REF_LUA / GOLUA54_REF_LUAC, defaults as above) and skips
+# individual tests honestly when a needed binary is missing.
+CGO_ENABLED=0 go test -count=1 ./tests/differential/

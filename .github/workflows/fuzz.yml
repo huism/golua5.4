@@ -1,0 +1,38 @@
+name: Fuzz
+
+# Scheduled fuzz sweep (CI-001, registered 2026-12-19 in docs/TASKS.md
+# «Phase 11»). Runs every fuzz target in tests/fuzz/ for a fixed
+# duration; a crasher (unrecovered panic / assertion failure / corpus
+# entry that breaks an invariant) fails the job and the failing input
+# is printed in the step log. Seed corpora are versioned in each
+# target's Add() calls and run as normal tests in the main CI test
+# job; this sweep adds engine-driven mutation on top. No corpus
+# cache is kept between runs (fresh mutation each sweep; interesting
+# corpus entries are promoted to regression tests per project rules).
+
+on:
+  schedule:
+    - cron: '23 6 * * 1' # weekly, Monday 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz targets (fixed duration each)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+      - name: fuzz each target
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for t in FuzzLexer FuzzParser FuzzChunkLoad FuzzTable FuzzBudget; do
+            echo "::group::$t (120s)"
+            go test -fuzz="$t" -fuzztime=120s ./tests/fuzz/
+            echo "::endgroup::"
+          done

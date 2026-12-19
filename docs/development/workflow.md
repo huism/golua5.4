@@ -40,8 +40,11 @@ make test-differential    # 差分测试（同上）
   `GOLUA54_REF_LUA=/path/to/lua GOLUA54_REF_LUAC=/path/to/luac`。
 - 差分脚本约定：同一脚本分别喂给官方与 golua54，比较
   stdout/stderr/exit code/错误类别；仅规范化地址、未定义顺序、
-  时间、平台信息、非固定随机数；失败保留脚本、双方输出、最小复现
-  于 `tests/differential/cases/`。
+  时间、平台信息、非固定随机数。harness = Go 差分电池
+  `tests/differential/`（输入语料 `testdata/scripts/<family>/`；
+  参考缺失时逐测试诚实 SKIP）；`scripts/test-differential.sh`
+  为其入口。失败工件留测试日志，最小复现钉为回归用例
+  （cases/ shell runner 未落地，2026-12-19 评估弃用——CI-001）。
 
 ## 4. 测试数据与 golden
 
@@ -52,8 +55,14 @@ make test-differential    # 差分测试（同上）
 
 ## 5. Fuzz 约定
 
-- 目标命名：`Fuzz<Component>`（FuzzLexer、FuzzParser、FuzzBytecode、
-  FuzzPattern、FuzzUTF8、FuzzVM...）。
+- 目标命名：`Fuzz<Component>`；现行五靶（tests/fuzz/）：
+  FuzzLexer、FuzzParser、FuzzChunkLoad（字节码解码/校验）、
+  FuzzTable、FuzzBudget（VM + 资源预算）。更多靶面（compiler/
+  pattern/pack·unpack/UTF-8/numeric 归属）由 FZ-001 对齐登记
+  （docs/TASKS.md «Phase 11»；SECURITY.md 声称逐项核对）。
+- 本地短扫：`make fuzz FUZZTARGET=FuzzLexer FUZZTIME=30s`；
+  定时全靶扫：`.github/workflows/fuzz.yml`（每周，crasher 失败
+  job，CI-001）。
 - 种子语料入库（小体积）；崩溃语料转回归用例（tests/regression +
   TASKS 登记），fuzz 缓存（$GOCACHE/fuzz）不入库（.gitignore 已排除）。
 - VM fuzz 必须带资源预算（指令数/内存），防止无界运行。

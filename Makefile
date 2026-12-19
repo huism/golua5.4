@@ -7,6 +7,7 @@ GOFLAGS ?=
 PKG     := ./...
 CMD     := ./cmd/lua ./cmd/luac
 COVERAGE_TARGET := 85
+FUZZTIME ?= 30s
 
 .DEFAULT_GOAL := help
 
@@ -47,9 +48,19 @@ test-regression: ## Run regression tests
 test-race: ## Run tests with -race (CGO allowed for tooling, production stays pure Go)
 	$(GO) test $(GOFLAGS) -race -count=1 $(PKG)
 
+# Go's fuzzer refuses "-fuzz matches more than one fuzz test", so the
+# bare default sweeps each target in turn (FUZZTIME applies per target).
+FUZZTARGETS := FuzzLexer FuzzParser FuzzChunkLoad FuzzTable FuzzBudget
+
 fuzz: ## Run fuzz targets for a short period (override with FUZZTIME/FUZZTARGET)
-	FUZZTIME ?= 30s
-	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -run=Fuzz -fuzz=$(or $(FUZZTARGET),.) -fuzztime=$(FUZZTIME) ./internal/...
+ifeq ($(FUZZTARGET),)
+	@for t in $(FUZZTARGETS); do \
+		echo "== $$t ($(FUZZTIME)) =="; \
+		CGO_ENABLED=0 $(GO) test $(GOFLAGS) -run=Fuzz -fuzz=$$t -fuzztime=$(FUZZTIME) ./tests/fuzz/ || exit 1; \
+	done
+else
+	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -run=Fuzz -fuzz=$(FUZZTARGET) -fuzztime=$(FUZZTIME) ./tests/fuzz/
+endif
 
 bench: ## Run benchmarks
 	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -run=^$$ -bench=. -benchmem $(PKG)
