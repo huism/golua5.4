@@ -311,10 +311,13 @@ func TestStd006CBoundary(t *testing.T) {
 		if err := harness.Run("p08_loadlib.lua", string(raw), &out); err != nil {
 			t.Fatalf("harness error: %v", err)
 		}
-		// package.loadlib returns (nil, <boundary>, "open") — the official's
-		// three-result shape (loadlib.c:402-410) with the KI-001 message in
-		// place of the dlopen error.
-		want := "nil\t" + cBoundaryMsg + "\topen\n"
+		// package.loadlib returns (nil, <boundary>, "absent") — the official
+		// no-DL fallback caliber (loadlib.c:225 LIB_FAIL "absent"; ll_loadlib
+		// shape 402-410) with the KI-001 message in place of DLMSG. The
+		// official dlopen build returns "open" (loadlib.c:55; the p08 golden
+		// capture) — registered KI-001 divergence; the official suite probe
+		// (attrib.lua:269) defines "absent" as the loadlib-unavailable signal.
+		want := "nil\t" + cBoundaryMsg + "\tabsent\n"
 		if got := out.String(); got != want {
 			diffLines(t, got, want)
 		}
@@ -336,7 +339,7 @@ func TestStd006CBoundary(t *testing.T) {
 		if err := harness.Run("p23_argname.lua", string(raw), &out); err != nil {
 			t.Fatalf("harness error: %v", err)
 		}
-		want := "true\tnil\t" + cBoundaryMsg + "\topen\n" +
+		want := "true\tnil\t" + cBoundaryMsg + "\tabsent\n" +
 			"true\tnil\tno file 'x'\n" +
 			"false\tbad argument #2 to 'package.loadlib' (string expected, got no value)\n" +
 			"false\tbad argument #1 to 'require' (string expected, got no value)\n" +

@@ -72,7 +72,16 @@ func TestStd006Smoke(t *testing.T) {
 		// ":preload:" loaderdata (loadlib.c searcher_preload).
 		{"require-true", `package.preload["t"] = function() end; print(require("t"))`, "true\t:preload:\n"},
 		{"require-cache", `local n=0; package.preload["c"]=function() n=n+1; return n end; require("c"); require("c"); print(require("c"), n)`, "1\t1\n"},
-		{"loadlib-boundary", `local a,b,c = package.loadlib("x","y"); print(a,b,c)`, "nil\tC extension loading is not supported in pure-Go golua54\topen\n"},
+		// loadlib boundary caliber (CONF-001, 2026-12-19): golua54 mirrors the
+		// official NO-DL fallback branch (loadlib.c:218-232 — LIB_FAIL "absent",
+		// lsys_load stub pushes DLMSG; ll_loadlib shape 402-410) with the KI-001
+		// message in place of DLMSG. The official dlopen build returns "open"
+		// (loadlib.c:55) — the token divergence is the registered KI-001
+		// C-boundary channel; the official suite's own loadlib probe
+		// (attrib.lua:269-272) defines "absent" as the canonical
+		// loadlib-unavailable signal, which golua54 (a no-DL implementation by
+		// construction) must honor to run the suite's skip path.
+		{"loadlib-boundary", `local a,b,c = package.loadlib("x","y"); print(a,b,c)`, "nil\tC extension loading is not supported in pure-Go golua54\tabsent\n"},
 		{"config", `print(package.config)`, "/\n;\n?\n!\n-\n\n"},
 	}
 	for _, c := range cases {

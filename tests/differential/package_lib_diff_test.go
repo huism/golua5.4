@@ -364,15 +364,20 @@ func TestPackageLibraryDifferentialCBoundary(t *testing.T) {
 			t.Errorf("official stdout drifted from the stored golden:\n live:    %q\n golden:  %q", stdout, wantGolden)
 		}
 
-		// golua54: package.loadlib returns (nil, <boundary>, "open") — the
-		// official's three-result shape (loadlib.c:402-410) with the KI-001
-		// message in place of the dlopen error.
+		// golua54: package.loadlib returns (nil, <boundary>, "absent") — the
+		// official no-DL fallback caliber (loadlib.c:225 LIB_FAIL "absent";
+		// ll_loadlib shape 402-410) with the KI-001 message in place of
+		// DLMSG. The official dlopen build returns "open" (loadlib.c:55 — the
+		// p08 golden capture above); the token divergence is the registered
+		// KI-001 C-boundary channel, and "absent" is the canonical
+		// loadlib-unavailable signal per the official suite probe
+		// (attrib.lua:269-272).
 		chdirDiff(t, dir)
 		var out bytes.Buffer
 		if err := harness.Run("p08_loadlib.lua", src, &out); err != nil {
 			t.Fatalf("harness error: %v", err)
 		}
-		want := "nil\t" + cBoundaryMsg + "\topen\n"
+		want := "nil\t" + cBoundaryMsg + "\tabsent\n"
 		if got := out.String(); got != want {
 			t.Errorf("golua54 boundary output = %q, want %q", got, want)
 		}

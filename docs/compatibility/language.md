@@ -26,7 +26,7 @@
 | 字节码互操作（双向） | ✅ | BC-006 DONE（3d2be75+9599bba+760d784，2026-12-18）：11 程序语料双向字节级相同——golua54 string.dump 输出与 luac -o / luac -s -o 字节相同（full+strip × 11）；官方 lua 执行 golua54 dump stdout/exit/stderr 首行字节一致 + luac -l -l 反汇编交叉核对（%p 三地址形归一：at/for/CLOSURE 操作数注释）；golua54 执行官方 luac -o 字节 stdout 字节一致 + 错误对象 = 官方 stderr 首行；同形 redump 不变量（dump→reload→redump 同 strip → 字节一致）。FuzzChunkLoad 30s 8,006,577 exec 零 panic/OOM/挂起（恰一合法结果 + 确定性重载，恶意 chunk 电池；fuzzed chunk 永不执行——合法无限循环可能）。装饰保真修复 3d2be75（luaG_runerror ldebug.c:848-860 无线号门——raiseRunError 移除未经探针的 line>0 条件；stripped chunk 运行时错误 '?:-1: ' 两侧恒等，探针 2026-12-18；Where() 门保留忠实 luaL_where；internal/vm 77 臂 goldens 收紧 '?:-1: ' 前缀）。KI-043 登记（NULL/'' 混同：跨形 redump 字节差 ×2（0x81 '' vs 0x80 NULL）+ 空源装饰 '[string ""]' vs '?'——Go 字符串无 NULL 表示，修复方向 = 显式 null 哨兵）。Phase 9 BC-001..006 全闭合，待复核签核 | Phase 9 |
 | CLI（lua/luac 全选项）/REPL | ⬜ | — | Phase 10 |
 | Go 嵌入 API | ⬜ | — | Phase 10 |
-| C 扩展加载（package.loadlib / C so） | ❌ | 设计边界——STD-006 边界表面落地（5667244，2026-12-17）：package.loadlib 三结果形 (nil, 边界消息, "open") + searcher_C/Croot checkload 形边界错误（p07/p08/p23/p27 探针钉，集成 + live 差分双侧） | ADR-0010/KI-001：返回明确错误，绝不伪造成功 |
+| C 扩展加载（package.loadlib / C so） | ❌ | 设计边界——STD-006 边界表面落地（5667244，2026-12-17）：package.loadlib 三结果形 (nil, 边界消息, "absent"——CONF-001 口径修正 2026-12-19：no-DL fallback 镜像 loadlib.c:225，官方套件探针规范信号) + searcher_C/Croot checkload 形边界错误（p07/p08/p23/p27 探针钉，集成 + live 差分双侧） | ADR-0010/KI-001：返回明确错误，绝不伪造成功 |
 | Lua C ABI 二进制兼容 | ❌ | 设计边界 | 主提示词 §3 |
 
 ## 更新规则

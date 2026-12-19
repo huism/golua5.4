@@ -19,7 +19,7 @@ goldens 官方 5.4.9 **先捕获**，md5 防漂移守卫内嵌于 Go 测试
 | package.searchers（表可替换） | ✅ | p01/p16/p34 golden + e2e | 非表 → "'package.searchers' must be a table"（p34）；自定义 searcher 经表消费（p16） |
 | package.searchpath | ✅ | p13/p23/p30 golden + e2e | 分隔符替换 + 数字强制（p30）；bad-argument 形（p23） |
 | package.config | ✅ | p01 golden + e2e | — |
-| package.loadlib | ❌ 边界 | p08/p23 golden + e2e + live 差分 C-boundary 通道 | KI-001/ADR-0010：三结果形 (nil, 边界消息, "open")（loadlib.c:402-410 形），绝不伪造成功 |
+| package.loadlib | ❌ 边界 | p08/p23 golden + e2e + live 差分 C-boundary 通道 | KI-001/ADR-0010：三结果形 (nil, 边界消息, "absent")（ll_loadlib 形 loadlib.c:402-410；**CONF-001 口径修正 2026-12-19**：when-token "open"→"absent"——镜像官方 no-DL fallback 分支（loadlib.c:225），官方套件 attrib.lua:269-272 探针以 "absent" 为 loadlib 不可用规范信号；官方 dlopen 构建 "open"（loadlib.c:55）分歧归 KI-001 登记通道），绝不伪造成功 |
 | searcher_C / searcher_Croot | ❌ 边界（找到 .so 时） | p07/p26/p27 golden + e2e + live 差分 C-boundary 通道 | checkload 形边界错误（"error loading module '%s' from file '%s':\n\t%s"，loadlib.c:388-390）；root-miss 搜索链 p26 |
 | load（string/reader/chunkname/mode） | ✅ | p09/p10d/p25/p31/p32 golden + reader_raise 回归 3 例 + loader 单元电池 | reader raise → (nil, errObj) 两结果协议（load_aux lbaselib.c:323-337）；reader raise 栈平衡修复 a706f4c（Pcall 边界镜像 luaD_protectedparser ldo.c:1009-1052）；checkmode 含 ModeNil/空串臂 |
 | loadfile（文件/stdin） | ✅ | p06/p12 golden + stdin 电池（TestStd006StdinLoadfile 3 例） | "=stdin" chunkname（lauxlib.c:803-806）；skipComment BOM/shebang 行号校正（:766-774/:814-815）；errfile 形态（:750-759/833） |

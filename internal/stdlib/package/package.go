@@ -428,8 +428,9 @@ func makeSearcherCroot(pkg *table.Table) runtime.NativeFunc {
 // lookforfunc -> lsys_load (dlopen/LoadLibrary) cannot run in pure Go (KI-001 /
 // ADR-0010): every call reports the boundary. The argument checks still run
 // first (a non-string path/init is the official type error), and the failure
-// shape is the official's three results: fail (nil), message, where ("open" —
-// the library could not be opened; golua54 never reaches the "init" arm).
+// shape is the official's three results: fail (nil), message, where ("absent"
+// — the no-DL fallback's LIB_FAIL, loadlib.c:225, CONF-001 caliber fix
+// 2026-12-19; golua54 never reaches the "init" arm).
 func makeLoadlib() runtime.NativeFunc {
 	return func(L *runtime.State) (int, error) {
 		fname := pkgFuncName(L, "loadlib")
@@ -440,10 +441,19 @@ func makeLoadlib() runtime.NativeFunc {
 			return 0, err
 		}
 		// KI-001 boundary: lookforfunc -> lsys_load would dlopen here.
+		// Caliber (CONF-001, 2026-12-19): golua54 mirrors the official NO-DL
+		// fallback branch (loadlib.c:218-232) — LIB_FAIL "absent" (line 225),
+		// lsys_load stub pushing DLMSG — with the registered boundary message
+		// in place of DLMSG. The DL-enabled arm's token "open" (loadlib.c:55)
+		// describes a failed dlopen attempt; golua54 never attempts (loading
+		// is categorically disabled), and the official suite's own loadlib
+		// probe (attrib.lua:269-272) defines "absent" as the canonical
+		// loadlib-unavailable signal. The ll_loadlib three-result shape
+		// (loadlib.c:402-410) is unchanged.
 		return 3, L.PushMany([]value.Value{
 			value.Nil(),             // luaL_pushfail
-			value.Str(cBoundaryMsg), // the registered boundary message (dlerror's stand-in)
-			value.Str("open"),       // LIB_FAIL (loadlib.c:55): the open arm
+			value.Str(cBoundaryMsg), // the registered boundary message (DLMSG's stand-in)
+			value.Str("absent"),     // LIB_FAIL (loadlib.c:225): the no-DL fallback arm
 		})
 	}
 }
