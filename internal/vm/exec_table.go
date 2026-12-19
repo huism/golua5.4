@@ -80,7 +80,15 @@ func (x *execCtx) rawSet(t value.Value, key, val value.Value) error {
 // same-as-base=true on every hop, raw keys including non-strings); any other
 // __index value becomes the new t and is fastget-ed against (a chain-table
 // hit stores).
-func (x *execCtx) finishGet(obj, key value.Value, resIdx int) error {
+//
+// uvIdx is the upvalue-cell identity of the ENTRY object: GETTABUP passes
+// the official upvalue cell pointer (cl->upvals[B]->v.p, lvm.c:1257-1268)
+// through luaV_finishget, so a hop-0 typeerror names the upvalue via
+// getupvalname's pointer match (ldebug.c:702-717). golua54 threads the
+// index instead (values, not pointers); -1 for every register-origin site.
+// Chain positions (loop > 0) are table-field values — never cells — so the
+// cell arm applies at loop 0 only.
+func (x *execCtx) finishGet(obj, key value.Value, resIdx, uvIdx int) error {
 	t := obj
 	isTable := t.Kind() == value.KindTable
 	for loop := 0; loop < maxTagLoop; loop++ {
@@ -92,6 +100,9 @@ func (x *execCtx) finishGet(obj, key value.Value, resIdx int) error {
 				return nil
 			}
 			// Official slot==NULL branch: gettmbyobj absent -> typeerror.
+			if loop == 0 && uvIdx >= 0 {
+				return x.luaTypeErrorUpval(t, "index", uvIdx)
+			}
 			return x.luaTypeError(t, "index")
 		}
 		if isFunctionValue(tm) {
@@ -123,7 +134,11 @@ func (x *execCtx) finishGet(obj, key value.Value, resIdx int) error {
 // a non-table without __newindex raises typeerror(t, "index") — the message
 // says "index", NOT "newindex" (probe-verified). A chain-table key HIT
 // stores raw into that entry (setobj2t); a miss keeps the chain going.
-func (x *execCtx) finishSet(obj, key, val value.Value) error {
+//
+// uvIdx is the upvalue-cell identity of the ENTRY object (SETTABUP passes
+// the official upvalue cell pointer, lvm.c:1313-1325 — see finishGet's
+// doc); -1 for every register-origin site.
+func (x *execCtx) finishSet(obj, key, val value.Value, uvIdx int) error {
 	t := obj
 	isTable := t.Kind() == value.KindTable
 	for loop := 0; loop < maxTagLoop; loop++ {
@@ -132,7 +147,11 @@ func (x *execCtx) finishSet(obj, key, val value.Value) error {
 			if isTable {
 				return x.rawSet(t, key, val) // luaH_finishset: raw store
 			}
-			return x.luaTypeError(t, "index") // slot==NULL: "index", not "newindex"
+			// slot==NULL: "index", not "newindex".
+			if loop == 0 && uvIdx >= 0 {
+				return x.luaTypeErrorUpval(t, "index", uvIdx)
+			}
+			return x.luaTypeError(t, "index")
 		}
 		if isFunctionValue(tm) {
 			// Official: Protect(luaT_callTM(L, tm, t, key, val)) (finishset
@@ -235,7 +254,9 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx)
+		// GETTABUP entry object: the official upvalue cell (i.B()) — the
+		// getupvalname pointer-match arm (ldebug.c:702-717).
+		return x.finishGet(obj, key, aIdx, i.B())
 
 	case bytecode.OpGettable:
 		// lvm.c:1270-1284: R[A] := R[B][R[C]]; an integer key takes the
@@ -259,7 +280,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx)
+		return x.finishGet(obj, key, aIdx, -1)
 
 	case bytecode.OpGeti:
 		// lvm.c:1285-1299: R[A] := R[B][C] with C the RAW 0..255 integer
@@ -281,7 +302,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx)
+		return x.finishGet(obj, key, aIdx, -1)
 
 	case bytecode.OpGetfield:
 		// lvm.c:1300-1312: R[A] := R[B][K[C]]; K[C] is a short string.
@@ -304,7 +325,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx)
+		return x.finishGet(obj, key, aIdx, -1)
 
 	case bytecode.OpSettabup:
 		// lvm.c:1313-1325: UpValue[A][K[B]] := RK(C) — A is the upvalue
@@ -326,7 +347,8 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val)
+		// SETTABUP entry object: the official upvalue cell (i.A()).
+		return x.finishSet(obj, key, val, i.A())
 
 	case bytecode.OpSettable:
 		// lvm.c:1326-1340: R[A][R[B]] := RK(C) — the table is R[A], the key
@@ -349,7 +371,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val)
+		return x.finishSet(obj, key, val, -1)
 
 	case bytecode.OpSeti:
 		// lvm.c:1341-1355: R[A][B] := RK(C) with B the RAW integer key.
@@ -368,7 +390,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val)
+		return x.finishSet(obj, key, val, -1)
 
 	case bytecode.OpSetfield:
 		// lvm.c:1356-1368: R[A][K[B]] := RK(C); K[B] a short string.
@@ -390,7 +412,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val)
+		return x.finishSet(obj, key, val, -1)
 
 	case bytecode.OpNewtable:
 		// lvm.c:1369-1387: create a table into R[A], raise top to R[A]+1,
@@ -455,7 +477,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx)
+		return x.finishGet(obj, key, aIdx, -1)
 	}
 	return nil // unreachable: dispatch routes only table opcodes here
 }

@@ -4,19 +4,19 @@ package vm
 // "description" suffixes on error messages (" (local 'x')", " (field 'y')",
 // " (global 'z')", " (method 'm')", " (upvalue 'u')", " (constant 'c')").
 //
-// Structure (verified against the reference): varinfo tries the upvalue cell
-// match first (getupvalname), then a register scan (instack) + the
-// symbolic-execution name lookup (getobjname(currentpc)). currentpc = the
-// erroring instruction (golua54's SavedPc; the official reads savedpc-1,
-// ldebug.h:14 — observationally the same instruction).
+// Structure (verified against the reference): varinfo resolves the operand
+// via a register scan (instack) + the symbolic-execution name lookup
+// (getobjname(currentpc)); the official's getupvalname cell-pointer match
+// (reachable only for GETTABUP/SETTABUP direct-cell operands) is mirrored
+// by the explicit uvIdx threading into varInfoUpval — see varInfo's doc.
+// currentpc = the erroring instruction (golua54's SavedPc; the official
+// reads savedpc-1, ldebug.h:14 — observationally the same instruction).
 //
-// Documented Go divergences (pinned in exec_varinfo_test.go's header):
+// Documented Go divergence (pinned in exec_varinfo_test.go's header):
 //   - instack scans by value equality (value.Equal: object-pointer identity
 //     for reference kinds, value equality for immediates) instead of the
 //     official TValue pointer identity — an earlier equal slot may shadow the
 //     blamed one, and a NaN immediates never matches.
-//   - getupvalname compares the upvalue cell VALUE (value.Equal) instead of
-//     the official cell pointer — same shadowing/NaN caveats.
 
 import (
 	"golua54/internal/bytecode"
@@ -247,18 +247,6 @@ func getObjName(p *bytecode.Proto, code []bytecode.Instruction, lastpc, reg int)
 	return "", ""
 }
 
-// getUpvalName is getupvalname (ldebug.c:706-717): whether o is the value of
-// one of the closure's upvalues. The official matches the upvalue cell
-// pointer; golua54 compares values (documented divergence — see file doc).
-func (x *execCtx) getUpvalName(o value.Value) (string, bool) {
-	for i, uv := range x.ups {
-		if value.Equal(x.L.UpvalueValue(uv), o) {
-			return upvalName(x.proto, i), true
-		}
-	}
-	return "", false
-}
-
 // inStack is instack (ldebug.c:690-698): scans [base, ci.Top) for o. The
 // official uses TValue pointer identity; golua54 uses value equality
 // (documented divergence — see file doc).
@@ -273,9 +261,21 @@ func (x *execCtx) inStack(o value.Value) int {
 }
 
 // varInfo builds the "description" suffix for a value (the official varinfo,
-// ldebug.c:732-745): upvalue cell match first (getupvalname), else register
-// scan (instack) + getobjname(currentpc). currentpc = the erroring
-// instruction (golua54's SavedPc).
+// ldebug.c:732-745). The official's first step, getupvalname (ldebug.c:
+// 702-717), matches the upvalue CELL POINTER (c->upvals[i]->v.p == o) — per
+// its comment, reachable only for the OP_GETTABUP/OP_SETTABUP direct-cell
+// operands (lvm.c:1257-1268/1313-1325 pass cl->upvals[i]->v.p as the object
+// through luaV_finishget/finishset). golua54 error sites pass values, not
+// pointers, so that match cannot be recovered by a value scan — a scan
+// shadows: with several equal-valued upvalues (e.g. nil captures a, b, c)
+// the first cell wins where the official's symbolic execution names the
+// actual writer (errors.lua:169 "upvalue 'b'", CONF-001/B2). The cell sites
+// instead thread the upvalue index explicitly (the uvIdx parameter of
+// finishGet/finishSet) into varInfoUpval. Every other operand is a
+// register: instack + the symbolic-execution getobjname(currentpc).
+//
+// currentpc = the erroring instruction (golua54's SavedPc; the official
+// reads savedpc-1, ldebug.h:14 — observationally the same instruction).
 //
 // The official gates the whole lookup on isLua(ci) (ldebug.c:736): a C frame
 // yields no description. STD-003's C-API seams (api_table.go) run under a
@@ -289,16 +289,25 @@ func (x *execCtx) varInfo(o value.Value) string {
 	if !x.ci.IsLua() {
 		return ""
 	}
-	var kind, name string
-	if n, ok := x.getUpvalName(o); ok {
-		kind, name = "upvalue", n
-	} else {
-		reg := x.inStack(o)
-		if reg >= 0 {
-			kind, name = getObjName(x.proto, x.code, x.pc, reg)
-		}
+	reg := x.inStack(o)
+	if reg < 0 {
+		return formatVarInfo("", "")
 	}
+	kind, name := getObjName(x.proto, x.code, x.pc, reg)
 	return formatVarInfo(kind, name)
+}
+
+// varInfoUpval is the official getupvalname's direct-cell arm (ldebug.c:
+// 706-717): the operand IS the value of upvalue uvIdx — GETTABUP/SETTABUP
+// operate directly on the upvalue cell, and the official's pointer match
+// names it regardless of the cell's value (an earlier equal-valued upvalue
+// does NOT shadow it). uvIdx is the site's own operand (i.B() for GETTABUP,
+// i.A() for SETTABUP); golua54 threads it in place of the pointer match.
+func (x *execCtx) varInfoUpval(uvIdx int) string {
+	if !x.ci.IsLua() {
+		return ""
+	}
+	return formatVarInfo("upvalue", upvalName(x.proto, uvIdx))
 }
 
 // formatVarInfo is formatvarinfo (ldebug.c:720-726): " (kind 'name')", or ""

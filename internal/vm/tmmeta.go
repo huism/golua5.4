@@ -332,6 +332,15 @@ func (x *execCtx) luaTypeError(o value.Value, op string) error {
 	return x.typeError(o, op, x.varInfo(o))
 }
 
+// luaTypeErrorUpval is luaG_typeerror for a GETTABUP/SETTABUP direct-cell
+// operand: the official getupvalname pointer match (ldebug.c:706-717) names
+// the cell's upvalue regardless of its value. golua54 threads the upvalue
+// index in place of the pointer match (objname.go's varInfo doc — the cell
+// match is unreachable from a value scan).
+func (x *execCtx) luaTypeErrorUpval(o value.Value, op string, uvIdx int) error {
+	return x.typeError(o, op, x.varInfoUpval(uvIdx))
+}
+
 // opIntError is luaG_opinterror (ldebug.c:793-798): p1 is blamed unless it is
 // a number (then p2 is blamed).
 func (x *execCtx) opIntError(p1, p2 value.Value, msg string) error {
