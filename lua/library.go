@@ -100,13 +100,19 @@ func (s *State) Sets(name string, v Value) error {
 	})
 }
 
-// GoFunc is a host function registered as a Lua function by Register. It
-// receives the state (for advanced use — raising, the stack API in later
-// Phase 10 tasks) and the call's arguments; its results become the Lua
-// call's return values (the official LUA_MULTRET caliber collects all of
-// them), and its error becomes a Lua error the script can catch:
+// GoFunc is a host function registered as a Lua function by Register (or
+// wrapped as a value by NewFunction). It receives the State view of the
+// thread it runs on — the owner for a main-thread call, a coroutine view
+// inside a coroutine body, so Yield/Resume/IsYieldable act on the running
+// thread — and the call's arguments; its results become the Lua call's
+// return values (the official LUA_MULTRET caliber collects all of them),
+// and its error becomes a Lua error the script can catch:
 //
 //   - nil error: success, len(results) return values;
+//   - the suspension signal Yield returned inside a coroutine
+//     (*runtime.YieldError): return it AS-IS — the runtime's yield
+//     machinery classifies it at the Resume boundary (swallowing it would
+//     turn the suspension into a normal return);
 //   - an error chain carrying a runtime Lua error (including the *Error a
 //     nested boundary call returned — its Unwrap exposes the object): the
 //     Lua error object propagates as-is, so a table error value survives
@@ -121,6 +127,50 @@ func (s *State) Sets(name string, v Value) error {
 // the panic summary (ADR-0008 (b)), with the traceback snapshot captured
 // at the unwind point.
 type GoFunc func(s *State, args ...Value) ([]Value, error)
+
+// nativeWrap builds the runtime native for a GoFunc — the seam Register
+// and NewFunction share: argument extraction from the call frame (the
+// frame-relative count, vararg-friendly), the error-channel mapping (the
+// GoFunc contract), and the results push. The closure receives the
+// runtime thread L it runs on and hands the GoFunc the State view of THAT
+// thread (viewOf), so a function invoked inside a coroutine body sees the
+// coroutine's own stack.
+func (s *State) nativeWrap(fn GoFunc) *runtime.Function {
+	return &runtime.Function{Native: func(L *runtime.State) (int, error) {
+		funcIdx := L.Ci().Func
+		n := L.GetTop() // the frame-relative argument count (state.go GetTop)
+		args := make([]Value, n)
+		for i := range args {
+			args[i] = Value{v: L.Get(funcIdx + 1 + i)}
+		}
+		out, err := fn(s.viewOf(L), args...)
+		if err != nil {
+			// The suspension signal must reach the runtime's yield
+			// machinery untouched (Resume's yield branch classifies it):
+			// pass it through the error channel — the frame leaks exactly
+			// like the official longjmp skips its pop.
+			var yieldErr *runtime.YieldError
+			if errors.As(err, &yieldErr) {
+				return 0, err
+			}
+			// The official lua_error caliber (lapi.c:1239-1251): the raise
+			// goes through luaG_errormsg — the errfunc mechanism (the xpcall
+			// handler) runs at the raise site and its single result replaces
+			// the object (probe mini2 C-m: the handler receives the raised
+			// message). Surfacing the error as a Go failure instead would
+			// bypass the handler — the official has no such channel, and a
+			// nested boundary's object that already passed the handler is
+			// not re-processed here (the raise fires exactly once).
+			return 0, L.Raise(nativeErrorValue(err))
+		}
+		for _, r := range out {
+			if err := L.Push(r.v); err != nil {
+				return 0, err
+			}
+		}
+		return len(out), nil
+	}}
+}
 
 // Register registers fn as the global Lua function name — the official
 // lua_register caliber (lua.h:380: lua_pushcfunction + lua_setglobal). The
@@ -138,33 +188,7 @@ func (s *State) Register(name string, fn GoFunc) error {
 	if s.closed {
 		return ErrStateClosed
 	}
-	native := func(L *runtime.State) (int, error) {
-		funcIdx := L.Ci().Func
-		n := L.GetTop() // the frame-relative argument count (state.go GetTop)
-		args := make([]Value, n)
-		for i := range args {
-			args[i] = Value{v: L.Get(funcIdx + 1 + i)}
-		}
-		out, err := fn(s, args...)
-		if err != nil {
-			// The official lua_error caliber (lapi.c:1239-1251): the raise
-			// goes through luaG_errormsg — the errfunc mechanism (the xpcall
-			// handler) runs at the raise site and its single result replaces
-			// the object (probe mini2 C-m: the handler receives the raised
-			// message). Surfacing the error as a Go failure instead would
-			// bypass the handler — the official has no such channel, and a
-			// nested boundary's object that already passed the handler is
-			// not re-processed here (the raise fires exactly once).
-			return 0, L.Raise(nativeErrorValue(err))
-		}
-		for _, r := range out {
-			if err := L.Push(r.v); err != nil {
-				return 0, err
-			}
-		}
-		return len(out), nil
-	}
-	v := runtime.WrapFunction(&runtime.Function{Native: native})
+	v := runtime.WrapFunction(s.nativeWrap(fn))
 	// The official lua_register = lua_pushcfunction + lua_setglobal
 	// (lua.h:380) — the setglobal caliber is auxsetstr: metamethod-aware,
 	// so a protected _G observes the registration exactly like a Lua
@@ -173,6 +197,21 @@ func (s *State) Register(name string, fn GoFunc) error {
 	return s.globalAccess(func(objIdx int) error {
 		return s.L.SetIndexed(objIdx, value.Str(name), v)
 	})
+}
+
+// NewFunction wraps fn as a Lua function value — the official
+// lua_pushcfunction caliber (lua.h:377-379: pushcclosure(L, fn, 0)): the
+// value can be stored in tables or globals, passed to Lua code, and
+// called like any closure (Register is exactly this wrap plus the
+// setglobal, lua.h:380). The GoFunc contract is identical to the
+// registered form — arguments from the call frame, the error channel, the
+// suspension pass-through — and the function receives the State view of
+// the thread it runs on.
+func (s *State) NewFunction(fn GoFunc) (Value, error) {
+	if s.closed {
+		return Nil(), ErrStateClosed
+	}
+	return Value{v: runtime.WrapFunction(s.nativeWrap(fn))}, nil
 }
 
 // nativeErrorValue maps a registered function's error return onto the

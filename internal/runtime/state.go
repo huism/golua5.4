@@ -141,6 +141,21 @@ type State struct {
 	// (ldo.c:908-913).
 	mainthread *State
 
+	// interrupt is the group-shared cancellation hook cell (API-003,
+	// ADR-0010): the VM checks the hook at instruction boundaries and the
+	// call machinery checks it on native return — the "context cancellation
+	// runs through the native-call contract" surface. The cell is shared by
+	// every thread of a group (newState: the main thread creates it, a
+	// coroutine inherits the creator's pointer — the same group-sharing
+	// pattern as gc.Group and the mainthread link): a host binding a
+	// context to the owner state reaches every coroutine the group spawns,
+	// whenever it was created, and the CLI's SIGINT / budget seams install
+	// one hook the whole group polls. The official has no counterpart (no
+	// budget machinery exists upstream); the cell starts empty, so
+	// CheckInterrupt is a single atomic load with no branch (ADR-0010's
+	// near-zero-overhead default mode).
+	interrupt *interruptCell
+
 	// threadObj is the cached LUA_TTHREAD object for this thread — the
 	// official thread GC object IS the lua_State's own LX header (lstate.h:
 	// 320-327): one per lua_State, so every push of the same thread yields
@@ -281,6 +296,10 @@ func newState(parent *State) *State {
 		// (lstate.c:382) — coroutines are born yieldable.
 		L.mainthread = parent.mainthread
 		L.gc = parent.gc
+		// API-003: the cancellation-hook cell is group-shared like the GC
+		// group — a coroutine polls the creator's hook (and whatever the
+		// host installs on it later, whenever the coroutine was created).
+		L.interrupt = parent.interrupt
 		L.nCCalls = 0
 		// STD-007: the host I/O channels are process-global in the
 		// official (stdio.h) — every thread sees the same FILE*. The
@@ -291,7 +310,8 @@ func newState(parent *State) *State {
 		L.stderr = parent.stderr
 	} else {
 		L.gc = gc.NewGroup()
-		L.nCCalls = incnnyInc // incnny(L): main is always non-yieldable (lstate.c:382)
+		L.interrupt = &interruptCell{} // the group's cancellation-hook cell
+		L.nCCalls = incnnyInc          // incnny(L): main is always non-yieldable (lstate.c:382)
 		// mainthread set below, once L exists.
 		// STD-007: the default host channels (the official's process-global
 		// stdio stand-ins).

@@ -160,11 +160,17 @@ func CoroutineStatus(self, co *State) int {
 //
 //   - The official anchors the new thread on the creator's stack
 //     (setthvalue2s + api_incr_top, lstate.c:303-304) so the Lua GC keeps
-//     it reachable. Phase 6 roots threads through Go GC reachability
-//     (ADR-0005): the returned *State — or a thread value wrapping it
-//     (NewThreadValue) — is a Go root while referenced. The coroutine
-//     library's cocreate pushes the thread value as part of creation
-//     (COR-006); Lua-layer root traversal arrives with the Phase 7 GC.
+//     it reachable; the coroutine library's cocreate pushes the thread
+//     value as part of creation (COR-006), and the public CreateThread
+//     mirrors the same stack anchor (API-003). This function itself does
+//     NOT anchor: reachability is the caller's responsibility, exactly as
+//     upstream — an unanchored thread is reclaimed by the Lua GC with its
+//     stack untraversed (g03 golden, TestGCOpenUpvalueResurrection; the
+//     yielded-abandoned form is the f13 golden, corpus p124). A Go-side
+//     handle keeps the *State object alive (Go GC) but is invisible to
+//     the Lua-layer collector: hosts anchor thread VALUES through the
+//     stack or a registry Reference (ADR-0006's "host-held references
+//     须 use Reference" rule).
 //   - The hook inheritance (hookmask/basehookcount/hook, lstate.c:306-310)
 //     lands with STD-009 below; the extraspace copy (lstate.c:311-312) has
 //     no golua54 counterpart — extraspace is Go-managed.

@@ -24,7 +24,21 @@
 //   - every query answers with the empty-state value: Top() == 0, Get
 //     yields Nil, Type yields TypeNone, the Is* family yields false.
 //
-// Resource limits (ADR-0010) attach to NewState in a later Phase 10 task.
+// Closing the MAIN handle tears the whole group down (the official
+// lua_close caliber); the coroutine handles of a torn-down group are then
+// dead — the host must not use them (the official leaves
+// use-after-lua_close undefined; the runtime drops the dead references,
+// so nothing is physically corrupted, but running freed objects is not
+// defined behavior). On a COROUTINE handle Close marks only that handle
+// (registered deviation below): group teardown is the main handle's
+// responsibility, and the coroutine's own lifetime is GC-managed —
+// unanchored it is reclaimed like any object, anchored it lives as long
+// as its anchor, CloseThread is the explicit release.
+//
+// Resource limits (ADR-0010) attach to NewState in a later Phase 10 task;
+// WithContext binds a cancellation context whose expiry aborts the running
+// evaluation as an error carrying the context's error (errors.Is reaches
+// through the boundary).
 //
 // # Index caliber
 //
@@ -83,4 +97,35 @@
 //     lua_tointeger/lua_tonumber/lua_tostring/lua_toboolean chains,
 //     including the string-coercion arms and the official failure
 //     defaults (0 / "").
+//
+// # API-003 surfaces: coroutines, references, userdata, hooks
+//
+// The coroutine surface mirrors lua_newthread/lua_resume/lua_yield/
+// lua_closethread behind the coroutine library's stack dances (auxresume,
+// luaB_close): CreateThread anchors the thread value on the creator's
+// stack exactly like lua_newthread (lstate.c:303-304) — the Go handle is
+// invisible to the Lua-layer collector, so anchoring is the host's job
+// (pop the anchor, or hold a Reference). Resume's "too many arguments to
+// resume" is the coroutine library's caliber (auxresume's lua_checkstack);
+// the official's "too many results to resume" has no counterpart (results
+// travel in a Go slice). A Go-level failure inside a resumed body passes
+// through with NO dead marking (the official has no Go-error channel; a
+// diagnostic must not kill the thread). Yield on a frame-less handle
+// reports an explicit Go error (the official lua_yield on a non-running
+// thread is C-API misuse, undefined).
+//
+// The reference surface mirrors luaL_ref/luaL_unref verbatim (the registry
+// free-list caliber, lauxlib.c:663-713): GetRef is RAW — a released
+// reference reads the stale value its Unref left (the official does not
+// nil the slot). The userdata surface mirrors lua_newuserdatauv/
+// lua_getmetatable/lua_setmetatable; SetMetatable rejects kinds other
+// than table, userdata and string — the official type-global G->mt[ttype]
+// slots are unimplemented beyond strings (report loudly, never fake
+// success). The hook surface mirrors lua_sethook with the event/mask
+// vocabulary of lua.h.
+//
+// The GoFunc and HookFn State parameter is the view of the RUNNING
+// thread: a native function or hook invoked inside a coroutine body acts
+// on that coroutine's own stack (Yield/Resume/IsYieldable), sharing the
+// creator's cancellation context.
 package lua

@@ -108,6 +108,17 @@ func Execute(L *runtime.State, ci *runtime.CallInfo) error {
 		if pc < 0 || pc >= len(x.code) {
 			return x.illegal("pc outside code range [0," + strconv.Itoa(len(x.code)) + ")")
 		}
+		ci.SavedPc = pc // current instruction: decoration reads LineAt(SavedPc)
+		// API-003 cancellation check (ADR-0010's instruction-boundary
+		// budget): after the bounds check and before the trap gate — a
+		// cancelled run surfaces before dispatching the hook for an
+		// instruction that never executes. The hoisted SavedPc anchors
+		// raiseInterrupt's current-frame decoration to the interrupted
+		// instruction (TraceExec re-stores the same value; the fetch-time
+		// store moved here so the check sees the current line).
+		if err := L.CheckInterrupt(); err != nil {
+			return err
+		}
 		// vmfetch trap gate (lvm.c:1146-1152): the hook check runs before
 		// the fetch. isIT (lopcodes.h:396: the 'IT' opmode flag && B == 0)
 		// tells TraceExec whether the instruction reads top — a top-
@@ -124,7 +135,6 @@ func Execute(L *runtime.State, ci *runtime.CallInfo) error {
 			x.trap = keep
 		}
 		i := x.code[pc] // vmfetch (lvm.c:1146-1152): i = *(pc++)
-		ci.SavedPc = pc // current instruction: decoration reads LineAt(SavedPc)
 		x.next = pc + 1 // default advance; handlers override (MMBIN skip, jumps)
 		if err := x.dispatch(i.Opcode(), i); err != nil {
 			return err // vmdispatch (ADR-0001: Go switch, exec.go)

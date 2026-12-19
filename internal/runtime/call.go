@@ -401,6 +401,19 @@ func (L *State) precallC(funcIdx, nresults int, f NativeFunc) (int, error) {
 	if err != nil {
 		return 0, err // frame + count leak: the boundary restores them
 	}
+	// API-003 cancellation check (ADR-0010 "context cancellation runs
+	// through the native-call contract"): a host hook polled here surfaces
+	// cancellation at the native's return — the official has no analogue
+	// (no preemption inside a C body), so the boundary is the native-call
+	// return, not the body. The check runs after f's success and before
+	// Poscall: a cancelled native leaves its frame unpopped, leaking to
+	// the protection boundary exactly like the error paths above (the
+	// boundary's frame-state restore owns the unwind). ci is the native's
+	// C frame here, so raiseInterrupt decorates via Where(1) — the Lua
+	// caller's line, the luaL_error caliber.
+	if err := L.CheckInterrupt(); err != nil {
+		return 0, err
+	}
 	if err := L.Poscall(nres); err != nil {
 		return 0, err // the return hook threw: frame leaks like the official longjmp
 	}

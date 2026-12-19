@@ -17,7 +17,20 @@ import (
 // table and number objects pass through pcall unchanged, identity kept).
 type Error struct {
 	Value value.Value
+
+	// cause is the Go-level error underlying this Lua error value
+	// (API-003): the cancellation path chains the interrupt hook's error
+	// (e.g. context.Canceled) through the Lua boundary so errors.Is
+	// reaches it via Unwrap. Raises and errfunc-handler replacements
+	// leave it nil — the official has no cause channel, and a replaced
+	// error is a new error value, not the interrupted run's.
+	cause error
 }
+
+// Unwrap exposes the Go-level cause for the errors.Is/As chain walk
+// (public *Error.inner -> this -> cause). A nil cause returns nil,
+// ending the walk — no behavior change for the raises that carry none.
+func (e *Error) Unwrap() error { return e.cause }
 
 // Error implements the Go error interface with a safe rendering for logs
 // and host interop. The official CLI renders non-string error objects as

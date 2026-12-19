@@ -1,6 +1,9 @@
 package lua
 
-import "golua54/internal/value"
+import (
+	"golua54/internal/runtime"
+	"golua54/internal/value"
+)
 
 // Type enumerates the Lua basic types with the official LUA_T* numbering
 // (lua.h). TypeNone is LUA_TNONE (-1): the type of a missing or invalid
@@ -242,3 +245,17 @@ func (v Value) Str() string {
 // Bool converts v as the official lua_toboolean (lapi.c: !l_isfalse):
 // only nil and false are false.
 func (v Value) Bool() bool { return !v.v.IsFalse() }
+
+// Userdata extracts the host payload of a userdata value — the official
+// lua_touserdata/getudatamem caliber (lua.h:415-417: the block cast of a
+// userdata; the public form hands back the Go payload NewUserdata stored).
+// ok is false for any other value — including light userdata (the
+// official light userdata is a raw pointer value with no Go-payload
+// channel; golua54's host payloads live on full userdata, userdata.go).
+func (v Value) Userdata() (any, bool) {
+	u, ok := runtime.UserDataObjOf(v.v)
+	if !ok {
+		return nil, false
+	}
+	return u.Data, true
+}
