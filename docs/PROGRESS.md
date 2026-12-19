@@ -214,12 +214,19 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——Phase 10 CLI-002 cmd/luac 官方编译器前端
-               DONE（2026-12-19，4376837 + 7a3f6b5 + 文档批）；下一步 =
-               SEC-001..003（详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
+Current Task: 无进行中任务——SEC 资源限制 A SEC-001 VM 级预算
+               DONE（2026-12-19，da38b9d + 24775b7 + 958585c + 1dd5b8c
+               + 文档批）；下一步 = SEC-002/SEC-003/API-004（详见
+               «Next Action»）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: CLI-002 cmd/luac 官方编译器前端 DONE（2026-12-19，
+Last Completed Task: SEC-001 资源限制 A——VM 级预算 DONE（2026-12-19，
+               da38b9d + 24775b7 + 958585c + 1dd5b8c + 文档批——组共享
+               预算机械 + WithLimits 选项族 + 四预算项（指令数/执行时间/
+               栈深度/C 调用链/协程数）+ 恶意脚本电池 + COR-008 耗尽夹具
+               （union 92.9%）+ 性能近零验证；compatibility/security.md
+               新增；COR-008 同批闭合）。
+               CLI-002 cmd/luac 官方编译器前端 DONE（2026-12-19，
                4376837 + 7a3f6b5 + 文档批——luac.c 逐字镜像 + disasm
                listing 全量 flag + 五组电池全绿；偏差登记 KI-045）。
                CLI-001 cmd/lua 官方命令行解释器 DONE（2026-12-19，
@@ -505,20 +512,27 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                切换 + s09 golden，原登记数字例核实更正）；KI-028 参数错误名通道（Phase 10
                funcnamefromcode）；KI-029 Go libm 1-ulp 残余风险；
                KI-033/034/035（io）；KI-036..039（os）；string.dump →
-               BC-001；COR-008（P3，SEC-001）；TD-003 同步债；STD-001
+               BC-001；COR-008（已随 SEC-001 闭合，2026-12-19）；TD-003 同步债；STD-001
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: Phase 10 进行中——CLI-002 cmd/luac 官方编译器前端
-               DONE（2026-12-19，4376837 + 7a3f6b5 + 文档批：luac.c
-               逐字镜像 + disasm listing 全量 flag + 五组电池全绿；
-               偏差登记 KI-045）；CLI-001 cmd/lua DONE（2026-12-19，
-               971b1d5 + 0c4c832 + f7432ec + faa46c9 + 43fe8a0 +
-               文档批：lua.c 逐字镜像 + SIGINT 中断面 + 伴随三修复 +
-               差分/REPL/smoke/SIGINT 电池全绿；KI-026 CLI 复核
-               通过，偏差登记 KI-044）。下一步 = SEC-001..003
-               （ADR-0010 资源限制 + COR-008 复核伴随）、API-004
-               （examples 五族 + docs/api/ + embedding.md 兼容矩阵）。
+Next Action: SEC 阶段进行中——SEC-001 资源限制 A（VM 级预算）
+               DONE（2026-12-19，da38b9d + 24775b7 + 958585c + 1dd5b8c
+               + 文档批：组共享预算机械 + WithLimits 选项族 + 四预算项
+               电池全绿 + COR-008 耗尽夹具 union 92.9% + benchmark
+               对比记录；compatibility/security.md 新增）；CLI-002
+               cmd/luac DONE（2026-12-19，4376837 + 7a3f6b5 + 文档批：
+               luac.c 逐字镜像 + disasm listing 全量 flag + 五组电池
+               全绿；偏差登记 KI-045）；CLI-001 cmd/lua DONE
+               （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
+               43fe8a0 + 文档批：lua.c 逐字镜像 + SIGINT 中断面 +
+               伴随三修复 + 差分/REPL/smoke/SIGINT 电池全绿；KI-026
+               CLI 复核通过，偏差登记 KI-044）。下一步 = SEC-002
+               （资源预算 B：Lua 内存/字符串长度/表容量/chunk 大小/
+               解析深度/pattern 复杂度 + 消息差分矩阵 + fuzz+budget）、
+               SEC-003（能力裁剪 + 边界声明文档 + examples/sandbox）、
+               API-004（examples 五族 + docs/api/ + embedding.md
+               兼容矩阵）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
                funcnamefromcode——base/string/table/math/utf8 维持登记
@@ -541,6 +555,31 @@ Next Action: Phase 10 进行中——CLI-002 cmd/luac 官方编译器前端
 
 ## 最近完成
 
+- SEC 资源限制 A SEC-001 VM 级预算（da38b9d + 24775b7 + 958585c +
+  1dd5b8c + 文档批，2026-12-19，**SEC-001 → DONE**，**COR-008 →
+  DONE**）：ADR-0010 预算表落地——组共享 budgetCell（原子指令倒计时 +
+  活动协程计数）+ Limits 四预算项（InstructionBudget/MaxStackSlots/
+  MaxCCalls/MaxCoroutines；官方 LUAI_MAXSTACK/LUAI_MAXCCALLS 镜像为
+  默认；负值 panic；栈上限最小 BasicStackSize=40）+ WithLimits 选项族
+  + CreateThread 门控；指令耗尽**持续性**（pcall 捕获后下一检查点再
+  触发——捕获不能恢复容量）；协程上限门控创建而非循环（组合故事电池
+  ——spinning bomb 需指令预算终止）；槽释放四转移（完成/error 死亡/
+  close/GC 清扫——g03 无锚回收语义）。布线：VM 分派环**可内联
+  HasBudget** 门（默认模式 = 一次可预测分支——首版直调不可内联
+  CheckBudget 计 +4-5% 与分派数成比例，拆分回收）+ checkCStack 泄漏臂
+  缩放 max(limit/10*11, limit) + string.pack StackLimit 预检 + cocreate
+  创建门（"too many active coroutines"）。电池：runtime 机制电池
+  （倒计时边界 N=恰 N 分派/持续性/组共享/栈上限五臂/C 调用缩放/槽
+  生命周期）+ lua 脚本级 14 项（恶意脚本三件——无限循环/深递归/协程
+  炸弹预算内终止报错 + WithContext 双向组合 + 协程槽六转移含 GC 回收
+  + 默认模式回归）+ COR-008 耗尽夹具（最小 cap 40 诚实可达预算防御
+  分支，union 81.7%→92.9% ≥85%；余 12 块结构性死分支逐项登记）。
+  性能：分派计数二分实测（fib(22)=315,222/sumloop=400,010/tabloop=
+  600,015）；默认模式基线噪声带内（fib 7.41 vs 7.31 ms）；受限模式
+  +6.5%/+19%/+12%（~1.5-1.8 ns/分派）。门：go test ./... 全绿 + race
+  exit 0 + build/vet/gofmt/CGO_ENABLED=0 CLI。文档：
+  compatibility/security.md 新增（预算表面矩阵 + 错误消息登记 +
+  边界声明 + 性能记录）。
 - Phase 10 CLI-002 cmd/luac 官方编译器前端
   （4376837 + 7a3f6b5 + 文档批，2026-12-19，**CLI-002 → DONE**）：
   luac.c 逐字镜像——doargs（选项环 -l 计数 / -o NULL·空·"-x" 拒绝 +
