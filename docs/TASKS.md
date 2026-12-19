@@ -398,14 +398,14 @@ COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已�
 
 | ID | 描述 | 状态 |
 |---|---|---|
-| COR-001..00n | Coroutine 完整 API 与语义（已展开为 «Phase 6» 节 COR-001..008——COR-001..007 DONE，COR-008 P3 覆盖率缺口归 SEC-001） | 进行中 |
+| COR-001..00n | Coroutine 完整 API 与语义（已展开为 «Phase 6» 节 COR-001..008——COR-001..007 DONE，COR-008 P3 覆盖率缺口归 SEC-001） | DONE（2026-12-15 签核——COR-001..007 全 DONE；COR-008 已随 SEC-001 闭合） |
 | GC-001..00n | GC：Root、写屏障、弱表、finalizer、增量/分代、collectgarbage（已展开为 «Phase 7» 节 GC-001..007——全 DONE，签核 2026-12-15） | DONE |
-| LIB-001..00n | 标准库十模块（已展开为 «Phase 8» 节 STD-001..009） | 进行中 |
-| BC-001..00n | 字节码：Binary chunk 读写、Header、Disassembler、Validator、双向互操作 + string.dump 序列化器（已展开为 «Phase 9» 节 BC-001..006——全 DONE（2026-12-18，待复核签核）；Disassembler 已随 CMP-002 落地并差分验证；STD-002 dump 顺延行归 BC-005；STD-006 loader BC-001 边界错误「cannot load a binary chunk: …」归 BC-004 替换为真 undump，bin.lua/p19 探针翻转） | 进行中 |
+| LIB-001..00n | 标准库十模块（已展开为 «Phase 8» 节 STD-001..009） | DONE（2026-12-16..18——STD-001..009 全 DONE） |
+| BC-001..00n | 字节码：Binary chunk 读写、Header、Disassembler、Validator、双向互操作 + string.dump 序列化器（已展开为 «Phase 9» 节 BC-001..006——全 DONE（2026-12-18，待复核签核）；Disassembler 已随 CMP-002 落地并差分验证；STD-002 dump 顺延行归 BC-005；STD-006 loader BC-001 边界错误「cannot load a binary chunk: …」归 BC-004 替换为真 undump，bin.lua/p19 探针翻转） | DONE（2026-12-18——BC-001..006 全 DONE，待复核签核） |
 | API-001..00n | Go 嵌入 API（已展开为 «Phase 10» 节 API-001..004） | API-001..004 全 DONE（2026-12-19；ADR-0006 R4 签名收敛评审完毕） |
 | CLI-001..00n | lua/luac CLI 与 REPL（已展开为 «Phase 10» 节 CLI-001..002） | CLI-001..002 全 DONE（2026-12-19；偏差登记 KI-044/KI-045，--sandbox 扩展登记 SECURITY.md） |
 | SEC-001..00n | 资源限制模式（已展开为 «Phase 10» 节 SEC-001..003） | SEC-001..003 全 DONE（2026-12-19；compatibility/security.md 矩阵与口径/豁免登记完毕） |
-| CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分（已展开为 «Phase 11» 节 CI-001/FZ-001/CONF-001） | CI-001/FZ-001 DONE（2026-12-19）；CONF-001 TODO |
+| CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分（已展开为 «Phase 11» 节 CI-001/FZ-001/CONF-001） | CI-001/FZ-001 DONE（2026-12-19）；CONF-001 DONE（2026-12-20——harness EXIT 0 + 九项修复 6b5247f..ab7717a；DOC-002 follow-up 闭合） |
 | DOC-001..00n | 文档持续维护（已展开为 «Phase 11» 节 DOC-001——全部差异记录审计 DONE；DOC-002——language.md 特性表陈旧行复核 DONE，2026-12-20） | DOC-001 DONE（2026-12-19；审计记录落 compatibility/README.md） |
 
 ## BLOCKED 记录
