@@ -50,6 +50,27 @@ func (x *execCtx) execVarargInstr(i bytecode.Instruction) error {
 	nextra := x.ci.NextraArgs
 	if wanted < 0 {
 		wanted = nextra // get all extra arguments available (ltm.c:262)
+		// The official Protect (lvm.c:1887) wraps luaT_getvarargs with
+		// savestate (lvm.c:1120,1127): L->top = ci->top — the frame bound —
+		// BEFORE the call. The raise must precede the checkstackGCp step
+		// inside (ltm.c:263 -> ldo.h:48-52: growStack runs luaC_checkGC
+		// ahead of the growth, with top not yet advanced): a step that
+		// reaches the finalizer phase pushes the __gc call at L->top
+		// (lgc.c:919-920: setobj2s(L, L->top.p++, tm/v)), and the atomic
+		// dead-slice clearing wipes [top, stack_last) (traversethread,
+		// lgc.c:649-650). The frame window [base, ci->top) is live while
+		// L->top sits at base+nfix after OP_VARARGPREP — every register the
+		// current expression already wrote above top would be destroyed.
+		// The same raise pattern guards the OP_CLOSURE/OP_CONCAT/OP_NEWTABLE
+		// step sites (exec_closure.go, exec_concat.go, exec_table.go).
+		// Regression: official files.lua bug-in-5.3.1 block — testerr's
+		// select("#", ...) under GC pressure lost 'select' to a finalizer
+		// push at the stale top; pinned by tests/integration/vararg_gc_raise_test.go.
+		if x.ci.Top > x.L.Top() {
+			if err := x.L.SetTopUnfilled(x.ci.Top); err != nil {
+				return err
+			}
+		}
 		// checkstackGCp + L->top = where+nextra (ltm.c:263-264): the next
 		// instruction (OP_CALL B=0) counts arguments from top. SetTopUnfilled
 		// grows bound-checked; "stack overflow" beyond the budget propagates.
