@@ -188,9 +188,20 @@ func TestTrymtDelegation(t *testing.T) {
 	// lua_call runs it with (op1, op2) — the official probe: ("5") +
 	// setmetatable({}, {__add = function() return 7 end}) == 7, and the
 	// metamethod saw the original operands ("5", the table).
+	//
+	// The argc check is the events.lua:160 shape: the suite's metamethods
+	// pass their arguments through ("return (...)") and capture them
+	// (cap = {[0] = op, ...}), so a call with the wrong count changes the
+	// RESULT, not just an observable side channel. Raw slot reads alone
+	// cannot see the count — the operands sit in the slots either way —
+	// so the frame's real top (L.Top(), past the arguments) is the
+	// argc-bearing signal (CONF-001: trymt called with nargs=0 because
+	// top was never extended past base+2).
 	var gotArgs []value.Value
+	gotArgc := -1
 	u := runtime.WrapFunction(&runtime.Function{
 		Native: func(L *runtime.State) (int, error) {
+			gotArgc = L.Top() - L.Ci().Func - 1
 			gotArgs = []value.Value{L.Get(L.Ci().Func + 1), L.Get(L.Ci().Func + 2)}
 			return 1, L.Push(value.Int(7))
 		},
@@ -205,8 +216,29 @@ func TestTrymtDelegation(t *testing.T) {
 	if got.Kind() != value.KindInt || got.Int() != 7 {
 		t.Errorf(`"5" + host = %v, want 7`, got)
 	}
+	if gotArgc != 2 {
+		t.Errorf("metamethod argc = %d, want 2 (lua_call(L, 2, 1))", gotArgc)
+	}
 	if len(gotArgs) != 2 || gotArgs[0].Str() != "5" || gotArgs[1].Kind() != value.KindTable {
 		t.Errorf("metamethod args = %v %v, want the original operands", gotArgs[0], gotArgs[1])
+	}
+	// The events.lua:160 passthrough shape: a metamethod that RETURNS its
+	// arguments must hand the first one back as the expression's result
+	// ('5' + b == '5') — with a broken argc the passthrough returns nil.
+	u2 := runtime.WrapFunction(&runtime.Function{
+		Native: func(L *runtime.State) (int, error) {
+			return 1, L.Push(L.Get(L.Ci().Func + 1))
+		},
+	})
+	mt2 := table.New()
+	if err := mt2.Set(value.Str("__add"), u2); err != nil {
+		t.Fatal(err)
+	}
+	host2 := table.New()
+	host2.SetMetatable(mt2)
+	got2 := callArith(t, arithAdd, value.Str("5"), host2.Wrap())
+	if got2.Kind() != value.KindString || got2.Str() != "5" {
+		t.Errorf(`"5" + passthrough-host = %v, want "5" (events.lua:160)`, got2)
 	}
 	// op2's metatable carries a NON-FUNCTION __add: the official proceeds to
 	// lua_call, which fails inside the call machinery ("attempt to call a

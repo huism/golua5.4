@@ -39,20 +39,30 @@ func tonum(L *runtime.State, arg int) (bool, error) {
 	return true, L.Push(n)
 }
 
-// trymt mirrors trymt (lstrlib.c:278-288): the fallback when an operand is
+// trymt mirrors trymt (lstrlib.c:277-285): the fallback when an operand is
 // not a number or numeric string. lua_settop(L, 2) drops tonum's partial
-// push; a string SECOND operand errors directly (a string operand's own
-// metatable __add was this call's entry point, so re-dispatch cannot help —
-// the official's lua_type check); otherwise luaL_getmetafield looks for the
-// second operand's metamethod. Found: lua_insert puts it before the
-// arguments and lua_call runs it (callnoyield, TD-002) — a non-function
-// field then fails inside the call machinery ("attempt to call a boolean
-// value", probed). Absent: "attempt to <op> a '<t1>' with a '<t2>'" through
+// push ("back to the original arguments"); a string SECOND operand errors
+// directly (a string operand's own metatable __add was this call's entry
+// point, so re-dispatch cannot help — the official's lua_type check);
+// otherwise luaL_getmetafield looks for the second operand's metamethod.
+// Found: lua_insert puts it before the arguments and lua_call runs it with
+// BOTH original operands (callnoyield, TD-002) — a non-function field then
+// fails inside the call machinery ("attempt to call a boolean value",
+// probed). Absent: "attempt to <op> a '<t1>' with a '<t2>'" through
 // luaL_error (the where(1) decoration — the t08 goldens carry the Lua
 // caller's file:line).
+//
+// Stack geometry (CONF-001/events.lua:160): golua54's top is the FIRST
+// FREE slot, so the official's absolute lua_settop(L, 2) — which keeps
+// both arguments — is L.SetTop(base+3) here, and the metamethod call needs
+// top = base+4 BEFORE the rotation writes: CallNoYield derives nargs from
+// top (base+4 - (base+1) - 1 = 2), so the metamethod sees the two original
+// operands ('5' + b re-dispatches to b's __add with select("#", ...) == 2
+// and the returned value becomes the native's result). The extension runs
+// before the writes because SetTop nil-fills the slots it opens.
 func trymt(L *runtime.State, mtname string) (int, error) {
 	base := L.Ci().Func
-	if err := L.SetTop(base + 2); err != nil { // lua_settop(L, 2)
+	if err := L.SetTop(base + 3); err != nil { // lua_settop(L, 2)
 		return 0, err
 	}
 	op1 := L.Get(base + 1)
@@ -60,6 +70,9 @@ func trymt(L *runtime.State, mtname string) (int, error) {
 	// lua_type(L, 2) == LUA_TSTRING || !luaL_getmetafield(L, 2, mtname)
 	if op2.Kind() != value.KindString {
 		if field := getMetaField(L, op2, mtname); !field.IsNil() {
+			if err := L.SetTop(base + 4); err != nil { // open the arg slots
+				return 0, err
+			}
 			// lua_insert(L, -3): [op1, op2, field] -> [field, op1, op2].
 			L.Set(base+1, field)
 			L.Set(base+2, op1)
