@@ -5,7 +5,10 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
+               **Phase 11 兼容性完善已登记（2026-12-19，docs/TASKS.md
+               «Phase 11» 节：CONF-001/FZ-001/CI-001/DOC-001）**——
+               Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
                examples 四族落地（embedding——生命周期/执行/栈 API/
@@ -264,9 +267,11 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——API-004 examples 五族 + docs/api + 兼容矩阵
-               DONE（2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）；
-               下一步 = Phase 11 兼容性完善（详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
+Current Task: Phase 11 登记完成（2026-12-19，docs/TASKS.md «Phase 11» 节
+               CONF-001/FZ-001/CI-001/DOC-001 + 占位行展开注记）；
+               执行顺序（既定）= CI-001 快赢先行（test-differential.sh
+               对齐 + fuzz 定时 job）→ FZ-001 → DOC-001 → CONF-001
+               （大锚）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
 Last Completed Task: API-004 examples 五族 + docs/api + 兼容矩阵 DONE
@@ -612,9 +617,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
                43fe8a0 + 文档批：lua.c 逐字镜像 + SIGINT 中断面 +
                伴随三修复 + 差分/REPL/smoke/SIGINT 电池全绿；KI-026
-               CLI 复核通过，偏差登记 KI-044）。下一步 = Phase 11
-               兼容性完善（官方套件、差分、Fuzz、跨平台、全部差异
-               记录——兼容矩阵收尾评审），随后 Phase 12 性能/安全/
+               CLI 复核通过，偏差登记 KI-044）。**Phase 11 已登记**
+               （2026-12-19，docs/TASKS.md «Phase 11» 节：CONF-001
+               官方套件一致性 harness P1 / FZ-001 fuzz 表面对齐 P1 /
+               CI-001 CI 完善收尾 P2 / DOC-001 全部差异记录审计 P2；
+               占位行 CI-001..00n / DOC-001..00n 已注记展开）。
+               执行顺序 = CI-001 快赢先行 → FZ-001 → DOC-001 →
+               CONF-001（大锚）。随后 Phase 12 性能/安全/
                发布（Profiling、审计、文档/API、构建、RC、最终验收；
                SEC-002/SEC-003 受限开销复测——security.md 双模式
                声明承诺）。
