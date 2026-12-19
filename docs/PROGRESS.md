@@ -214,13 +214,20 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——SEC 资源限制 A SEC-001 VM 级预算
-               DONE（2026-12-19，da38b9d + 24775b7 + 958585c + 1dd5b8c
-               + 文档批）；下一步 = SEC-002/SEC-003/API-004（详见
+Current Task: 无进行中任务——SEC 资源限制 B SEC-002 资源预算
+               DONE（2026-12-19，767684a + fca05b4 + 037f855 + 1fd8c9e
+               + fd5aeaf + 文档批）；下一步 = SEC-003/API-004（详见
                «Next Action»）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: SEC-001 资源限制 A——VM 级预算 DONE（2026-12-19，
+Last Completed Task: SEC-002 资源限制 B——资源预算 DONE（2026-12-19，
+               767684a + fca05b4 + 037f855 + 1fd8c9e + fd5aeaf + 文档
+               批——六资源预算项（MemoryBudget/MaxStringLen/
+               MaxTableNodes/MaxChunkSize/MaxParseDepth/PatternBudget）
+               + 组预算机械扩展（内存累计计数器）+ 恶意脚本电池九项 +
+               fuzz budget 端到端靶（2.4M execs 0 crashers）+ KI-014
+               闭合 + security.md SEC-002 矩阵与口径/豁免登记）。
+               SEC-001 资源限制 A——VM 级预算 DONE（2026-12-19，
                da38b9d + 24775b7 + 958585c + 1dd5b8c + 文档批——组共享
                预算机械 + WithLimits 选项族 + 四预算项（指令数/执行时间/
                栈深度/C 调用链/协程数）+ 恶意脚本电池 + COR-008 耗尽夹具
@@ -516,21 +523,23 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: SEC 阶段进行中——SEC-001 资源限制 A（VM 级预算）
-               DONE（2026-12-19，da38b9d + 24775b7 + 958585c + 1dd5b8c
-               + 文档批：组共享预算机械 + WithLimits 选项族 + 四预算项
-               电池全绿 + COR-008 耗尽夹具 union 92.9% + benchmark
-               对比记录；compatibility/security.md 新增）；CLI-002
+Next Action: SEC 阶段进行中——SEC-002 资源限制 B（资源预算）
+               DONE（2026-12-19，767684a + fca05b4 + 037f855 + 1fd8c9e
+               + fd5aeaf + 文档批：六资源预算项 + 口径/豁免登记十三条
+               + 消息登记六行 + 恶意脚本电池九项 + fuzz 2.4M execs
+               0 crashers + KI-014 闭合）；SEC-001 资源限制 A（VM 级
+               预算）DONE（2026-12-19，da38b9d + 24775b7 + 958585c +
+               1dd5b8c + 文档批：组共享预算机械 + WithLimits 选项族 +
+               四预算项电池全绿 + COR-008 耗尽夹具 union 92.9% +
+               benchmark 对比记录；compatibility/security.md 新增）；CLI-002
                cmd/luac DONE（2026-12-19，4376837 + 7a3f6b5 + 文档批：
                luac.c 逐字镜像 + disasm listing 全量 flag + 五组电池
                全绿；偏差登记 KI-045）；CLI-001 cmd/lua DONE
                （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
                43fe8a0 + 文档批：lua.c 逐字镜像 + SIGINT 中断面 +
                伴随三修复 + 差分/REPL/smoke/SIGINT 电池全绿；KI-026
-               CLI 复核通过，偏差登记 KI-044）。下一步 = SEC-002
-               （资源预算 B：Lua 内存/字符串长度/表容量/chunk 大小/
-               解析深度/pattern 复杂度 + 消息差分矩阵 + fuzz+budget）、
-               SEC-003（能力裁剪 + 边界声明文档 + examples/sandbox）、
+               CLI 复核通过，偏差登记 KI-044）。下一步 = SEC-003
+               （能力裁剪 + 边界声明文档 + examples/sandbox）、
                API-004（examples 五族 + docs/api/ + embedding.md
                兼容矩阵）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
@@ -555,6 +564,33 @@ Next Action: SEC 阶段进行中——SEC-001 资源限制 A（VM 级预算）
 
 ## 最近完成
 
+- SEC 资源限制 B SEC-002 资源预算（767684a + fca05b4 + 037f855 +
+  1fd8c9e + fd5aeaf + 文档批，2026-12-19，**SEC-002 → DONE**，
+  **KI-014 → 闭合**）：ADR-0010 预算表第二行落地——Limits 六资源
+  预算项（MemoryBudget/MaxStringLen/MaxTableNodes/MaxChunkSize/
+  MaxParseDepth/PatternBudget；零值 = 关，负值 panic；持续性分档：
+  内存计数器与指令倒计时同档持续，余五项无状态）。机制：内存组累计
+  计数器（Link eager/lazy-net 计费 + 表增长增量 + 检查点投影——
+  OP_NEWTABLE EmptyGCSize、OP_CLOSURE fresh upvalue 搜索估计
+  104+56+nUp×8+nNew×104、线程出生 1544 = 104+160+40×32、字符串
+  构造 join 前总长/builder 边界门）+ 表容量（分配前投影检查、拒绝
+  时表保持原样、宿主自有表豁免）+ lexer 字符串上限（解码后内容
+  口径、注释豁免）+ chunk 上限（全部 load 入口、as-read 口径、
+  LoadReader 优先级 perr→goFail→overflow→正常）+ 解析深度
+  （ParseWithDepth；默认臂官方 "C stack overflow"、配置臂登记裸
+  消息）+ pattern 步数预算（StepsLeft 三工作原语计费、整个库操作
+  共享一个预算、ReprepState 不重置持久标记、overshoot 有界 O(1)、
+  plain-find 字面路径豁免）。电池：internal 机制电池（pattern/
+  stdlib-string/vm/runtime/coroutine）+ lua 公开面电池九项（分配
+  炸弹/concat 炸弹/巨字面量/hash 炸弹/500 层深嵌套/100k 复杂
+  pattern/巨源/组合故事/默认模式回归）+ fuzz budget 端到端（紧限
+  全上限集、纯库 seam、io.Discard 汇；25s 会话 ~2.4M execs、0
+  crashers）。伴随修复：TASKS SEC-001 行列损坏修复（efd6344 遗留
+  的重复列块——awk 字段重建）。文档：security.md «预算表面矩阵
+  （SEC-002）» 六行 + 口径与豁免登记十三条 + 消息登记六行 + 边界
+  声明更新；KI-014 闭合（MaxTableNodes 落地可配置上限——官方
+  "table overflow" 消息不可达维持为登记偏差）。门：go
+  build/vet/gofmt + go test ./... 全绿。
 - SEC 资源限制 A SEC-001 VM 级预算（da38b9d + 24775b7 + 958585c +
   1dd5b8c + 文档批，2026-12-19，**SEC-001 → DONE**，**COR-008 →
   DONE**）：ADR-0010 预算表落地——组共享 budgetCell（原子指令倒计时 +
