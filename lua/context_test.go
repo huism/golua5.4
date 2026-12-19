@@ -78,6 +78,66 @@ func TestContextCancelConcurrent(t *testing.T) {
 	}
 }
 
+// TestContextCancelWithErrfuncHandler is the CLI-001 regression at the
+// public caliber: the cancellation fires while xpcall's errfunc handler is
+// armed — the handler's own call must not re-poll the still-installed
+// persistent hook (interruptRaising's suppression window, interrupt.go).
+// Without it the nested fire recurses to the handler ceiling and the host
+// sees "error in error handling" instead of the cancellation (the CLI
+// SIGINT bug's public-API shape; the unit twin is
+// internal/runtime.TestCheckInterruptErrfuncSuppression). The arm()
+// native cancels synchronously from inside the protected function, so the
+// fire lands at arm's native return (precallC gate) with the handler
+// armed — deterministic, no sleep race.
+func TestContextCancelWithErrfuncHandler(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := NewState(WithContext(ctx))
+	t.Cleanup(func() { s.Close(); cancel() })
+	if err := s.OpenLibs(); err != nil {
+		t.Fatalf("OpenLibs: %v", err)
+	}
+	if err := s.Register("arm", func(_ *State, _ ...Value) ([]Value, error) {
+		cancel()
+		return nil, nil
+	}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	err := s.DoString(`
+captured = nil
+local ok, msg = xpcall(function()
+  arm()
+  while true do end
+end, function(e)
+  captured = e
+  return "handled"
+end)
+`)
+	if err == nil {
+		t.Fatal("cancelled xpcall script ran to completion")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "error in error handling") ||
+		strings.Contains(msg, "C stack overflow") {
+		t.Fatalf("handler nesting bounded out: %v", msg)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("errors.Is(err, context.Canceled) = false for %v", msg)
+	}
+	// The handler observed the decorated cancellation object — captured
+	// proves the handler ran (the replacement channel stayed open) instead
+	// of recursing into the fire. The persistent hook then fires again at
+	// the next check (the documented caliber above), which is what
+	// surfaces as the host error.
+	seen, gerr := s.Gets("captured")
+	if gerr != nil {
+		t.Fatalf("Gets: %v", gerr)
+	}
+	if seen.TypeName() != "string" || !strings.Contains(seen.Str(), "context canceled") {
+		t.Errorf("handler saw %v (%s), want the decorated cancellation",
+			seen.Str(), seen.TypeName())
+	}
+}
+
 func TestContextCancelInsideCoroutine(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := NewState(WithContext(ctx))

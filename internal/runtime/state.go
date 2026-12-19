@@ -61,6 +61,7 @@ package runtime
 import (
 	"io"
 	"os"
+	"sync/atomic"
 
 	"golua54/internal/gc"
 	"golua54/internal/table"
@@ -155,6 +156,16 @@ type State struct {
 	// CheckInterrupt is a single atomic load with no branch (ADR-0010's
 	// near-zero-overhead default mode).
 	interrupt *interruptCell
+
+	// interruptRaising marks the window inside raiseInterrupt's errfunc
+	// dispatch: a hook that is still installed (the context-cancellation
+	// caliber — the official has no analogue) must not re-fire into its own
+	// error handling, or the handler's replacement result would be replaced
+	// again and the nested raises bound out to "error in error handling"
+	// (MaxCCalls/10*11, error.go). The flag is per-State: the raise unwinds
+	// this thread's stack, and the group's threads run one at a time
+	// (coroutines suspend/resume), so no other thread observes the window.
+	interruptRaising atomic.Bool
 
 	// threadObj is the cached LUA_TTHREAD object for this thread — the
 	// official thread GC object IS the lua_State's own LX header (lstate.h:
