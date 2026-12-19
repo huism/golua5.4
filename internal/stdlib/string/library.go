@@ -66,7 +66,7 @@ import (
 // goldens' pcall-direct shapes).
 func libError(L *runtime.State, format string, args ...any) error {
 	msg := fmt.Sprintf(format, args...)
-	return L.Raise(value.Str(L.Where(1) + msg))
+	return L.Raise(L.NewString(L.Where(1) + msg)) // GC-008
 }
 
 // funcName derives the official ar.name for argument errors from the caller
@@ -123,7 +123,9 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 		return v.Str(), nil
 	case value.KindInt, value.KindFloat:
 		s := value.NumberToString(v)
-		L.Set(L.Ci().Func+arg, value.Str(s)) // lua_tolstring slot replacement
+		// lua_tolstring slot replacement — GC-008: the official cvt2str ->
+		// luaO_tostring creation charges (lmem.c:212).
+		L.Set(L.Ci().Func+arg, L.NewString(s))
 		return s, nil
 	default:
 		return "", typeError(L, arg, fname, "string", v.TypeName())

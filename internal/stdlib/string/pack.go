@@ -549,7 +549,7 @@ func PackNative(L *runtime.State) (int, error) {
 	if err := L.SetTopUnfilled(L.Top() - 1); err != nil {
 		return 0, err
 	}
-	if err := L.Push(value.Str(string(out))); err != nil {
+	if err := L.Push(L.NewString(string(out))); err != nil { // GC-008
 		return 0, err
 	}
 	return 1, nil
@@ -660,7 +660,7 @@ func UnpackNative(L *runtime.State) (int, error) {
 				return 0, err
 			}
 		case kChar:
-			if err := L.Push(value.Str(data[pos : pos+size])); err != nil {
+			if err := L.Push(L.NewString(data[pos : pos+size])); err != nil { // GC-008
 				return 0, err
 			}
 		case kString:
@@ -674,7 +674,7 @@ func UnpackNative(L *runtime.State) (int, error) {
 			if l < 0 || l > int64(len(data)-pos-size) {
 				return 0, argError(L, 2, fname, "data string too short")
 			}
-			if err := L.Push(value.Str(data[pos+size : pos+size+int(l)])); err != nil {
+			if err := L.Push(L.NewString(data[pos+size : pos+size+int(l)])); err != nil { // GC-008
 				return 0, err
 			}
 			pos += int(l) // skip string
@@ -690,7 +690,7 @@ func UnpackNative(L *runtime.State) (int, error) {
 			if pos+l >= len(data) {
 				return 0, argError(L, 2, fname, "unfinished string for format 'z'")
 			}
-			if err := L.Push(value.Str(data[pos : pos+l])); err != nil {
+			if err := L.Push(L.NewString(data[pos : pos+l])); err != nil { // GC-008
 				return 0, err
 			}
 			pos += l + 1 // skip string plus final '\0'

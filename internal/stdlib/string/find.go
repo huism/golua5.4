@@ -34,7 +34,7 @@ func pushCaptures(L *runtime.State, ms *pattern.MatchState, s, e int, hasWhole b
 		if isPosition {
 			v = value.Int(int64(init)) // (init - src_init) + 1
 		} else {
-			v = value.Str(string(ms.Src[init : init+length]))
+			v = L.NewString(string(ms.Src[init : init+length])) // GC-008
 		}
 		if err := L.Push(v); err != nil {
 			return 0, err

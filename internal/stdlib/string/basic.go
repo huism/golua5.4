@@ -49,9 +49,9 @@ func SubNative(L *runtime.State) (int, error) {
 	}
 	start := posrelatI(startArg, len(s))
 	if start <= end {
-		return 1, L.Push(value.Str(s[start-1 : end]))
+		return 1, L.Push(L.NewString(s[start-1 : end])) // GC-008
 	}
-	return 1, L.Push(value.Str(""))
+	return 1, L.Push(L.NewString("")) // GC-008
 }
 
 // ReverseNative mirrors str_reverse (lstrlib.c:110-120): byte reversal.
@@ -65,7 +65,7 @@ func ReverseNative(L *runtime.State) (int, error) {
 	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
 		b[i], b[j] = b[j], b[i]
 	}
-	return 1, L.Push(value.Str(string(b)))
+	return 1, L.Push(L.NewString(string(b))) // GC-008: creation-side charge
 }
 
 // toLowerByte / toUpperByte mirror C tolower/toupper applied to uchar in the
@@ -96,7 +96,7 @@ func LowerNative(L *runtime.State) (int, error) {
 	for i := range b {
 		b[i] = toLowerByte(b[i])
 	}
-	return 1, L.Push(value.Str(string(b)))
+	return 1, L.Push(L.NewString(string(b))) // GC-008: creation-side charge
 }
 
 // UpperNative mirrors str_upper (lstrlib.c:134-144).
@@ -110,7 +110,7 @@ func UpperNative(L *runtime.State) (int, error) {
 	for i := range b {
 		b[i] = toUpperByte(b[i])
 	}
-	return 1, L.Push(value.Str(string(b)))
+	return 1, L.Push(L.NewString(string(b))) // GC-008: creation-side charge
 }
 
 // RepNative mirrors str_rep (lstrlib.c:146-172): n <= 0 yields the empty
@@ -132,7 +132,7 @@ func RepNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	if n <= 0 {
-		return 1, L.Push(value.Str(""))
+		return 1, L.Push(L.NewString("")) // GC-008
 	}
 	l, lsep := len(s), len(sep)
 	if l+lsep < l || int64(l+lsep) > int64(maxSize)/n {
@@ -154,7 +154,9 @@ func RepNative(L *runtime.State) (int, error) {
 		b.WriteString(sep)
 	}
 	b.WriteString(s) // last copy (not followed by separator)
-	return 1, L.Push(value.Str(b.String()))
+	// GC-008: the suite's string-key weak-table battery (gc.lua:466-487)
+	// charges through rep — the 4MB creations drive the count asserts.
+	return 1, L.Push(L.NewString(b.String()))
 }
 
 // ByteNative mirrors str_byte (lstrlib.c:174-190): the positional window
@@ -214,7 +216,7 @@ func CharNative(L *runtime.State) (int, error) {
 		}
 		b[i-1] = byte(cu)
 	}
-	return 1, L.Push(value.Str(string(b)))
+	return 1, L.Push(L.NewString(string(b))) // GC-008: creation-side charge
 }
 
 // DumpNative mirrors str_dump (lstrlib.c:233-245): the official reads the
@@ -278,5 +280,5 @@ func DumpNative(L *runtime.State) (int, error) {
 		// channel is writer failure. Surfaced, not swallowed.
 		return 0, err
 	}
-	return 1, L.Push(value.Str(string(buf)))
+	return 1, L.Push(L.NewString(string(buf))) // GC-008
 }

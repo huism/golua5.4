@@ -135,7 +135,9 @@ func (x *execCtx) luaVConcat(total int) error {
 				for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {
 					parts[l], parts[r] = parts[r], parts[l]
 				}
-				x.L.Set(top-len(parts), value.Str(strings.Join(parts, "")))
+				// GC-008: creation-side charge + eager chain (official
+				// luaV_concat -> luaS_newlstr -> luaC_newobj caliber).
+				x.L.Set(top-len(parts), x.L.NewString(strings.Join(parts, "")))
 				n = len(parts)
 			}
 		}
@@ -161,7 +163,9 @@ func (x *execCtx) tostring(idx int) bool {
 	case v.IsString():
 		return true
 	case v.IsNumber():
-		x.L.Set(idx, value.Str(value.NumberToString(v)))
+		// GC-008: the official luaO_tostring number arm creates the string
+		// through luaS_newlstr — charged at creation (lmem.c:212).
+		x.L.Set(idx, x.L.NewString(value.NumberToString(v)))
 		return true
 	}
 	return false

@@ -157,6 +157,51 @@ func (L *State) GCGroup() *gc.Group { return L.gc }
 // host-built tables join lazily through the collector's net).
 func (L *State) JoinTable(t *table.Table) { t.Join(L.gc) }
 
+// NewString creates a string value and registers it with the group — the
+// creation-side mirror of the official string path (GC-008, CONF-001):
+// luaS_newlstr -> internshrstr (miss) -> createstrobj -> luaC_newobj =>
+// `g->GCdebt += sizelstring(l)` (lmem.c:212; lstring.h:26), with
+// luaC_newobjdt's eager allgc insert (lgc.c:258-268) — the table analogue
+// being OP_NEWTABLE's Join-at-creation. The eager chain also dedups the
+// lazy net's charge: markObject's string arm and isCleared's string arm
+// skip Link for an already-chained object (the IsLinked guard), so every
+// string is charged exactly once — at creation here, or at first
+// collector sight for the creation sites that do not route through it
+// (registered caliber, gc-memory.md TD-005).
+//
+// Why creation-side charging is load-bearing: the official collector
+// paces on debt, and debt is charged at EVERY string creation — so a
+// loop that only builds and discards strings still steps the collector
+// and runs finalizers (the official suite's gc.lua GC1/GC2, gc.lua:57-96;
+// gc.lua:68 spins on `repeat u = tostring(i) .. tostring(i) until
+// finish`). The lazy net alone never sees such strings (the collector
+// reaches only strings something references), so string-only churn left
+// the debt at or below zero and CheckGC never stepped — the hang the
+// CONF-001 official-suite run hit at gc.lua:68.
+//
+// Registered caliber deviations (gc-memory.md TD-005(3)/(7)): the
+// official charges only on intern misses and golua54 does not intern
+// (every creation is a miss); the size is the Go-side structural
+// estimate (sizeOfObject: SizeObjectBase + len, NUL dropped), not the C
+// offsetof. Both deviations run conservative: the collector steps at
+// least as often as the official one.
+func (L *State) NewString(s string) value.Value {
+	v := value.Str(s)
+	g := L.gc
+	if g == nil {
+		return v // no group: nothing Lua-managed (CheckGC's posture)
+	}
+	o := v.Object()
+	if o == nil {
+		return v // unreachable for KindString; defensive
+	}
+	h := &o.GC
+	if !h.IsLinked() {
+		g.Link(h, sizeOfObject(o), o)
+	}
+	return v
+}
+
 // --- the step machinery ----------------------------------------------------------
 
 // CheckGC mirrors luaC_checkGC / luaC_condGC (lgc.h:167-172): run a step

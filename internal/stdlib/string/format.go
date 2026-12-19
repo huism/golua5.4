@@ -240,7 +240,7 @@ func FormatNative(L *runtime.State) (int, error) {
 	if err := L.CheckStringBuild(int64(b.Len())); err != nil {
 		return 0, err
 	}
-	return 1, L.Push(value.Str(b.String()))
+	return 1, L.Push(L.NewString(b.String())) // GC-008
 }
 
 // invalidSpec mirrors checkformat's luaL_error (lstrlib.c:1235): the where(1)

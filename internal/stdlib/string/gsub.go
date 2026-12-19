@@ -114,7 +114,7 @@ func GsubNative(L *runtime.State) (int, error) {
 		if err := L.CheckStringBuild(int64(b.Len())); err != nil {
 			return 0, err
 		}
-		if err := L.Push(value.Str(b.String())); err != nil {
+		if err := L.Push(L.NewString(b.String())); err != nil { // GC-008
 			return 0, err
 		}
 	}
@@ -172,7 +172,7 @@ func addValue(L *runtime.State, b *strings.Builder, ms *pattern.MatchState,
 		if isPosition {
 			key = value.Int(int64(init))
 		} else {
-			key = value.Str(src[init : init+length])
+			key = L.NewString(src[init : init+length]) // GC-008: fresh capture content
 		}
 		v, gerr := L.GetIndexed(3, key)
 		if gerr != nil {

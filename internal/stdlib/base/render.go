@@ -81,22 +81,25 @@ func to_string(L *runtime.State, idx int) error {
 			// lua_isstring passes numbers; the official's final lua_tolstring
 			// converts the stack slot in place (the tostringbuff caliber).
 			L.Pop(1)
-			return L.Push(value.Str(value.NumberToString(res)))
+			return L.Push(L.NewString(value.NumberToString(res))) // GC-008: lua_tolstring's conversion charges (lmem.c:212)
 		}
 		return nil // the string result stays on top
 	}
 	switch v.Kind() {
 	case value.KindInt, value.KindFloat:
-		return L.Push(value.Str(value.NumberToString(v)))
+		return L.Push(L.NewString(value.NumberToString(v))) // GC-008: luaO_tostring number arm charges at creation
 	case value.KindString:
 		return L.Push(v)
 	case value.KindBool:
+		// GC-008: the official lua_pushstring arms intern ("true"/"false"
+		// charge once, hits after) — golua54 does not intern, so every
+		// creation charges (registered caliber, TD-005(3)).
 		if v.Bool() {
-			return L.Push(value.Str("true"))
+			return L.Push(L.NewString("true"))
 		}
-		return L.Push(value.Str("false"))
+		return L.Push(L.NewString("false"))
 	case value.KindNil:
-		return L.Push(value.Str("nil"))
+		return L.Push(L.NewString("nil"))
 	default:
 		// The "%s: %p" arm: the __name STRING metafield else the standard
 		// typename (luaL_getmetafield's RAW resolution — metaTableOf).
@@ -104,7 +107,7 @@ func to_string(L *runtime.State, idx int) error {
 		if nm := metaField(L, v, "__name"); nm.IsString() {
 			kind = nm.Str()
 		}
-		return L.Push(value.Str(fmt.Sprintf("%s: %p", kind, v.Object())))
+		return L.Push(L.NewString(fmt.Sprintf("%s: %p", kind, v.Object()))) // GC-008: pushfstring's creation charges
 	}
 }
 
