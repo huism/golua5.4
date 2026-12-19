@@ -112,6 +112,14 @@ func (c *Compiler) compileBinary(fs *FuncState, n *ast.BinaryExpr, out *ExpDesc)
 	opr := binOprFromAST(n.Op)
 	var e1, e2 ExpDesc
 	c.compileExpr(fs, n.L, &e1)
+	// Official subexpr skips the operator token (luaX_next) BEFORE calling
+	// luaK_infix, so the discharge of the left operand inside infix stamps
+	// its materialization instruction (GETI/GETFIELD/GETTABLE/GETTABUP/
+	// GETUPVAL) with the OPERATOR's line, not the left operand's own line
+	// (lparser.c subexpr loop; lcode.c luaK_infix → luaK_dischargevars →
+	// luaK_code savelineinfo(fs->ls->lastline)). Probe db.lua:207: left
+	// 'b[1]' on line 2 with '+' on line 3 stamps the left GETI [3].
+	c.line = n.Pos.Line
 	c.luaKInfix(fs, opr, &e1)
 	c.compileExpr(fs, n.R, &e2)
 	c.luaKPosfix(fs, opr, &e1, &e2, n.Pos.Line) // line = operator token

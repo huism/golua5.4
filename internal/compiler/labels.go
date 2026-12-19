@@ -111,6 +111,14 @@ func (c *Compiler) solveGotos(label *LabelDesc) bool {
 	needsclose := false
 	i := c.fs.bl.FirstGoto
 	for i < len(c.gts) {
+		if c.err != nil {
+			// Sentinel: solveGoto aborted (jumpscopeerror) without
+			// removing the entry. The official jumpscopeerror is l_noret
+			// (raises, never returns), so the scan must stop here too —
+			// otherwise the same index is retried forever (CONF-001:
+			// hang on "do local x; goto L end / local y / ::L::").
+			return needsclose
+		}
 		if c.gts[i].Name == label.Name {
 			needsclose = needsclose || c.gts[i].Close
 			c.solveGoto(i, label) // removes index i from the list

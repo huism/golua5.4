@@ -35,6 +35,9 @@ func ParseWithDepth(src TokenSource, maxDepth int) (*ast.Block, error) {
 		depth:      1,
 		depthLimit: maxDepth,
 		funcs:      []funcState{{varParam: true}},
+		// Official ls->lastline starts at its initialization value
+		// (llex.c:176) — an empty chunk's final RETURN carries line 1.
+		lastLine: 1,
 	}
 	// The semantic analyzer reports the first Diagnostic through this sink,
 	// stored as the parser's sticky error (ADR-0011). A semantic error thus
@@ -89,6 +92,10 @@ func (p *Parser) block(fallback ast.Pos) *ast.Block {
 // fallback when the block is empty.
 func (p *Parser) statList(fallback ast.Pos) *ast.Block {
 	blk := &ast.Block{Pos: fallback, Stats: []ast.Stmt{}}
+	// The official ls->lastline at block end (the line of the last
+	// consumed token) rides out on every exit path — the main chunk's
+	// final RETURN is stamped with it (ast.Block.LastLine).
+	defer func() { blk.LastLine = p.lastLine }()
 	for !p.blockFollow(true) {
 		// The token at dispatch start IS the statement's Pos (every
 		// statement node records its introducing token — see the Pos
@@ -110,6 +117,15 @@ func (p *Parser) statList(fallback ast.Pos) *ast.Block {
 				blk.Pos = startPos
 			}
 			blk.Stats = append(blk.Stats, st)
+		}
+		// Drain the labels consumed by labelStat's official greedy skip
+		// (nested '::label::' no-ops). They were prepended (the recursion
+		// completes innermost-first), so appending in queue order puts
+		// them back in source order for the compiler. Empty for every
+		// other statement.
+		if len(p.pendingLabels) > 0 {
+			blk.Stats = append(blk.Stats, p.pendingLabels...)
+			p.pendingLabels = nil
 		}
 		if p.err != nil {
 			return blk
@@ -178,8 +194,12 @@ func (p *Parser) doStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos)
 	p.next() // skip DO
 	body := p.block(pos)
+	// Official do-stat's check_match(TK_END) consumes 'end', advancing
+	// ls->lastline to it for the next emission (an enclosing loop's back
+	// jump attributes to it — probe G). Capture before checkMatch.
+	endLine := p.tok.Pos.Line
 	p.checkMatch(token.End, token.Do, pos.Line)
-	return &ast.DoStmt{Pos: pos, Body: body}
+	return &ast.DoStmt{Pos: pos, Body: body, EndLine: endLine}
 }
 
 // whileStat -> WHILE cond DO block END. The condition is read BEFORE
@@ -193,9 +213,13 @@ func (p *Parser) whileStat() ast.Stmt {
 	p.analyzer.EnterBlock(true)
 	p.checkNext(token.Do)
 	body := p.block(pos) // scope block for the body
+	// Official whilestat: check_match(TK_END) consumes 'end' — advancing
+	// ls->lastline to its line — BEFORE leaveblock, so a loop-scope CLOSE
+	// leaveblock may emit is stamped with the 'end' line (WhileStmt.EndLine).
+	endLine := p.tok.Pos.Line
 	p.checkMatch(token.End, token.While, pos.Line)
 	p.analyzer.LeaveBlock(p.spos())
-	return &ast.WhileStmt{Pos: pos, Cond: cond, Body: body}
+	return &ast.WhileStmt{Pos: pos, Cond: cond, Body: body, EndLine: endLine}
 }
 
 // repeatStat -> REPEAT block UNTIL cond (official repeatstat). The official
@@ -261,9 +285,16 @@ func (p *Parser) forNum(pos ast.Pos, name string) ast.Stmt {
 		step = p.expr()
 	}
 	p.analyzer.DeclareLocal(name, semantic.KindReg, p.spos(), p.tok.Near()) // control var: body scope
+	// Official fornum hands 'do' to forbody, which consumes it right before
+	// emitting FORPREP — prep is stamped with the 'do' line (ForNumStmt.DoLine).
+	doLine := p.tok.Pos.Line
 	p.checkNext(token.Do)
 	body := p.block(pos)
-	return &ast.ForNumStmt{Pos: pos, Var: name, Start: start, Limit: limit, Step: step, Body: body}
+	// Official forstat consumes 'end' (check_match) before leaveblock — a
+	// loop-scope CLOSE is stamped with that line (ForNumStmt.EndLine).
+	endLine := p.tok.Pos.Line
+	return &ast.ForNumStmt{Pos: pos, Var: name, Start: start, Limit: limit, Step: step, Body: body,
+		DoLine: doLine, EndLine: endLine}
 }
 
 // forList -> {',' NAME} IN explist DO block END (official forlist).
@@ -292,9 +323,16 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	for _, n := range names { // control variables: body scope
 		p.analyzer.DeclareLocal(n, semantic.KindReg, p.spos(), p.tok.Near())
 	}
+	// Official forlist hands 'do' to forbody, which consumes it right before
+	// emitting TFORPREP — prep is stamped with the 'do' line (ForInStmt.DoLine).
+	doLine := p.tok.Pos.Line
 	p.checkNext(token.Do)
 	body := p.block(pos)
-	return &ast.ForInStmt{Pos: pos, Names: names, Explist: exprs, Body: body, ExplistLine: explistLine}
+	// Official forstat consumes 'end' (check_match) before leaveblock — a
+	// loop-scope CLOSE is stamped with that line (ForInStmt.EndLine).
+	endLine := p.tok.Pos.Line
+	return &ast.ForInStmt{Pos: pos, Names: names, Explist: exprs, Body: body, ExplistLine: explistLine,
+		DoLine: doLine, EndLine: endLine}
 }
 
 // ifStat -> IF cond THEN block {ELSEIF cond THEN block} [ELSE block] END.
@@ -314,16 +352,27 @@ func (p *Parser) ifStat() ast.Stmt {
 // the IF/ELSEIF keyword has been consumed.
 func (p *Parser) ifBody(pos ast.Pos) ast.Stmt {
 	cond := p.expr()
+	// Official lastline at the condition-test jump: checknext(TK_THEN)
+	// consumes the THEN token, so ls->lastline is its line when
+	// test_then_block emits goiftrue/goiffalse (lparser.c:1639-1674 +
+	// lcode.c:389; probe db.lua:124 — TEST/JMP carry the 'then' line).
+	thenLine := p.tok.Pos.Line
 	p.checkNext(token.Then)
 	then := p.block(pos)
-	node := &ast.IfStmt{Pos: pos, Cond: cond, Then: then}
+	node := &ast.IfStmt{Pos: pos, Cond: cond, Then: then, ThenLine: thenLine}
 	if p.err == nil && p.tok.Kind == token.Elseif {
 		node.ElseIf = p.elseIfChain()
 	}
 	if p.testNext(token.Else) {
 		node.Else = p.block(pos)
 	}
+	// Official ifstat's check_match(TK_END) consumes 'end', advancing
+	// ls->lastline to it; an enclosing loop's back jump or a following
+	// lastline-riding emission attributes to that line (probe F). Capture
+	// it before checkMatch consumes the token (same pattern as while/for).
+	endLine := p.tok.Pos.Line
 	p.checkMatch(token.End, token.If, pos.Line)
+	node.EndLine = endLine
 	return node
 }
 
@@ -338,9 +387,10 @@ func (p *Parser) elseIfChain() *ast.IfStmt {
 	pos := ast.Pos(p.tok.Pos) // ELSEIF
 	p.next()
 	cond := p.expr()
+	thenLine := p.tok.Pos.Line // the branch's own THEN token (ifBody)
 	p.checkNext(token.Then)
 	then := p.block(pos)
-	node := &ast.IfStmt{Pos: pos, Cond: cond, Then: then}
+	node := &ast.IfStmt{Pos: pos, Cond: cond, Then: then, ThenLine: thenLine}
 	if p.err == nil && p.tok.Kind == token.Elseif {
 		node.ElseIf = p.elseIfChain()
 	}
@@ -494,25 +544,46 @@ func (p *Parser) funcName() (ast.Expr, bool) {
 // labelStat -> '::' NAME '::' (official labelstat; statement dispatches
 // on the opening '::').
 //
-// The official labelstat greedily skips following ';' and '::' no-op
-// statements, then runs checkrepeated/createlabel. The skips are
-// AST-observationally equivalent (those statements land in Stats in
-// source order either way — for 199+ consecutive label statements the
-// official greedy recursion would add depth, a documented edge
-// deviation), and the label checks belong to semantic analysis
-// (PAR-006).
+// The official labelstat (lparser.c:1459-1467) greedily skips the
+// following ';' and '::' no-op statements — `while (t==';' ||
+// t==TK_DBCOLON) statement(ls)` — before checkrepeated + createlabel.
+// The skip is observable in two ways:
+//   - block_follow (the 'last' arg) must see the real block terminator:
+//     a label followed by no-ops then 'end'/'else' IS end-of-block, so
+//     a goto may jump over locals declared before it (goto.lua:72-77,
+//     :89-95 — golua rejected those valid jumps when 'last' was read at
+//     the ';' or a nested '::' token instead of the terminator).
+//   - the skip recurses through statement() (enterlevel, lparser.c:
+//     1848), so N consecutive labels deepen the parse exactly like the
+//     official C-call counter (LUAI_MAXCCALLS=200).
+//
+// golua routes the skip through statement() as the official does. A
+// skipped nested '::label::' runs its own labelStat (DefineLabel
+// innermost-first, matching the official createlabel order); its node
+// is queued on pendingLabels (prepended) so statList drains it into
+// Stats in source order for the compiler (ADR-0011). ';' yields no node.
+// The label checks themselves belong to semantic analysis (PAR-006).
 func (p *Parser) labelStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos) // opening '::'
 	p.next()                  // skip opening '::' → current = NAME
 	name, _ := p.strCheckname()
 	p.checkNext(token.DColon) // skip closing '::' → current = token after label
-	// official labelstat: checkrepeated + createlabel. The error line is the
-	// current token (after the label); 'openLine' is the opening '::' line;
-	// 'last' = block_follow(0) (whether the label ends its block, which
-	// sets the label's nactvar for the goto-scope check). The official
-	// greedy skip of following ';'/::' no-op statements is omitted (KI-008).
-	// The AST node carries the same 'last' value so the compiler's
-	// createlabel records the identical nactvar (CMP-007).
+	// Official greedy skip of following ';'/::' no-op statements
+	// (lparser.c:1462-1465), routed through statement() so the recursion
+	// and enterlevel depth match the official. ';' -> statement()
+	// consumes it and yields no node; '::label::' -> statement()
+	// dispatches to a nested labelStat (DefineLabel innermost-first),
+	// whose node is prepended to pendingLabels for statList to drain.
+	// block_follow below then sees the real terminator.
+	for p.err == nil && (p.tok.Kind == token.Semicolon || p.tok.Kind == token.DColon) {
+		if nested := p.statement(); nested != nil {
+			p.pendingLabels = append([]ast.Stmt{nested}, p.pendingLabels...)
+		}
+	}
+	// 'last' = block_follow(0): whether the label ends its block, which
+	// sets the label's nactvar for the goto-scope check. The AST node
+	// carries the same value so the compiler's createlabel records the
+	// identical nactvar (CMP-007).
 	last := p.blockFollow(false)
 	p.analyzer.DefineLabel(name, pos.Line, p.spos(), last)
 	return &ast.LabelStmt{Pos: pos, Name: name, Last: last}

@@ -114,6 +114,14 @@ func TestParseGoldens(t *testing.T) {
 		{"::lbl:: goto lbl", "(block (label lbl) (goto lbl))"},
 		{"do goto continue ::continue:: end",
 			"(block (do (block (goto continue) (label continue))))"},
+		// consecutive labels: labelStat's official greedy skip (lparser.c:
+		// 1462-1465) routes nested '::l::' no-ops through statement(); the
+		// parser queues them (pendingLabels) and statList drains them back
+		// in source order, so the block's Stats keep the written sequence.
+		{"do ::a:: ::b:: end", "(block (do (block (label a) (label b))))"},
+		{"do ::a:: ; ::b:: ;; end", "(block (do (block (label a) (label b))))"},
+		{"do ::a:: ::b:: ::c:: end",
+			"(block (do (block (label a) (label b) (label c))))"},
 
 		// returns
 		{"return", "(block (return))"},
@@ -337,6 +345,13 @@ func TestDepthThresholds(t *testing.T) {
 	pureFuncs := func(n int) string {
 		return strings.Repeat("function f() ", n) + strings.Repeat("end ", n)
 	}
+	consecLabels := func(n int) string { // n distinct consecutive labels
+		parts := make([]string, n)
+		for i := range n {
+			parts[i] = "::l" + strconv.Itoa(i+1) + "::"
+		}
+		return strings.Join(parts, " ")
+	}
 
 	tests := []struct {
 		name    string
@@ -346,6 +361,12 @@ func TestDepthThresholds(t *testing.T) {
 		// statement nesting: do^198 ok, do^199 errors (depth 1+N)
 		{"do x198", dos(198), false},
 		{"do x199", dos(199), true},
+		// consecutive labels: labelStat's greedy skip recurses through
+		// statement() (one enterlevel per nested label), so N labels reach
+		// depth N+1 (probe 2026-12-19: official and golua54 both accept
+		// 198 and both raise 'C stack overflow' at 199)
+		{"labels x198", consecLabels(198), false},
+		{"labels x199", consecLabels(199), true},
 		// unary nesting: not^N 1 needs N+1 subexpr levels + stmt (depth N+3)
 		{"not x196", "return " + nots(196) + "1", false},
 		{"not x197", "return " + nots(197) + "1", true},
@@ -411,11 +432,13 @@ func TestLeftAssocUnlimited(t *testing.T) {
 	// official 200-local limit that semantic analysis now enforces (the
 	// limit itself is covered by internal/semantic's TestMaxVars). The
 	// depth-balance under test is independent of the statement kind.
-	seq := ""
-	for i := 0; i < 300; i++ {
-		seq += "x = " + strconv.Itoa(i) + "\n"
+	var seq strings.Builder
+	for i := range 300 {
+		seq.WriteString("x = ")
+		seq.WriteString(strconv.Itoa(i))
+		seq.WriteByte('\n')
 	}
-	if _, err := Parse(lexer.NewString(seq)); err != nil {
+	if _, err := Parse(lexer.NewString(seq.String())); err != nil {
 		t.Fatalf("300 sequential assignments: unexpected error: %v", err)
 	}
 }

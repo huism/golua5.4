@@ -109,6 +109,11 @@ func (c *Compiler) statement(fs *FuncState, st ast.Stmt) {
 		c.exprStat(fs, s)
 	case *ast.DoStmt:
 		c.block(fs, s.Body) // official: block(ls)
+		// Official do-stat: check_match(TK_END) consumes 'end' after
+		// block(ls), so ls->lastline is the 'end' line for the next
+		// emission (an enclosing loop's back jump — probe G). Mirror it
+		// (same mechanism as ifStat's EndLine).
+		c.line = s.EndLine
 	case *ast.WhileStmt:
 		c.whileStat(fs, s)
 	case *ast.RepeatStmt:
@@ -468,13 +473,21 @@ func (c *Compiler) ifStat(fs *FuncState, n *ast.IfStmt) {
 	// elseIfChain nodes never carry it — parser/stat.go), so every
 	// branch's "has more" test is the outer node's Else.
 	hasElse := n.Else != nil
-	c.testThenBlock(fs, &escapelist, n.Cond, n.Then, n.ElseIf != nil || hasElse)
+	c.testThenBlock(fs, &escapelist, n.Cond, n.ThenLine, n.Then, n.ElseIf != nil || hasElse)
 	for ei := n.ElseIf; ei != nil; ei = ei.ElseIf {
-		c.testThenBlock(fs, &escapelist, ei.Cond, ei.Then, ei.ElseIf != nil || hasElse)
+		c.testThenBlock(fs, &escapelist, ei.Cond, ei.ThenLine, ei.Then, ei.ElseIf != nil || hasElse)
 	}
 	if n.Else != nil {
 		c.block(fs, n.Else) // 'else' part
 	}
+	// Official ifstat: check_match(TK_END) consumes 'end' before
+	// patchtohere, so ls->lastline is the 'end' line for whatever emits
+	// next — an enclosing loop's back jump (whilestat's luaK_jumpto runs
+	// right after block(ls)) or a following lastline-riding emission
+	// (lparser.c ifstat; probe F: while+if back jump carries the if's
+	// 'end' line). Function bodies already do this (funcbody.go); if/do
+	// were the outliers.
+	c.line = n.EndLine
 	c.patchToHere(fs, escapelist) // patch escape list to 'if' end
 }
 
@@ -495,9 +508,15 @@ func (c *Compiler) ifStat(fs *FuncState, n *ast.IfStmt) {
 //
 // hasMore tells whether an ELSE/ELSEIF follows this branch (the official
 // token check after the block).
-func (c *Compiler) testThenBlock(fs *FuncState, escapelist *int, cond ast.Expr, then *ast.Block, hasMore bool) {
+func (c *Compiler) testThenBlock(fs *FuncState, escapelist *int, cond ast.Expr, thenLine int, then *ast.Block, hasMore bool) {
 	var v ExpDesc
 	c.compileExpr(fs, cond, &v)
+	// Official lastline at the condition-test jump: checknext(TK_THEN)
+	// consumed the THEN token, so goiftrue/goiffalse (and the break
+	// path's goiffalse) are stamped with its line — not the condition's
+	// last line (lparser.c:1639-1674 + lcode.c:389; probe db.lua:124 —
+	// a 'then' on its own line carries TEST/JMP [then-line]).
+	c.line = thenLine
 	var bl BlockCnt
 	var jf int // instruction to skip 'then' code (if condition is false)
 	stats := then.Stats
@@ -521,6 +540,13 @@ func (c *Compiler) testThenBlock(fs *FuncState, escapelist *int, cond ast.Expr, 
 				c.leaveBlock()
 				return // and that is it
 			}
+			// Official: the escape JMP is stamped with ls->lastline — the
+			// last token consumed on the special path: 'break' itself, or a
+			// trailing ';' when present (lparser.c:1653-1660: testnext(';')
+			// loop then luaK_jump). Semicolons are dropped from the AST
+			// (KI-018), so the 'break' line is the faithful value; a ';' on
+			// a different line still diverges (KI-018 family).
+			c.line = brk.Pos.Line
 			jf = c.jump(fs) // must skip over 'then' part if condition is false
 			stats = stats[1:]
 		}
@@ -554,6 +580,11 @@ func (c *Compiler) whileStat(fs *FuncState, n *ast.WhileStmt) {
 	fs.enterBlock(&bl, true)
 	c.block(fs, n.Body)
 	c.patchList(fs, c.jump(fs), whileinit) // luaK_jumpto: back to the head
+	// Official whilestat: check_match(TK_END) consumes 'end' BEFORE
+	// leaveblock (lparser.c:1483-1485), so ls->lastline is the 'end' line —
+	// a loop-scope CLOSE leaveblock may emit is stamped with it (same
+	// mechanism as forStat's; probe db.lua:183).
+	c.line = n.EndLine
 	c.leaveBlock()
 	c.patchToHere(fs, condexit) // false conditions finish the loop
 }
@@ -607,11 +638,19 @@ func (c *Compiler) forStat(fs *FuncState, n ast.Stmt) {
 	switch s := n.(type) {
 	case *ast.ForNumStmt:
 		c.forNum(fs, s)
+		c.line = s.EndLine
 	case *ast.ForInStmt:
 		c.forList(fs, s)
+		c.line = s.EndLine
 	}
 	// The official's "'=' or 'in' expected" is a parser error; the AST
 	// carries only the two resolved forms.
+	//
+	// Official forstat: check_match(TK_END) consumes 'end' BEFORE leaveblock
+	// (lparser.c:1633-1636), so ls->lastline is the 'end' line — a
+	// loop-scope CLOSE leaveblock may emit (the synthetic "break" label's
+	// goto-close, or an upvalue-capturing block) is stamped with it
+	// (probe db.lua:183 — CLOSE [end-line], not the body's last line).
 	c.leaveBlock() // loop scope ('break' jumps to this point)
 }
 
@@ -643,7 +682,7 @@ func (c *Compiler) forNum(fs *FuncState, n *ast.ForNumStmt) {
 		c.reserveregs(fs, 1)
 	}
 	c.adjustLocalVars(3) // control variables
-	c.forBody(fs, n.Body, base, n.Pos.Line, 1, false)
+	c.forBody(fs, n.Body, base, n.Pos.Line, n.DoLine, 1, false)
 }
 
 // forList compiles the generic-for head "namelist in explist" (official
@@ -676,14 +715,15 @@ func (c *Compiler) forList(fs *FuncState, n *ast.ForInStmt) {
 	// forbody attributes TFORCALL (generic for only) and TFORLOOP to it
 	// (luaK_fixline, lparser.c:1561-1566): a runtime error at the iterator
 	// call reports that line (errors.lua lineerror, CONF-001/B2).
-	c.forBody(fs, n.Body, base, n.ExplistLine, nvars-4, true)
+	c.forBody(fs, n.Body, base, n.ExplistLine, n.DoLine, nvars-4, true)
 }
 
 // forBody generates the loop machinery around a for body (official
 // forbody, lparser.c:1545-1568). 'base' is the register holding the
 // control variables; 'line' is the attribution line for TFORCALL and the
-// loop instruction; 'nvars' the declared variables; 'isgen' selects the
-// generic-for opcode pair.
+// loop instruction; 'doLine' the 'do' token's line (FORPREP/TFORPREP
+// stamp); 'nvars' the declared variables; 'isgen' selects the generic-for
+// opcode pair.
 //
 // Emission order: FORPREP/TFORPREP (Bx fixed later), the body's scope
 // block (declared variables + reserved registers), the body, then
@@ -693,11 +733,16 @@ func (c *Compiler) forList(fs *FuncState, n *ast.ForInStmt) {
 // generic for emits TFORCALL (A=base, C=nvars — the B field is unused,
 // lopcodes.h:298) and re-attributes it to 'line'; FORLOOP/TFORLOOP is
 // fixed back to prep+1.
-func (c *Compiler) forBody(fs *FuncState, body *ast.Block, base, line, nvars int, isgen bool) {
+func (c *Compiler) forBody(fs *FuncState, body *ast.Block, base, line, doLine, nvars int, isgen bool) {
 	prepOp, endforOp := bytecode.OpForprep, bytecode.OpForloop
 	if isgen {
 		prepOp, endforOp = bytecode.OpTforprep, bytecode.OpTforloop
 	}
+	// Official forbody: checknext(TK_DO) consumes 'do', then emits the prep
+	// opcode — FORPREP/TFORPREP is stamped with ls->lastline == the 'do'
+	// line (lparser.c:1537-1539 + lcode.c:389; probe t10: a header whose
+	// 'do' sits on a different line than 'for').
+	c.line = doLine
 	prep := c.codeABx(fs, prepOp, base, 0)
 	var bl BlockCnt
 	fs.enterBlock(&bl, false) // scope for declared variables

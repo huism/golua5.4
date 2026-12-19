@@ -54,6 +54,19 @@ func TestSemanticErrors(t *testing.T) {
 			wantLine: 4,
 		},
 		{
+			// official checkrepeated (lparser.c:1449-1456) reports the line
+			// of the PREVIOUS definition; with consecutive labels the
+			// greedy skip registers the inner one first, so the outer
+			// reports "on line 2". Attachment is the token after the skip
+			// (EOF, line 3). Probe 2026-12-19: official and golua54
+			// identical ("dup.lua:3: label 'x' already defined on line 2").
+			name:     "consecutive duplicate labels (inner registers first)",
+			src:      "::x::\n::x::\n",
+			wantMsg:  "label 'x' already defined on line 2",
+			wantNear: "",
+			wantLine: 3,
+		},
+		{
 			name:     "goto with no visible label",
 			src:      "goto L\n",
 			wantMsg:  "no visible label 'L' for <goto> at line 1",
@@ -66,6 +79,19 @@ func TestSemanticErrors(t *testing.T) {
 			wantMsg:  "<goto L> at line 1 jumps into the scope of local 'x'",
 			wantNear: "",
 			wantLine: 4,
+		},
+		{
+			// goto.lua:72-77 shape with the label NOT last: the jumpscope
+			// error raises from createlabel's solvegotos while the current
+			// token is the statement after the label (line 5), mirroring
+			// the official attach point. Probe 2026-12-19: identical
+			// "gnb.lua:5: <goto l1> at line 2 jumps into the scope of
+			// local 'a'".
+			name:     "goto into local scope in do block (label not last)",
+			src:      "do\n goto l1\n local a=1\n ::l1::\n print(a)\nend\n",
+			wantMsg:  "<goto l1> at line 2 jumps into the scope of local 'a'",
+			wantNear: "",
+			wantLine: 5,
 		},
 		{
 			name:     "break outside a loop",
@@ -120,6 +146,18 @@ func TestSemanticOK(t *testing.T) {
 		{"forward goto resolved", "goto L\n::L::"},
 		{"backward goto resolved", "::L::\ngoto L"},
 		{"goto to last-statement label with locals", "goto L\nlocal x = 1\n::L::"},
+		// goto.lua:72-95 shapes — the official greedy skip (lparser.c:
+		// 1462-1465) consumes ';'/nested-label no-ops after a label, so
+		// block_follow sees the real block terminator and the goto stays
+		// in scope. Official golden: all rc=0 (probe 2026-12-19).
+		{"goto over local to label with trailing semicolon",
+			"do goto l1 local a = 1 x = a ::l1::; end"},
+		{"goto over local to nested labels",
+			"do goto l1 goto l2 local x = 1 ::l1:: ; ::l2:: ;; end"},
+		{"forward goto out of block to label after end",
+			"while false do goto l4 goto l1 local x = 45 ::l1:: ;;; end\n::l4::"},
+		{"consecutive labels parse in source order",
+			"do ::a:: ::b:: ::c:: print(1) end"},
 		{"const local is readable", "local x <const> = 1\nprint(x)"},
 		{"const table field is assignable", "local t <const> = {}\nt.x = 1"},
 		{"regular local reassign", "local x = 1\nx = 2"},
@@ -140,7 +178,7 @@ func TestSemanticOK(t *testing.T) {
 // localNames builds "a1, a2, ..., aN".
 func localNames(n int) string {
 	names := make([]string, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		names[i] = "a" + strconv.Itoa(i+1)
 	}
 	return strings.Join(names, ", ")

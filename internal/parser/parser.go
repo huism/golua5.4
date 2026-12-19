@@ -20,6 +20,7 @@ package parser
 import (
 	"fmt"
 
+	"golua54/internal/ast"
 	"golua54/internal/semantic"
 	"golua54/internal/token"
 )
@@ -58,6 +59,14 @@ type Parser struct {
 	tok token.Token // current token (result of the last successful next)
 	err error       // first error; sticky
 
+	// lastLine mirrors the official ls->lastline: the line of the last
+	// CONSUMED token (luaX_next records ls->linenumber before the
+	// lookahead advances, llex.c:565-573). Every instruction is stamped
+	// with it (lcode.c:389 savelineinfo(fs, f, fs->ls->lastline)), so
+	// the compiler's c.line must land on the same values. It starts at
+	// the official initialization (llex.c:176: lastline = 1).
+	lastLine int
+
 	depth      int         // parser recursion depth; Parse starts it at 1
 	depthLimit int         // configured recursion ceiling; 0 = DefaultMaxDepth (SEC-002)
 	funcs      []funcState // function stack; funcs[0] is the main chunk
@@ -67,6 +76,17 @@ type Parser struct {
 	// through a sink that stores it as this parser's sticky *Error, so a
 	// semantic error stops parsing exactly like a syntax error.
 	analyzer *semantic.Analyzer
+
+	// pendingLabels queues the LabelStmt nodes consumed by labelStat's
+	// official greedy skip of following ';'/::' no-op statements
+	// (lparser.c:1462-1465: `while (t==';' || t==TK_DBCOLON) statement(ls)`).
+	// The official compiles directly, so a skipped nested label is simply
+	// createlabel'd there (innermost first); golua needs each label's AST
+	// node to reach the compiler, so statList drains this queue right after
+	// the label statement that produced it. Nested labels are prepended
+	// (they complete innermost-first as the recursion unwinds), which
+	// restores source order in the block's Stats. Empty between statements.
+	pendingLabels []ast.Stmt
 }
 
 // spos returns the current token position as a semantic.Pos — the position
@@ -89,6 +109,15 @@ func (p *Parser) setErr(err error) {
 func (p *Parser) next() {
 	if p.err != nil {
 		return
+	}
+	// Official luaX_next: ls->lastline = ls->linenumber — the consumed
+	// token's line becomes lastline before the lookahead advances. The
+	// zero-value token (before the first prime) is not a consumed token;
+	// lastLine keeps its initialization value then (llex.c:176). A raw
+	// NUL byte (Kind 0) never reaches code generation — the statement
+	// dispatch rejects it as an unexpected symbol before any emission.
+	if p.tok.Kind != 0 {
+		p.lastLine = p.tok.Pos.Line
 	}
 	tok, err := p.src.Next()
 	if err != nil {

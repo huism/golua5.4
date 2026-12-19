@@ -239,6 +239,17 @@ func (op BinaryOp) String() string {
 type Block struct {
 	Pos   Pos    // position of the first statement (or enclosing construct)
 	Stats []Stmt // statements in source order; never nil after parsing
+	// LastLine is the line of the block's last consumed token — the
+	// official ls->lastline at block end (luaX_next records it before
+	// the lookahead advances, llex.c:565-573). The main chunk's final
+	// RETURN is stamped with it (close_func's luaK_ret → savelineinfo
+	// with ls->lastline, lparser.c:757-760 + lcode.c:389; probe
+	// db.lua:124: a chunk ending on 'end' carries RETURN [end-line]).
+	// An empty chunk keeps the official initialization value 1
+	// (llex.c:176). Nested blocks leave it unused: function bodies
+	// stamp their close via FuncExpr.End, and the compiler's per-node
+	// c.line tracking covers the rest.
+	LastLine int
 }
 
 func (*Block) astNode() {}
@@ -497,6 +508,13 @@ type ExprStmt struct {
 type DoStmt struct {
 	Pos  Pos
 	Body *Block
+	// EndLine is the line of the 'end' token. Official do-stat's
+	// check_match(TK_END) consumes 'end' before returning (lparser.c
+	// statement TK_DO case), so ls->lastline is that line for whatever
+	// emits next — an enclosing loop's back jump attributes to it (probe
+	// G: a 'while true do do a=1 end end' back jump carries [do-end
+	// line], not [inner statement line]). Same mechanism as IfStmt.EndLine.
+	EndLine int
 }
 
 // WhileStmt is "while Cond do Body end".
@@ -504,6 +522,13 @@ type WhileStmt struct {
 	Pos  Pos
 	Cond Expr
 	Body *Block
+	// EndLine is the line of the 'end' token. Official whilestat consumes
+	// it (check_match, lparser.c:1483) BEFORE leaveblock runs, so the
+	// loop-scope CLOSE leaveblock may emit (the synthetic "break" label's
+	// goto-close or an upvalue-capturing block) is stamped with ls->lastline
+	// == that line (lcode.c:389 savelineinfo; probe db.lua:183 — a loop
+	// whose body locals become upvalues).
+	EndLine int
 }
 
 // RepeatStmt is "repeat Body until Cond". The condition is evaluated in
@@ -526,6 +551,17 @@ type ForNumStmt struct {
 	Limit Expr
 	Step  Expr // nil => default 1
 	Body  *Block
+	// DoLine is the line of the 'do' token: official forbody consumes it
+	// (checknext, lparser.c:1537) immediately before emitting FORPREP, so
+	// FORPREP is stamped with ls->lastline == that line (lcode.c:389).
+	// Multi-line headers ('for'/'=' expressions and 'do' on different
+	// lines) make this differ from Pos's line.
+	DoLine int
+	// EndLine is the line of the 'end' token: official forstat consumes it
+	// (check_match, lparser.c:1635) before leaveblock, so the loop-scope
+	// CLOSE it may emit is stamped with that line (same mechanism as
+	// WhileStmt.EndLine).
+	EndLine int
 }
 
 // ForInStmt is "for Names in Explist do Body end". Loop variables carry no
@@ -545,6 +581,13 @@ type ForInStmt struct {
 	// via luaK_fixline (lparser.c:1561-1566), so a runtime error at the
 	// iterator call reports that line (errors.lua lineerror, CONF-001/B2).
 	ExplistLine int
+	// DoLine is the line of the 'do' token (TFORPREP is stamped with it —
+	// official forbody consumes 'do' right before emitting the prep opcode;
+	// same mechanism as ForNumStmt.DoLine).
+	DoLine int
+	// EndLine is the line of the 'end' token (the loop-scope CLOSE leaveblock
+	// emits is stamped with it — same mechanism as ForNumStmt.EndLine).
+	EndLine int
 }
 
 // IfStmt is "if Cond then Then {elseif ...} [else Else] end". An elseif
@@ -556,6 +599,24 @@ type IfStmt struct {
 	Then   *Block
 	ElseIf *IfStmt // nil when absent
 	Else   *Block  // nil when absent
+	// ThenLine is the line of the THEN token closing the condition. The
+	// official stamps the condition-test jump with ls->lastline == that
+	// line: test_then_block's checknext(TK_THEN) consumes THEN before
+	// luaK_goiftrue/goiffalse emit (lparser.c:1639-1674 + lcode.c:389;
+	// probe db.lua:124 — a condition ending on one line with 'then' on
+	// the next carries TEST/JMP [then-line]). Each ELSEIF branch records
+	// its own THEN line.
+	ThenLine int
+	// EndLine is the line of the 'end' token closing the OUTERMOST if.
+	// Official ifstat's check_match(TK_END) consumes 'end' before
+	// returning, so ls->lastline is that line for whatever emits next
+	// (lparser.c ifstat + lcode.c:389). An enclosing loop's back jump or
+	// a following statement that rides lastline (rather than its own
+	// token) therefore attributes to the if's 'end' line — probe F: a
+	// 'while true do if x then a=1 end end' back jump carries [if-end
+	// line], not [inner statement line]. Only the outermost node carries
+	// it; ELSEIF branches share the single 'end' and never set it.
+	EndLine int
 }
 
 // FuncStmt is "function Target Func", covering all funcname forms

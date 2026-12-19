@@ -56,6 +56,28 @@ func TestReadonlyConst(t *testing.T) {
 			"attempt to assign to const variable 'f'", false,
 		},
 		{
+			// Official removevars decrements dyd->actvar.n (lparser.c:328-
+			// 336), so a later declaration OVERWRITES the ended block's
+			// slot (newlocal places at actvar[nactvar++], lparser.c:316).
+			// golua54's append-only mirror must truncate at LeaveBlock the
+			// same way — otherwise the stale <close> entry sits at index 0
+			// (inside the [0, nactvar) resolve window) and shadows the
+			// later plain local of the same name (files.lua:376, CONF-001).
+			"close local of an ended block does not shadow a later same-name local",
+			func(a *Analyzer) {
+				a.PushFunc(0)
+				a.EnterBlock(false)                           // outermost
+				a.EnterBlock(false)                           // inner block
+				a.DeclareLocal("f", KindClose, Pos{1, 1}, "") // <close> f inside
+				a.LeaveBlock(Pos{2, 1})                       // inner end: f out of scope
+				a.DeclareLocal("f", KindReg, Pos{3, 1}, "")   // plain f in the outer block
+				a.CheckAssignTarget(name("f"), Pos{4, 1})     // resolves to the plain f
+				a.LeaveBlock(Pos{5, 1})
+				a.PopFunc()
+			},
+			"", true,
+		},
+		{
 			"regular local assignable",
 			func(a *Analyzer) {
 				a.PushFunc(0)
@@ -308,6 +330,49 @@ func TestLabelsAndGotos(t *testing.T) {
 				a.LeaveBlock(Pos{4, 1})                 // inner end drops L
 				a.DefineLabel("L", 5, Pos{5, 5}, false) // ::L:: in outer (L was dropped)
 				a.LeaveBlock(Pos{6, 1})
+				a.PopFunc()
+			},
+			"", true,
+		},
+		{
+			// Official movegotosout (lparser.c:628-639): leaving a NESTED
+			// block drops the pending gotos' nactvar to the block-entry
+			// count, so a goto that leaves the block is scope-checked
+			// against the enclosing level at its label. Without the
+			// lowering, "do local bb, cc; goto L end / local aa / ::L::"
+			// resolves silently where the official reports jumpscopeerror
+			// (goto.lua:24-28, CONF-001; official probe: "at line 1 jumps
+			// into the scope of local 'aa'").
+			"goto leaving a nested block jumps into an outer local scope",
+			func(a *Analyzer) {
+				a.PushFunc(0)
+				a.EnterBlock(false) // outer
+				a.EnterBlock(false) // inner do
+				a.DeclareLocal("bb", KindReg, Pos{1, 1}, "")
+				a.DeclareLocal("cc", KindReg, Pos{1, 2}, "")
+				a.AddGoto("L", 1)       // goto L, nactvar=2
+				a.LeaveBlock(Pos{2, 1}) // inner end: movegotosout -> nactvar=0
+				a.DeclareLocal("aa", KindReg, Pos{3, 1}, "")
+				a.DefineLabel("L", 4, Pos{4, 5}, false) // ::L:: nactvar=1 (aa active)
+				a.LeaveBlock(Pos{5, 1})
+				a.PopFunc()
+			},
+			"<goto L> at line 1 jumps into the scope of local 'aa'", false,
+		},
+		{
+			// Acceptance guard for the same lowering: a goto leaving a
+			// nested block to a label at the enclosing entry level (no new
+			// local since) is legal — "do local x; goto L end / ::L::".
+			"goto leaving a nested block to a same-level outer label is OK",
+			func(a *Analyzer) {
+				a.PushFunc(0)
+				a.EnterBlock(false) // outer
+				a.EnterBlock(false) // inner do
+				a.DeclareLocal("x", KindReg, Pos{1, 1}, "")
+				a.AddGoto("L", 1)                       // goto L, nactvar=1
+				a.LeaveBlock(Pos{2, 1})                 // inner end: movegotosout -> nactvar=0
+				a.DefineLabel("L", 3, Pos{3, 5}, false) // ::L:: nactvar=0
+				a.LeaveBlock(Pos{4, 1})
 				a.PopFunc()
 			},
 			"", true,

@@ -215,4 +215,28 @@ func TestGotoLabelMechanics(t *testing.T) {
 			t.Errorf("jump target = %d; want 1 (label pc)", got)
 		}
 	})
+	t.Run("jumpscope backstop halts the solve scan", func(t *testing.T) {
+		c, fs, _ := newTestFunc(t, 0)
+		var blInner BlockCnt
+		fs.enterBlock(&blInner, false) // nested "do" block
+		c.newLocalVar("x")
+		c.adjustLocalVars(1) // x in scope: nactvar = 1
+		c.gotoStat(fs, &ast.GotoStmt{Pos: ast.Pos{Line: 1}, Name: "L"})
+		c.leaveBlock() // nested end: moveGotosOut drops the goto to level 0,
+		// actvar truncates back — the slot below is reused
+		c.newLocalVar("y")
+		c.adjustLocalVars(1) // y takes slot 0: nactvar = 1
+		c.labelStat(fs, &ast.LabelStmt{Pos: ast.Pos{Line: 2}, Name: "L"})
+		// Label L's nactvar (1, y active) exceeds the goto's moved-out
+		// level (0) — the official jumpscopeerror fires (lparser.c:511-
+		// 518, "do local x; goto L end / local y / ::L::"). Before
+		// CONF-001's sentinel check, solveGoto's fail-then-return left the
+		// entry in the list and solveGotos retried the same index forever,
+		// hanging the compiler; the scan must stop where the official
+		// raises (l_noret).
+		if c.err == nil || !strings.Contains(c.err.Error(),
+			"<goto L> at line 1 jumps into the scope of local 'y'") {
+			t.Errorf("err = %v; want the jumpscope backstop error", c.err)
+		}
+	})
 }

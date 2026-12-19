@@ -181,6 +181,15 @@ func (a *Analyzer) LeaveBlock(pos Pos) {
 	f.blocks = f.blocks[:len(f.blocks)-1]
 
 	f.nactvar = bl.nactvar // removevars
+	// Official removevars (lparser.c:328-336) decrements dyd->actvar.n;
+	// the entry array keeps its high-water length and a later declaration
+	// overwrites the slot (newlocal places at actvar[nactvar++],
+	// lparser.c:316). Truncating the mirror here keeps the [0, nactvar)
+	// window authoritative: without it a stale entry of an ended block
+	// shadows a same-name local declared in a later block (resolve /
+	// CheckAssignTarget — files.lua:376) and the jumpscope name lookup
+	// (solveGoto reads f.locals[gt.nactvar]).
+	f.locals = f.locals[:bl.nactvar]
 
 	if bl.isloop {
 		// Resolve pending 'break's (official: createlabel("break", 0, 0)
@@ -195,9 +204,26 @@ func (a *Analyzer) LeaveBlock(pos Pos) {
 	// bl->firstlabel).
 	f.labels = f.labels[:bl.firstlabel]
 
-	// The function's outermost block: a still-pending goto is unresolvable.
-	if len(f.blocks) == 0 && len(f.gotos) > 0 {
-		a.undefgoto(f.gotos[0], pos)
+	if len(f.blocks) == 0 {
+		// The function's outermost block: a still-pending goto is
+		// unresolvable (official leaveblock's bl->previous == NULL branch).
+		if len(f.gotos) > 0 {
+			a.undefgoto(f.gotos[0], pos)
+		}
+	} else {
+		// Official movegotosout (lparser.c:628-639; leaveblock calls it
+		// when bl->previous != NULL): the pending gotos recorded in the
+		// nested block leave with it — each one's nactvar level drops to
+		// the block-entry count. A goto that left a variable scope is then
+		// checked at its label against the enclosing level, so
+		// "do local x; goto L end / local y / ::L::" reports the official
+		// jumpscope error instead of resolving silently (goto.lua:24-28).
+		// The compiler's LabelDesc mirror does the same bookkeeping
+		// including the Close flag (labels.go moveGotosOut); the semantic
+		// analysis needs only the level for the jumpscope check.
+		for i := bl.firstgoto; i < len(f.gotos); i++ {
+			f.gotos[i].nactvar = bl.nactvar
+		}
 	}
 }
 

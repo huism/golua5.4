@@ -165,6 +165,11 @@ func (c *Compiler) CompileMain(block *ast.Block) (*bytecode.Proto, error) {
 	env.Name = "_ENV"           // official ls->envn (LUA_ENVIRONNAME)
 	c.statList(fs, block.Stats) // official statlist(ls) (CMP-005); the
 	// official check(ls, TK_EOS) is the parser's job and already ran.
+	// Official close_func stamps the final RETURN with ls->lastline —
+	// the chunk's last consumed token (lparser.c:757-760 + lcode.c:389;
+	// probe db.lua:124: a chunk ending on 'end' carries RETURN [end's
+	// line]; llex.c:176 seeds line 1 for an empty chunk).
+	c.line = block.LastLine
 	c.closeFunc()
 	if c.err != nil {
 		return nil, c.err
