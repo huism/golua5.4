@@ -745,8 +745,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                continuation（files.lua:190-201 yield-resume-return）——
                45be838；⑨ harness——ab7717a。全量验证：go build/vet/
                gofmt 清洁 + go test ./... 全绿（RC=0）+ C1/C2/C3 三个
-               提交快照 worktree 构建+簇测试通过。follow-up 登记
-               DOC-002（language.md 特性表陈旧行——逐行证据复核）。
+               提交快照 worktree 构建+簇测试通过。follow-up DOC-002
+               已完成（2026-12-20，文档批：language.md 特性表 13 行
+               证据复核——语句/表达式/多重赋值/for/算术/Table/
+               Metatable/Closure/尾调用/Coroutine/CLI/嵌入 API
+               ⬜🚧→✅，行 16 KI-008(3) 指向更新——每行携
+               测试/golden/官方套件证据引用，遵守「无证据不得
+               标 ✅」纪律；TMS 枚举 25 项与官方 ltm.h 同序核实）。
                Next Action = **Phase 12**（Profiling、审计、文档/API、
                构建、RC、最终验收；SEC-002/SEC-003 受限开销复测——
                security.md 双模式声明承诺；待用户授权启动）。
