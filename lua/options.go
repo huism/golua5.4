@@ -16,7 +16,8 @@ type config struct {
 	stdout io.Writer
 	stderr io.Writer
 	ctx    context.Context
-	limits *Limits // WithLimits (SEC-001, ADR-0010): nil = default mode
+	limits *Limits       // WithLimits (SEC-001, ADR-0010): nil = default mode
+	caps   *Capabilities // WithCapabilities (SEC-003, ADR-0010): nil = surface inactive
 }
 
 // WithContext binds a cancellation context to the state (API-003,

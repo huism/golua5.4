@@ -338,6 +338,20 @@ func (s *State) OpenBaseLibs() error {
 
 func knownLibName(name string) bool { return containsName(allLibNames, name) }
 
+// trimmableLibName is the DisabledFuncs lib part's valid set (SEC-003):
+// the libraries whose functions carry trim enforcement (the constructors
+// consult the policy at table build) plus "_G" for the base FS entries
+// (loadfile/dofile gate at call time). Core libraries are not trimmable
+// and their names are rejected at the option surface rather than
+// installing an inert entry.
+func trimmableLibName(name string) bool {
+	switch name {
+	case "io", "os", "debug", "package", "_G":
+		return true
+	}
+	return false
+}
+
 func containsName(names []string, name string) bool {
 	for _, n := range names {
 		if n == name {

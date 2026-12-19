@@ -2,6 +2,9 @@ package lua
 
 import (
 	"context"
+	"path/filepath"
+	"strconv"
+	"strings"
 
 	"golua54/internal/runtime"
 )
@@ -95,6 +98,48 @@ func NewState(opts ...Option) *State {
 			MaxChunkSize:      c.limits.MaxChunkSize,
 			MaxParseDepth:     c.limits.MaxParseDepth,
 			PatternBudget:     c.limits.PatternBudget,
+		})
+	}
+	if c.caps != nil {
+		// SEC-003 (ADR-0010's capability surface): the same
+		// programmer-error contract as the limits — a format-invalid
+		// entry panics at the option surface, which cannot return one.
+		for _, lib := range c.caps.DisabledLibs {
+			switch lib {
+			case "io", "os", "debug", "package":
+			default:
+				panic("golua54: WithCapabilities: DisabledLibs: " + strconv.Quote(lib) +
+					" is not wholesale-trimmable (the set is io/os/debug/package)")
+			}
+		}
+		for _, fn := range c.caps.DisabledFuncs {
+			lib, name, ok := strings.Cut(fn, ".")
+			if !ok || name == "" || strings.Contains(name, ".") || !trimmableLibName(lib) {
+				panic("golua54: WithCapabilities: DisabledFuncs: " + strconv.Quote(fn) +
+					" is not a qualified <lib>.<fn> name over the trimmable set (io/os/debug/package/_G)")
+			}
+		}
+		roots := make([]string, 0, len(c.caps.FileRoots))
+		for _, root := range c.caps.FileRoots {
+			if root == "" {
+				panic("golua54: WithCapabilities: FileRoots: empty entry")
+			}
+			abs, err := filepath.Abs(root)
+			if err != nil {
+				panic("golua54: WithCapabilities: FileRoots: " + strconv.Quote(root) + ": " + err.Error())
+			}
+			roots = append(roots, abs)
+		}
+		// The policy installs before any user code (the option's presence
+		// activates the surface — the zero value is the ADR's default
+		// posture: process spawning off, env reads on, no jail, no
+		// trims). Coroutines inherit through the group (newState).
+		L.ApplyCapabilities(runtime.Capabilities{
+			DisabledLibs:      c.caps.DisabledLibs,
+			DisabledFuncs:     c.caps.DisabledFuncs,
+			AllowProcessSpawn: c.caps.AllowProcessSpawn,
+			DisableEnvRead:    c.caps.DisableEnvRead,
+			FileRoots:         roots,
 		})
 	}
 	s := &State{L: L, ctx: c.ctx}

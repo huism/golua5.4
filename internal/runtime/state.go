@@ -175,6 +175,14 @@ type State struct {
 	// checks: ADR-0010's near-zero-overhead default mode.
 	budget *budgetCell
 
+	// caps is the group-shared capability-trimming policy (SEC-003,
+	// ADR-0010): nil unless WithCapabilities installed a policy on the
+	// main thread, inherited by every coroutine through newState (the
+	// group caliber — a coroutine runs under its creator's policy). The
+	// policy is immutable after installation; with no policy every trim
+	// gate is a single nil check (the default-mode discipline).
+	caps *capabilityPolicy
+
 	// threadCounted marks this thread as holding a slot in the group's
 	// live-coroutine count (takeCoroutineSlot / releaseThreadCount,
 	// budget.go): set at NewThread when the budget cell exists, cleared on
@@ -350,6 +358,10 @@ func newState(parent *State) *State {
 		// (ApplyLimits runs on the main thread before any user code, and the
 		// ceilings never change afterwards).
 		L.budget = parent.budget
+		// SEC-003: the capability policy is a group property too — the
+		// coroutine inherits the creator's trim/jail/process/env posture
+		// (immutable after installation, so no synchronization needed).
+		L.caps = parent.caps
 		L.maxStack = parent.maxStack
 		L.maxCCalls = parent.maxCCalls
 		L.nCCalls = 0
