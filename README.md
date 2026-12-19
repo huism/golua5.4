@@ -29,8 +29,10 @@ embedded C, no dependency on an existing Lua interpreter at runtime.
 - Go-native embedding does not require C ABI; a high-level Go API plus a
   low-level stack API are provided instead.
 - "Disabling a few libraries" is **not** advertised as a complete sandbox;
-  optional resource-limit mode is documented separately
-  ([docs/adr/ADR-0010](docs/adr/ADR-0010-security-resource-limits.md)).
+  the optional resource-limit and capability-trimming modes (SEC-001/002/003,
+  including the CLI `--sandbox` flag) are documented separately
+  ([SECURITY.md](SECURITY.md),
+  [docs/adr/ADR-0010](docs/adr/ADR-0010-security-resource-limits.md)).
 
 ## Installation
 

@@ -20,6 +20,47 @@ CLI use. Security-relevant areas include:
 - **C extension loading** is an explicit boundary: it always returns a clear
   error and is never emulated.
 
+## Capability trimming and restricted mode (SEC-003)
+
+`lua.WithCapabilities` activates an opt-in capability surface (default
+compatibility mode pays nothing — without the option every gate is idle):
+
+- **Library trimming** — `io`, `os`, `debug`, `package` can be disabled
+  wholesale (`DisabledLibs`). A disabled library's global becomes a stub
+  table whose every field access raises `capability disabled: <lib>`;
+  disabling `package` also trims the `require` global (require is
+  package-owned).
+- **Function trimming** — individual entries (`DisabledFuncs`, qualified
+  `"<lib>.<function>"`, e.g. `"_G.dofile"`) raise
+  `capability disabled: <lib>.<function>` before the operation runs.
+- **Process spawning** — `os.execute` / `io.popen` are OFF by default
+  under the surface (ADR-0010's default posture); `AllowProcessSpawn`
+  opts back in.
+- **Environment reads** — `DisableEnvRead` trims `os.getenv`.
+- **Path jail** — `FileRoots` restricts every host-path-taking operation
+  (`io.open`, `io.lines`, `io.input`, `io.output`, `os.remove`,
+  `os.rename`, `dofile`, `loadfile`, `require`'s file arm) to the
+  configured roots. Rejection uses the fixed message
+  `file access outside capability roots` — the requested path is never
+  echoed. Relative paths resolve against the process cwd; unresolvable
+  paths fail closed. Registered exemptions: `io.tmpfile` / `os.tmpname`
+  (OS-managed temp objects) and the `loadfile`/`dofile` stdin arm.
+
+The CLI ships a `--sandbox` flag installing a curated strict posture
+(closed io/os/debug/package, trimmed FS entries, process/env gates off,
+budgets per `cmd/lua/sandbox.go`). The usage block stays verbatim
+official, so `--sandbox` is documented here rather than in `lua -h`; any
+other `--xxx` argument keeps the official unrecognized-option rejection.
+
+A runnable walkthrough lives in `examples/sandbox` (`go run
+./examples/sandbox`); the full matrix, message registry, and exemption
+list are in [docs/compatibility/security.md](docs/compatibility/security.md).
+
+**Boundary.** These are in-process defenses, not isolation: disabling
+libraries is not a complete sandbox, budgets bound Lua-managed work but
+not the Go process, and Go natives / the host API are outside this
+surface. Strict isolation = a separate process + OS-level protections.
+
 ## Reporting a vulnerability
 
 Please do not open public issues for security vulnerabilities. Instead,

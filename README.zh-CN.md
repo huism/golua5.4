@@ -24,8 +24,10 @@ Lua 解释器。
 - **不追求 Lua C ABI 二进制兼容。** 原生 C 动态扩展加载是明确边界：
   返回明确错误，绝不伪造成功。
 - Go 原生嵌入不要求 C ABI；提供高层 Go API + 低层 Stack API。
-- 「禁用几个库」不等于完整沙箱；可选资源限制模式单独文档化
-  （[docs/adr/ADR-0010](docs/adr/ADR-0010-security-resource-limits.md)）。
+- 「禁用几个库」不等于完整沙箱；可选的资源限制与能力裁剪模式
+  （SEC-001/002/003，含 CLI `--sandbox` 选项）单独文档化
+  （[SECURITY.md](SECURITY.md)、
+  [docs/adr/ADR-0010](docs/adr/ADR-0010-security-resource-limits.md)）。
 
 ## 安装
 

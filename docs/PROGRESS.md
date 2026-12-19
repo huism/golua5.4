@@ -6,6 +6,33 @@
 
 ```text
 Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **SEC-003 能力裁剪 + 边界声明 DONE**
+               （2026-12-19，03d2701 + b864b95 + f8bc383 + 文档批）：
+               能力裁剪策略机制（runtime/capability.go——组共享不可变
+               策略单元 L.caps：整库/按函数解析单点 p.trimmed、进程默认
+               姿态关（AllowProcessSpawn 显式重开）、env 姿态
+               DisableEnvRead、FileRoots jail CheckPath = Abs+Clean+
+               分隔符边界前缀 / Abs 失败 fail-closed / 固定消息不回显
+               路径；raiseInterrupt 通道 + 类型化 cause
+               *CapabilityError 经 ADR-0008）+ 公开选项面
+               lua.WithCapabilities（选项面校验 panic 契约：DisabledLibs
+               限 io/os/debug/package、DisabledFuncs "<lib>.<fn>" 格式、
+               FileRoots 非空且 Abs 解析；零值 = ADR 默认姿态、存在性
+               激活面）+ 强制接线（io.open 直门 + opencheck 共享咽喉、
+               os.remove/rename 双参数、loadfile/dofile 文件臂
+               CheckFunc+CheckPath、require 文件臂、io/os/debug/package
+               构造器 TrimFunc stub、require 全局 stub、OpenLibs 显式
+               请求 Go 错误）+ CLI --sandbox（collectargs 精确匹配
+               "--sandbox"、其余 "--xxx" 保持官方拒绝形；pmainNative
+               runtime 接缝先预算后能力、先于 OpenLibs；策展常量
+               cmd/lua/sandbox.go；usage 块保持逐字官方——选项登记
+               SECURITY.md）+ 电池三层（runtime capability_test 机制
+               钉 + lua capabilities_test 十三组（选项面四 + 强制九）
+               + cli_sandbox_test
+               七组）+ examples/sandbox 可运行演示（15 探针全中登记
+               结果 exit 0）+ 边界声明文档批（SECURITY.md 能力面章节 /
+               README 中英边界条目 / security.md 裁剪矩阵七行 + 口径/
+               豁免登记十条 + 消息登记两行）。
                **CLI-002 cmd/luac 官方编译器前端 DONE**
                （2026-12-19，4376837 + 7a3f6b5 + 文档批）：luac.c
                逐字镜像——doargs（选项环 -l 计数 / -o NULL·空·"-x"
@@ -214,13 +241,20 @@ Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: 无进行中任务——SEC 资源限制 B SEC-002 资源预算
-               DONE（2026-12-19，767684a + fca05b4 + 037f855 + 1fd8c9e
-               + fd5aeaf + 文档批）；下一步 = SEC-003/API-004（详见
-               «Next Action»）；Phase 9 BC-001..006 全 DONE
+Current Task: 无进行中任务——SEC 阶段能力裁剪 SEC-003 DONE
+               （2026-12-19，03d2701 + b864b95 + f8bc383 + 文档批）；
+               下一步 = API-004（详见 «Next Action»）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: SEC-002 资源限制 B——资源预算 DONE（2026-12-19，
+Last Completed Task: SEC-003 能力裁剪 + 边界声明 DONE（2026-12-19，
+               03d2701 + b864b95 + f8bc383 + 文档批——能力裁剪策略机制
+               （组共享不可变单元 / 解析单点 / jail fail-closed / 类型化
+               cause）+ WithCapabilities 选项面（校验 panic 契约 / 零值
+               = ADR 默认姿态）+ 强制接线（库构造器 stub / native
+               CheckFunc+CheckPath / require 全局 stub / OpenLibs 显式
+               错误）+ CLI --sandbox（策展常量 / usage 保持逐字官方）+
+               三层电池全绿 + examples/sandbox 可运行 + 边界声明文档批）。
+               SEC-002 资源限制 B——资源预算 DONE（2026-12-19，
                767684a + fca05b4 + 037f855 + 1fd8c9e + fd5aeaf + 文档
                批——六资源预算项（MemoryBudget/MaxStringLen/
                MaxTableNodes/MaxChunkSize/MaxParseDepth/PatternBudget）
@@ -523,7 +557,12 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: SEC 阶段进行中——SEC-002 资源限制 B（资源预算）
+Next Action: SEC 阶段完成——SEC-003 能力裁剪 + 边界声明
+               DONE（2026-12-19，03d2701 + b864b95 + f8bc383 + 文档批：
+               能力裁剪策略机制 + WithCapabilities 选项面 + 强制接线 +
+               CLI --sandbox + 三层电池全绿 + examples/sandbox 可运行 +
+               SECURITY.md/README 中英/security.md 矩阵七行 + 口径/豁免
+               十条 + 消息登记两行）；SEC-002 资源限制 B（资源预算）
                DONE（2026-12-19，767684a + fca05b4 + 037f855 + 1fd8c9e
                + fd5aeaf + 文档批：六资源预算项 + 口径/豁免登记十三条
                + 消息登记六行 + 恶意脚本电池九项 + fuzz 2.4M execs
@@ -538,10 +577,11 @@ Next Action: SEC 阶段进行中——SEC-002 资源限制 B（资源预算）
                （2026-12-19，971b1d5 + 0c4c832 + f7432ec + faa46c9 +
                43fe8a0 + 文档批：lua.c 逐字镜像 + SIGINT 中断面 +
                伴随三修复 + 差分/REPL/smoke/SIGINT 电池全绿；KI-026
-               CLI 复核通过，偏差登记 KI-044）。下一步 = SEC-003
-               （能力裁剪 + 边界声明文档 + examples/sandbox）、
-               API-004（examples 五族 + docs/api/ + embedding.md
-               兼容矩阵）。
+               CLI 复核通过，偏差登记 KI-044）。下一步 = API-004
+               （examples 五族 + docs/api/ + embedding.md 兼容矩阵），
+               随后 Phase 11 兼容矩阵收尾、Phase 12 性能/安全/发布
+               （SEC-002/SEC-003 受限开销复测——security.md 双模式
+               声明承诺）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
                funcnamefromcode——base/string/table/math/utf8 维持登记

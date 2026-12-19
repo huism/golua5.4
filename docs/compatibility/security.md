@@ -25,6 +25,11 @@ LUAI_MAXCCALLS = 200（llimits.h:255），golua54 将其镜像为默认值。因
   主线程，任何用户代码运行前生效；协程经 newState 继承（组属性：指令
   倒计时与活动协程计数为组共享，栈/C 调用上限逐线程）。开销 = 执行
   本身：约 1.5-1.8 ns/分派（fib +6.5%、loop +19%、table +12% vs 默认）。
+- **能力面（SEC-003）**：默认兼容模式无能力策略（`L.caps` nil——各门为
+  一次 nil 检查，预算同纪律）；`lua.WithCapabilities(...)` 的存在激活
+  能力面（零值策略 = ADR 默认姿态：进程启动关、环境变量读取允许、无
+  jail、无裁剪）。策略安装于用户代码之前、安装后不可变、协程经 newState
+  继承（组属性）。受限开销复测与 SEC-002 同批（Phase 12）。
 
 ## 预算表面矩阵（SEC-001）
 
@@ -36,7 +41,7 @@ LUAI_MAXCCALLS = 200（llimits.h:255），golua54 将其镜像为默认值。因
 | C 调用链 | LUAI_MAXCCALLS = 200（编译期） | `Limits.MaxCCalls`——checkCStack/ccall/resume 链三门读配置深度；泄漏臂随上限缩放 `max(limit/10*11, limit)`（官方 220@200；小上限下 /10*11 下溢为 0，以 cap 兜底）；Go 栈溢出守卫（native→Lua→native 递归） | ✅ | runtime TestCCallsCapCeiling（默认臂 + 小上限臂）；lua TestCCallsOverflow（resume 链）；da38b9d |
 | 协程数 | 无（官方 lua_newthread 无上限；GC 回收无锚线程——g03/f13 golden） | `Limits.MaxCoroutines`——创建入口门控（cocreate + CreateThread，先检查后占槽）；槽释放转移全钉：正常完成/error 死亡/close/GC 清扫（sweepOnDead）；**门控创建而非循环**——pcall 包裹的创建炸弹需指令预算终止旋转（组合故事有测试） | ✅ | runtime TestCoroutineSlotLifecycle（含幂等释放）；lua TestCoroutinesCap 六子测 + TestCoroutinesBomb；da38b9d + 24775b7 |
 | Lua 内存/字符串/表容量/chunk 大小/解析深度/pattern 复杂度 | 无 | SEC-002 六项预算——逐项登记见 «预算表面矩阵（SEC-002）» | ✅ | 767684a + fca05b4 + 037f855 + 1fd8c9e + fd5aeaf |
-| 能力裁剪（io/os/debug/package、路径白名单、进程启动、环境变量） | 无 | SEC-003 计划 | 🚧 | TASKS SEC-003 |
+| 能力裁剪（io/os/debug/package、路径白名单、进程启动、环境变量） | 无（官方无裁剪面——库恒开放、路径恒可达） | SEC-003 已落地——逐项登记见 «能力裁剪矩阵（SEC-003）» | ✅ | 03d2701 + b864b95 + f8bc383 + 文档批 |
 
 ## 预算表面矩阵（SEC-002）
 
@@ -92,6 +97,77 @@ LUAI_MAXCCALLS = 200（llimits.h:255），golua54 将其镜像为默认值。因
     不能恢复容量——需要更多工作的宿主应铸造新 State）；字符串/表/chunk/
     解析深度/pattern 无状态（逐次构造/操作/对象）。
 
+## 能力裁剪矩阵（SEC-003）
+
+全部为 golua54 扩展表面（官方无能力裁剪机制——库恒开放、路径恒可达、
+进程/环境无门禁）。策略面 = `lua.WithCapabilities`（公开选项在 NewState
+校验——程序员错误契约 panic；runtime 接缝 ApplyCapabilities/TrimLib/
+TrimFunc/CheckFunc/CheckPath 供 CLI 与内部接线）。默认兼容模式零成本：
+策略 nil，各门一次 nil 检查（SEC-001 纪律）。
+
+| 能力项 | 官方对照面 | golua54 表面 | 状态 | 证据 |
+|---|---|---|---|---|
+| 整库裁剪 io/os/debug/package | 无（库恒开放） | `DisabledLibs`——OpenLibs 安装 stub 表（空表 + metatable `__index` = raising 函数，官方 getmeta 通道）；显式请求打开被禁库 = Go 错误（宿主按名索求）；package 禁用同时以 raising stub 占据 `require` 全局（require 为 package 所有——loadlib.c:752-754 _G 注册） | ✅ | lua capabilities_test TestDisabledLibStubs / TestDisabledLibExplicitOpenRequest；03d2701 + b864b95 |
+| 按函数裁剪 | 无 | `DisabledFuncs`（"<lib>.<fn>" 限定名，base 库为 "_G.<fn>"）——库构造器建表时经 TrimFunc 安装 raising stub（TrimmedFuncValue：函数形状可见，调用恒 raise）；base 库 FS 入口（_G.dofile/_G.loadfile）无构造器策略接缝 → 调用时 CheckFunc 门（裁剪先于文件访问——顺序探针以不存在路径钉死） | ✅ | lua capabilities_test TestDisabledFuncStubs；cli_sandbox_test base-fs-entry-trimmed；03d2701 + b864b95 + f8bc383 |
+| 进程启动 os.execute/io.popen | 无（官方恒可用） | 面下默认**关**（ADR-0010 默认姿态）——`AllowProcessSpawn` 显式重开；消息为限定函数名 | ✅ | lua capabilities_test TestProcessSpawnPosture；examples/sandbox process 探针；03d2701 |
+| 环境变量读取 os.getenv | 无 | `DisableEnvRead` 裁剪 os.getenv；package.path 引导在库打开时读 LUA_PATH（官方 init 表面——package 库整体裁剪即消除，登记豁免） | ✅ | lua capabilities_test TestProcessSpawnPosture env 臂；03d2701 |
+| 文件系统路径 jail | 无（无白名单机制） | `FileRoots`——**参数级**裁剪：CheckPath 门位于取路径 native 调用内（io.open 直门 + opencheck 共享咽喉覆盖 io.lines/input/output；os.remove/rename 双参数；loadfile/dofile 文件臂；require 文件臂）。语义：filepath.Abs（相对路径按 cwd 解析）+ Clean + 分隔符边界前缀（root 本身在内）；Abs 失败 = fail closed；拒绝为固定消息（不回显路径） | ✅ | lua capabilities_test TestPathJailEnforcement（10 例）/ TestPathJailRequireArm / TestJailExemptions；接线 b864b95 |
+| 协程继承 | 无 | 组属性：co.caps = 创建者策略指针（newState 继承，预算单元同构）——进程姿态与 jail 在协程体内均生效 | ✅ | lua capabilities_test TestCapabilityCoroutineInheritance；examples/sandbox group 探针；03d2701 |
+| CLI 受限模式 --sandbox | 无（官方 CLI 无此选项） | collectargs 精确匹配 "--sandbox"（其余 "--xxx" 保持官方拒绝形）；pmainNative 经 runtime 接缝安装策展姿态（预算先、能力后，先于 OpenLibs——策略须在库打开前就位）；usage 块保持逐字官方（差分测试钉字节）——选项登记于 SECURITY.md | ✅ | cli_sandbox_test 七组；cmd/lua/sandbox.go；f8bc383 |
+
+### SEC-003 口径与豁免登记
+
+1. **强制位置二分**：整库/按函数裁剪为**表面级**裁剪（构造器建表时安装
+   raising stub——被裁名或不可见或恒 raise）；路径 jail 为**参数级**裁剪
+   （路径是运行时参数，表面裁剪不可见——CheckPath 调用时门控）。两族
+   消息形态不同：库名 / 限定函数名 / 固定消息。
+2. **解析次序（单点 p.trimmed）**：disabledFuncs["<lib>.<fn>"] →
+   disabledLibs[<lib>]（消息显示库名）→ 进程默认姿态
+   （!AllowProcessSpawn 且 ∈ {os.execute, io.popen}）→ env 姿态
+   （DisableEnvRead 且 os.getenv）。TrimFunc（bool）与 raiseTrimmed
+   （消息）共用同一解析点——判定与措辞恒一致。
+3. **错误通道与装饰**：各门经 raiseInterrupt 抛出——类型化
+   `*runtime.CapabilityError{Kind, Name}` 走 ADR-0008 cause 通道
+   （errors.As 达 kind 与 name；path 族 Name 为空）；Lua 可见消息按官方
+   装饰分支：native C 帧取调用方 Lua 帧行（luaL_where(1) 口径），无帧
+   状态裸形。固定路径消息永不回显所请求路径（宿主需要时自行记录请求）。
+4. **策略不可变**：安装于用户代码前一次成型（选项面 NewState 校验——
+   DisabledLibs 限 io/os/debug/package、DisabledFuncs 为 "<lib>.<fn>"
+   格式且库 ∈ 可裁剪集、FileRoots 非空且 Abs 解析——违例 panic，友好消息
+   含选项名）；安装后无接缝变更策略（组共享无需同步）。fail-safe：stub
+   若先于策略失效（不可变契约下不可能）抛官方 "attempt to call a nil
+   value"，绝不静默放行。
+5. **默认兼容模式 vs 零值策略**：无 WithCapabilities = L.caps nil，各门
+   idle（官方兼容默认——os.execute/io.popen/require 全可用）；
+   WithCapabilities(Capabilities{}) 零值 = 面激活 + ADR 默认姿态（进程
+   启动关、env 读取允许、无 jail、无裁剪）。**存在性**激活面，零值不等于
+   无面。
+6. **文件句柄方法与 stdio 字段不在按函数裁剪范围**：已打开句柄的方法
+   （file:read/write/…）与 io.stdin/stdout/stderr 由整库粒度治理（io 库
+   禁用则整面 stub）；按函数裁剪只覆盖库构造器可见的函数条目。
+7. **豁免族**：io.tmpfile/os.tmpname 创建 OS 管理的临时对象（无宿主路径
+   暴露——os.tmpname 经 os.CreateTemp 留文件，宿主可自行按函数裁剪）；
+   loadfile/dofile stdin 臂读宿主提供的流（非路径）；package.path 引导
+   在库打开时读 LUA_PATH（官方 init 表面——裁剪 package 库即整体消除）；
+   Go natives 与宿主 API 不在能力面（native 边界，预算口径第 7 条同
+   款）。
+8. **CheckPath 平台 caveat**：比较为字节精确（filepath.Abs + Clean +
+   分隔符边界前缀）——大小写不敏感文件系统（Windows）上同一路径的异写
+   可绕过前缀比较（登记 caveat；严格隔离本即进程级保护，ADR-0010
+   边界）。路径不经符号链接解析（无 EvalSymlinks）——指向 root 外的
+   symlink 不被 jail 拦截（登记 caveat：jail 拦路径访问，不拦文件系统
+   拓扑）。
+9. **CLI --sandbox 策展常量**（cmd/lua/sandbox.go 登记）：指令 1 亿次
+   分派 / 内存 256 MiB / 字符串 16 MiB / 表 4M 节点 / chunk 4 MiB /
+   pattern 1000 万步 / 协程 64；栈/C 调用/解析深度上限保持官方镜像（0）。
+   能力姿态：io/os/debug/package 关 + _G.dofile/_G.loadfile 裁剪 + env
+   读取关 + 进程启动关（默认姿态，库关闭下的纵深防御）+ 无 jail（库关闭
+   使 jail 对 CLI 姿态无意义——保留 io 的嵌入方自行配置 FileRoots）。
+10. **--sandbox usage 块不列**：printUsage 保持逐字官方（cli_diff_test
+    钉 usage 字节——bad-option 例差分 stderr）；选项可发现性落
+    SECURITY.md/本文件（cmd/lua/main.go printUsage 注释登记决策），
+    不进帮助文本。
+
 ## 错误消息登记
 
 | 消息 | 来源 | 装饰口径 | 官方对照 |
@@ -108,6 +184,8 @@ LUAI_MAXCCALLS = 200（llimits.h:255），golua54 将其镜像为默认值。因
 | `chunk size budget exhausted` | golua54 自有 | 官方 load 形状：nil + 消息（load 失败口径，非错误通道；DoString 表面为 load error） | 无对照 |
 | `parse depth budget exhausted` | golua54 自有（配置 ≠ 默认臂） | 裸形（Line=0/Near=""——FormatChunked 裸臂）；默认 200 臂为官方 "C stack overflow" | 无对照——官方深度为编译期常量 |
 | `pattern complexity budget exhausted` | golua54 自有 | 库错误通道（libError/raise 装饰，可捕获；gmatch 于迭代器调用时触发——整序列共享预算） | 无对照 |
+| `capability disabled: <name>` | golua54 自有（官方无能力裁剪机制可镜像） | raiseInterrupt 装饰分支（native C 帧取调用方 Lua 帧行——luaL_where(1) 口径；无帧状态裸形）；类型化 cause `*runtime.CapabilityError{Kind, Name}` 经 ADR-0008 通道（errors.As 达 kind 与 name） | 无对照——登记为扩展表面 |
+| `file access outside capability roots` | golua54 自有（固定消息——不回显所请求路径） | 同上 raiseInterrupt 通道；CapabilityPath 族 Name 为空 | 无对照 |
 
 负值/最小上限契约：`WithLimits` 负字段在 NewState panic（选项面无法返回
 错误，友好消息含选项名）；`ApplyLimits` 防御性同契约（含
@@ -123,7 +201,8 @@ MaxStackSlots < BasicStackSize panic）。
 - Go native 函数不受指令预算约束（宿主管理 Go 侧；WithContext 的取消经
   native 调用契约运行——precallC 返回点轮询）。
 - 禁用部分库 ≠ 完整沙箱（SEC-003 能力裁剪的边界声明，README/SECURITY.md
-  同口径）。
+  同口径；口径/豁免详见 «SEC-003 口径与豁免登记»，可运行示例
+  examples/sandbox 尾注同口径）。
 - 原生 C 动态扩展加载恒返回明确错误（KI-001 边界，不得伪造成功）。
 
 ## 性能记录（SEC-001 近零验证）
