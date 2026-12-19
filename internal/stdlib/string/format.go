@@ -233,6 +233,13 @@ func FormatNative(L *runtime.State) (int, error) {
 			return 0, libError(L, "invalid conversion '%s' to 'format'", form)
 		}
 	}
+	// SEC-002: the result-length gate before the push — the ceiling and the
+	// memory probe on the builder length. The width parse is bounded to two
+	// digits (no padding bomb through the format string); this gates the
+	// accumulated result itself.
+	if err := L.CheckStringBuild(int64(b.Len())); err != nil {
+		return 0, err
+	}
 	return 1, L.Push(value.Str(b.String()))
 }
 

@@ -99,6 +99,10 @@ func findAux(L *runtime.State, find bool) (int, error) {
 		pat = pat[1:]
 	}
 	ms.PrepState([]byte(s), []byte(pat))
+	// SEC-002: the matcher-step budget covers the whole operation — every
+	// position attempt shares one ceiling (ReprepState does not reset
+	// StepsLeft; the drivers wire the configured limit once per call).
+	ms.StepsLeft = L.PatternStepLimit()
 	srcEnd := len(s)
 	s1 := init
 	for {

@@ -309,3 +309,70 @@ func TestBudgetKindMessages(t *testing.T) {
 		})
 	}
 }
+
+// TestBudgetMessageHelper pins BudgetMessage: the value-channel paths
+// (the loader's chunk rejection) quote the single source of truth instead
+// of duplicating the wording — it must render identically to Error().
+func TestBudgetMessageHelper(t *testing.T) {
+	for kind := range 7 {
+		k := BudgetKind(kind)
+		if got, want := BudgetMessage(k), (&BudgetError{Kind: k}).Error(); got != want {
+			t.Errorf("BudgetMessage(%d) = %q, Error() = %q", k, got, want)
+		}
+	}
+}
+
+// TestClosureMemoryEstimate pins the SEC-002 OP_CLOSURE probe estimate:
+// the sizeOfObject function caliber (object base + function base +
+// descriptor bytes) plus the birth charge per fresh open upvalue.
+func TestClosureMemoryEstimate(t *testing.T) {
+	if got, want := ClosureMemoryEstimate(0, 0), int64(gc.SizeObjectBase+functionBase); got != want {
+		t.Errorf("estimate(0,0) = %d, want %d", got, want)
+	}
+	if got, want := ClosureMemoryEstimate(3, 1),
+		int64(gc.SizeObjectBase+functionBase+3*8+upvalueGCSize); got != want {
+		t.Errorf("estimate(3,1) = %d, want %d", got, want)
+	}
+}
+
+// TestHasOpenUpvalue pins the search-only reuse predicate the closure
+// probe counts with: the descending-sorted scan finds existing levels and
+// stops below them (no creation, no side effects).
+func TestHasOpenUpvalue(t *testing.T) {
+	L := NewState()
+	if L.HasOpenUpvalue(5) {
+		t.Error("a fresh state reports an open upvalue at 5")
+	}
+	L.FindUpvalue(10)
+	if !L.HasOpenUpvalue(10) {
+		t.Error("the created upvalue at 10 is not found")
+	}
+	if L.HasOpenUpvalue(9) {
+		t.Error("level 9 (below the only entry) reported present")
+	}
+	L.FindUpvalue(20)
+	if !L.HasOpenUpvalue(20) || !L.HasOpenUpvalue(10) {
+		t.Error("both levels not found after the second creation")
+	}
+	if L.HasOpenUpvalue(15) {
+		t.Error("level 15 (between the entries) reported present")
+	}
+}
+
+// TestMemoryCeilingReader pins the group-ceiling reader: 0 (off) in the
+// default mode, the configured value after ApplyLimits.
+func TestMemoryCeilingReader(t *testing.T) {
+	L := NewState()
+	if L.MemoryCeiling() != 0 {
+		t.Errorf("default MemoryCeiling = %d, want 0", L.MemoryCeiling())
+	}
+	L.ApplyLimits(Limits{MemoryBudget: 4096})
+	if L.MemoryCeiling() != 4096 {
+		t.Errorf("MemoryCeiling = %d, want 4096", L.MemoryCeiling())
+	}
+	// The ceiling is the GROUP's: a coroutine of the group shares it.
+	co := NewThread(L)
+	if co.MemoryCeiling() != 4096 {
+		t.Errorf("coroutine MemoryCeiling = %d, want the group ceiling", co.MemoryCeiling())
+	}
+}

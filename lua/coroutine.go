@@ -59,8 +59,15 @@ func (s *State) CreateThread(body Value) (*State, error) {
 	// SEC-001: the coroutine cap gates the public creation entry too (the
 	// official lua_newthread has no counterpart — a golua54 restricted-mode
 	// budget, ADR-0010): wrap the runtime raise like Resume does, so the
-	// host observes the same *Error shape (Value/Traceback/inner).
-	if err := s.L.CheckCoroutineLimit(); err != nil {
+	// host observes the same *Error shape (Value/Traceback/inner). SEC-002
+	// adds the memory-budget dimension: the birth-thread estimate projects
+	// before anything is created (the same caliber as the stdlib cocreate
+	// entry and NewThread's Link charge).
+	err := s.L.CheckCoroutineLimit()
+	if err == nil {
+		err = s.L.CheckNewThreadMemory()
+	}
+	if err != nil {
 		var re *runtime.Error
 		if errors.As(err, &re) {
 			return nil, &Error{

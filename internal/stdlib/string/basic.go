@@ -139,6 +139,14 @@ func RepNative(L *runtime.State) (int, error) {
 		return 0, libError(L, "resulting string too large")
 	}
 	totallen := int(n*int64(l) + (n-1)*int64(lsep))
+	// SEC-002: the single-string ceiling + memory probe before the
+	// allocation — CheckStringBuild projects the result length against the
+	// configured ceiling (and the fresh-object estimate against the memory
+	// budget). The official guard above is the MAX_SIZE caliber; this is
+	// the budget caliber (registered in security.md).
+	if err := L.CheckStringBuild(int64(totallen)); err != nil {
+		return 0, err
+	}
 	var b strings.Builder
 	b.Grow(totallen)
 	for i := int64(0); i < n-1; i++ {

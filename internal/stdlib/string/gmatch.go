@@ -48,6 +48,11 @@ func GmatchNative(L *runtime.State) (int, error) {
 	}
 	gm := &gmatchState{src: []byte(s), pos: int(init), lastmatch: -1, pat: []byte(p)}
 	gm.ms.PrepState(gm.src, gm.pat)
+	// SEC-002: the matcher-step budget is wired at generator construction —
+	// it covers the WHOLE iteration sequence (every iterator call shares
+	// one ceiling; a gmatch bomb cannot stretch the budget across
+	// resumptions). ReprepState does not reset StepsLeft.
+	gm.ms.StepsLeft = L.PatternStepLimit()
 	fn := runtime.WrapFunction(&runtime.Function{
 		Native: func(L *runtime.State) (int, error) { return gm.aux(L) },
 	})

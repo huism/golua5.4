@@ -77,6 +77,26 @@ func (x *execCtx) execClosureInstr(i bytecode.Instruction) error {
 			" outside nested prototypes [0," + strconv.Itoa(n) + ")")
 	}
 	p := x.proto.P[bx] // cl->p->p[GETARG_Bx(i)]
+	// SEC-002 closure-creation memory probe: the closure object charges
+	// lazily (its Link runs at the next marking traversal — this probe is
+	// the only gate at creation time), and the open upvalues charge at
+	// birth inside the fill loop (FindUpvalue links immediately). The
+	// estimate covers both calibers (ClosureMemoryEstimate); the instack
+	// descriptors that would ADD an open upvalue are counted through the
+	// search-only predicate (FindUpvalue reuses by register identity).
+	// Firing leaves the frame untouched — the rejection precedes any
+	// mutation (the table-ceiling caliber).
+	if x.L.MemoryCeiling() > 0 {
+		nNew := 0
+		for _, ud := range p.Upvalues {
+			if ud.InStack && !x.L.HasOpenUpvalue(x.base+ud.Idx) {
+				nNew++
+			}
+		}
+		if err := x.L.CheckMemory(runtime.ClosureMemoryEstimate(len(p.Upvalues), nNew)); err != nil {
+			return err
+		}
+	}
 	// Fill in the upvalues (pushclosure lvm.c:808-815).
 	ups := make([]*runtime.Upvalue, len(p.Upvalues))
 	for idx, ud := range p.Upvalues {

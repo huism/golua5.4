@@ -65,6 +65,23 @@ func (L *State) FindUpvalue(level int) *Upvalue {
 	return nuv
 }
 
+// HasOpenUpvalue reports whether an open upvalue already exists at the
+// stack level — FindUpvalue's reuse predicate, search-only (the SEC-002
+// closure probe counts the upvalues a creation would ADD without creating
+// any). The list is sorted descending by StackIdx (FindUpvalue's
+// insertion walk), so the scan stops below the level.
+func (L *State) HasOpenUpvalue(level int) bool {
+	for _, uv := range L.openupvals {
+		if uv.StackIdx == level {
+			return true
+		}
+		if uv.StackIdx < level {
+			break // sorted descending: no later entry matches
+		}
+	}
+	return false
+}
+
 // CloseUpvalues closes every open upvalue at or above level — the official
 // luaF_closeupval (lfunc.c:193-207): unlink from the open list, move the
 // value out of the stack slot into the UpVal (official 'setobj(&uv->u.value,

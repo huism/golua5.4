@@ -268,7 +268,14 @@ func cocreate(L *runtime.State, name string) (*runtime.State, error) {
 	// ADR-0010): at the cap the raise is the lcorolib house style
 	// ("too many active coroutines"), decorated and catchable like every
 	// Lua error. The cap check precedes the slot take (NewThread).
-	if err := L.CheckCoroutineLimit(); err != nil {
+	// SEC-002 adds the memory-budget dimension: the birth-thread estimate
+	// projects before anything is created (the same caliber NewThread's
+	// Link charge accounts).
+	err := L.CheckCoroutineLimit()
+	if err == nil {
+		err = L.CheckNewThreadMemory()
+	}
+	if err != nil {
 		return nil, err
 	}
 	nl := runtime.NewThread(L) // lua_newthread

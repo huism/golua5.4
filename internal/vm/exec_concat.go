@@ -118,6 +118,18 @@ func (x *execCtx) luaVConcat(total int) error {
 					}
 					parts = append(parts, x.L.Get(idx).Str())
 				}
+				// SEC-002: the result-length gate before the join — the exact
+				// result length through CheckStringBuild (the single-string
+				// ceiling plus the memory projection). The official "string
+				// length overflow" MAX_SIZE guard is unreachable in Go
+				// (registered divergence); this is the budget caliber.
+				resultLen := 0
+				for _, part := range parts {
+					resultLen += len(part)
+				}
+				if err := x.L.CheckStringBuild(int64(resultLen)); err != nil {
+					return err
+				}
 				// copy2buff (lvm.c:636-644) runs top-n .. top-1 left to right;
 				// the collection ran right to left, so reverse.
 				for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {

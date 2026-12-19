@@ -55,6 +55,10 @@ const (
 	errMissingBracket    = "malformed pattern (missing ']')"
 	errMissingBArgs      = "malformed pattern (missing arguments to '%b')"
 	errMissingFrontier   = "missing '[' after '%f' in pattern"
+	// errPatternBudget is golua54's own — the official has no step budget
+	// (its only complexity bound is the matchdepth recursion cap) — and is
+	// registered in docs/compatibility/security.md.
+	errPatternBudget = "pattern complexity budget exhausted"
 )
 
 // capture is one entry of the capture stack (C: the capture[] array of
@@ -78,9 +82,20 @@ type MatchState struct {
 	// Err holds the first pattern error raised during a match attempt
 	// (C: luaL_error unwinds the stack via longjmp; here the caller
 	// inspects Err and stops). ReprepState clears it.
-	Err     string
-	level   int // C: level — number of open captures
-	capture [MaxCaptures]capture
+	Err string
+	// StepsLeft is the SEC-002 matcher-step budget (Limits.PatternBudget,
+	// wired by the string-library drivers): 0 = unlimited (the default);
+	// positive = remaining steps; negative = the exhausted marker. When
+	// the remaining count reaches zero the registered budget error is
+	// recorded in Err and the marker goes negative (zero would read as
+	// unlimited). ReprepState deliberately does NOT reset StepsLeft — the
+	// budget covers the whole library operation: every retry attempt of a
+	// find/gsub sweep and the whole iteration sequence of a gmatch
+	// generator share one ceiling, while Err is cleared per attempt. See
+	// step.
+	StepsLeft int64
+	level     int // C: level — number of open captures
+	capture   [MaxCaptures]capture
 }
 
 // PrepState initializes the matcher for subject src and pattern pat
@@ -95,11 +110,38 @@ func (ms *MatchState) PrepState(src, pat []byte) {
 }
 
 // ReprepState resets the per-attempt state (C: reprepstate): fresh
-// recursion budget, no open captures, no error.
+// recursion budget, no open captures, no error. StepsLeft is NOT reset —
+// the SEC-002 step budget covers the whole library operation (the driver
+// sets it once; every attempt shares the ceiling).
 func (ms *MatchState) ReprepState() {
 	ms.Depth = maxCCalls
 	ms.level = 0
 	ms.Err = ""
+}
+
+// step consumes one matcher step against the SEC-002 step budget. The
+// charge sites are the three work primitives: a Match attempt (entry), a
+// singleMatch character comparison, and one matchBalance scan byte —
+// everything else (captures, class ends, the pattern-item loop) is
+// bounded by the static pattern size. When the remaining count reaches
+// zero the registered budget error is recorded and the marker goes
+// negative; the exhausted branch re-arms Err (ReprepState clears it per
+// attempt, so a later attempt on an exhausted budget fails at its first
+// step instead of matching). Callers check ms.Err after the step — the
+// error is sticky, and every abort site of the engine already honors it.
+func (ms *MatchState) step() {
+	switch {
+	case ms.StepsLeft == 0:
+		return // unlimited (the default)
+	case ms.StepsLeft < 0:
+		ms.setErr(errPatternBudget) // exhausted marker: re-arm after ReprepState
+		return
+	}
+	ms.StepsLeft--
+	if ms.StepsLeft == 0 {
+		ms.setErr(errPatternBudget)
+		ms.StepsLeft = -1
+	}
 }
 
 // byteAt returns the subject byte at i, or 0 when i is at or past SrcEnd.
@@ -229,9 +271,13 @@ func (ms *MatchState) matchBracketClass(c byte, p, ec int) bool {
 // singleMatch implements C singlematch: does the pattern item at p (span
 // p..ep) match exactly one subject byte at s?
 func (ms *MatchState) singleMatch(s, p, ep int) bool {
+	if ms.Err != "" {
+		return false // the budget fired: abort the scan (callers check Err)
+	}
 	if s >= ms.SrcEnd {
 		return false
 	}
+	ms.step() // SEC-002: one character comparison = one step
 	c := ms.byteAt(s)
 	switch ms.Pattern[p] { // p < ep <= PEnd: direct index is safe
 	case '.':
@@ -296,6 +342,10 @@ func (ms *MatchState) matchBalance(s, p int) int {
 	b, e := ms.Pattern[p], ms.Pattern[p+1] // p+1 <= PEnd-1: guard above
 	cont := 1
 	for s++; s < ms.SrcEnd; s++ {
+		if ms.Err != "" {
+			return fail // the budget fired: abort the scan
+		}
+		ms.step() // SEC-002: one balanced-scan byte = one step
 		c := ms.byteAt(s)
 		if c == e {
 			cont--
@@ -479,6 +529,10 @@ func (ms *MatchState) Match(s, p int) int {
 		return fail
 	}
 	ms.Depth--
+	ms.step() // SEC-002: one match attempt = one step
+	if ms.Err != "" {
+		return fail
+	}
 	for {
 		if p == ms.PEnd { // end of pattern?
 			break

@@ -386,3 +386,38 @@ func TestTypeNameRendering(t *testing.T) {
 		})
 	}
 }
+
+// TestCocreateMemoryBudgetGate pins the SEC-002 creation-entry probe: the
+// birth-thread estimate projects before anything is created — a budget
+// below the birth baseline rejects cocreate with the registered memory
+// message (the SEC-001 coroutine cap runs first and passes; the memory
+// dimension fires). A generous ceiling creates normally (the birth charge
+// NewThread accounts fits under it).
+func TestCocreateMemoryBudgetGate(t *testing.T) {
+	t.Run("exhausted-budget-rejects", func(t *testing.T) {
+		L := runtime.NewState()
+		// Below the birth baseline: every projection fires (the persistent
+		// counter never decreases — ApplyLimits' exhaustion semantics).
+		L.ApplyLimits(runtime.Limits{MemoryBudget: 1})
+		if err := L.Push(noopBody()); err != nil {
+			t.Fatal(err)
+		}
+		_, err := CreateNative(L)
+		if err == nil {
+			t.Fatal("cocreate under an exhausted memory budget did not reject")
+		}
+		if got := luaErrMsg(t, err); !strings.Contains(got, "memory budget exhausted") {
+			t.Errorf("message = %q, want the registered memory wording", got)
+		}
+	})
+	t.Run("generous-ceiling-creates", func(t *testing.T) {
+		L := runtime.NewState()
+		L.ApplyLimits(runtime.Limits{MemoryBudget: 1 << 20})
+		if err := L.Push(noopBody()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CreateNative(L); err != nil {
+			t.Fatalf("cocreate under a generous ceiling: %v", err)
+		}
+	})
+}

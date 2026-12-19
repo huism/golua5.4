@@ -60,6 +60,10 @@ func GsubNative(L *runtime.State) (int, error) {
 	}
 	var ms pattern.MatchState
 	ms.PrepState([]byte(src), []byte(p))
+	// SEC-002: the matcher-step budget covers the whole operation — every
+	// substitution attempt shares one ceiling (ReprepState does not reset
+	// StepsLeft).
+	ms.StepsLeft = L.PatternStepLimit()
 	lastmatch := -1 // C: const char *lastmatch = NULL
 	var b strings.Builder
 	var n int64      // replacement count
@@ -76,6 +80,13 @@ func GsubNative(L *runtime.State) (int, error) {
 			n++
 			c, err := addValue(L, &b, &ms, src, si, e, repl)
 			if err != nil {
+				return 0, err
+			}
+			// SEC-002: the builder-length gate at each replacement boundary —
+			// the ceiling bounds the incremental growth (the builder is
+			// Go-side; the probe runs where the Lua-visible result grows,
+			// and the replacement itself is a Lua value built elsewhere).
+			if err := L.CheckStringBuild(int64(b.Len())); err != nil {
 				return 0, err
 			}
 			changed = c || changed
@@ -97,6 +108,12 @@ func GsubNative(L *runtime.State) (int, error) {
 		}
 	} else { // something changed: buffer + remaining tail
 		b.WriteString(src[si:])
+		// SEC-002: the final result gate before the push (the tail write is
+		// subject-bounded, but the memory projection still runs at the
+		// construction chokepoint).
+		if err := L.CheckStringBuild(int64(b.Len())); err != nil {
+			return 0, err
+		}
 		if err := L.Push(value.Str(b.String())); err != nil {
 			return 0, err
 		}

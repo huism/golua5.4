@@ -449,3 +449,54 @@ func TestResumeNilHandle(t *testing.T) {
 		t.Errorf("Resume(nil): got %v, want the getco caliber", err)
 	}
 }
+
+// TestCreateThreadMemoryBudgetGate pins the SEC-002 gate on the public
+// creation entry: the memory-budget dimension rejects CreateThread with
+// the registered message in the *Error shape (Value/Traceback/inner — the
+// SEC-001 cap's wrapping covers both dimensions). The limits install
+// AFTER the body exists: the birth baseline is charged before the ceiling
+// (ApplyLimits' contract), and a budget below it fires every projection.
+func TestCreateThreadMemoryBudgetGate(t *testing.T) {
+	body := func(s *State) Value {
+		fn, err := s.NewFunction(func(st *State, args ...Value) ([]Value, error) {
+			return nil, nil
+		})
+		if err != nil {
+			t.Fatalf("NewFunction: %v", err)
+		}
+		return fn
+	}
+
+	t.Run("exhausted-budget-rejects", func(t *testing.T) {
+		s := NewState()
+		t.Cleanup(s.Close)
+		fn := body(s)
+		s.L.ApplyLimits(runtime.Limits{MemoryBudget: 1})
+		_, err := s.CreateThread(fn)
+		if err == nil {
+			t.Fatal("CreateThread under an exhausted memory budget did not reject")
+		}
+		var lerr *Error
+		if !errors.As(err, &lerr) {
+			t.Fatalf("err = %v (%T), want *Error", err, err)
+		}
+		// Frame-less geometry: the raise decoration resolves to nothing —
+		// the registered wording arrives bare.
+		if got := lerr.Value.Str(); got != "memory budget exhausted" {
+			t.Errorf("message = %q, want the registered memory wording", got)
+		}
+	})
+	t.Run("generous-ceiling-creates", func(t *testing.T) {
+		s := NewState()
+		t.Cleanup(s.Close)
+		s.L.ApplyLimits(runtime.Limits{MemoryBudget: 1 << 20})
+		fn := body(s)
+		co, err := s.CreateThread(fn)
+		if err != nil {
+			t.Fatalf("CreateThread under a generous ceiling: %v", err)
+		}
+		if co == nil {
+			t.Fatal("CreateThread returned a nil handle")
+		}
+	})
+}

@@ -132,6 +132,19 @@ func sizeOfObject(o *value.Object) int {
 	return gc.SizeObjectBase
 }
 
+// ClosureMemoryEstimate returns the creation-time memory estimate of a
+// closure over a proto with nUpvalues descriptors, of which nNewUpvalues
+// instack descriptors would create a fresh open upvalue: the sizeOfObject
+// function caliber (object base + function base + descriptor bytes) plus
+// the birth charge each new open upvalue carries (FindUpvalue links
+// immediately). The SEC-002 OP_CLOSURE probe uses it — the closure object
+// itself charges lazily (its Link runs at the next marking traversal), so
+// the probe is the only gate at creation time. The calibers live here;
+// the VM cannot reach the private sizes.
+func ClosureMemoryEstimate(nUpvalues, nNewUpvalues int) int64 {
+	return int64(gc.SizeObjectBase + functionBase + nUpvalues*8 + nNewUpvalues*upvalueGCSize)
+}
+
 // --- group accessors ---------------------------------------------------------
 
 // GCGroup returns the thread's GC group — the official G(L), shared by

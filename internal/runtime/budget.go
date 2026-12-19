@@ -328,6 +328,15 @@ func (L *State) PatternStepLimit() int64 {
 	return L.budget.patternBudget
 }
 
+// MemoryCeiling returns the group's cumulative memory budget in bytes
+// (0 = off — the default). The ceiling lives on the group (every thread
+// of the group shares one counter and one cap), not on the budget cell.
+// The probe sites gate their estimate computation on it (the SEC-001
+// HasBudget discipline — default mode pays one branch, no arithmetic).
+func (L *State) MemoryCeiling() int64 {
+	return L.gc.MemLimit
+}
+
 // CheckMemory probes the cumulative memory budget (SEC-002) at a
 // user-driven allocation chokepoint: the projection (charged bytes +
 // the estimate of the allocation about to happen) against the configured

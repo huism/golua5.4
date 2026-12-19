@@ -408,6 +408,13 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 		if ex.Opcode() != bytecode.OpExtraarg {
 			return x.illegalAt(w, "expected OP_EXTRAARG after OP_NEWTABLE")
 		}
+		// SEC-002: the birth probe — the empty-table estimate (EmptyGCSize,
+		// the GCSize caliber at zero entries) through the memory projection.
+		// The probe gates; the JoinTable charge then accounts the actual
+		// size (the projection is relative to what is already charged).
+		if err := x.L.CheckMemory(int64(table.EmptyGCSize())); err != nil {
+			return err
+		}
 		tbl := table.New()
 		// GC-001 design D: the table enters a Lua context here, so it
 		// joins the group — Wrap then chains the object into the allgc
