@@ -21,7 +21,7 @@ import (
 	"golua54/internal/value"
 )
 
-func TestSkipComment(t *testing.T) {
+func TestInitialPortion(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
@@ -34,7 +34,10 @@ func TestSkipComment(t *testing.T) {
 		{"shebang", "#!/usr/bin/lua\nreturn 1", "\nreturn 1"},
 		// Shebang that runs to EOF (no trailing '\n'): just the placeholder.
 		{"shebang-EOF", "#!/usr/bin/lua", "\n"},
-		// A complete UTF-8 BOM is stripped (skipBOM, lauxlib.c:766-774).
+		// A comment line ending exactly at the newline: c = EOF, placeholder
+		// only (loadfilex:825-826 drops the EOF character).
+		{"comment-newline-EOF", "#!/x\n", "\n"},
+		// A complete UTF-8 BOM is stripped (skipBOM, lauxlib.c:768-774).
 		{"bom", "\xEF\xBB\xBFreturn 1", "return 1"},
 		// BOM followed by a shebang: both are consumed.
 		{"bom-shebang", "\xEF\xBB\xBF#!/x\ny", "\ny"},
@@ -43,11 +46,24 @@ func TestSkipComment(t *testing.T) {
 		{"incomplete-bom-2", "\xEF\xBB", "\xEF\xBB"},
 		{"incomplete-bom-1", "\xEF", "\xEF"},
 		{"empty", "", ""},
+		// Binary file with NO comment: the signature is the first valid
+		// character (loadfilex:816) — kept verbatim.
+		{"binary-no-comment", "\x1bLuaT\r\n\x1a", "\x1bLuaT\r\n\x1a"},
+		// files.lua:572-579 ("loading binary file with initial comment",
+		// CONF-001): the comment line is dropped and the source starts at the
+		// signature — the '\n' placeholder never survives into a binary chunk
+		// (loadfilex:816-817). The official comment carries a NUL before its
+		// newline; the scan stops at the '\n' regardless.
+		{"binary-after-comment", "#c\x00\n\x1bLuaT\r\n\x1a", "\x1bLuaT\r\n\x1a"},
+		{"bom-binary-after-comment", "\xEF\xBB\xBF#!/x\n\x1bLua", "\x1bLua"},
+		// An ESC INSIDE the comment line is not the signature: c is the byte
+		// AFTER the comment (loadfilex:814), so the file stays text.
+		{"esc-inside-comment", "#\x1bnot-the-signature\nreturn 1", "\nreturn 1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := string(skipComment([]byte(c.in))); got != c.want {
-				t.Errorf("skipComment(%q) = %q, want %q", c.in, got, c.want)
+			if got := string(initialPortion([]byte(c.in))); got != c.want {
+				t.Errorf("initialPortion(%q) = %q, want %q", c.in, got, c.want)
 			}
 		})
 	}

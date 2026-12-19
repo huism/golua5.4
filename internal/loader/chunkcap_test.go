@@ -15,7 +15,7 @@ import (
 // official load shape (nil + message), never a Go error. The ceiling is
 // a golua54 extension (the official loads unbounded); the calibers
 // registered in docs/compatibility/security.md: the file/stdin reads are
-// capped at lim+1 (measured as read, before skipComment's strip), and
+// capped at lim+1 (measured as read, before initialPortion's strip), and
 // the reader pump counts every pumped source byte whatever the reader's
 // result kind (string or number coercion).
 
@@ -108,7 +108,7 @@ func TestLoadFileChunkCeiling(t *testing.T) {
 		}
 	})
 	t.Run("as-read-caliber-shebang", func(t *testing.T) {
-		// The ceiling measures the file as read, BEFORE skipComment: a file
+		// The ceiling measures the file as read, BEFORE initialPortion: a file
 		// whose shebang line alone exceeds the cap is over budget (the
 		// registered caliber — the strip happens after the read).
 		L := limitedState(t, 50)

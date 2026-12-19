@@ -1,6 +1,6 @@
 // Package loader implements golua54's chunk-loading mechanism: the official
 // lua_load (lapi.c:1087-1108), luaL_loadbufferx (lauxlib.c:856-862),
-// luaL_loadfilex (lauxlib.c:797-837), the protected parser (checkmode /
+// luaL_loadfilex (lauxlib.c:795-837), the protected parser (checkmode /
 // f_parser / luaD_protectedparser, ldo.c:1009-1052) and the generic reader
 // protocol (lbaselib.c:370-384). It is the single chunk-compilation path
 // consumed by base's load/loadfile/dofile (STD-006) and package's
@@ -97,7 +97,7 @@ func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value
 	// nil + message) before any dispatch. The official has no chunk-size knob
 	// — the ceiling is the restricted-mode extension (registered in
 	// docs/compatibility/security.md). LoadFile/LoadStdin cap their reads too
-	// (this check then only sees post-skipComment bytes); LoadReader streams
+	// (this check then only sees post-initialPortion bytes); LoadReader streams
 	// past the collected prefix and counts in its pump instead.
 	if lim := L.ChunkSizeLimit(); lim > 0 && int64(len(src)) > lim {
 		return value.Nil(), value.Str(runtime.BudgetMessage(runtime.BudgetChunkSize)), nil
@@ -457,12 +457,13 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 }
 
 // LoadFile reads filename and loads it as "@filename" (the official
-// luaL_loadfilex, lauxlib.c:797-837): an optional UTF-8 BOM and a leading '#'
-// shebang line are stripped (skipBOM/skipcomment, lauxlib.c:768-794; the
-// shebang line collapses to a single '\n' so line numbers stay correct). A
-// missing/unreadable file yields the official errfile shape "cannot open
-// <name>: <reason>" (lauxlib.c:750-759). mode is the official mode string
-// (ModeNil for loadfile/dofile's NULL default).
+// luaL_loadfilex, lauxlib.c:795-837): the initial portion is resolved exactly
+// as the official does (initialPortion, lauxlib.c:813-828 — skipBOM, an
+// optional leading '#' comment line, and the binary-signature test on the
+// first VALID character). A missing/unreadable file yields the official
+// errfile shape "cannot open <name>: <reason>" (lauxlib.c:750-759, the open
+// arm :811). mode is the official mode string (ModeNil for loadfile/dofile's
+// NULL default).
 func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.Value, value.Value, error) {
 	chunkname := "@" + filename
 	src, err := os.Open(filename)
@@ -477,7 +478,7 @@ func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.V
 	// lim+1 bytes — a file past the cap reports the budget on the load error
 	// channel instead of committing the full read (the official
 	// luaL_loadfilex reads unbounded; the ceiling is the restricted-mode
-	// extension). The caliber measures the file as read, BEFORE skipComment's
+	// extension). The caliber measures the file as read, BEFORE initialPortion's
 	// shebang/BOM strip: a file whose opening line alone exceeds the cap is
 	// over budget by the same measure (registered in security.md).
 	var (
@@ -496,15 +497,16 @@ func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.V
 		// errfile(L, "read", ...) (lauxlib.c:833).
 		return value.Nil(), value.Str("cannot read " + filename + ": " + strerror(rerr)), nil
 	}
-	return Load(L, string(skipComment(data)), chunkname, mode, env)
+	return Load(L, string(initialPortion(data)), chunkname, mode, env)
 }
 
 // LoadStdin reads the process stdin and loads it as "=stdin" (the official
 // luaL_loadfilex NULL-filename path, lauxlib.c:803-806: chunkname "=stdin",
-// lf.f = stdin). skipComment applies exactly as for a file (the official runs
-// skipcomment on the stdin stream too, lauxlib.c:813), and the binary
-// signature goes through the same undump path as Load (BC-004; no freopen —
-// the filename is NULL).
+// lf.f = stdin). initialPortion applies exactly as for a file (the official
+// runs skipcomment on the stdin stream too, lauxlib.c:814); the binary
+// reopen arms (lauxlib.c:818-822) are filename-only — on stdin the stream
+// already sits after the comment, so the signature test sees the same byte
+// and the source starts at it either way.
 // A stdin read failure is a Go-level error: the official's errfile("read")
 // path needs a real file to name, and a stdin read error has no Lua file
 // behind it (registered deviation — pathological; in practice stdin is /dev/null,
@@ -527,7 +529,7 @@ func LoadStdin(L *runtime.State, mode string, env value.Value) (value.Value, val
 	if err != nil {
 		return value.Nil(), value.Nil(), err
 	}
-	return Load(L, string(skipComment(data)), "=stdin", mode, env)
+	return Load(L, string(initialPortion(data)), "=stdin", mode, env)
 }
 
 // checkmode mirrors the official checkmode (ldo.c:1009-1015): when a mode is
@@ -575,31 +577,52 @@ func formatError(chunkname string, err error) string {
 	return err.Error()
 }
 
-// skipComment mirrors skipBOM + skipcomment + the loadfilex line-number
-// correction (lauxlib.c:768-826): strip an optional UTF-8 BOM (0xEF 0xBB 0xBF)
-// and, if the first valid character is '#', collapse the shebang line to a
-// single '\n'. An incomplete BOM (0xEF not followed by 0xBB 0xBF) is left in
-// place so the parser rejects it (the official forces the error — no chunk can
-// start with 0xEF).
-func skipComment(src []byte) []byte {
+// initialPortion resolves the source luaL_loadfilex feeds lua_load (the
+// official's initial-portion logic, lauxlib.c:813-828): skip an optional
+// complete UTF-8 BOM (skipBOM, lauxlib.c:768-774), skip a leading '#' comment
+// line (skipcomment, lauxlib.c:784-794), then test the first VALID character:
+//
+//   - '#' comment + binary signature (LUA_SIGNATURE[0] = 0x1B, lauxlib.c:816):
+//     the official drops the '\n' placeholder (lauxlib.c:817) and — for a
+//     real file — reopens it in binary mode and re-reads the comment
+//     (lauxlib.c:818-822), so the stream restarts after the comment and the
+//     source is the signature + the rest. The in-memory read makes the reopen
+//     byte-identical; its errfile("reopen") arm (lauxlib.c:821) is therefore
+//     unreachable here (the file is already fully read) — a documented
+//     simplification, not an observable divergence.
+//   - '#' comment + text: the source is the '\n' placeholder (the line-number
+//     correction, lauxlib.c:814-815) + the first valid character + the rest,
+//     so the code stays on its original FILE line.
+//   - no comment: the source starts at the first valid character (a complete
+//     BOM is consumed; the signature test then sees the raw first byte).
+//
+// An incomplete BOM (0xEF not followed by 0xBB 0xBF) is left in place so the
+// parser rejects it (the official forces the error — no chunk can start with
+// 0xEF, lauxlib.c:762-765).
+func initialPortion(data []byte) []byte {
 	i := 0
-	if len(src) >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
-		i = 3 // consume the BOM; the first valid character is src[3]
+	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
+		i = 3 // consume the BOM; the first valid character is data[3]
 	}
-	if i < len(src) && src[i] == '#' {
-		// Shebang: skip to (and past) the first '\n'; the corrected source
-		// starts with the '\n' placeholder (loadfilex:814-815) followed by the
-		// rest of the file.
-		j := i
-		for j < len(src) && src[j] != '\n' {
-			j++
-		}
-		if j < len(src) {
-			return append([]byte{'\n'}, src[j+1:]...)
-		}
-		return []byte{'\n'} // shebang line ran to EOF
+	if i >= len(data) || data[i] != '#' {
+		return data[i:] // no comment: keep the first valid character
 	}
-	return src[i:] // no BOM/comment: the first valid character is kept
+	// '#' comment line: skip to (and past) the first '\n' (skipcomment scans
+	// for '\n' or EOF, lauxlib.c:787-789); c is the byte after it (lauxlib.c:
+	// 790) — EOF when the comment ends the stream.
+	j := i
+	for j < len(data) && data[j] != '\n' {
+		j++
+	}
+	if j+1 < len(data) && data[j+1] == binarySignature {
+		// Binary file after a comment line: the placeholder is dropped and the
+		// source starts at the signature (lauxlib.c:816-817).
+		return data[j+1:]
+	}
+	if j < len(data) {
+		return append([]byte{'\n'}, data[j+1:]...)
+	}
+	return []byte{'\n'} // comment ran to EOF: just the placeholder
 }
 
 // strerror maps a file-open/read failure onto the official strerror(errno)

@@ -658,6 +658,36 @@ func TestLoadFileBinaryArms(t *testing.T) {
 	})
 }
 
+// TestLoadFileBinaryAfterComment pins the files.lua:572-579 shape ("loading
+// binary file with initial comment", CONF-001): the official loadfilex tests
+// the first VALID character for the binary signature AFTER skipping a leading
+// '#' comment (lauxlib.c:814-822), so a comment line followed by the
+// signature makes the whole file binary. The pre-fix strip collapsed the
+// comment to a '\n' placeholder unconditionally, the signature never reached
+// Load's dispatch, and the payload parsed as text — files.lua died at :577
+// ("unexpected symbol near '<\27>'"). The fixture is the official-compiled
+// t1.luac corpus chunk (returns 1).
+func TestLoadFileBinaryAfterComment(t *testing.T) {
+	t1 := readBinFixture(t, binCorpusDir+"/t1.luac", "e91fb3e36934a9cf48ad5130cedb0229")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "commented.bin")
+	// The official comment line carries a NUL before its newline
+	// (files.lua:573); the skip scans to the '\n' regardless.
+	payload := append([]byte("#this is a comment for a binary file\x00\n"), t1...)
+	if err := os.WriteFile(path, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	L := runtime.NewState()
+	fn, errObj, gerr := LoadFile(L, path, ModeNil, L.Globals().Wrap())
+	if gerr != nil || !errObj.IsNil() || fn.IsNil() {
+		t.Fatalf("LoadFile = (%v, %v, %v); want a loaded function", fn, errObj, gerr)
+	}
+	got := callLoaded(t, L, fn, nil, 1)
+	if s := value.ToString(got[0]); s != "1" {
+		t.Errorf("result = %q, want %q", s, "1")
+	}
+}
+
 // TestWrapUndumpedMain pins the binding shape directly (lfunc.c:48-59 +
 // lapi.c:1095-1104): every slot a closed upvalue, slot 0 the env when at
 // least one descriptor exists, the remaining slots nil. The 0-slot arm is
