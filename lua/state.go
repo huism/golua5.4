@@ -24,8 +24,9 @@ type State struct {
 
 // NewState builds a state. Host I/O channels default to the process's
 // os.Stdin/os.Stdout/os.Stderr; Options override individual channels.
-// Resource limits (ADR-0010) attach here in a later Phase 10 task
-// (SEC-001/SEC-002).
+// Resource limits attach here via WithLimits (SEC-001, ADR-0010's
+// restricted-mode entry); SEC-002 extends the Limits family with the
+// resource budgets (memory, string, table, parse depth, pattern, chunk).
 func NewState(opts ...Option) *State {
 	c := config{}
 	for _, o := range opts {
@@ -44,6 +45,31 @@ func NewState(opts ...Option) *State {
 			errOut = c.stderr
 		}
 		L.SetStreams(in, out, errOut)
+	}
+	if c.limits != nil {
+		// SEC-001 (ADR-0010's restricted-mode entry): validate at the
+		// option surface — a negative field is a programmer error and the
+		// option cannot return one. The ceilings then install on the main
+		// thread before any user code runs; coroutines inherit them
+		// through the group (newState).
+		if c.limits.InstructionBudget < 0 {
+			panic("golua54: WithLimits: InstructionBudget must not be negative")
+		}
+		if c.limits.MaxStackSlots < 0 {
+			panic("golua54: WithLimits: MaxStackSlots must not be negative")
+		}
+		if c.limits.MaxCCalls < 0 {
+			panic("golua54: WithLimits: MaxCCalls must not be negative")
+		}
+		if c.limits.MaxCoroutines < 0 {
+			panic("golua54: WithLimits: MaxCoroutines must not be negative")
+		}
+		L.ApplyLimits(runtime.Limits{
+			InstructionBudget: c.limits.InstructionBudget,
+			MaxStackSlots:     c.limits.MaxStackSlots,
+			MaxCCalls:         c.limits.MaxCCalls,
+			MaxCoroutines:     c.limits.MaxCoroutines,
+		})
 	}
 	s := &State{L: L, ctx: c.ctx}
 	if c.ctx != nil {

@@ -56,6 +56,21 @@ func (s *State) CreateThread(body Value) (*State, error) {
 	if !body.IsFunction() {
 		return nil, &TypeError{Index: 1, Msg: "function expected, got " + body.TypeName()}
 	}
+	// SEC-001: the coroutine cap gates the public creation entry too (the
+	// official lua_newthread has no counterpart — a golua54 restricted-mode
+	// budget, ADR-0010): wrap the runtime raise like Resume does, so the
+	// host observes the same *Error shape (Value/Traceback/inner).
+	if err := s.L.CheckCoroutineLimit(); err != nil {
+		var re *runtime.Error
+		if errors.As(err, &re) {
+			return nil, &Error{
+				Value:     Value{v: re.Value},
+				Traceback: s.captureTraceback(),
+				inner:     re,
+			}
+		}
+		return nil, err
+	}
 	co := runtime.NewThread(s.L)
 	if err := s.L.Push(runtime.NewThreadValue(co)); err != nil {
 		// The anchor push failed (stack budget): the thread exists but is
