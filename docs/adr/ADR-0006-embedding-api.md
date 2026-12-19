@@ -178,3 +178,80 @@ errfunc 口径），再钉入测试：
 9. **文档化偏差**（lua/doc.go 登记，embedding.md 随 API-004）：
    LoadReader 单次 io.ReadAll 排空 reader（官方增量流式）；中途 reader
    读失败为 Go-level error（官方流式 reader 无 Go-error 通道）。
+
+### R3 — API-003 落地口径钉板（2026-12-19，commit ba23019 + a16eae6）
+
+按本 ADR「签名修订须更新 ADR」条款，记录 API-003（协程/引用/
+Userdata/Hook/WithContext）落地时的修订与细化。全部语义先经
+Lua 5.4.9 参考构建探针核验（2026-12-19，/tmp/api003：p1_ref.c
+registry 空闲链 / p2_ud.c metatable+__gc / p3_coro.c resume-yield-
+close 几何 / p4_hook.c hook firing 顺序），再钉入测试：
+
+1. **CreateThread 栈锚**（细化 Decision 协程 API 面）：公开形态镜像
+   lua_newthread 的官方栈锚（setthvalue2s + api_incr_top，
+   lstate.c:303-304）——thread 值压入创建者栈，host 用毕弹出；
+   body 类型检查先于线程创建（cocreate 顺序，lcorolib.c:95-102：
+   "function expected, got X" 官方词表 + R1 宿主索引前缀）。Go 句柄
+   对 Lua 层收集器不可见——可达性锚定是 host 职责（ADR-0005/0006
+   「host 持有引用须用 Reference」规则；未锚定回收 = g03/f13 金板）。
+2. **Resume 口径**（细化）：resume 参数直落 co.L 栈（fresh：body 之下
+   槽 1 之上；yield 后：空参数区之上——与官方 xmove 落点等价，
+   lcorolib.c:36-56 auxresume）；OK/YIELD 收集 top 起 nres 值 + 裸
+   SetTop 收缩（xmove 镜像）；"too many arguments to resume" =
+   CheckStack 失败臂 → *Error 携官方词表；"too many results" 无对应
+   （Go slice 无该限制，登记偏差）；Go-level error 原样透传、不做
+   dead marking（官方 longjmp 通道无 Go-error 形态）；dead marking
+   保持 n09 top-1 不变量——公开层弹出的是 seterrorobj 的 top 副本，
+   stack[1] 的死亡对象仍在（CloseThread 可读）。
+3. **Yield 口径**：空闲守卫——既非主线程又无帧的句柄显式报告
+   "the coroutine is not running"（官方为 UB；登记偏差，防 base
+   哨兵损坏）；*YieldError 原样透传（GoFunc 挂起信号契约，
+   R2 第 3 条同通道）；runtime error 恢复栈顶后以 *Error 携带。
+4. **CloseThread 口径**（细化 Decision）：luaB_close 状态开关逐字
+   （lcorolib.c:170-189）——dead/suspended → ResetThread（官方
+   false+xmove 臂映射为携对象的 Go error：死亡/关闭对象 = *Error，
+   runtime error 为 Go 级 cause，errors.Is/As 贯穿）；running/normal
+   → 官方 "cannot close a %s coroutine" 词表（bare——宿主边界无 C
+   函数帧可装饰，探针 c04）；Go-level 失败原样透传（登记偏差：
+   官方无此通道）。
+5. **协程句柄 Close mark-only 偏差**（登记）：官方 lua_close 重定向
+   mainthread（lstate.c:424-428）——golua54 主句柄 Close 镜像之
+   （组拆除）；协程句柄 Close 仅标记自身：R1 的逐句柄不-panic 承诺
+   无法把 closed 标志传给兄弟句柄（无句柄注册表），组拆除归主句柄
+   职责；协程生命周期其余路径 = GC（未锚定回收）或 CloseThread。
+6. **WithContext = 组共享中断单元**（细化 Decision「Context
+   Cancellation」）：runtime interrupt cell 由主线线程创建、协程经
+   newState 继承创建者（与 gc.Group/mainthread 同一组共享模式）——
+   任何时刻安装均达组内全部线程（含安装后创建的协程）；双门控点 =
+   VM 指令边界（vm.go 循环门，SavedPc 前移锚定被中断指令的当前行号）
+   + native 返回（precallC）；raiseInterrupt 双口径装饰（Lua 帧 =
+   当前帧行号 addInfo；C 帧 = Where(1) 调用者帧——官方
+   luaG_runerror vs luaL_error 之分，ldebug.c:848-860 /
+   lauxlib.c:235-243）；cause 通道：runtime.Error.cause + Unwrap →
+   errors.Is(err, context.Canceled) 贯穿公开 *Error 边界。官方无
+   对应（上游无预算/取消机制）；CLI SIGINT 经同一 seam（CLI-001）。
+   无中断时 CheckInterrupt = 单次 atomic load（ADR-0010 近零开销
+   默认模式）。
+7. **Ref 口径**（lauxlib.c:663-713 逐字，探针 p1 钉板）：freelist 槽 =
+   RidxGlobals+1 = 3；首次访问头置 0；新槽 = rawlen+1；复用即 unlink
+   （t[freelist] = t[ref]）；unref 槽不置 nil——stale 值可读（dangling
+   读回空闲链整数，官方口径）；sentinel 无操作（ref<0 守卫）；
+   RefNoRef=-2 / RefNil=-1（lauxlib.h:86-87）；Close 后使用 →
+   ErrStateClosed（细化 Decision「Close 后 Ref 失效并明确报错」）。
+8. **GetMetatable/SetMetatable 口径**（lapi.c:775-793/933-963，探针
+   p2 钉板）：table → hvalue.metatable；userdata → uvalue.metatable；
+   string → 默认元表（string 库挂载）；类型全局 G->mt 槽除 string 外
+   未实现——getter 答 Nil、setter 大声报告（登记偏差，CLAUDE.md §6
+   「未实现功能必须明确报错」）；nil-set = 移除；table/userdata 臂携
+   写屏障 + __gc finalizer 注册（checkfinalizer 臂）。
+9. **SetHook 口径**：Event/mask 常量 = 官方枚举值；hook 错误经
+   GoFunc 契约（bare Str(err.Error()) → L.Raise errfunc 机制——
+   xpcall handler 观察 hook 错误与取消错误同型，R2 第 3 条）；nil
+   函数 = 关闭 hook（"turn off hooks?" 臂，ldebug.c:134）；State 参数
+   = 运行中线程的视图（viewOf——hook 在协程内触发时命名协程）；
+   hook 内自关可用（探针金板：恰好 1 事件）。
+10. **NewFunction / nativeWrap**：注册函数（Register）与独立值
+    （NewFunction）共享同一 wrapper（viewOf + YieldError 透传 +
+    Raise 通道）——单点维护 raise 契约。
+11. **Value.Userdata() 访问器**：payload 往返（opaque-block 口径——
+    GC 不追踪 payload）；light userdata 报 false（无 payload）。

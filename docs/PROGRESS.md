@@ -6,6 +6,23 @@
 
 ```text
 Current Phase: Phase 10（嵌入 API / CLI / 资源限制）进行中——
+               **API-003 协程/引用/Userdata/Hook 公开 API DONE**
+               （2026-12-19，ba23019 + a16eae6 + 文档批）：lua 包
+               API-003 面（coroutine/ref/userdata/hook 四新文件 +
+               library nativeWrap 提取 + NewFunction + value.Userdata
+               访问器 + options.WithContext + state 协程视图/
+               ctx 绑定/Close mark-only 偏差）+ runtime 中断机制
+               （组共享中断单元——主线线程创建、协程继承创建者；
+               CheckInterrupt 双门控点 = VM 指令边界 + native 返回；
+               raiseInterrupt 双口径装饰 + cause 通道 errors.Is 贯穿）；
+               口径经官方 5.4.9 参考探针 p1-p4 钉板（2026-12-19 捕获：
+               registry 空闲链逐步序列、metatable+__gc 回收、
+               resume-yield-close 栈几何、hook firing 顺序）；电池
+               coroutine/ref/userdata/hook/context（ctx 取消 + 并发
+               取消 race + 多 State 并行 race）全绿；伴随修复
+               ba23019（bare-return freereg 越窗——官方 RETURN 3 1 1
+               编码在 3 槽窗口上的合法形态，零结果形式改 freereg
+               界 [0,fsize]，结果读取形式保留窗口检查）。
                **API-002 嵌入执行 API（lua/ 包执行面）DONE**
                （2026-12-19，3d9cb2b + 文档批）：lua 包执行面四文件
                （execute/load/library/wire）+ 错误边界（*lua.Error 保留
@@ -428,15 +445,18 @@ Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
                已闭合（2026-12-18：tostring/print/warn + error/pcall/
                xpcall 落地，base 覆盖 93.0%，rawset 保真 fix d8c52eb）
 Blocking Issues: 无
-Next Action: Phase 10 进行中——API-002 嵌入执行 API DONE（2026-12-19，
-               3d9cb2b + 文档批：lua 包执行面四文件 + 错误边界 + seams，
-               测试电池全绿，探针钉板口径）。下一步 = API-003
-               （Userdata/Reference/Registry + 协程 API +
-               SetHook + WithContext + race 电池）、CLI-001/002（cmd/lua +
-               cmd/luac 官方 lua.c/luac.c 逐字——msghandler traceback
-               渲染在此落地，KI-026 深度偏差一并复核）、SEC-001..003
-               （ADR-0010 资源限制 + COR-008 复核伴随）、API-004
-               （examples 五族 + docs/api/ + embedding.md 兼容矩阵）。
+Next Action: Phase 10 进行中——API-003 协程/引用/Userdata/Hook 公开
+               API DONE（2026-12-19，ba23019 + a16eae6 + 文档批：
+               API-003 面四文件 + 组共享中断机制 + p1-p4 探针钉板口径 +
+               ctx 取消/多 State 并行 race 电池全绿；bare-return freereg
+               界伴随修复在内）。下一步 = CLI-001（cmd/lua 官方 lua.c
+               逐字——options/print_usage/REPL/msghandler traceback
+               渲染在此落地（KI-026 深度偏差一并复核）、SIGINT 经
+               SetInterrupt  seam、-v/-E/-W、LUA_INIT）、CLI-002
+               （cmd/luac 官方 luac.c 逐字——options/列表 %p 归一/
+               dump 字节同一）、SEC-001..003（ADR-0010 资源限制 +
+               COR-008 复核伴随）、API-004（examples 五族 + docs/api/ +
+               embedding.md 兼容矩阵）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
                funcnamefromcode / io.popen fd 放置——Phase 10）。
@@ -457,6 +477,29 @@ Next Action: Phase 10 进行中——API-002 嵌入执行 API DONE（2026-12-19�
 
 ## 最近完成
 
+- Phase 10 API-003 协程/引用/Userdata/Hook 公开 API + 中断机制
+  （ba23019 + a16eae6 + 文档批，2026-12-19，**API-003 → DONE**）：
+  lua 包 API-003 面四新文件（coroutine.go CreateThread/Resume/Yield/
+  IsYieldable/CloseThread——栈锚/双口径/死亡对象 n09 不变量；ref.go
+  Ref/Unref/GetRef/Registry——lauxlib 空闲链逐字；userdata.go
+  NewUserdata/GetMetatable/SetMetatable——lapi.c 933-963/775-793 口径 +
+  类型全局大声报告；hook.go SetHook/Debug/HookFn——官方事件枚举 +
+  GoFunc 错误契约）+ library.go nativeWrap 提取/NewFunction +
+  value.go Userdata 访问器 + options.go WithContext + state.go 协程
+  视图/Close mark-only 偏差登记；runtime 中断机制（interrupt.go 组共享
+  中断单元 + CheckInterrupt 双门控点 + raiseInterrupt 双口径装饰 +
+  cause 通道；vm.go 循环门 + SavedPc 前移锚定；call.go precall 门；
+  error.go cause/Unwrap）；口径经官方 5.4.9 参考探针 p1-p4 钉板
+  （2026-12-19 捕获）；电池 coroutine/ref/userdata/hook/context
+  （ctx 取消 errors.Is 贯穿 + 并发取消 race + 多 State 并行 race）
+  全绿；门禁 go test ./... + race + gofmt + vet + CGO_ENABLED=0 构建。
+  伴随修复 ba23019：bare-return freereg 越窗——官方 luaK_ret 发
+  A=freereg（lparser.c:760）+ luaK_finish 原位 promotion（lcode.c:
+  1854-1859），"local x=1/y=2/z=3" 官方反汇编即 RETURN 3 1 1（3 槽
+  窗口）而参考实现 clean 执行（RA(i) 无检查指针算术）；零结果形式
+  （B==1）改 freereg 界 [0,fsize]（超出 maxstack 的手构 proto 仍大声
+  报告），结果读取形式（n≥1 / B==0 可变）保留窗口检查；回归
+  internal/vm/exec_return_test.go + lua/execute_test.go 形态电池。
 - Phase 10 API-002 嵌入执行 API（lua/ 包执行面）+ 文档批
   （3d9cb2b + 文档批，2026-12-19，**API-002 → DONE**）：ADR-0006 第二层
   落地——lua 包执行面四文件（execute/load/library/wire）+ 错误边界
