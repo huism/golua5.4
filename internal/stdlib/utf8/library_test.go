@@ -171,7 +171,8 @@ var utf8PattGolden = string([]byte{91, 0, 45, 127, 194, 45, 253, 93, 91, 128, 45
 // ---- TestNewLibShape (luaopen_utf8 surface, lutf8lib.c:287-292) ----
 
 func TestNewLibShape(t *testing.T) {
-	v, err := NewLib()
+	L := runtime.NewState() // GC-010: the charge channel for the registration keys
+	v, err := NewLib(L)
 	if err != nil {
 		t.Fatal(err)
 	}

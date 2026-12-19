@@ -154,7 +154,10 @@ func TestTD002NativeReentersLuaInCoroutineContext(t *testing.T) {
 	// luaB_pcall path — its protection restores the leaked nyci count at
 	// the boundary, ldo.c:145, which is what makes contract #3 hold).
 	set("pcall", base.PcallNative)
-	lib, err := coroutine.NewLib()
+	// GC-010: the State exists before the library opens — coroutine.NewLib
+	// charges its registration keys through L.NewString.
+	parent := runtime.NewState()
+	lib, err := coroutine.NewLib(parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +206,6 @@ return "td002-done"
 	fn := runtime.WrapFunction(&runtime.Function{
 		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
 	})
-	parent := runtime.NewState()
 	// STD-001: route the state's stdout to the test buffer BEFORE the thread
 	// is born — NewThread inherits the creator's stream slots (state.go's
 	// newState parent branch), so the body's base-print lands in &out.

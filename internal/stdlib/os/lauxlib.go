@@ -83,7 +83,7 @@ func typeName(L *runtime.State, v value.Value) string {
 		mt = L.StringMetatable()
 	}
 	if mt != nil {
-		if nm := mt.Get(value.Str("__name")); nm.IsString() {
+		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
 			return nm.Str()
 		}
 	}
@@ -108,7 +108,7 @@ func checkStringVal(L *runtime.State, arg int, fallback string, v value.Value) (
 		return v.Str(), nil
 	case value.KindInt, value.KindFloat:
 		s := value.NumberToString(v)
-		L.Set(L.Ci().Func+arg, value.Str(s))
+		L.Set(L.Ci().Func+arg, L.NewString(s))
 		return s, nil
 	default:
 		return "", typeError(L, arg, fallback, "string")
@@ -221,7 +221,7 @@ func fileResult(L *runtime.State, ok bool, fname string, en int) (int, error) {
 	if err := L.Push(value.Nil()); err != nil {
 		return 0, err
 	}
-	if err := L.Push(value.Str(msg)); err != nil {
+	if err := L.Push(L.NewString(msg)); err != nil {
 		return 0, err
 	}
 	return 3, L.Push(value.Int(int64(en)))

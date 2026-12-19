@@ -86,7 +86,7 @@ func osDateNative(L *runtime.State) (int, error) {
 
 	if fmtStr == "*t" {
 		tbl := table.New()
-		if err := setAllFields(tbl, t); err != nil {
+		if err := setAllFields(L, tbl, t); err != nil {
 			return 0, err
 		}
 		return 1, L.Push(tbl.Wrap())
@@ -95,7 +95,7 @@ func osDateNative(L *runtime.State) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return 1, L.Push(value.Str(rendered))
+	return 1, L.Push(L.NewString(rendered))
 }
 
 // timeRepresentable guards the int64 range where Go's time.Unix would wrap
@@ -285,7 +285,7 @@ func weekNumberW(t time.Time) int {
 // into the table from t. The official's setboolfield skips isdst when tm_isdst
 // is negative (undefined); Go's time.Time always resolves DST, so isdst is
 // always set here (a registered edge for zones where DST is indeterminate).
-func setAllFields(tbl *table.Table, t time.Time) error {
+func setAllFields(L *runtime.State, tbl *table.Table, t time.Time) error {
 	fields := []struct {
 		key string
 		val value.Value
@@ -301,7 +301,7 @@ func setAllFields(tbl *table.Table, t time.Time) error {
 		{"isdst", value.Bool(t.IsDST())},
 	}
 	for _, f := range fields {
-		if err := tbl.Set(value.Str(f.key), f.val); err != nil {
+		if err := tbl.Set(L.NewString(f.key), f.val); err != nil {
 			return err
 		}
 	}

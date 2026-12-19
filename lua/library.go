@@ -247,19 +247,19 @@ var openers = []libOpener{
 	// "_G" selects the base library — the official LUA_GNAME entry
 	// (luaopen_base: the base_funcs surface + the _G/_VERSION globals).
 	{"_G", func(s *State) (value.Value, error) {
-		if err := base.OpenBase(s.L.Globals()); err != nil {
+		if err := base.OpenBase(s.L, s.L.Globals()); err != nil {
 			return value.Nil(), err
 		}
 		return s.L.Globals().Wrap(), nil
 	}},
 	{"package", func(s *State) (value.Value, error) { return pkglib.NewLib(s.L) }},
-	{"coroutine", func(s *State) (value.Value, error) { return coroutine.NewLib() }},
-	{"table", func(s *State) (value.Value, error) { return tblib.NewLib() }},
+	{"coroutine", func(s *State) (value.Value, error) { return coroutine.NewLib(s.L) }},
+	{"table", func(s *State) (value.Value, error) { return tblib.NewLib(s.L) }},
 	{"io", func(s *State) (value.Value, error) { return iolib.NewLib(s.L) }},
 	{"os", func(s *State) (value.Value, error) { return oslib.NewLib(s.L) }},
 	{"string", func(s *State) (value.Value, error) { return strlib.NewLib(s.L) }},
 	{"math", func(s *State) (value.Value, error) { return mathlib.NewLib(s.L) }},
-	{"utf8", func(s *State) (value.Value, error) { return utf8lib.NewLib() }},
+	{"utf8", func(s *State) (value.Value, error) { return utf8lib.NewLib(s.L) }},
 	{"debug", func(s *State) (value.Value, error) { return dbglib.NewLib(s.L) }},
 }
 

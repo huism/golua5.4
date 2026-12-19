@@ -3,8 +3,6 @@ package runtime
 import (
 	"errors"
 	"fmt"
-
-	"golua54/internal/value"
 )
 
 // COR-002 — yield/resume core mechanism (Phase 6, ADR-0005).
@@ -391,9 +389,9 @@ func (L *State) seterrorobj(luaErr *Error) error {
 // A violation underflows top and trips the bounds check at the Set below —
 // ADR-0008 case (a), converted at protection boundaries.
 func (L *State) resumeError(msg string, narg int) {
-	L.top -= narg                // L->top.p -= narg (ldo.c:796)
-	L.Set(L.top, value.Str(msg)) // setsvalue2s (ldo.c:797)
-	L.top++                      // api_incr_top (ldo.c:798)
+	L.top -= narg                  // L->top.p -= narg (ldo.c:796)
+	L.Set(L.top, L.NewString(msg)) // setsvalue2s (ldo.c:797) — the official luaS_new(msg) charges (GC-010)
+	L.top++                        // api_incr_top (ldo.c:798)
 }
 
 // resumeWorker is the official resume worker (ldo.c:811-839), the function
@@ -522,7 +520,7 @@ func (L *State) unroll() error {
 // (COR-003/004) and the suspended geometry for resume#2.
 func (L *State) rawRunProtected(f func() error) error {
 	oldNCCalls := L.nCCalls // ldo.c:136
-	err := protectedRun(f)
+	err := protectedRun(L, f)
 	L.nCCalls = oldNCCalls // ldo.c:145 — unconditional
 	return err
 }

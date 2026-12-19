@@ -88,7 +88,7 @@ func typeName(L *runtime.State, v value.Value) string {
 		mt = L.StringMetatable()
 	}
 	if mt != nil {
-		if nm := mt.Get(value.Str("__name")); nm.IsString() {
+		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
 			return nm.Str()
 		}
 	}
@@ -152,7 +152,7 @@ func checkStringVal(L *runtime.State, arg int, fallback string, v value.Value) (
 		return v.Str(), nil
 	case value.KindInt, value.KindFloat:
 		s := value.NumberToString(v)
-		L.Set(L.Ci().Func+arg, value.Str(s))
+		L.Set(L.Ci().Func+arg, L.NewString(s))
 		return s, nil
 	default:
 		return "", typeError(L, arg, fallback, "string")

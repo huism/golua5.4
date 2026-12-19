@@ -142,7 +142,7 @@ func ioLinesNative(L *runtime.State) (int, error) {
 	var toclose bool
 	if v.IsNil() {
 		// Default input: getfield + replace (the official's IO_INPUT arm).
-		cur := L.Registry().Get(value.Str(ioInput))
+		cur := L.Registry().Get(L.NewString(ioInput))
 		L.Set(L.Ci().Func+1, cur)
 		if _, err := tofile(L, 1, fb); err != nil {
 			return 0, err

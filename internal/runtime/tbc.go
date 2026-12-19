@@ -272,7 +272,7 @@ func (L *State) CloseProtected(level int, err *Error) error {
 		// closepaux (ldo.c:944-947) calls luaF_close with yy=0: the protected
 		// close is NOT yieldable — a __close that yields here raises the
 		// official boundary error (probe c06). COR-005 wires the flag.
-		closeErr := protectedRun(func() error { return L.Close(level, CloseOK, err, false) })
+		closeErr := protectedRun(L, func() error { return L.Close(level, CloseOK, err, false) })
 		if closeErr == nil {
 			if err == nil {
 				// Untyped nil on purpose: a nil *Error sitting in an error

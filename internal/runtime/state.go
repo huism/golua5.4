@@ -492,7 +492,9 @@ func (L *State) Get(i int) value.Value { return L.stack[i] }
 
 // Set writes v at stack index i (no growth; the slot must be within the
 // used region).
-func (L *State) Set(i int, v value.Value) { L.stack[i] = v }
+func (L *State) Set(i int, v value.Value) {
+	L.stack[i] = v
+}
 
 // Push appends v, growing the stack when needed (raising "stack overflow"
 // beyond the budget). Unlike the official raw C-API pushes (which assume

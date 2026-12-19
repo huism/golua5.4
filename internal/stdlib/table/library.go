@@ -87,7 +87,7 @@ import (
 // goldens' pcall-direct shapes).
 func libError(L *runtime.State, format string, args ...any) error {
 	msg := fmt.Sprintf(format, args...)
-	return L.Raise(value.Str(L.Where(1) + msg))
+	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
 // funcName derives the official ar.name for argument errors from the caller
@@ -156,7 +156,7 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 		return v.Str(), nil
 	case value.KindInt, value.KindFloat:
 		s := value.NumberToString(v)
-		L.Set(L.Ci().Func+arg, value.Str(s)) // lua_tolstring slot replacement
+		L.Set(L.Ci().Func+arg, L.NewString(s)) // lua_tolstring slot replacement
 		return s, nil
 	default:
 		// The official tag_error -> luaL_typeerror channel is __name-aware
@@ -274,13 +274,13 @@ func checktab(L *runtime.State, arg, what int, fname string) error {
 	}
 	// The official's short-circuit chain: (!(what & TAB_R) || checkfield(...))
 	// && ... — each failed checkfield aborts into the same forced error.
-	if what&tabR != 0 && mt.Get(value.Str("__index")).IsNil() {
+	if what&tabR != 0 && mt.Get(L.NewString("__index")).IsNil() {
 		return typeError(L, arg, fname, "table", v.TypeName())
 	}
-	if what&tabW != 0 && mt.Get(value.Str("__newindex")).IsNil() {
+	if what&tabW != 0 && mt.Get(L.NewString("__newindex")).IsNil() {
 		return typeError(L, arg, fname, "table", v.TypeName())
 	}
-	if what&tabL != 0 && mt.Get(value.Str("__len")).IsNil() {
+	if what&tabL != 0 && mt.Get(L.NewString("__len")).IsNil() {
 		return typeError(L, arg, fname, "table", v.TypeName())
 	}
 	return nil
@@ -365,7 +365,7 @@ func ConcatNative(L *runtime.State) (int, error) {
 			return 0, err
 		}
 	}
-	if err := L.Push(value.Str(b.String())); err != nil { // luaL_pushresult
+	if err := L.Push(L.NewString(b.String())); err != nil { // luaL_pushresult
 		return 0, err
 	}
 	return 1, nil
@@ -576,7 +576,7 @@ func PackNative(L *runtime.State) (int, error) {
 			return 0, err
 		}
 	}
-	if err := tbl.Set(value.Str("n"), value.Int(int64(n))); err != nil { // t.n = number of elements
+	if err := tbl.Set(L.NewString("n"), value.Int(int64(n))); err != nil { // t.n = number of elements
 		return 0, err
 	}
 	if err := L.Push(tbl.Wrap()); err != nil {
@@ -666,11 +666,13 @@ var tabFuncs = []struct {
 // NewLib mirrors luaopen_table (ltablib.c:414-415): luaL_newlib builds the
 // library table and registers the functions. The natives are state-free —
 // checktab resolves the string type's metatable through L.StringMetatable()
-// at call time — so NewLib needs no State (the coroutine library's pattern).
-func NewLib() (value.Value, error) {
+// at call time. The State parameter is the GC-010 charge channel: the
+// registration keys go through L.NewString (the official lua_pushstring
+// bills on intern miss, lauxlib.c:344-352).
+func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := luaTable.New()
 	for _, r := range tabFuncs {
-		if err := tbl.Set(value.Str(r.name),
+		if err := tbl.Set(L.NewString(r.name),
 			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
 			return value.Nil(), err
 		}

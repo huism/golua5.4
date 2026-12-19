@@ -211,6 +211,7 @@ func (L *State) NewString(s string) value.Value {
 // process-fatal; no trap hooks), and condchangemem is a no-op outside
 // HARDMEMTESTS (llimits.h:374-376).
 func (L *State) CheckGC() {
+
 	g := L.gc
 	if g == nil {
 		return // no group: nothing Lua-managed (cannot happen post-newState)

@@ -510,16 +510,17 @@ func (L *State) moveResults(res, nres, wanted int) {
 // "bad 'for' initial value (number expected, got FILE*)" (official
 // errors.lua:227, CONF-001/B2). Light userdata has no metatable in the
 // official (ttisfulluserdata gate) — UserdataMetatable's kind guard
-// mirrors it.
-func ObjTypeName(v value.Value) string {
+// mirrors it. The __name probe charges through L.NewString (GC-010):
+// the official luaS_new(L, "__name") bills on intern miss (ltm.c:96).
+func ObjTypeName(L *State, v value.Value) string {
 	if tbl, ok := table.AsTable(v); ok {
 		if mt := tbl.Metatable(); mt != nil {
-			if name := mt.Get(value.Str("__name")); name.IsString() {
+			if name := mt.Get(L.NewString("__name")); name.IsString() { // __name probe charges (GC-010)
 				return name.Str()
 			}
 		}
 	} else if mt := UserdataMetatable(v); mt != nil {
-		if name := mt.Get(value.Str("__name")); name.IsString() {
+		if name := mt.Get(L.NewString("__name")); name.IsString() { // __name probe charges (GC-010)
 			return name.Str()
 		}
 	}
@@ -554,7 +555,7 @@ func TypeArgName(L *State, v value.Value) string {
 		mt = L.StringMetatable()
 	}
 	if mt != nil {
-		if name := mt.Get(value.Str("__name")); name.IsString() {
+		if name := mt.Get(L.NewString("__name")); name.IsString() { // __name probe charges (GC-010)
 			return name.Str()
 		}
 	}
@@ -578,7 +579,7 @@ func (L *State) callError(v value.Value) error {
 	if callExtraNamer != nil {
 		extra = callExtraNamer(L, L.Ci(), v)
 	}
-	return L.raiseRunError("attempt to call a " + ObjTypeName(v) + " value" + extra)
+	return L.raiseRunError("attempt to call a " + ObjTypeName(L, v) + " value" + extra)
 }
 
 // --- frame chain management -------------------------------------------------

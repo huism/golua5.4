@@ -1281,7 +1281,8 @@ func TestUnpackErrors(t *testing.T) {
 // ---- registration (ltablib.c:404-415) ----
 
 func TestNewLib(t *testing.T) {
-	lib, err := NewLib()
+	L := runtime.NewState() // GC-010: the charge channel for the registration keys
+	lib, err := NewLib(L)
 	if err != nil {
 		t.Fatal(err)
 	}

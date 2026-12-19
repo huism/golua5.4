@@ -114,7 +114,7 @@ func getMetaField(L *runtime.State, obj value.Value, event string) value.Value {
 	if mt == nil {
 		return value.Nil()
 	}
-	field := mt.Get(value.Str(event))
+	field := mt.Get(L.NewString(event)) // GC-010: the official lua_pushstring bills (lauxlib.c getmetafield)
 	if field.Kind() == value.KindNil {
 		return value.Nil()
 	}
@@ -232,13 +232,13 @@ var stringmetamethodsRegs = []struct {
 func createMetatable(L *runtime.State, lib *table.Table) (*table.Table, error) {
 	mt := table.New()
 	for _, r := range stringmetamethodsRegs {
-		if err := mt.Set(value.Str(r.name),
+		if err := mt.Set(L.NewString(r.name),
 			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
 			return nil, err
 		}
 	}
-	L.SetStringMetatable(mt) // lua_setmetatable(dummy string, mt): default arm
-	if err := mt.Set(value.Str("__index"), lib.Wrap()); err != nil {
+	L.SetStringMetatable(mt)                                           // lua_setmetatable(dummy string, mt): default arm
+	if err := mt.Set(L.NewString("__index"), lib.Wrap()); err != nil { // GC-010
 		return nil, err
 	}
 	return mt, nil

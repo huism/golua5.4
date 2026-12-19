@@ -102,7 +102,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 
 	// createsearcherstable (loadlib.c:701-719): the four predefined searchers
 	// in order (preload, Lua, C, Croot), each capturing the package table.
-	createSearcherTable(pkg)
+	createSearcherTable(L, pkg)
 
 	// setpath (loadlib.c:740-741): package.path / package.cpath from the
 	// versioned-then-unversioned environment variable, else the default, with
@@ -113,16 +113,16 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	// config (loadlib.c:743-745): LUA_DIRSEP "\n" LUA_PATH_SEP "\n"
 	// LUA_PATH_MARK "\n" LUA_EXEC_DIR "\n" LUA_IGMARK "\n".
 	config := dirSep + "\n" + pathSep + "\n" + pathMark + "\n" + execDir + "\n" + igMark + "\n"
-	if err := pkg.Set(value.Str("config"), value.Str(config)); err != nil {
+	if err := pkg.Set(L.NewString("config"), L.NewString(config)); err != nil {
 		return value.Nil(), err
 	}
 
 	// loaded / preload (loadlib.c:747-751): the registry _LOADED / _PRELOAD
 	// subtables, exposed as package fields.
-	if err := pkg.Set(value.Str("loaded"), getSubtable(L, loadedKey).Wrap()); err != nil {
+	if err := pkg.Set(L.NewString("loaded"), getSubtable(L, loadedKey).Wrap()); err != nil {
 		return value.Nil(), err
 	}
-	if err := pkg.Set(value.Str("preload"), getSubtable(L, preloadKey).Wrap()); err != nil {
+	if err := pkg.Set(L.NewString("preload"), getSubtable(L, preloadKey).Wrap()); err != nil {
 		return value.Nil(), err
 	}
 
@@ -136,7 +136,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	if L.TrimFunc("package", "require") {
 		requireVal = runtime.TrimmedFuncValue("package", "require")
 	}
-	if err := globals.Set(value.Str("require"), requireVal); err != nil {
+	if err := globals.Set(L.NewString("require"), requireVal); err != nil {
 		return value.Nil(), err
 	}
 	return pkg.Wrap(), nil
@@ -166,7 +166,7 @@ func makeRequire(pkg *table.Table) runtime.NativeFunc {
 		if err != nil {
 			return 0, err
 		}
-		nameKey := value.Str(name)
+		nameKey := L.NewString(name)
 		loaded := getSubtable(L, loadedKey)
 		// LOADED[name]: truthy -> already loaded, return it.
 		if lv := loaded.Get(nameKey); lv.IsTrue() {
@@ -226,13 +226,13 @@ func makeRequire(pkg *table.Table) runtime.NativeFunc {
 // "module '<name>' not found:<messages>" (the trailing "\n\t" of the last
 // iteration is removed by luaL_buffsub before the message is built).
 func findLoader(L *runtime.State, pkg *table.Table, name string) (value.Value, value.Value, error) {
-	searchersV := pkg.Get(value.Str("searchers"))
+	searchersV := pkg.Get(L.NewString("searchers"))
 	searchers, ok := table.AsTable(searchersV)
 	if !ok {
 		return value.Nil(), value.Nil(), libError(L, "'package.searchers' must be a table")
 	}
 	var msg strings.Builder
-	nameKey := value.Str(name)
+	nameKey := L.NewString(name)
 	for i := 1; ; i++ {
 		msg.WriteString("\n\t")
 		sv := searchers.Get(value.Int(int64(i))) // lua_rawgeti(L, 3, i)
@@ -288,8 +288,9 @@ func findLoader(L *runtime.State, pkg *table.Table, name string) (value.Value, v
 // createSearcherTable mirrors createsearcherstable (loadlib.c:701-719): a table
 // of the four predefined searchers in the official order (preload, Lua, C,
 // Croot). Each is a native closure capturing the package table (the official's
-// C-closure upvalue 1).
-func createSearcherTable(pkg *table.Table) {
+// C-closure upvalue 1). The State parameter is the GC-010 charge channel for
+// the "searchers" field key (the official lua_setfield bills on intern miss).
+func createSearcherTable(L *runtime.State, pkg *table.Table) {
 	searchers := table.New()
 	fns := []runtime.NativeFunc{
 		makeSearcherPreload(),
@@ -300,7 +301,7 @@ func createSearcherTable(pkg *table.Table) {
 	for i, fn := range fns {
 		setFuncRaw(searchers, int64(i+1), runtime.WrapFunction(&runtime.Function{Native: fn}))
 	}
-	_ = pkg.Set(value.Str("searchers"), searchers.Wrap())
+	_ = pkg.Set(L.NewString("searchers"), searchers.Wrap())
 }
 
 // makeSearcherPreload mirrors searcher_preload (loadlib.c:601-612): the
@@ -316,11 +317,11 @@ func makeSearcherPreload() runtime.NativeFunc {
 		if err != nil {
 			return 0, err
 		}
-		loaderFn := getSubtable(L, preloadKey).Get(value.Str(name))
+		loaderFn := getSubtable(L, preloadKey).Get(L.NewString(name))
 		if loaderFn.IsNil() {
-			return 1, L.Push(value.Str(fmt.Sprintf("no field package.preload['%s']", name)))
+			return 1, L.Push(L.NewString(fmt.Sprintf("no field package.preload['%s']", name)))
 		}
-		return 2, L.PushMany([]value.Value{loaderFn, value.Str(":preload:")})
+		return 2, L.PushMany([]value.Value{loaderFn, L.NewString(":preload:")})
 	}
 }
 
@@ -335,14 +336,14 @@ func makeSearcherLua(pkg *table.Table) runtime.NativeFunc {
 		if err != nil {
 			return 0, err
 		}
-		pathStr, ok := tolstring(pkg.Get(value.Str("path")))
+		pathStr, ok := tolstring(pkg.Get(L.NewString("path")))
 		if !ok {
 			// findfile's non-string arm (loadlib.c:519-520).
 			return 0, libError(L, "'package.%s' must be a string", "path")
 		}
 		filename, notFound := searchpath(name, pathStr, ".", dirSep)
 		if filename == "" {
-			return 1, L.Push(value.Str(notFound)) // module not found in this path
+			return 1, L.Push(L.NewString(notFound)) // module not found in this path
 		}
 		// SEC-003 path jail: require's resolved module file must sit
 		// inside a root (the module resolution surface itself is
@@ -361,7 +362,7 @@ func makeSearcherLua(pkg *table.Table) runtime.NativeFunc {
 			return 0, libError(L, "error loading module '%s' from file '%s':\n\t%s",
 				name, filename, errString(errObj))
 		}
-		return 2, L.PushMany([]value.Value{fn, value.Str(filename)})
+		return 2, L.PushMany([]value.Value{fn, L.NewString(filename)})
 	}
 }
 
@@ -377,13 +378,13 @@ func makeSearcherC(pkg *table.Table) runtime.NativeFunc {
 		if err != nil {
 			return 0, err
 		}
-		cpathStr, ok := tolstring(pkg.Get(value.Str("cpath")))
+		cpathStr, ok := tolstring(pkg.Get(L.NewString("cpath")))
 		if !ok {
 			return 0, libError(L, "'package.%s' must be a string", "cpath")
 		}
 		filename, notFound := searchpath(name, cpathStr, ".", dirSep)
 		if filename == "" {
-			return 1, L.Push(value.Str(notFound)) // not found in this path
+			return 1, L.Push(L.NewString(notFound)) // not found in this path
 		}
 		// KI-001 boundary: the file exists but C loading is not supported.
 		return 0, libError(L, "error loading module '%s' from file '%s':\n\t%s",
@@ -406,13 +407,13 @@ func makeSearcherCroot(pkg *table.Table) runtime.NativeFunc {
 		if !hasDot {
 			return 0, nil // is root: no loader, no message
 		}
-		cpathStr, ok := tolstring(pkg.Get(value.Str("cpath")))
+		cpathStr, ok := tolstring(pkg.Get(L.NewString("cpath")))
 		if !ok {
 			return 0, libError(L, "'package.%s' must be a string", "cpath")
 		}
 		filename, notFound := searchpath(root, cpathStr, ".", dirSep)
 		if filename == "" {
-			return 1, L.Push(value.Str(notFound)) // root not found
+			return 1, L.Push(L.NewString(notFound)) // root not found
 		}
 		// KI-001 boundary: the root file exists but C loading is not supported.
 		// (The official distinguishes ERRFUNC -> "no module ... in file ..." from
@@ -451,9 +452,9 @@ func makeLoadlib() runtime.NativeFunc {
 		// loadlib-unavailable signal. The ll_loadlib three-result shape
 		// (loadlib.c:402-410) is unchanged.
 		return 3, L.PushMany([]value.Value{
-			value.Nil(),             // luaL_pushfail
-			value.Str(cBoundaryMsg), // the registered boundary message (DLMSG's stand-in)
-			value.Str("absent"),     // LIB_FAIL (loadlib.c:225): the no-DL fallback arm
+			value.Nil(),               // luaL_pushfail
+			L.NewString(cBoundaryMsg), // the registered boundary message (DLMSG's stand-in)
+			L.NewString("absent"),     // LIB_FAIL (loadlib.c:225): the no-DL fallback arm
 		})
 	}
 }
@@ -482,9 +483,9 @@ func makeSearchpath() runtime.NativeFunc {
 		}
 		filename, notFound := searchpath(name, path, sep, dsep)
 		if filename != "" {
-			return 1, L.Push(value.Str(filename))
+			return 1, L.Push(L.NewString(filename))
 		}
-		return 2, L.PushMany([]value.Value{value.Nil(), value.Str(notFound)})
+		return 2, L.PushMany([]value.Value{value.Nil(), L.NewString(notFound)})
 	}
 }
 
@@ -523,7 +524,7 @@ func setPath(L *runtime.State, pkg *table.Table, fieldname, envname, dft string)
 			result = b.String()
 		}
 	}
-	_ = pkg.Set(value.Str(fieldname), value.Str(result))
+	_ = pkg.Set(L.NewString(fieldname), L.NewString(result))
 }
 
 // noenv mirrors noenv (loadlib.c:276-282): the registry "LUA_NOENV" boolean.
@@ -532,18 +533,18 @@ func noenv(L *runtime.State) bool {
 	if reg == nil {
 		return false
 	}
-	return reg.Get(value.Str("LUA_NOENV")).IsTrue()
+	return reg.Get(L.NewString("LUA_NOENV")).IsTrue()
 }
 
 // getSubtable mirrors luaL_getsubtable (lauxlib.c): registry[key], creating and
 // storing a fresh table when the slot is absent or not a table.
 func getSubtable(L *runtime.State, key string) *table.Table {
 	reg := L.Registry()
-	if t, ok := table.AsTable(reg.Get(value.Str(key))); ok {
+	if t, ok := table.AsTable(reg.Get(L.NewString(key))); ok {
 		return t // table already there (luaL_getsubtable's first arm)
 	}
 	t := table.New()
-	_ = reg.Set(value.Str(key), t.Wrap())
+	_ = reg.Set(L.NewString(key), t.Wrap())
 	return t
 }
 
@@ -612,7 +613,7 @@ func readable(filename string) bool {
 // absent caller frame yields the bare message.
 func libError(L *runtime.State, format string, args ...any) error {
 	msg := fmt.Sprintf(format, args...)
-	return L.Raise(value.Str(L.Where(1) + msg))
+	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
 // pkgFuncName derives the argument-error name for a package FIELD function
@@ -675,7 +676,7 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 		return v.Str(), nil
 	case value.KindInt, value.KindFloat:
 		s := value.NumberToString(v)
-		L.Set(L.Ci().Func+arg, value.Str(s)) // lua_tolstring slot replacement
+		L.Set(L.Ci().Func+arg, L.NewString(s)) // lua_tolstring slot replacement
 		return s, nil
 	default:
 		// The official tag_error -> luaL_typeerror channel is __name-aware
@@ -725,7 +726,10 @@ func errString(v value.Value) string {
 
 // ---- table helpers ----
 
-// setFunc registers a native function under a string key.
+// setFunc registers a native function under a string key. Dead code: zero
+// callers (setFuncTrimmed is the live seam) — the key never materializes at
+// runtime, so it stays unbilled (GC-010 audit note; wire L.NewString if
+// resurrected).
 func setFunc(t *table.Table, name string, fn runtime.NativeFunc) {
 	_ = t.Set(value.Str(name), runtime.WrapFunction(&runtime.Function{Native: fn}))
 }
@@ -740,7 +744,7 @@ func setFuncTrimmed(t *table.Table, L *runtime.State, name string, fn runtime.Na
 	if L.TrimFunc("package", name) {
 		v = runtime.TrimmedFuncValue("package", name)
 	}
-	_ = t.Set(value.Str(name), v)
+	_ = t.Set(L.NewString(name), v)
 }
 
 // setFuncRaw registers a native function under an integer key (the searcher

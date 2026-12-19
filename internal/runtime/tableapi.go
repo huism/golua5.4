@@ -130,7 +130,7 @@ func (L *State) ObjLen(idx int) (int64, error) {
 	if n, ok := toIntegerLen(v); ok {
 		return n, nil
 	}
-	return 0, L.Raise(value.Str("object length is not an integer"))
+	return 0, L.Raise(L.NewString("object length is not an integer")) // GC-010
 }
 
 // toIntegerLen is the official tointeger conversion for the length result

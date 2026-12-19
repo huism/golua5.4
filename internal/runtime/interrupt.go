@@ -2,8 +2,6 @@ package runtime
 
 import (
 	"sync/atomic"
-
-	"golua54/internal/value"
 )
 
 // interruptCell is the group-shared cancellation-hook storage (API-003,
@@ -155,5 +153,5 @@ func (L *State) raiseInterrupt(err error) error {
 	} else if w := L.Where(1); w != "" {
 		msg = w + msg
 	}
-	return L.applyErrfunc(&Error{Value: value.Str(msg), cause: err})
+	return L.applyErrfunc(&Error{Value: L.NewString(msg), cause: err}) // GC-010: the surfaced message is a Lua value
 }

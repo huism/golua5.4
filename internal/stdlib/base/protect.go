@@ -59,7 +59,7 @@ func ErrorNative(L *runtime.State) (int, error) {
 		obj = value.Nil() // lua_settop(L, 1) nil-fill
 	}
 	if lvl := int(int32(level)); obj.IsString() && lvl > 0 {
-		obj = value.Str(L.Where(lvl) + obj.Str())
+		obj = L.NewString(L.Where(lvl) + obj.Str())
 	}
 	return 0, L.Raise(obj)
 }

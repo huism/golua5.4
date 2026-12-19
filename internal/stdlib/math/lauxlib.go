@@ -26,7 +26,7 @@ import (
 // error value. A C or absent caller frame yields the bare message.
 func libError(L *runtime.State, format string, args ...any) error {
 	msg := fmt.Sprintf(format, args...)
-	return L.Raise(value.Str(L.Where(1) + msg))
+	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
 // funcName derives the official argument-error name from the caller frame (see

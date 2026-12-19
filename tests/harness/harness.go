@@ -228,7 +228,7 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	// error, getmetatable, ipairs, loadfile, load, next, pairs, pcall,
 	// print, warn, rawequal, rawlen, rawget, rawset, select, setmetatable,
 	// tonumber, tostring, type, xpcall, _G, _VERSION.
-	if err := base.OpenBase(env); err != nil {
+	if err := base.OpenBase(L, env); err != nil {
 		return nil, fmt.Errorf("harness: base library: %w", err)
 	}
 	// STD-006: the package library — the REAL internal/stdlib/package mirror of
@@ -254,7 +254,7 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	// fixture. Phase 8 wires it into the standard-library loader
 	// (require'coroutine'); the harness registers the table directly so
 	// corpus/probe programs can use coroutine.* end-to-end.
-	lib, err := coroutine.NewLib()
+	lib, err := coroutine.NewLib(L)
 	if err != nil {
 		return nil, fmt.Errorf("harness: coroutine library: %w", err)
 	}
@@ -280,7 +280,7 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	// Registration order matters only for the string metatable slot the
 	// natives read at CALL time (checktab's string arm — L.StringMetatable),
 	// so the table library follows the string library here.
-	tlib, err := tblib.NewLib()
+	tlib, err := tblib.NewLib(L)
 	if err != nil {
 		return nil, fmt.Errorf("harness: table library: %w", err)
 	}
@@ -307,7 +307,7 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	// len/codes in the official funcs[] order plus the charpattern constant;
 	// state-free like the table library). Registered after math, matching
 	// the official openlibs order (linit.c:42-54).
-	ulib, err := utf8lib.NewLib()
+	ulib, err := utf8lib.NewLib(L)
 	if err != nil {
 		return nil, fmt.Errorf("harness: utf8 library: %w", err)
 	}

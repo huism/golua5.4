@@ -159,11 +159,11 @@ func dbGetHook(L *runtime.State) (int, error) {
 		return 1, pushfail(L)
 	}
 	if hook != hookSentinel { // external hook?
-		if err := L.Push(value.Str("external hook")); err != nil {
+		if err := L.Push(L.NewString("external hook")); err != nil {
 			return 0, err
 		}
 	} else { // hook table must exist (sethook created it)
-		if tbl, ok := table.AsTable(L.Registry().Get(value.Str(hookKey))); ok {
+		if tbl, ok := table.AsTable(L.Registry().Get(L.NewString(hookKey))); ok {
 			if err := L.Push(tbl.Get(runtime.NewThreadValue(L1))); err != nil {
 				return 0, err
 			}
@@ -171,7 +171,7 @@ func dbGetHook(L *runtime.State) (int, error) {
 			return 0, err
 		}
 	}
-	if err := L.Push(value.Str(unmakemask(mask))); err != nil { // 2nd result = mask
+	if err := L.Push(L.NewString(unmakemask(mask))); err != nil { // 2nd result = mask
 		return 0, err
 	}
 	if err := L.Push(value.Int(int64(L1.GetHookCount()))); err != nil { // 3rd = count
@@ -237,7 +237,7 @@ func dbGetInfo(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	if strings.ContainsRune(options, 'S') {
-		if err := L.Push(value.Str(ar.Source)); err != nil {
+		if err := L.Push(L.NewString(ar.Source)); err != nil {
 			return 0, err
 		}
 		if err := setField(L, -2, "source"); err != nil {
@@ -277,7 +277,7 @@ func dbGetInfo(L *runtime.State) (int, error) {
 		// namewhat is "" in that case (auxgetinfo ldebug.c:363-365).
 		nameVal := value.Nil()
 		if ar.Name != "" {
-			nameVal = value.Str(ar.Name)
+			nameVal = L.NewString(ar.Name)
 		}
 		if err := L.Push(nameVal); err != nil {
 			return 0, err
@@ -339,7 +339,7 @@ func dbGetLocal(L *runtime.State) (int, error) {
 		if name == "" { // lua_pushstring(L, NULL) -> nil
 			return 1, L.Push(value.Nil())
 		}
-		return 1, L.Push(value.Str(name)) // return only name (no value)
+		return 1, L.Push(L.NewString(name)) // return only name (no value)
 	}
 	// stack-level argument
 	level, err := checkInteger(L, arg+1, fb)
@@ -366,7 +366,7 @@ func dbGetLocal(L *runtime.State) (int, error) {
 			return 0, err
 		}
 	}
-	if err := L.Push(value.Str(name)); err != nil {
+	if err := L.Push(L.NewString(name)); err != nil {
 		return 0, err
 	}
 	L.Rotate(-2, 1) // re-order: [value, name] -> [name, value]
@@ -415,7 +415,7 @@ func dbSetLocal(L *runtime.State) (int, error) {
 		L1.Pop(1) // pop value (if not popped by lua_setlocal)
 		return 1, L.Push(value.Nil())
 	}
-	return 1, L.Push(value.Str(name))
+	return 1, L.Push(L.NewString(name))
 }
 
 // --- db_getregistry (ldblib.c:444-447) --------------------------------------
@@ -543,7 +543,7 @@ func auxUpvalue(L *runtime.State, get bool) (int, error) {
 	if !found { // aux_upvalue NULL (lapi.c) — zero results, NOT the "" VCCL name
 		return 0, nil
 	}
-	if err := L.Push(value.Str(name)); err != nil {
+	if err := L.Push(L.NewString(name)); err != nil {
 		return 0, err
 	}
 	if get {

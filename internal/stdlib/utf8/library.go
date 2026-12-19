@@ -346,7 +346,7 @@ func CharNative(L *runtime.State) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		return 1, L.Push(value.Str(string(b)))
+		return 1, L.Push(L.NewString(string(b))) // GC-010: the official pushlstring creation charges
 	}
 	var buf []byte // luaL_Buffer accumulation (luaL_addvalue per argument)
 	for i := 1; i <= n; i++ {
@@ -356,7 +356,7 @@ func CharNative(L *runtime.State) (int, error) {
 		}
 		buf = append(buf, b...)
 	}
-	return 1, L.Push(value.Str(string(buf)))
+	return 1, L.Push(L.NewString(string(buf))) // GC-010: the official pushlstring creation charges
 }
 
 // ---- byteoffset (lutf8lib.c:189-227) ----
@@ -513,6 +513,9 @@ func CodesNative(L *runtime.State) (int, error) {
 	}
 	return 3, L.PushMany([]value.Value{
 		runtime.WrapFunction(&runtime.Function{Native: iter}),
+		// GC-010 not wired: the official iter_codes pushes the ORIGINAL string
+		// (lua_pushvalue, lutf8lib.c:265 — zero creation, zero charge); this
+		// extraction copy stays unbilled, matching the official per-call zero.
 		value.Str(s),
 		value.Int(0),
 	})
@@ -539,16 +542,18 @@ var utf8Funcs = []struct {
 // NewLib mirrors luaopen_utf8 (lutf8lib.c:287-292): luaL_newlib builds the
 // library table and registers the functions, then charpattern is set to
 // UTF8PATT (pushed with the explicit 14-byte length). The natives are
-// state-free, so NewLib needs no State (the table library's pattern).
-func NewLib() (value.Value, error) {
+// state-free; the State parameter is the GC-010 charge channel — the
+// registration keys go through L.NewString (the official lua_pushstring
+// bills on intern miss, lauxlib.c:344-352).
+func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := luaTable.New()
 	for _, r := range utf8Funcs {
-		if err := tbl.Set(value.Str(r.name),
+		if err := tbl.Set(L.NewString(r.name),
 			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
 			return value.Nil(), err
 		}
 	}
-	if err := tbl.Set(value.Str("charpattern"), value.Str(utf8Patt)); err != nil {
+	if err := tbl.Set(L.NewString("charpattern"), L.NewString(utf8Patt)); err != nil { // GC-010
 		return value.Nil(), err
 	}
 	return tbl.Wrap(), nil

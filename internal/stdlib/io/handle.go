@@ -30,9 +30,9 @@ func ioTypeNative(L *runtime.State) (int, error) {
 		return 1, L.Push(value.Nil()) // pushfail — not a file
 	}
 	if s.isClosed() {
-		return 1, L.Push(value.Str("closed file"))
+		return 1, L.Push(L.NewString("closed file"))
 	}
-	return 1, L.Push(value.Str("file"))
+	return 1, L.Push(L.NewString("file"))
 }
 
 // fToStringNative mirrors f_tostring (liolib.c:177-185): "file (closed)" or
@@ -45,9 +45,9 @@ func fToStringNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	if s.isClosed() {
-		return 1, L.Push(value.Str("file (closed)"))
+		return 1, L.Push(L.NewString("file (closed)"))
 	}
-	return 1, L.Push(value.Str(fmt.Sprintf("file (%p)", s)))
+	return 1, L.Push(L.NewString(fmt.Sprintf("file (%p)", s)))
 }
 
 // auxClose mirrors aux_close (liolib.c:214-219): read the close routine, mark
@@ -67,7 +67,7 @@ func (s *Stream) auxClose(L *runtime.State) (int, error) {
 		if err := L.Push(value.Nil()); err != nil {
 			return 0, err
 		}
-		return 2, L.Push(value.Str("cannot close standard file"))
+		return 2, L.Push(L.NewString("cannot close standard file"))
 	case closePopen:
 		return ioPClose(L, s)
 	case closeNone:
@@ -102,7 +102,7 @@ func ioPClose(L *runtime.State, s *Stream) (int, error) {
 			return 0, err
 		}
 	}
-	if err := L.Push(value.Str(what)); err != nil {
+	if err := L.Push(L.NewString(what)); err != nil {
 		return 0, err
 	}
 	return 3, L.Push(value.Int(int64(stat)))
@@ -162,7 +162,7 @@ func fCloseNative(L *runtime.State) (int, error) {
 func ioCloseNative(L *runtime.State) (int, error) {
 	const fb = "io.close"
 	if _, ok := stackArg(L, 1); !ok {
-		if err := L.Push(L.Registry().Get(value.Str(ioOutput))); err != nil {
+		if err := L.Push(L.Registry().Get(L.NewString(ioOutput))); err != nil {
 			return 0, err
 		}
 	}
@@ -195,7 +195,7 @@ func fGcNative(L *runtime.State) (int, error) {
 // "input"/"output"). The official's lua_touserdata raw-cast is defensive here:
 // a non-file payload reads as closed (the slot is always a handle in practice).
 func getIoFile(L *runtime.State, key string) (*Stream, error) {
-	v := L.Registry().Get(value.Str(key))
+	v := L.Registry().Get(L.NewString(key))
 	s, ok := filePayload(L, v)
 	if !ok || s.isClosed() {
 		return nil, raiseIoError(L, "default "+key[len(ioPrefix):]+" file is closed")
@@ -227,11 +227,11 @@ func gIoFile(L *runtime.State, key, mode, fb string) (int, error) {
 			}
 			handle = v
 		}
-		if err := L.Registry().Set(value.Str(key), handle); err != nil {
+		if err := L.Registry().Set(L.NewString(key), handle); err != nil {
 			return 0, err
 		}
 	}
-	return 1, L.Push(L.Registry().Get(value.Str(key)))
+	return 1, L.Push(L.Registry().Get(L.NewString(key)))
 }
 
 // coerceName mirrors the lua_tostring coercion g_iofile applies to argument 1

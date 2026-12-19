@@ -117,7 +117,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 
 	tbl := table.New()
 	set := func(name string, v value.Value) error {
-		return tbl.Set(value.Str(name), v)
+		return tbl.Set(L.NewString(name), v)
 	}
 	for _, r := range iolibReg {
 		// SEC-003 surface trim: a trimmed function stays visible in the
@@ -151,7 +151,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	for _, d := range std {
 		ud := newFileHandle(L, newStdStream(L, d.input, d.which))
 		if d.regKey != "" {
-			if err := L.Registry().Set(value.Str(d.regKey), ud); err != nil {
+			if err := L.Registry().Set(L.NewString(d.regKey), ud); err != nil {
 				return value.Nil(), err
 			}
 		}
@@ -182,18 +182,18 @@ func createmeta(L *runtime.State) (*table.Table, error) {
 	// official's own order is a hash-layout artifact — probe zz5), so only the
 	// final field set is fidelity-relevant; the placeholder __index is folded
 	// into its overwrite.
-	mustSet(mt, value.Str("__name"), value.Str(fileHandle))
-	mustSet(mt, value.Str("__gc"), runtime.WrapFunction(&runtime.Function{Native: fGcNative}))
-	mustSet(mt, value.Str("__close"), runtime.WrapFunction(&runtime.Function{Native: fGcNative}))
-	mustSet(mt, value.Str("__tostring"), runtime.WrapFunction(&runtime.Function{Native: fToStringNative}))
+	mustSet(mt, L.NewString("__name"), L.NewString(fileHandle))
+	mustSet(mt, L.NewString("__gc"), runtime.WrapFunction(&runtime.Function{Native: fGcNative}))
+	mustSet(mt, L.NewString("__close"), runtime.WrapFunction(&runtime.Function{Native: fGcNative}))
+	mustSet(mt, L.NewString("__tostring"), runtime.WrapFunction(&runtime.Function{Native: fToStringNative}))
 
 	methTbl := table.New()
 	for _, r := range methReg {
-		mustSet(methTbl, value.Str(r.name), runtime.WrapFunction(&runtime.Function{Native: r.fn}))
+		mustSet(methTbl, L.NewString(r.name), runtime.WrapFunction(&runtime.Function{Native: r.fn}))
 	}
-	mustSet(mt, value.Str("__index"), methTbl.Wrap())
+	mustSet(mt, L.NewString("__index"), methTbl.Wrap())
 
-	if err := L.Registry().Set(value.Str(fileHandle), mt.Wrap()); err != nil {
+	if err := L.Registry().Set(L.NewString(fileHandle), mt.Wrap()); err != nil {
 		return nil, err
 	}
 	return mt, nil
@@ -221,6 +221,6 @@ func newFileHandle(L *runtime.State, s *Stream) value.Value {
 // fileMetatable reads the registry's FILE* slot (luaL_newmetatable's
 // registration, lauxlib.c:319) — nil when the io library is not open.
 func fileMetatable(L *runtime.State) *table.Table {
-	mt, _ := table.AsTable(L.Registry().Get(value.Str(fileHandle)))
+	mt, _ := table.AsTable(L.Registry().Get(L.NewString(fileHandle)))
 	return mt
 }

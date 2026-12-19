@@ -119,7 +119,7 @@ func readLine(L *runtime.State, s *Stream, chop bool) (bool, error) {
 	if !chop && c == '\n' {
 		out = append(out, '\n')
 	}
-	if err := L.Push(value.Str(string(out))); err != nil {
+	if err := L.Push(L.NewString(string(out))); err != nil {
 		return false, err
 	}
 	return c == '\n' || len(out) > 0, nil
@@ -138,7 +138,7 @@ func readAll(L *runtime.State, s *Stream) error {
 			break // short read = EOF or error
 		}
 	}
-	return L.Push(value.Str(string(out)))
+	return L.Push(L.NewString(string(out)))
 }
 
 // readChars mirrors read_chars (liolib.c:555-565): read up to n chars
@@ -158,7 +158,7 @@ func readChars(L *runtime.State, s *Stream, n uint64) (bool, error) {
 			break // short read = EOF or error
 		}
 	}
-	if err := L.Push(value.Str(string(out))); err != nil {
+	if err := L.Push(L.NewString(string(out))); err != nil {
 		return false, err
 	}
 	return len(out) > 0, nil
@@ -172,7 +172,7 @@ func testEof(L *runtime.State, s *Stream) (bool, error) {
 		s.ungetc(b, true)
 	}
 	// ungetc on EOF is a no-op (the official's ungetc(c, f) with c == EOF).
-	if err := L.Push(value.Str("")); err != nil {
+	if err := L.Push(L.NewString("")); err != nil {
 		return false, err
 	}
 	return ok, nil

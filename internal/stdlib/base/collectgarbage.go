@@ -197,9 +197,9 @@ func pushMode(L *runtime.State, oldmode int) (int, error) {
 		return pushFail(L)
 	}
 	if oldmode == runtime.GCInc {
-		return 1, L.Push(value.Str("incremental"))
+		return 1, L.Push(L.NewString("incremental"))
 	}
-	return 1, L.Push(value.Str("generational"))
+	return 1, L.Push(L.NewString("generational"))
 }
 
 // checkOption mirrors luaL_checkoption (lauxlib.c:363-374, verbatim): the

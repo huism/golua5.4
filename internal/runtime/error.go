@@ -94,7 +94,7 @@ func (L *State) raiseRunError(msg string) error {
 			msg = addInfo(msg, src, srcNil, line)
 		}
 	}
-	return L.applyErrfunc(&Error{Value: value.Str(msg)})
+	return L.applyErrfunc(&Error{Value: L.NewString(msg)}) // GC-010: the raise message is a Lua value
 }
 
 // ErrErrHandling is the luaD_errerr error (ldo.c:200-211): "error in
@@ -145,7 +145,7 @@ func isLuaError(err error) bool {
 // coroutine shape is probe e03/e03b — the message rides xpcall's own
 // YPCALL frame recovery, bare/undecorated as luaD_errerr pushes it).
 func (L *State) raiseErrErr() *ErrErrHandling {
-	return &ErrErrHandling{Err: Error{Value: value.Str("error in error handling")}}
+	return &ErrErrHandling{Err: Error{Value: L.NewString("error in error handling")}} // GC-010
 }
 
 // checkCStack mirrors luaE_checkcstack (lstate.c:170-175): at exactly the

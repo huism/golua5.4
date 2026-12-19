@@ -99,7 +99,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 		if L.TrimFunc("debug", r.name) {
 			v = runtime.TrimmedFuncValue("debug", r.name)
 		}
-		if err := tbl.Set(value.Str(r.name), v); err != nil {
+		if err := tbl.Set(L.NewString(r.name), v); err != nil {
 			return value.Nil(), err
 		}
 	}
@@ -155,7 +155,7 @@ func hookf(L *runtime.State, ar *runtime.Debug) error {
 	// directly on the Go table: table.Get is the raw path (luaH_get, no
 	// metamethods), and the hook table carries no __index anyway. A missing
 	// entry yields nil — the official's rawget != LUA_TFUNCTION "no hook" arm.
-	tbl, ok := table.AsTable(L.Registry().Get(value.Str(hookKey)))
+	tbl, ok := table.AsTable(L.Registry().Get(L.NewString(hookKey)))
 	if !ok {
 		return nil // no hook table -> no hook function
 	}
@@ -173,7 +173,7 @@ func hookf(L *runtime.State, ar *runtime.Debug) error {
 	if err := L.Push(hookFnVal); err != nil {
 		return err
 	}
-	if err := L.Push(value.Str(hookNames[ar.Event])); err != nil {
+	if err := L.Push(L.NewString(hookNames[ar.Event])); err != nil {
 		return err
 	}
 	// ar->currentline >= 0 ? pushinteger : pushnil
@@ -237,7 +237,7 @@ func unmakemask(mask int) string {
 // always a string, the value a string / int / bool. The table is at stack top;
 // each helper pushes the value and setfields it into the table (popping both).
 func settabss(L *runtime.State, k, v string) error {
-	if err := L.Push(value.Str(v)); err != nil {
+	if err := L.Push(L.NewString(v)); err != nil {
 		return err
 	}
 	return setField(L, -2, k)
@@ -278,7 +278,7 @@ func setField(L *runtime.State, idx int, k string) error {
 	if !ok {
 		return raiseError(L, "attempt to index a non-table value")
 	}
-	return tbl.Set(value.Str(k), v)
+	return tbl.Set(L.NewString(k), v)
 }
 
 // treatstackoption mirrors treatstackoption (ldblib.c:134-140): db_getinfo's
@@ -306,12 +306,12 @@ func treatstackoption(L *runtime.State, L1 *runtime.State, fname string) error {
 // the official's "just created" flag (true = freshly initialized).
 func getHookTable(L *runtime.State) (tbl *table.Table, created bool) {
 	reg := L.Registry()
-	if t, ok := table.AsTable(reg.Get(value.Str(hookKey))); ok {
+	if t, ok := table.AsTable(reg.Get(L.NewString(hookKey))); ok {
 		return t, false // table already there
 	}
 	t := table.New()
 	t.SetMetatable(t) // metatable(hooktable) = hooktable
-	_ = t.Set(value.Str("__mode"), value.Str("k"))
-	_ = reg.Set(value.Str(hookKey), t.Wrap())
+	_ = t.Set(L.NewString("__mode"), L.NewString("k"))
+	_ = reg.Set(L.NewString(hookKey), t.Wrap())
 	return t, true
 }

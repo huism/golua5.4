@@ -529,9 +529,9 @@ func MathTypeNative(L *runtime.State) (int, error) {
 	if v, ok := stackArg(L, 1); ok {
 		switch v.Kind() {
 		case value.KindInt:
-			return 1, L.Push(value.Str("integer"))
+			return 1, L.Push(L.NewString("integer"))
 		case value.KindFloat:
-			return 1, L.Push(value.Str("float"))
+			return 1, L.Push(L.NewString("float"))
 		}
 	}
 	if err := checkAny(L, 1, fname); err != nil {
@@ -676,7 +676,7 @@ var compatFuncs = []struct {
 func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := luaTable.New()
 	set := func(name string, v value.Value) error {
-		return tbl.Set(value.Str(name), v)
+		return tbl.Set(L.NewString(name), v)
 	}
 	wrap := func(fn runtime.NativeFunc) value.Value {
 		return runtime.WrapFunction(&runtime.Function{Native: fn})

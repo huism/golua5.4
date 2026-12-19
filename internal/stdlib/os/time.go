@@ -61,7 +61,7 @@ func osTimeNative(L *runtime.State) (int, error) {
 	// truth value. Go's time.Date resolves DST from the location and ignores any
 	// isdst hint — a registered deviation in DST zones (no effect on a no-DST
 	// host, where both sides agree).
-	_ = getBoolField(tbl, "isdst")
+	_ = getBoolField(L, tbl, "isdst")
 
 	// Reconstruct the calendar fields from the tm values and run the mktime
 	// equivalent in the local zone (mktime interprets struct tm as local time).
@@ -70,7 +70,7 @@ func osTimeNative(L *runtime.State) (int, error) {
 	t := time.Date(tmYear+1900, time.Month(tmMon+1), tmMday, tmHour, tmMin, tmSec, 0, time.Local)
 
 	// setallfields: update the input table with the normalized values.
-	if err := setAllFields(tbl, t); err != nil {
+	if err := setAllFields(L, tbl, t); err != nil {
 		return 0, err
 	}
 
@@ -107,7 +107,7 @@ func osDifftimeNative(L *runtime.State) (int, error) {
 // official's default arm). The field errors are bare luaL_error (no arg
 // decoration — probe o13: "field 'year' is not an integer").
 func getField(L *runtime.State, tbl *table.Table, key string, d, delta int) (int, error) {
-	v := tbl.Get(value.Str(key))
+	v := tbl.Get(L.NewString(key))
 	res, isnum := toIntegerX(v)
 	if !isnum {
 		if v.Kind() != value.KindNil {
@@ -132,8 +132,8 @@ func getField(L *runtime.State, tbl *table.Table, key string, d, delta int) (int
 // getBoolField mirrors getboolfield (loslib.c:249-253): a nil field reads -1
 // (DST undefined), otherwise lua_toboolean (only false and nil are falsy — but
 // nil is handled above, so any other value is truthy -> 1, false -> 0).
-func getBoolField(tbl *table.Table, key string) int {
-	v := tbl.Get(value.Str(key))
+func getBoolField(L *runtime.State, tbl *table.Table, key string) int {
+	v := tbl.Get(L.NewString(key))
 	if v.Kind() == value.KindNil {
 		return -1
 	}

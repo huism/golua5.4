@@ -27,7 +27,7 @@ import (
 // or no frame) — plus the formatted message, raised as the Lua error value.
 func libError(L *runtime.State, format string, args ...any) error {
 	msg := fmt.Sprintf(format, args...)
-	return L.Raise(value.Str(L.Where(1) + msg))
+	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
 // funcName derives the official argument-error name from the caller frame (see
@@ -110,7 +110,7 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 		return v.Str(), nil
 	case value.KindInt, value.KindFloat:
 		s := value.NumberToString(v)
-		L.Set(L.Ci().Func+arg, value.Str(s)) // lua_tolstring slot replacement
+		L.Set(L.Ci().Func+arg, L.NewString(s)) // lua_tolstring slot replacement
 		return s, nil
 	default:
 		// The official tag_error -> luaL_typeerror channel is __name-aware

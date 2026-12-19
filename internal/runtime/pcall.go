@@ -3,8 +3,6 @@ package runtime
 import (
 	"errors"
 	"fmt"
-
-	"golua54/internal/value"
 )
 
 // Pcall runs f at a protection boundary whose close level is the stack top
@@ -97,7 +95,7 @@ func (L *State) PcallAt(oldTop int, f func() error) error {
 	savedCi := L.ci
 	savedNCCalls := L.nCCalls
 
-	err := protectedRun(f)
+	err := protectedRun(L, f)
 	if err == nil {
 		return nil
 	}
@@ -169,7 +167,12 @@ func asLuaError(err error) (*Error, bool) {
 // through the lexer/parser mid-token without ever becoming a return
 // value). Wrapping it would stringify the error object; the taxonomy, the
 // restore, and the close pass all treat it exactly as a returned *Error.
-func protectedRun(f func() error) (err error) {
+//
+// The conversion string charges through L.NewString (GC-010): it surfaces
+// as a Lua error value, and the official has no counterpart (no panics) —
+// the charge runs in the conservative direction (the NewString caliber
+// note, gc.go: the collector steps at least as often as the official).
+func protectedRun(L *State, f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if e, ok := r.(error); ok {
@@ -179,7 +182,7 @@ func protectedRun(f func() error) (err error) {
 					return
 				}
 			}
-			err = &Error{Value: value.Str(fmt.Sprintf("internal error: %v", r))}
+			err = &Error{Value: L.NewString(fmt.Sprintf("internal error: %v", r))} // GC-010
 		}
 	}()
 	return f()

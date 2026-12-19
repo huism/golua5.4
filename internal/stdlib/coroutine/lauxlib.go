@@ -91,7 +91,7 @@ func typeName(L *runtime.State, v value.Value) string {
 		mt = L.StringMetatable()
 	}
 	if mt != nil {
-		if nm := mt.Get(value.Str("__name")); nm.IsString() {
+		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
 			return nm.Str()
 		}
 	}

@@ -102,7 +102,7 @@ func pushGlobalFuncName(L1 *runtime.State, ar *runtime.Debug) (string, bool) {
 	if _, ok := runtime.AsFunction(funcVal); !ok {
 		return "", false
 	}
-	loaded, ok := table.AsTable(L1.Registry().Get(value.Str(loadedKey)))
+	loaded, ok := table.AsTable(L1.Registry().Get(L1.NewString(loadedKey))) // GC-010
 	if !ok {
 		return "", false
 	}
@@ -180,7 +180,7 @@ func buildTraceback(L *runtime.State, L1 *runtime.State, msg string, hasMsg bool
 			}
 		}
 	}
-	return L.Push(value.Str(b.String()))
+	return L.Push(L.NewString(b.String())) // GC-010: the traceback message charges (the official pushfstring creation)
 }
 
 // TracebackString renders the frame-chain snapshot of L from `level` up —

@@ -427,7 +427,8 @@ func TestNewLibSurface(t *testing.T) {
 	// The luaopen_coroutine table (lcorolib.c:192-209): exactly the eight
 	// co_funcs entries, each a native function; the table is a plain table
 	// (5.4's luaL_newlib has no metatable shim).
-	lib, err := NewLib()
+	L := runtime.NewState() // GC-010: the charge channel for the registration keys
+	lib, err := NewLib(L)
 	if err != nil {
 		t.Fatalf("NewLib: %v", err)
 	}

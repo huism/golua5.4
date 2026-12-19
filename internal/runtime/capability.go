@@ -207,7 +207,7 @@ func (L *State) raiseTrimmed(lib, name string) error {
 		// Not trimmed: the stub was installed for a policy that no longer
 		// holds — impossible under the immutability contract, but the
 		// fail-safe is the official-shaped nil call, never a silent pass.
-		return L.Raise(value.Str("attempt to call a nil value"))
+		return L.Raise(L.NewString("attempt to call a nil value")) // GC-010
 	}
 	return L.raiseInterrupt(capErr)
 }

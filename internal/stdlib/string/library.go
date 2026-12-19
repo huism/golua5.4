@@ -284,7 +284,7 @@ var strlibRegs = []struct {
 func NewLib(L *runtime.State) (value.Value, error) {
 	tbl := table.New()
 	for _, r := range strlibRegs {
-		if err := tbl.Set(value.Str(r.name),
+		if err := tbl.Set(L.NewString(r.name),
 			runtime.WrapFunction(&runtime.Function{Native: r.fn})); err != nil {
 			return value.Nil(), err
 		}

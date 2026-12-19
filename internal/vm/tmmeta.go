@@ -408,5 +408,5 @@ func (x *execCtx) concatError(p1, p2 value.Value) error {
 // the __name lookup (the runtime call error needs it too, ldebug.c:753);
 // the VM error family (typeError/luaTypeError) shares the one implementation.
 func (x *execCtx) objTypeName(o value.Value) string {
-	return runtime.ObjTypeName(o)
+	return runtime.ObjTypeName(x.L, o)
 }

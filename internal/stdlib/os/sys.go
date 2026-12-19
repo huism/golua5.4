@@ -79,7 +79,7 @@ func execResultStat(L *runtime.State, stat int, what string) (int, error) {
 			return 0, err
 		}
 	}
-	if err := L.Push(value.Str(what)); err != nil {
+	if err := L.Push(L.NewString(what)); err != nil {
 		return 0, err
 	}
 	return 3, L.Push(value.Int(int64(stat)))
@@ -130,7 +130,7 @@ func osGetenvNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	if val, ok := os.LookupEnv(name); ok {
-		return 1, L.Push(value.Str(val))
+		return 1, L.Push(L.NewString(val))
 	}
 	return 1, L.Push(value.Nil())
 }
@@ -156,7 +156,7 @@ func osSetlocaleNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	if locale == "" || locale == "C" {
-		return 1, L.Push(value.Str("C"))
+		return 1, L.Push(L.NewString("C"))
 	}
 	return 1, L.Push(value.Nil())
 }
@@ -215,5 +215,5 @@ func osTmpnameNative(L *runtime.State) (int, error) {
 	}
 	name := f.Name()
 	_ = f.Close() // the official closes the fd; the file remains
-	return 1, L.Push(value.Str(name))
+	return 1, L.Push(L.NewString(name))
 }

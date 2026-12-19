@@ -56,7 +56,7 @@ const luaVersion = "Lua 5.4"
 // luaL_error. (The VM's own luaG_runerror family keeps its own decoration
 // rule — runtime.RaiseRunError — a different official channel.)
 func luaError(L *runtime.State, msg string) error {
-	return L.Raise(value.Str(L.Where(1) + msg))
+	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
 // argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
@@ -107,7 +107,7 @@ func typeError(L *runtime.State, arg int, fname, want string) error {
 // then the standard name (luaL_typename = luaT_typenames_, value.TypeName).
 func typeArgName(L *runtime.State, v value.Value) string {
 	if mt := metaTableOf(L, v); mt != nil {
-		if nm := mt.Get(value.Str("__name")); nm.IsString() {
+		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
 			return nm.Str()
 		}
 	}
@@ -199,7 +199,7 @@ func TypeNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	v, _ := stackArg(L, 1)
-	return 1, L.Push(value.Str(v.TypeName()))
+	return 1, L.Push(L.NewString(v.TypeName()))
 }
 
 // ---- luaB_tonumber (lbaselib.c:81-111) ----
@@ -402,7 +402,7 @@ func AssertNative(L *runtime.State) (int, error) {
 	// lua_pushliteral "assertion failed!"; lua_settop(L, 1): keep only the
 	// message (the default when no other argument was supplied).
 	if L.GetTop() < 1 {
-		if err := L.Push(value.Str("assertion failed!")); err != nil {
+		if err := L.Push(L.NewString("assertion failed!")); err != nil {
 			return 0, err
 		}
 	}
@@ -419,7 +419,7 @@ func AssertNative(L *runtime.State) (int, error) {
 func errorRaise(L *runtime.State, msgIdx int) (int, error) {
 	obj := L.Get(msgIdx)
 	if obj.IsString() {
-		obj = value.Str(L.Where(1) + obj.Str()) // luaL_where(L, 1) + concat
+		obj = L.NewString(L.Where(1) + obj.Str()) // luaL_where(L, 1) + concat
 	}
 	return 0, L.Raise(obj)
 }
@@ -450,7 +450,7 @@ func GetmetatableNative(L *runtime.State) (int, error) {
 	if mt == nil { // lua_getmetatable -> NULL
 		return 1, L.Push(value.Nil())
 	}
-	prot := mt.Get(value.Str("__metatable")) // luaL_getmetafield "__metatable"
+	prot := mt.Get(L.NewString("__metatable")) // luaL_getmetafield "__metatable"
 	if !prot.IsNil() {
 		return 1, L.Push(prot)
 	}
@@ -489,7 +489,7 @@ func SetmetatableNative(L *runtime.State) (int, error) {
 	}
 	// __metatable protection (luaL_getmetafield != LUA_TNIL).
 	if mt := tbl.Metatable(); mt != nil {
-		if prot := mt.Get(value.Str("__metatable")); !prot.IsNil() {
+		if prot := mt.Get(L.NewString("__metatable")); !prot.IsNil() {
 			return 0, luaError(L, "cannot change a protected metatable")
 		}
 	}
@@ -667,7 +667,7 @@ func PairsNative(L *runtime.State) (int, error) {
 	}
 	v1, _ := stackArg(L, 1)
 	if tbl, ok := table.AsTable(v1); ok && tbl.Metatable() != nil {
-		if pm := tbl.Metatable().Get(value.Str("__pairs")); !pm.IsNil() {
+		if pm := tbl.Metatable().Get(L.NewString("__pairs")); !pm.IsNil() {
 			// luaL_getmetafield found __pairs: call it with the table.
 			funcIdx := L.Top()
 			if err := L.Push(pm); err != nil { // the metamethod
@@ -837,8 +837,10 @@ var openBaseRegs = []struct {
 // family (protect.go, STD-001) and the rendering family (render.go,
 // STD-001) are in. ipairs landed with the STD-003 table-access seams
 // (runtime.GetIndexed), which expose the metamethod-aware get the iterator
-// needs.
-func OpenBase(env *table.Table) error {
+// needs. The State parameter is the GC-010 charge channel: the registration
+// keys go through L.NewString (the official lua_pushstring bills on intern
+// miss, lauxlib.c:344-352).
+func OpenBase(L *runtime.State, env *table.Table) error {
 	for _, r := range openBaseRegs {
 		v := runtime.WrapFunction(&runtime.Function{Native: r.fn})
 		if r.name == "next" {
@@ -848,14 +850,14 @@ func OpenBase(env *table.Table) error {
 			// golua54's ref-object function identity (CONF-001/B6).
 			v = nextValue
 		}
-		if err := env.Set(value.Str(r.name), v); err != nil {
+		if err := env.Set(L.NewString(r.name), v); err != nil {
 			return err
 		}
 	}
 	// lua_setfield(L, -2, LUA_GNAME): _G = the global table itself.
-	if err := env.Set(value.Str("_G"), env.Wrap()); err != nil {
+	if err := env.Set(L.NewString("_G"), env.Wrap()); err != nil {
 		return err
 	}
 	// lua_setfield(L, -2, "_VERSION").
-	return env.Set(value.Str("_VERSION"), value.Str(luaVersion))
+	return env.Set(L.NewString("_VERSION"), L.NewString(luaVersion))
 }

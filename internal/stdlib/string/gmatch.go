@@ -67,6 +67,10 @@ func GmatchNative(L *runtime.State) (int, error) {
 	ud := L.NewUserdata(gm)
 	fn := runtime.WrapFunction(&runtime.Function{
 		Native: gmatchAuxUpval,
+		// GC-010 not wired: the official gmatch keeps the ORIGINAL strings as
+		// upvalues (lua_settop(L, 2) + pushcclosure captures the existing
+		// values — lstrlib.c:859-865: zero creation, zero charge); these
+		// extraction copies stay unbilled, matching the official per-call zero.
 		Upvals: []value.Value{value.Str(s), value.Str(p), ud},
 	})
 	return 1, L.Push(fn)

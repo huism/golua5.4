@@ -119,7 +119,7 @@ func to_string(L *runtime.State, idx int) error {
 // table.Get is the raw path).
 func metaField(L *runtime.State, v value.Value, event string) value.Value {
 	if mt := metaTableOf(L, v); mt != nil {
-		return mt.Get(value.Str(event))
+		return mt.Get(L.NewString(event))
 	}
 	return value.Nil()
 }

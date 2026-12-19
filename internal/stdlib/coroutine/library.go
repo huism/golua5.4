@@ -54,7 +54,7 @@ import (
 //     two literal messages and stack-move failures.
 func auxresume(L *runtime.State, co *runtime.State, narg int) (int, error) {
 	if err := co.CheckStack(narg); err != nil {
-		if perr := L.Push(value.Str("too many arguments to resume")); perr != nil {
+		if perr := L.Push(L.NewString("too many arguments to resume")); perr != nil {
 			return -1, perr
 		}
 		return -1, nil
@@ -68,7 +68,7 @@ func auxresume(L *runtime.State, co *runtime.State, narg int) (int, error) {
 			if perr := co.SetTop(co.Top() - nres); perr != nil { // lua_pop(co, nres)
 				return -1, perr
 			}
-			if perr := L.Push(value.Str("too many results to resume")); perr != nil {
+			if perr := L.Push(L.NewString("too many results to resume")); perr != nil {
 				return -1, perr
 			}
 			return -1, nil
@@ -229,7 +229,7 @@ func auxwrap(L *runtime.State, co *runtime.State) (int, error) {
 		if top := L.Top() - 1; L.Get(top).IsString() {
 			// luaL_where(L, 1) + lua_insert(L, -2) + lua_concat(L, 2) —
 			// collapsed to the string replace (registered divergence).
-			L.Set(top, value.Str(L.Where(1)+L.Get(top).Str()))
+			L.Set(top, L.NewString(L.Where(1)+L.Get(top).Str()))
 		}
 	}
 	return 0, L.Raise(L.Get(L.Top() - 1)) // lua_error(L)
@@ -362,7 +362,7 @@ func StatusNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	status := runtime.CoroutineStatus(L, co)
-	if err := L.Push(value.Str(runtime.CoStateName(status))); err != nil {
+	if err := L.Push(L.NewString(runtime.CoStateName(status))); err != nil {
 		return 0, err
 	}
 	return 1, nil
@@ -443,8 +443,10 @@ func insertTop(L *runtime.State, dst int) {
 // The official luaL_newlib creates a plain table and registers the
 // functions — 5.4 dropped 5.3's __index metatable shim. Phase 8 wires this
 // into the standard-library loader (require'coroutine'); the test harness
-// registers the table directly in NewEnv (COR-006).
-func NewLib() (value.Value, error) {
+// registers the table directly in NewEnv (COR-006). The State parameter is
+// the GC-010 charge channel: the registration keys go through L.NewString
+// (the official lua_pushstring bills on intern miss, lauxlib.c:344-352).
+func NewLib(L *runtime.State) (value.Value, error) {
 	lib := table.New()
 	entries := []struct {
 		name string
@@ -460,7 +462,7 @@ func NewLib() (value.Value, error) {
 		{"close", CloseNative},
 	}
 	for _, e := range entries {
-		if err := lib.Set(value.Str(e.name),
+		if err := lib.Set(L.NewString(e.name),
 			runtime.WrapFunction(&runtime.Function{Native: e.fn})); err != nil {
 			return value.Nil(), err
 		}

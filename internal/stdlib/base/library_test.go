@@ -827,8 +827,9 @@ func TestIpairsAuxErrors(t *testing.T) {
 // ---- luaopen_base ----
 
 func TestOpenBase(t *testing.T) {
+	L := runtime.NewState() // GC-010: the charge channel for the registration keys
 	env := table.New()
-	if err := OpenBase(env); err != nil {
+	if err := OpenBase(L, env); err != nil {
 		t.Fatal(err)
 	}
 	// The COMPLETE base_funcs surface (lbaselib.c:506-530, official order):

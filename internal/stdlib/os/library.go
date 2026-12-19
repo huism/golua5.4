@@ -78,7 +78,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 		if L.TrimFunc("os", r.name) {
 			v = runtime.TrimmedFuncValue("os", r.name)
 		}
-		if err := tbl.Set(value.Str(r.name), v); err != nil {
+		if err := tbl.Set(L.NewString(r.name), v); err != nil {
 			return value.Nil(), err
 		}
 	}
