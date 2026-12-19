@@ -42,6 +42,17 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: go test -count=1 ./...
+      # ADR-0006 Validation: every example family runs independently
+      # (each is a self-verifying main package — non-zero exit fails CI).
+      - name: examples (each independently runnable)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go run ./examples/embedding
+          go run ./examples/native_function
+          go run ./examples/userdata
+          go run ./examples/coroutine
+          go run ./examples/sandbox
 
   race:
     name: race (ubuntu, cgo allowed for tooling)
