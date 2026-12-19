@@ -1,13 +1,20 @@
 package string
 
 // gmatch (lstrlib.c:826-867): the generic-for iterator. The official packs
-// a GMatchState into a full userdata upvalue; golua54 captures the Go state
-// struct in the closure (the same lifetime story — the closure owns the
-// state for as long as the iterator is reachable).
+// a GMatchState into a full userdata and pushes gmatch_aux as a CClosure
+// over THREE upvalues — [1] the subject string, [2] the pattern, [3] the
+// state userdata (lua_settop(L, 2) keeps the strings "on closure to avoid
+// being collected", lstrlib.c:858-865); gmatch_aux reads the state from
+// upvalue 3 (lstrlib.c:836). golua54 mirrors the shape with the KI-030
+// Function.Upvals plain-slot array: the same lifetime story (the closure
+// owns the state and the strings for as long as the iterator is
+// reachable) and the same debug-family observability (getupvalue/upvalueid
+// see all three — official closure.lua:262).
 
 import (
 	"golua54/internal/pattern"
 	"golua54/internal/runtime"
+	"golua54/internal/value"
 )
 
 // gmatchState mirrors the C GMatchState struct (lstrlib.c:827-832). Indices
@@ -53,10 +60,51 @@ func GmatchNative(L *runtime.State) (int, error) {
 	// one ceiling; a gmatch bomb cannot stretch the budget across
 	// resumptions). ReprepState does not reset StepsLeft.
 	gm.ms.StepsLeft = L.PatternStepLimit()
+	// The official closure shape (lstrlib.c:859-865): the state userdata
+	// plus the two strings as upvalues [1]=s, [2]=p, [3]=gm — the strings
+	// ride the closure for retention exactly as the official keeps them
+	// alive on the CClosure.
+	ud := L.NewUserdata(gm)
 	fn := runtime.WrapFunction(&runtime.Function{
-		Native: func(L *runtime.State) (int, error) { return gm.aux(L) },
+		Native: gmatchAuxUpval,
+		Upvals: []value.Value{value.Str(s), value.Str(p), ud},
 	})
 	return 1, L.Push(fn)
+}
+
+// gmatchAuxUpval mirrors gmatch_aux's state fetch: the official reads
+// ((GMatchState*)lua_touserdata(L, lua_upvalueindex(3))) (lstrlib.c:836).
+// The corrupted-slot arm follows the KI-030 policy: debug.setupvalue
+// replacing upvalue 3 makes the official dereference garbage (UB — a crash
+// with no official error message exists); golua54 raises a clear Lua error
+// instead (message is golua54's own, registered divergence).
+func gmatchAuxUpval(L *runtime.State) (int, error) {
+	gm, ok := gmatchStateOf(L)
+	if !ok {
+		return 0, libError(L, "invalid gmatch state: upvalue 3 was replaced (the official crashes here)")
+	}
+	return gm.aux(L)
+}
+
+// gmatchStateOf extracts the GMatchState from the CALLING closure's
+// upvalue 3 — the same shape as math's randStateOf (rand.go:189-204,
+// KI-030): at the native boundary the frame's function slot holds the
+// closure, whose upvalue 3 is the state userdata. ok=false is the
+// corrupted-slot arm.
+func gmatchStateOf(L *runtime.State) (*gmatchState, bool) {
+	f, ok := runtime.AsFunction(L.Get(L.Ci().Func))
+	if !ok || len(f.Upvals) < 3 {
+		return nil, false
+	}
+	u, ok := runtime.UserDataObjOf(f.Upvals[2])
+	if !ok {
+		return nil, false
+	}
+	gm, ok := u.Data.(*gmatchState)
+	if !ok {
+		return nil, false
+	}
+	return gm, true
 }
 
 // aux mirrors gmatch_aux (lstrlib.c:834-849): walk positions pos..src_end

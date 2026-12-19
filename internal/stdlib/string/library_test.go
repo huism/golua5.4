@@ -106,6 +106,10 @@ func replFn(t *testing.T, f func(arg value.Value) value.Value) value.Value {
 
 // callIter runs one step of a gmatch iterator on a bare state. It returns the
 // results (empty when exhausted) and the Lua error message ("" when none).
+// The iterator reads its state from upvalue 3 (the official gmatch_aux,
+// lstrlib.c:836), so the call runs over a synthetic frame with the official
+// geometry — the closure in the Ci().Func slot (the math rngUpvalCall
+// pattern, KI-030): that is the frame the VM call site builds.
 func callIter(t *testing.T, iter value.Value) ([]value.Value, string) {
 	t.Helper()
 	fn, ok := runtime.AsFunction(iter)
@@ -113,6 +117,11 @@ func callIter(t *testing.T, iter value.Value) ([]value.Value, string) {
 		t.Fatalf("iterator = %v (%s), want function", iter, iter.TypeName())
 	}
 	L := runtime.NewState()
+	if err := L.Push(iter); err != nil {
+		t.Fatal(err)
+	}
+	funcIdx := L.Top() - 1
+	L.PushFrame(&runtime.CallInfo{Func: funcIdx, Top: L.Top() + runtime.MinStack})
 	n, err := fn.Native(L)
 	if err != nil {
 		var luaErr *runtime.Error
