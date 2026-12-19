@@ -7,40 +7,72 @@ import (
 	"golua54/internal/value"
 )
 
-// Pcall is a protection boundary (official luaD_pcall, ldo.c:976-995, on
+// Pcall runs f at a protection boundary whose close level is the stack top
+// at entry — the official luaD_pcall old_top for the boundaries whose
+// protected region starts at the top (the host entry points, the protected
+// parser, the loader's reader frame). See PcallAt for the full contract and
+// the official's per-boundary old_top values.
+func (L *State) Pcall(f func() error) error {
+	return L.PcallAt(L.top, f)
+}
+
+// PcallAt is a protection boundary (official luaD_pcall, ldo.c:976-995, on
 // top of luaD_rawrunprotected, ldo.c:136-145): it runs f with the state
-// saved so that an error unwinds cleanly:
+// saved so that an error unwinds cleanly. oldTop is the official old_top
+// parameter (ldo.c:976): the stack level at which the error path closes the
+// unwound region — luaD_closeprotected (ldo.c:954-972) closes every open
+// upvalue at or above oldTop and runs the __close methods of the
+// to-be-closed variables registered at or above it.
+//
+// The official passes old_top per boundary (CONF-001 audit 2026-12-19):
+//
+//   - lua_pcallk path 1 (lapi.c:1063-1066): old_top = c.func — the
+//     PROTECTED FUNCTION'S SLOT, below the entry top (function +
+//     arguments). The callee's parameter slots (funcIdx+1..) sit between
+//     the two: a closure capturing a parameter must be closed at the
+//     boundary, or the surviving closure reads a reused slot after the
+//     unwinding (the official closure.lua:126 failure — closing at the
+//     entry top instead leaked exactly those parameter upvalues).
+//   - GCTM's __gc finalizer call (lgc.c:925): old_top = top-2 — the
+//     finalizer function's slot (the argument slot above it is the
+//     finalizer's first parameter — same leak class).
+//   - luaD_protectedparser (ldo.c:1045): old_top = the entry top.
+//   - the host entry points (lua/execute.go protectedCall): the body
+//     pushes the called function at the entry top, so c.func = the entry
+//     top — Pcall's default level.
+//
+// The boundary mechanics:
 //
 //   - save top, frame chain, ci, and nCcalls;
 //   - run f. A Go panic inside f is caught here and converted to a Lua
 //     error value (ADR-0008 safety-net case (b): native Go function
 //     panics — and internal-invariant panics, case (a) — never cross the
 //     API boundary; CLAUDE.md §1);
-//   - on error: restore every saved field, close the unwound region (open
-//     upvalues + to-be-closed __close methods — official
-//     luaD_closeprotected, ldo.c:954-972: a failing __close REPLACES the
-//     error in flight, so the returned error may not be f's), and return
-//     the error. The *Error's Value is the Lua error object — the official
-//     places it at old_top via luaD_seterrorobj (ldo.c:988); golua54
-//     carries it on the error instead of the stack, so the boundary reads
-//     it from the returned error (the Phase 10 API maps it onto the public
-//     stack);
+//   - on error: restore every saved field, close the unwound region at
+//     oldTop (a failing __close REPLACES the error in flight, so the
+//     returned error may not be f's), and return the error. The *Error's
+//     Value is the Lua error object — the official places it at old_top
+//     via luaD_seterrorobj (ldo.c:988); golua54 carries it on the error
+//     instead of the stack, so the boundary reads it from the returned
+//     error (the Phase 10 API maps it onto the public stack). Callers
+//     that mirror seterrorobj (PcallK path 1, GCTM) place the object and
+//     reset top themselves after the boundary returns.
 //   - on success: keep the state as f left it (results stay on the stack).
 //
 // Error taxonomy of the return value:
 //
-//		*Error        a Lua error value in flight — the official status
-//		             != LUA_OK path; Value is the error object any Lua value
-//		*YieldError   a coroutine suspension in flight — the official
-//		             luaD_throw(L, LUA_YIELD) (ldo.c:926): neither a Lua error
-//		             value (nothing is thrown at a handler) nor a Go-level
-//		             failure. Pcall passes it through WITHOUT restoring: the
-//		             suspended geometry (frames, ci, top, status, depth) must
-//	            survive for resume#2, and the official has no intermediate
-//		             protection boundary to restore at either — the throw
-//		             unwinds straight to lua_resume's rawrunprotected (COR-002)
-//		other error  a Go-level failure (e.g. ErrUnimplemented) that is NOT a
-//		             Lua value; it must never surface to Lua code as one
+//	*Error        a Lua error value in flight — the official status
+//	             != LUA_OK path; Value is the error object any Lua value
+//	*YieldError   a coroutine suspension in flight — the official
+//	             luaD_throw(L, LUA_YIELD) (ldo.c:926): neither a Lua error
+//	             value (nothing is thrown at a handler) nor a Go-level
+//	             failure. Pcall passes it through WITHOUT restoring: the
+//	             suspended geometry (frames, ci, top, status, depth) must
+//	             survive for resume#2, and the official has no intermediate
+//	             protection boundary to restore at either — the throw
+//	             unwinds straight to lua_resume's rawrunprotected (COR-002)
+//	other error   a Go-level failure (e.g. ErrUnimplemented) that is NOT a
+//	             Lua value; it must never surface to Lua code as one
 //
 // The errfunc (xpcall handler) is NOT touched here: the official
 // luaD_pcall takes it as a parameter, but golua54 keeps it in L.errfunc
@@ -53,8 +85,12 @@ import (
 // (luaD_shrinkstack, ldo.c:990). golua54 never shrinks — the grown stack
 // is kept (a Go slice cannot cheaply shrink under the live top anyway,
 // and the SEC phase bounds actual consumption); documented deviation,
-// registered in docs/KNOWN_ISSUES.md.
-func (L *State) Pcall(f func() error) error {
+// registered in docs/KNOWN_ISSUES.md. The error-path top reset goes to
+// the ENTRY top (not the official's old_top+1): the host contract restores
+// the pre-call state and the error object rides the *Error; the callers
+// whose official old_top differs (PcallK path 1, GCTM) reset top to the
+// old_top+1 equivalent themselves right after.
+func (L *State) PcallAt(oldTop int, f func() error) error {
 	savedTop := L.top
 	savedFrames := len(L.frames)
 	savedCi := L.ci
@@ -72,29 +108,29 @@ func (L *State) Pcall(f func() error) error {
 	}
 	// Restore, in the official order (luaD_pcall error branch, ldo.c:984-
 	// 990: ci first, then closeprotected(old_top, status), then the stack
-	// back to old_top via luaD_seterrorobj): the frame state the failed run
-	// leaked is restored BEFORE the close so the __close methods run on the
-	// boundary's own frame chain, and top is reset only after the close
-	// (CloseProtected's call areas sit at/above savedTop by level, and the
+	// back via luaD_seterrorobj): the frame state the failed run leaked is
+	// restored BEFORE the close so the __close methods run on the boundary's
+	// own frame chain, and top is reset only after the close
+	// (CloseProtected's call areas sit at/above oldTop by level, and the
 	// boundary restores the stack underneath the returned error object —
 	// carried on the *Error here, mapped onto the stack by the Phase 10 API).
 	L.frames = L.frames[:savedFrames]
 	L.ci = savedCi
 	L.nCCalls = savedNCCalls
 	// Official luaD_closeprotected (ldo.c:988 -> lfunc.c:226-237): close
-	// every open upvalue at or above the saved top (closures that survived
-	// the unwinding observe their captured values, not dead stack slots)
-	// AND run the __close methods of the to-be-closed variables registered
-	// at or above it, with the replacement/retry semantics of ldo.c:954-972
-	// (a failing __close replaces the error in flight — probes t05/t06/u12).
+	// every open upvalue at or above oldTop (closures that survived the
+	// unwinding observe their captured values, not dead stack slots) AND run
+	// the __close methods of the to-be-closed variables registered at or
+	// above it, with the replacement/retry semantics of ldo.c:954-972 (a
+	// failing __close replaces the error in flight — probes t05/t06/u12).
 	// A Go-level failure (the taxonomy above) has no Lua error object: the
 	// close pass still runs — the unwound region is dead either way — but a
 	// Lua error raised BY the close pass does not replace the Go diagnostic
 	// (documented divergence: the official has no Go errors to weigh).
 	if luaErr, ok := asLuaError(err); ok {
-		err = L.CloseProtected(savedTop, luaErr)
+		err = L.CloseProtected(oldTop, luaErr)
 	} else {
-		_ = L.CloseProtected(savedTop, nil)
+		_ = L.CloseProtected(oldTop, nil)
 	}
 	L.top = savedTop
 	return err

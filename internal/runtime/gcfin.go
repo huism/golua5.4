@@ -329,7 +329,12 @@ func (L *State) GCTM() {
 	oldAH := L.allowHook     // lgc.c:920: save the hook permission
 	L.allowHook = false      // stop debug hooks during GC metamethod (lgc.c:923)
 	L.Ci().Status |= CistFin // will run a finalizer (lgc.c:926)
-	err := L.Pcall(func() error { return L.CallNoYield(funcIdx, 0) })
+	// CONF-001/B1: the official old_top is top-2 — the finalizer function's
+	// slot (lgc.c:925) — not the entry top (finalizer + argument): the
+	// finalizer's first parameter sits at funcIdx+1, below the entry top,
+	// and a closure capturing it must be closed at the boundary (same leak
+	// class as the pcall boundary). PcallAt(funcIdx) mirrors it.
+	err := L.PcallAt(funcIdx, func() error { return L.CallNoYield(funcIdx, 0) })
 	L.Ci().Status &^= CistFin // not running a finalizer anymore (lgc.c:928)
 	L.allowHook = oldAH       // restore hooks (lgc.c:929)
 	g.GcStp = oldStp          // restore state (lgc.c:930)

@@ -138,6 +138,60 @@ func TestPcallErrorClosesUpvaluesAboveSavedTop(t *testing.T) {
 	}
 }
 
+func TestPcallAtClosesUpvaluesFromOldTop(t *testing.T) {
+	// CONF-001/B1 regression (official closure.lua:126): lua_pcallk path 1
+	// (lapi.c:1063-1066) passes old_top = c.func — the protected function's
+	// slot — to luaD_pcall, so the boundary's luaF_close (ldo.c:988) also
+	// covers the callee's PARAMETER slots (funcIdx+1..), which sit below
+	// the stack top at the boundary's entry (function + arguments). Closing
+	// at the entry top instead leaks captured parameter upvalues: after the
+	// unwinding the next call reuses the dead slot and the surviving
+	// closure reads garbage (the official reads the captured value).
+	//
+	// Layout mirroring pcall(f, arg): func slot 3, param slot 4, entry top
+	// 5 (one past the argument). The param slot is below the entry top but
+	// at/above old_top=3 — the boundary must close it.
+	L := NewState()
+	const funcIdx = 3
+	if err := L.SetTopUnfilled(funcIdx + 2); err != nil { // entry top = 5
+		t.Fatal(err)
+	}
+	L.Set(funcIdx+1, value.Int(4)) // the callee's parameter value
+	uv := L.FindUpvalue(funcIdx + 1)
+	err := L.PcallAt(funcIdx, func() error {
+		return L.Raise(value.Str("boom"))
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if uv.StackIdx != slotNone {
+		t.Errorf("uv still open at slot %d, want closed by the old_top=%d boundary (param slot %d < entry top)",
+			uv.StackIdx, funcIdx, funcIdx+1)
+	}
+	if got := L.UpvalueValue(uv); got.Int() != 4 {
+		t.Errorf("closed uv Value = %v, want 4 (moved out of the slot)", got)
+	}
+	// The entry-top close level (plain Pcall) must NOT close it — that is
+	// the pre-fix behavior this test pins as wrong for the pcall boundary
+	// (the upvalue stays open below the boundary level).
+	L2 := NewState()
+	if err := L2.SetTopUnfilled(funcIdx + 2); err != nil {
+		t.Fatal(err)
+	}
+	L2.Set(funcIdx+1, value.Int(4))
+	uv2 := L2.FindUpvalue(funcIdx + 1)
+	err = L2.Pcall(func() error {
+		return L2.Raise(value.Str("boom"))
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if uv2.StackIdx != funcIdx+1 {
+		t.Errorf("plain Pcall closed the param upvalue (slot %d), want it open below the entry top",
+			uv2.StackIdx)
+	}
+}
+
 func TestUpvalueCrossThreadOwnerDeref(t *testing.T) {
 	// COR-006 regression (probes p06/x10, official capture 2026-12-15): the
 	// official UpVal's v pointer targets the stack of the thread that

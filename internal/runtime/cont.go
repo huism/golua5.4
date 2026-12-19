@@ -91,7 +91,13 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 		// The errfunc is installed for the duration (luaD_pcall, ldo.c:980/992).
 		savedErr := L.ErrfuncSlot()
 		L.SetErrfunc(errfuncSlot)
-		err := L.Pcall(func() error { return L.CallNoYield(funcIdx, nresults) })
+		// CONF-001/B1: the official old_top is c.func — the protected
+		// function's slot (lapi.c:1063-1066), NOT the entry top (function +
+		// arguments): the callee's parameter slots sit below the entry top,
+		// and a closure capturing a parameter must be closed at the
+		// boundary (official closure.lua:126 — closing at the entry top
+		// leaked exactly those upvalues). PcallAt(funcIdx) mirrors it.
+		err := L.PcallAt(funcIdx, func() error { return L.CallNoYield(funcIdx, nresults) })
 		L.SetErrfunc(savedErr)
 		if luaErr, ok := asLuaError(err); ok {
 			// luaD_seterrorobj(L, status, old_top) (ldo.c:91-109, called by
