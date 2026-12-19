@@ -86,9 +86,11 @@ func (x *execCtx) rawSet(t value.Value, key, val value.Value) error {
 // through luaV_finishget, so a hop-0 typeerror names the upvalue via
 // getupvalname's pointer match (ldebug.c:702-717). golua54 threads the
 // index instead (values, not pointers); -1 for every register-origin site.
-// Chain positions (loop > 0) are table-field values — never cells — so the
-// cell arm applies at loop 0 only.
-func (x *execCtx) finishGet(obj, key value.Value, resIdx, uvIdx int) error {
+// reg is the ENTRY object's frame register (the official vRB(i) slot the
+// caller passes as t, lvm.c:1270-1311/1388-1401): hop-0 typeerrors name it
+// through varInfoReg. Chain positions (loop > 0) are table-field values —
+// never cells nor slots — so both identity arms apply at loop 0 only.
+func (x *execCtx) finishGet(obj, key value.Value, resIdx, uvIdx, reg int) error {
 	t := obj
 	isTable := t.Kind() == value.KindTable
 	for loop := 0; loop < maxTagLoop; loop++ {
@@ -100,10 +102,22 @@ func (x *execCtx) finishGet(obj, key value.Value, resIdx, uvIdx int) error {
 				return nil
 			}
 			// Official slot==NULL branch: gettmbyobj absent -> typeerror.
-			if loop == 0 && uvIdx >= 0 {
-				return x.luaTypeErrorUpval(t, "index", uvIdx)
+			// The blamed pointer is the caller's (lvm.c:298 luaG_typeerror(L,
+			// t, "index")): hop 0 carries the entry identity — upvalue cell
+			// (uvIdx) or the operand's register (reg); chain positions (loop
+			// > 0) and unknown origins blame the luaT_gettmbyobj-returned
+			// pointer (a metatable-array slot or the nilvalue singleton,
+			// ltm.c:55-95), which is never a frame slot nor a cell — the
+			// official message is bare there.
+			if loop == 0 {
+				if uvIdx >= 0 {
+					return x.luaTypeErrorUpval(t, "index", uvIdx)
+				}
+				if reg >= 0 {
+					return x.luaTypeErrorReg(t, "index", reg)
+				}
 			}
-			return x.luaTypeError(t, "index")
+			return x.luaTypeErrorBare(t, "index")
 		}
 		if isFunctionValue(tm) {
 			// Official: Protect(luaT_callTMres(L, tm, t, key, val)) — the
@@ -137,8 +151,10 @@ func (x *execCtx) finishGet(obj, key value.Value, resIdx, uvIdx int) error {
 //
 // uvIdx is the upvalue-cell identity of the ENTRY object (SETTABUP passes
 // the official upvalue cell pointer, lvm.c:1313-1325 — see finishGet's
-// doc); -1 for every register-origin site.
-func (x *execCtx) finishSet(obj, key, val value.Value, uvIdx int) error {
+// doc); -1 for every register-origin site. reg is the ENTRY object's frame
+// register (the official s2v(RA(i)) slot the caller passes as t,
+// lvm.c:1326-1368): hop-0 typeerrors name it through varInfoReg.
+func (x *execCtx) finishSet(obj, key, val value.Value, uvIdx, reg int) error {
 	t := obj
 	isTable := t.Kind() == value.KindTable
 	for loop := 0; loop < maxTagLoop; loop++ {
@@ -147,11 +163,18 @@ func (x *execCtx) finishSet(obj, key, val value.Value, uvIdx int) error {
 			if isTable {
 				return x.rawSet(t, key, val) // luaH_finishset: raw store
 			}
-			// slot==NULL: "index", not "newindex".
-			if loop == 0 && uvIdx >= 0 {
-				return x.luaTypeErrorUpval(t, "index", uvIdx)
+			// slot==NULL: "index", not "newindex" (lvm.c:355) — the blamed
+			// pointer carries the entry identity at hop 0 and is the
+			// unnameable gettmbyobj pointer thereafter (finishGet's doc).
+			if loop == 0 {
+				if uvIdx >= 0 {
+					return x.luaTypeErrorUpval(t, "index", uvIdx)
+				}
+				if reg >= 0 {
+					return x.luaTypeErrorReg(t, "index", reg)
+				}
 			}
-			return x.luaTypeError(t, "index")
+			return x.luaTypeErrorBare(t, "index")
 		}
 		if isFunctionValue(tm) {
 			// Official: Protect(luaT_callTM(L, tm, t, key, val)) (finishset
@@ -185,7 +208,12 @@ func (x *execCtx) finishSet(obj, key, val value.Value, uvIdx int) error {
 // The official OP_LEN site wraps objlen in Protect (lvm.c:1583-1596) — the
 // found-metamethod branches savestate here; callTMres receives the SAME
 // object twice (callTMres(tm, rb, rb, ra), lvm.c:711/722 — probe p06).
-func (x *execCtx) execLen(o value.Value, resIdx int) error {
+//
+// reg is the operand's frame register (the official vRB(i) slot objlen
+// blames — luaG_typeerror(L, rb, "get length of"), lvm.c:698-724): the
+// raise names it through varInfoReg; -1 (the C-API seam) yields the bare
+// form the official's isLua gate produces for a C frame.
+func (x *execCtx) execLen(o value.Value, resIdx, reg int) error {
 	switch o.Kind() {
 	case value.KindTable:
 		if tm, found := x.getTMByObj(o, tmLen); found {
@@ -209,7 +237,10 @@ func (x *execCtx) execLen(o value.Value, resIdx int) error {
 			}
 			return x.callTMres(tm, o, o, resIdx)
 		}
-		return x.luaTypeError(o, "get length of")
+		if reg >= 0 {
+			return x.luaTypeErrorReg(o, "get length of", reg)
+		}
+		return x.luaTypeErrorBare(o, "get length of")
 	}
 }
 
@@ -256,7 +287,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 		}
 		// GETTABUP entry object: the official upvalue cell (i.B()) — the
 		// getupvalname pointer-match arm (ldebug.c:702-717).
-		return x.finishGet(obj, key, aIdx, i.B())
+		return x.finishGet(obj, key, aIdx, i.B(), -1)
 
 	case bytecode.OpGettable:
 		// lvm.c:1270-1284: R[A] := R[B][R[C]]; an integer key takes the
@@ -280,7 +311,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx, -1)
+		return x.finishGet(obj, key, aIdx, -1, i.B())
 
 	case bytecode.OpGeti:
 		// lvm.c:1285-1299: R[A] := R[B][C] with C the RAW 0..255 integer
@@ -302,7 +333,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx, -1)
+		return x.finishGet(obj, key, aIdx, -1, i.B())
 
 	case bytecode.OpGetfield:
 		// lvm.c:1300-1312: R[A] := R[B][K[C]]; K[C] is a short string.
@@ -325,7 +356,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx, -1)
+		return x.finishGet(obj, key, aIdx, -1, i.B())
 
 	case bytecode.OpSettabup:
 		// lvm.c:1313-1325: UpValue[A][K[B]] := RK(C) — A is the upvalue
@@ -348,7 +379,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 			}
 		}
 		// SETTABUP entry object: the official upvalue cell (i.A()).
-		return x.finishSet(obj, key, val, i.A())
+		return x.finishSet(obj, key, val, i.A(), -1)
 
 	case bytecode.OpSettable:
 		// lvm.c:1326-1340: R[A][R[B]] := RK(C) — the table is R[A], the key
@@ -371,7 +402,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val, -1)
+		return x.finishSet(obj, key, val, -1, i.A())
 
 	case bytecode.OpSeti:
 		// lvm.c:1341-1355: R[A][B] := RK(C) with B the RAW integer key.
@@ -390,7 +421,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val, -1)
+		return x.finishSet(obj, key, val, -1, i.A())
 
 	case bytecode.OpSetfield:
 		// lvm.c:1356-1368: R[A][K[B]] := RK(C); K[B] a short string.
@@ -412,7 +443,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return x.rawSet(obj, key, val) // finishfastset: raw store
 			}
 		}
-		return x.finishSet(obj, key, val, -1)
+		return x.finishSet(obj, key, val, -1, i.A())
 
 	case bytecode.OpNewtable:
 		// lvm.c:1369-1387: create a table into R[A], raise top to R[A]+1,
@@ -477,7 +508,7 @@ func (x *execCtx) execTable(op bytecode.OpCode, i bytecode.Instruction) error {
 				return nil
 			}
 		}
-		return x.finishGet(obj, key, aIdx, -1)
+		return x.finishGet(obj, key, aIdx, -1, i.B())
 	}
 	return nil // unreachable: dispatch routes only table opcodes here
 }

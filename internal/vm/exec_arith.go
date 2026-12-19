@@ -349,7 +349,7 @@ func (x *execCtx) execArith(op bytecode.OpCode, i bytecode.Instruction) error {
 		if err != nil {
 			return err
 		}
-		return x.execLen(x.L.Get(bIdx), aIdx)
+		return x.execLen(x.L.Get(bIdx), aIdx, i.B())
 	}
 	return nil // unreachable: dispatch routes only arithmetic opcodes here
 }

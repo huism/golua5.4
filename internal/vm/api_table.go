@@ -60,9 +60,10 @@ func tableGetImpl(L *runtime.State, objIdx int, key value.Value) (value.Value, e
 		return value.Nil(), err
 	}
 	x := apiCtx(L) // ci.Top = resIdx+1: savestate inside is a no-op
-	// C-API seam: no upvalue-cell entry object (uvIdx -1); the varInfo
-	// isLua gate suppresses descriptions under the synthetic CistC ctx.
-	if err := x.finishGet(obj, key, resIdx, -1); err != nil {
+	// C-API seam: no upvalue-cell entry object (uvIdx -1), no blamed register
+	// (reg -1); the varInfo isLua gate suppresses descriptions under the
+	// synthetic CistC ctx.
+	if err := x.finishGet(obj, key, resIdx, -1, -1); err != nil {
 		return value.Nil(), err
 	}
 	res := L.Get(resIdx)
@@ -87,7 +88,9 @@ func tableSetImpl(L *runtime.State, objIdx int, key, val value.Value) error {
 			return x.rawSet(obj, key, val) // finishfastset: raw store
 		}
 	}
-	return x.finishSet(obj, key, val, -1) // C-API seam: no cell entry object
+	// C-API seam: no cell entry object (uvIdx -1), no blamed register (reg
+	// -1) — the official isLua gate yields the bare form for a C frame.
+	return x.finishSet(obj, key, val, -1, -1)
 }
 
 // tableLenImpl is lua_len (lapi.c:1300-1307): luaV_objlen writes the length
@@ -101,7 +104,7 @@ func tableLenImpl(L *runtime.State, objIdx int) (value.Value, error) {
 		return value.Nil(), err
 	}
 	x := apiCtx(L)
-	if err := x.execLen(obj, resIdx); err != nil {
+	if err := x.execLen(obj, resIdx, -1); err != nil {
 		return value.Nil(), err
 	}
 	res := L.Get(resIdx)

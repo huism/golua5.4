@@ -16,7 +16,11 @@ package vm
 //   - instack scans by value equality (value.Equal: object-pointer identity
 //     for reference kinds, value equality for immediates) instead of the
 //     official TValue pointer identity — an earlier equal slot may shadow the
-//     blamed one, and a NaN immediates never matches.
+//     blamed one, and a NaN immediates never matches. The table-access sites
+//     thread the blamed register (varInfoReg) where the official's pointer
+//     match is exact; the scan survives only at the arithmetic/concat/
+//     callerr/toInt sites, probe-verified to parity against the official
+//     binary (CONF-001).
 
 import (
 	"golua54/internal/bytecode"
@@ -308,6 +312,24 @@ func (x *execCtx) varInfoUpval(uvIdx int) string {
 		return ""
 	}
 	return formatVarInfo("upvalue", upvalName(x.proto, uvIdx))
+}
+
+// varInfoReg is varinfo at an explicitly-threaded register: the official's
+// instack (ldebug.c:690-698) maps the blamed operand's TValue pointer (the
+// opcode's vRB(i)/s2v(RA(i)) slot) to its frame position, and the symbolic
+// execution names that slot. Sites whose erroring operand's register is
+// known (the table-access opcodes' finishget/finishset/objlen entries)
+// thread the index instead of scanning — varInfo's value scan lets an
+// earlier equal-valued slot shadow the blamed one (big.lua:47, CONF-001).
+// The getupvalname cell arm cannot apply to register operands (that is the
+// uvIdx path — varInfoUpval). The isLua gate mirrors varInfo: a C frame
+// yields no description (the official ldebug.c:736).
+func (x *execCtx) varInfoReg(reg int) string {
+	if !x.ci.IsLua() {
+		return ""
+	}
+	kind, name := getObjName(x.proto, x.code, x.pc, reg)
+	return formatVarInfo(kind, name)
 }
 
 // formatVarInfo is formatvarinfo (ldebug.c:720-726): " (kind 'name')", or ""

@@ -341,6 +341,30 @@ func (x *execCtx) luaTypeErrorUpval(o value.Value, op string, uvIdx int) error {
 	return x.typeError(o, op, x.varInfoUpval(uvIdx))
 }
 
+// luaTypeErrorReg is luaG_typeerror for an operand whose blamed REGISTER is
+// known: the official passes the operand's TValue pointer (the opcode's
+// vRB(i)/s2v(RA(i)) slot) to varinfo, whose instack (ldebug.c:690-698) maps
+// the pointer to its frame position and names that slot's writer. golua54
+// threads the frame-relative register index in place of the pointer match —
+// the value scan of varInfo lets an earlier equal-valued slot shadow the
+// blamed one (big.lua:47: a nil callee slot shadows the nil operand slot,
+// CONF-001).
+func (x *execCtx) luaTypeErrorReg(o value.Value, op string, reg int) error {
+	return x.typeError(o, op, x.varInfoReg(reg))
+}
+
+// luaTypeErrorBare is luaG_typeerror for an operand the official cannot
+// name: chain positions of finishget/finishset blame the pointer
+// luaT_gettmbyobj returned (a metatable-array slot or the nilvalue
+// singleton, ltm.c:55-95) — never a frame slot nor an upvalue cell — so
+// varinfo resolves to nothing (instack and getupvalname both fail). The
+// C-API seams (api_table.go) pass reg -1 under a synthetic CistC ctx,
+// where the official's isLua(ci) gate (ldebug.c:736) yields the same bare
+// form.
+func (x *execCtx) luaTypeErrorBare(o value.Value, op string) error {
+	return x.typeError(o, op, "")
+}
+
 // opIntError is luaG_opinterror (ldebug.c:793-798): p1 is blamed unless it is
 // a number (then p2 is blamed).
 func (x *execCtx) opIntError(p1, p2 value.Value, msg string) error {
