@@ -105,6 +105,21 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   (long)=4），忠实镜像而非偏差（数据模型矩阵上文）。
 - 32 位 GOARCH / 大端目标：矩阵外 best-effort，分歧注记承载于
   size_other.go / endian_big.go 注释（上文「矩阵外目标」）。
+- CLI 宿主形态族（KI-044/KI-045 登记，DOC-001 审计归属）：cmd/lua 与
+  cmd/luac 各五项宿主形态偏差——横幅身份行（PUC-Rio 版权非我方所印，
+  CLAUDE.md §5/§8）、luaL_checkversion 跳过（单版本 5.4.9 实现即该
+  检查唯一职责）、TTY 探针通道、luac listinput/选项宿主形等；
+  cmd/*/main.go 头注同源，差分/金板电池对横幅行归一 BANNER。
+  **CLI 无独立兼容矩阵**——审计结论：宿主形态偏差归登记指向（本节）
+  + main.go 头注 + 电池归一承载，无特性级矩阵面（评估记录见
+  compatibility/README.md «DOC-001 审计记录»）。
+- KI-016（C 栈基线偏移，仅 CLI 极端边界可观测；同族 KI-006 →
+  embedding.md）：官方 CLI nCcalls 基线记账未逐项核实（探针 p41b
+  计数递归 n=197 触发 "C stack overflow"，静态分析预测 198–200）；
+  golua54 runtime 从 0 起计、恰第 200 次 Call 触发（单元阈值
+  199/200/201/219/220 固定，lstate.c:170 checkCstack 逐例核实）。
+  缓解：差分 CDEPTH 采用远离边界阈值（150 成功/300 溢出），不依赖
+  精确触发点。
 
 ## 变更纪律
 

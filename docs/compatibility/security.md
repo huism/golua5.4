@@ -194,7 +194,8 @@ MaxStackSlots < BasicStackSize panic）。
 ## 边界声明（ADR-0010，SEC-003 文档审查锚点）
 
 - 这些是**进程内预算**，不是 OS 隔离。严格隔离 = 独立进程 + OS 级保护；
-  golua54 不提供隔离原语。
+  golua54 不提供隔离原语（KI-002 登记：禁用部分标准库不构成完整沙箱；
+  Lua 管理内存 ≠ Go 进程硬内存限制——SECURITY.md Scope 同口径）。
 - Lua 管理内存预算（SEC-002 已落地）约束 Lua 层的估算对象大小记账口径，
   不是 Go runtime 自身消耗的硬限制（收集器 nets、Go 侧缓冲、宿主内存
   不在预算内——«SEC-002 口径与豁免登记» 第 1 条）。

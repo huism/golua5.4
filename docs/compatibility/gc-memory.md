@@ -50,6 +50,11 @@
 | 8 | 初始 debt | newstate GCdebt=0（lstate.c:406——链入后归零） | NewState 起 GCdebt=1544（threadObj 急切链簿记） | 仅 pacing 分歧（首 cycle 启动时机），无可观测输出差异 |
 | 9 | exec_closure top raise | checkGC 前钩仅 debt>0 时抬 top（luaC_condGC 宏守卫，lvm.c:1140） | SetTopUnfilled(ra+1) 在 CheckGC 前无条件 | parked 时不步但 top 仍抬；后续指令均自会重设 top，无可观测差异（保守向） |
 
+另有登记（非 TD-005，DOC-001 审计归属）：**KI-017**——官方 luaD_pcall
+错误返回后调 luaD_shrinkstack（ldo.c:990）收缩栈；golua54 保护边界
+**从不收缩**（internal/runtime/pcall.go 文档注明）。可观测差异仅为
+溢出/深嵌套错误后的内存占用（栈容量停留峰值），不影响任何行为语义。
+
 ## close 后口径（GC-007 增补）
 
 - `CloseState` 后 ledger 归 NewState 基线——官方

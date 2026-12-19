@@ -35,3 +35,30 @@
 - 与官方行为存在差异时：在本表「备注」与 KNOWN_ISSUES 登记差异、
   最小复现、官方输出对比。
 - 不得在证据为空时标记 ✅。
+
+## 登记偏差索引（DOC-001 审计，2026-12-19）
+
+语言/VM/编译器域已登记偏差的矩阵归属索引——每条全文与探针证据在
+docs/KNOWN_ISSUES.md（登记唯一权威）；上表阶段行为历史叙事，本节为
+审计归属基线（DOC-001）：
+
+| KI | 域 | 归属（一句话，全文见登记） |
+|---|---|---|
+| KI-007 | Parser 构造器上限 | 官方 "too many items in a constructor"（lparser.c:856/943，记录字段 MAX_INT/总项 INT_MAX/2）golua54 未实现——Go 切片增长先行生效，GB 级源码方可触发，实践不可达；chunk 上限由 MaxChunkSize（SEC-001）承载 |
+| KI-009 | Parser MAXVARS | 官方 fornum/forlist 隐藏 "(for state)" 局部（3/4 个）计入 MAXVARS；golua54 语义分析仅建模可见控制变量——恰 200 局部边界漏报（197 用户局部 + fornum：官方报错/golua54 不报），常见情形无影响 |
+| KI-010 | math 浮点保真 | internal/value.Pow 用 Go math.Pow，与 glibc pow 罕见输入 1-ulp 残余风险；NaN 符号位已按参考实现实测对齐（p16-p24）；KI-029 同族（已闭合 3e5c968） |
+| KI-012 | Table 死键清理时机 | 官方死 hash 节点（键留值 nil）于 hash 满 rehash 时清除；golua54 于数组扩容（growFor）清除——清除本身不可观测（手册未规定 next(t, 已删除键) 行为），差异仅在手册契约外用法且取决于布局/历史；语料 t3/t22 两侧一致 |
+| KI-013 | Table # 边界选择 | 官方 luaH_getn alimit 提示缓存选边界（ltable.c:633-712 状态机已完整复刻，t4/t25-t28/p28/p29/p33/p34 逐例核实）；残余差异：golua54 数组部分从不收缩（官方 luaH_resize 收缩）——仅收缩历史后可见 |
+| KI-018 | Compiler break 指令形状 | 官方 test_then_block 特判 break（THEN 后首 token 是否 TK_BREAK），显式 `;` 转常规路径；golua54 parser 丢弃空语句——`then break`/`then ; break` 均入特判路径，AST 观测等价、指令形状不同 |
+| KI-019 | VM __call 链 | 官方 __call 链 goto retry + tryfuncTM 无封顶（循环 __call 持续吃内存至挂起/OOM——探针核实 timeout，exit 124）；golua54 链行走口径登记（runtime.ResolveCallChain，call.go）——不终止链差分口径 |
+| KI-022 | VM 错误渲染 varinfo | 官方 varinfo 三级定位（getupvalname 指针匹配 → instack 栈槽地址比较 → getobjname）；golua54 VM 错误函数收值非槽地址，以值定位（对象指针身份/立即数相等）——同对象遮蔽与 NaN 立即数不匹配边界情形分歧（常见路径逐项一致；internal/vm/exec_varinfo_test.go 头注文档化） |
+| KI-024 | Table SetList 扩容 | 官方 OP_SETLIST 超限 luaH_resize 重插旧 hash 条目可中途 rehash；golua54 growFor 直接搬迁（table.go:342-425 文档化）——可观测量（#/遍历序/get）逐例一致，差异仅在极端布局历史（KI-013 同族） |
+| KI-026 | VM 栈溢出深度 | 官方溢出深度由编译器寄存器窗口决定（p50d 帧窗口 2 槽 ~500K 层 vs golua54 maxstack=3 ~333K 层）——溢出消息/装饰/exit code 两侧一致（差分首行 stderr + 消息全 PASS），深度差异仅影响溢出前最大递归层数；CLI-001 msghandler 深递归差分字节一致（traceback 截断/尾调用标记钉）；package.md p22 harness 约束交叉引用既有 |
+
+CLI/宿主形态族归属指向：KI-016（C 栈基线偏移，仅 CLI 极端边界可观测，
+同族 KI-006）与 KI-044/KI-045（CLI 五项宿主形态）→ platform.md
+«已知平台边界（登记指向）» + cmd/*/main.go 头注同源。嵌入基线族：
+KI-006 → embedding.md «边界声明»。string/table/math/coroutine/utf8
+五模块无独立矩阵——上表行 25 «标准库 10 模块» 阶段日志 + 逐库电池
+承载（base/io/os/package/debug 五库有独立矩阵，索引见
+compatibility/README.md）。

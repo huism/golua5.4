@@ -109,6 +109,12 @@ Lua C ABI 二进制兼容**（明确边界，KI-001/ADR-0010）：本矩阵对�
 - **不追求 Lua C ABI 二进制兼容**：原生 C 动态扩展加载
   （package.loadlib/C 共享对象）恒返回明确错误，绝不伪造成功（KI-001/
   ADR-0010）。
+- **解析深度基线（KI-006 登记，DOC-001 审计归属）**：官方 enterlevel
+  共享解释器 C 调用计数（luaE_incCstack），CLI（lua.c/luac.c）将编译
+  包在 lua_pcall(pmain) 中 → 基线 1；直接调用 load API 的嵌入方官方
+  基线 0。golua54 parser.Parse 固定基线 1（与 CLI 一致；公开 load API
+  尚未实现）——直接嵌入方在 199/200 层极端嵌套边界比官方晚一层报错。
+  同族 KI-016（C 栈基线偏移）→ platform.md «已知平台边界»。
 - **并发契约**：一个 State 单 goroutine 所有权；多 State 可并行（每
   State 独立 GC/栈；race 测试覆盖）。
 - **无公开 GC 步进**：__gc 触发归收集器（内部 Collect seam；官方
