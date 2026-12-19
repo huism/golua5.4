@@ -742,12 +742,27 @@ func (L *State) traverseObject(o *value.Object) int {
 			// Strong arm (traversestrongtable, lgc.c:523-539): every live
 			// entry's key and value. Official work: 1 + alimit +
 			// 2*allocsizenode; golua54 estimate: 1 + 2×(live entries).
+			// markkey rides the retained key objects (GC-009): strings are
+			// marked through their birth object (the official node holds
+			// the TString itself — iscleared's string-arm caliber),
+			// references through their own object; int/float/bool keys are
+			// non-collectable (keyObj nil). Array values are marked (holes
+			// no-op). The old content-reconstruction caliber is gone — no
+			// per-cycle fresh-object charge (TD-005(3) superseded).
 			count := 0
-			t.Traverse(func(k, v value.Value) {
-				L.markValue(k)
-				L.markValue(v)
-				count++
-			})
+			t.ForEachGC(
+				func(v value.Value) { // array part
+					L.markValue(v)
+					count++
+				},
+				func(keyObj *value.Object, val value.Value) { // hash part
+					if keyObj != nil {
+						L.markObject(keyObj) // markkey
+					}
+					L.markValue(val)
+					count++
+				},
+			)
 			L.genLink(&o.GC) // the official's tail call (lgc.c:538)
 			return 1 + 2*count
 		}
@@ -948,15 +963,17 @@ func (L *State) weakMode(t *table.Table) (weakkey, weakvalue, ok bool) {
 	return weakkey, weakvalue, weakkey || weakvalue
 }
 
-// isCleared mirrors iscleared (lgc.c:185-192) for a value or reference key:
-// it reports whether the object is collectable AND currently white (so
-// clearbyvalues/clearbykeys will remove it). Non-collectable values
-// (Object()==nil: int/float/bool/nil) are never cleared. STRINGS ARE VALUES —
-// never weak: they are marked here (the lazy net chains them, exactly like the
-// official's markobject arm) and reported not-cleared (probe w06). Reference
-// objects are cleared exactly when white. An UNCHAINED object reads non-white
-// (Marked == 0) and is therefore never cleared — which is why weak-table
-// reference children are eagerly registered at store time (RegisterTableStore).
+// isCleared mirrors iscleared (lgc.c:185-192) for a value, reference key, or
+// retained string key (GC-009 — ClearKeys passes the table's retained key
+// object as a Ref): it reports whether the object is collectable AND
+// currently white (so clearbyvalues/clearbykeys will remove it).
+// Non-collectable values (Object()==nil: int/float/bool/nil) are never
+// cleared. STRINGS ARE VALUES — never weak: they are marked here (the lazy
+// net chains them, exactly like the official's markobject arm) and reported
+// not-cleared (probe w06). Reference objects are cleared exactly when white.
+// An UNCHAINED object reads non-white (Marked == 0) and is therefore never
+// cleared — which is why weak-table reference children are eagerly registered
+// at store time (RegisterTableStore).
 func (L *State) isCleared(v value.Value) bool {
 	o := v.Object()
 	if o == nil {
@@ -981,7 +998,9 @@ func (L *State) valIsWhite(v value.Value) bool {
 // traverseWeakvalue mirrors traverseweakvalue (lgc.c:446-466): a weak-VALUE
 // table marks its (STRONG) keys and detects white values, then links itself for
 // the atomic phase. Keys are marked (markkey — strong, they stay alive while
-// the table lives); values are NOT marked (weak) — a white value sets hasclears.
+// the table lives; GC-009: string keys ride their retained birth object —
+// the official's markkey colors the node's TString itself); values are NOT
+// marked (weak) — a white value sets hasclears.
 // The array part is never traversed here ("it is not worth traversing it now
 // just to check", lgc.c:450-451): an existing array part conservatively sets
 // hasclears (the official reads h->alimit; golua54 reads ArrayLen). Linking:
@@ -1010,8 +1029,9 @@ func (L *State) traverseWeakvalue(t *table.Table, o *value.Object) {
 // (ephemeron) table. Returns true iff any object was marked during this
 // traversal (convergence must continue). ARRAY values that are white are marked
 // (integer keys are non-collectable). HASH entries: a dead (white reference)
-// key sets hasclears — plus hasww when its value is also white; a marked key
-// (or a non-collectable/string key) keeps its STRONG value, so a white value is
+// key sets hasclears — plus hasww when its value is also white; a string key
+// is MARKED by iscleared's string arm (GC-009 — the retained birth object)
+// and, like any marked key, keeps its STRONG value, so a white value is
 // marked. Linking: GCSpropagate -> Grayagain (re-traverse in atomic);
 // hasww -> Ephemeron (re-propagate: the white key may turn black); hasclears ->
 // AllWeak (may have to clean white keys); otherwise -> genLink (generational
@@ -1033,14 +1053,23 @@ func (L *State) traverseEphemeron(t *table.Table, o *value.Object) bool {
 			}
 		},
 		func(keyObj *value.Object, val value.Value) { // hash part (live entries)
-			if keyObj != nil && gc.IsWhite(&keyObj.GC) {
+			if keyObj != nil && keyObj.Kind() == value.KindString {
+				// iscleared's string arm (lgc.c:186-193): a string key is
+				// MARKED (never cleared) and keeps its value strong (GC-009
+				// — the retained birth object, yielded by ForEachGC).
+				L.markObject(keyObj)
+				if L.valIsWhite(val) {
+					marked = true
+					L.markValue(val) // reallymarkobject
+				}
+			} else if keyObj != nil && gc.IsWhite(&keyObj.GC) {
 				// iscleared(key): the key is not marked (yet)
 				hasclears = true
 				if L.valIsWhite(val) {
 					hasww = true // white-key -> white-value entry
 				}
 			} else if L.valIsWhite(val) {
-				// key marked (or non-collectable/string); value not marked yet
+				// key marked (or non-collectable); value not marked yet
 				marked = true
 				L.markValue(val) // reallymarkobject
 			}
@@ -1109,8 +1138,10 @@ func (L *State) clearByValues(list **gc.Header, until *gc.Header) {
 
 // clearByKeys mirrors clearbykeys (lgc.c:729-740): for every table on the weak
 // list, clear the entries whose KEY is collectable-white (hash part only — the
-// array is untouched, integer keys being non-collectable). Walks the whole list
-// (the official clearbykeys has no sentinel).
+// array is untouched, integer keys being non-collectable). String keys are
+// never cleared but ARE marked — iscleared's string arm runs through the
+// retained key object (GC-009; table.ClearKeys). Walks the whole list (the
+// official clearbykeys has no sentinel).
 func (L *State) clearByKeys(list **gc.Header) {
 	for l := *list; l != nil; l = l.Gray {
 		if obj, ok := l.Owner.(*value.Object); ok {
@@ -1127,9 +1158,12 @@ func (L *State) clearByKeys(list **gc.Header) {
 // (Marked == 0), so isCleared would report it never-cleared and a dead entry
 // would leak. Chaining reference children at store time gives them a meaningful
 // birth color. Host-owned tables (GCGroup() == nil) are Go GC territory and are
-// skipped. Strings are NOT chained here (iscleared's markObject arm nets them;
-// they are never cleared); non-collectables have no object. The Link is
-// idempotent for objects already chained at Wrap (the common VM case).
+// skipped. Strings are NOT chained here: key strings are retained by the
+// table itself (hkeysObj — GC-009) and marked through the iscleared string
+// arm at traversal/clearing; value strings ride markObject's lazy net at
+// first sight. Neither is ever cleared. Non-collectables have no object.
+// The Link is idempotent for objects already chained at Wrap (the common
+// VM case).
 func (L *State) RegisterTableStore(t *table.Table, k, v value.Value) {
 	g := t.GCGroup()
 	if g == nil {

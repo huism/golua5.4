@@ -885,13 +885,13 @@ func TestHashSearchMaxIntBorderWhiteBox(t *testing.T) {
 			tb.nums[ceilLog2(k)]++
 		}
 		tb.hpos = make(map[key]int)
-		tb.setHash(key{t: keyInt, i: 5}, value.Int(5)) // limit+1 present
+		tb.setHash(key{t: keyInt, i: 5}, value.Int(5), nil) // limit+1 present
 		for m := 1; m <= 60; m++ {
 			k := int64(4) << m // 8, 16, ..., 2^62: the doubling chain
-			tb.setHash(key{t: keyInt, i: k}, value.Int(k))
+			tb.setHash(key{t: keyInt, i: k}, value.Int(k), nil)
 		}
 		if withMax {
-			tb.setHash(key{t: keyInt, i: math.MaxInt64}, value.Str("max"))
+			tb.setHash(key{t: keyInt, i: math.MaxInt64}, value.Str("max"), nil)
 		}
 		return tb
 	}

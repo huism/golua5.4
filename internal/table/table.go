@@ -140,6 +140,18 @@ type Table struct {
 	hvals []value.Value
 	hpos  map[key]int // lazily created; nil while the hash part is empty
 
+	// hkeysObj is parallel to hkeys and retains the key value's birth
+	// object for string keys (GC-009): the official node holds the TString
+	// itself, so iscleared's string arm (lgc.c:186-193) marks it on every
+	// key-reading path — golua54 stores keyStr by content (the key struct
+	// stays map-comparable, key.go), so the object rides this slice.
+	// nil for non-string keys and for slots whose entry died (the marking
+	// paths skip dead entries; a rehash purges both together). The slot is
+	// written only when a NEW slot is appended: an overwrite keeps the
+	// first key's object exactly like the official node-key retention
+	// (luaH_finishset updates the value, never the key pointer).
+	hkeysObj []*value.Object
+
 	// nums[i] counts live integer keys k in (2^(i-1), 2^i] with
 	// 1 <= k <= maxArrayCap — the official countint/nums bookkeeping,
 	// maintained incrementally so computesizesOpt is O(len(nums)) instead
@@ -226,25 +238,6 @@ func (t *Table) barrierBackward(child value.Value) {
 // (diagnostics and tests).
 func (t *Table) GCAccounted() bool { return t.obj != nil && t.obj.GC.IsLinked() }
 
-// Traverse walks every live entry (official traversestrongtable's marking
-// scope, lgc.c:523-539: the array part and the hash part's live nodes;
-// dead hash entries are skipped — their keys stay node-retained, and the
-// official clearkey release of dead-entry keys is a GC-005 concern). Keys
-// are reconstructed as values (integer array keys as KindInt); the
-// collector marks both keys and values exactly like the official strong
-// arm. Array holes yield nil values (markValue is a no-op for them).
-func (t *Table) Traverse(f func(k, v value.Value)) {
-	for i, v := range t.array {
-		f(value.Int(int64(i)+1), v)
-	}
-	for i := range t.hkeys {
-		if t.hvals[i].IsNil() {
-			continue // dead entry: node retained, key not marked (clearkey is GC-005)
-		}
-		f(t.hkeys[i].keyValue(), t.hvals[i])
-	}
-}
-
 // --- GC-005: weak-table traversal + clearing support -------------------------
 //
 // The official weak-table machinery (traverseweakvalue / traverseephemeron /
@@ -283,9 +276,12 @@ func (t *Table) HashLen() int { return len(t.hkeys) }
 //     keys are never collectable, so no key is yielded; nil/hole values are
 //     yielded and the caller's whiteness check skips them);
 //   - hashF, when non-nil, is called for every LIVE hash entry. keyObj is the
-//     key's reference object for keyRef keys and nil for non-reference keys
-//     (int/float/bool are never collectable; strings are content-stored —
-//     there is no object to color). val is the entry value.
+//     key's reference object for keyRef keys; for string keys it is the
+//     RETAINED birth object (GC-009) yielded only while it is linked — an
+//     unlinked bare-Str constant stays invisible to Lua-level collection
+//     (the TD-005(2)/(3) caliber, mirroring the official's intern-hit no
+//     charge). nil for the other non-collectable keys (int/float/bool).
+//     val is the entry value.
 //
 // Dead hash entries (nil value) are skipped: the official clearkey release of
 // a dead entry's key (lgc.c:171-175) is a no-op in golua54 — dead entries are
@@ -304,8 +300,17 @@ func (t *Table) ForEachGC(arrayF func(v value.Value), hashF func(keyObj *value.O
 			}
 			k := &t.hkeys[i]
 			var ko *value.Object
-			if k.t == keyRef {
+			switch k.t {
+			case keyRef:
 				ko = k.o
+			case keyStr:
+				// GC-009: the retained key object, gated on IsLinked —
+				// the official node holds the TString itself and
+				// iscleared's string arm marks it; unlinked constants
+				// stay untracked (TD-005(2)/(3)).
+				if o := t.hkeysObj[i]; o != nil && o.GC.IsLinked() {
+					ko = o
+				}
 			}
 			hashF(ko, t.hvals[i])
 		}
@@ -352,13 +357,15 @@ func (t *Table) ClearValues(cleared func(value.Value) bool) int {
 
 // ClearKeys mirrors clearbykeys (lgc.c:729-740): in the HASH part only (the
 // array is untouched — integer keys are non-collectable), every live entry
-// whose KEY satisfies clearedKey is set empty. Only reference keys can be
-// collectable-dead: integer/float/bool keys are never collectable and string
-// keys are content-stored, so iscleared is 0 for them in the official and the
-// entry is never key-cleared here — skipping them also avoids reconstructing
-// throwaway key objects (TD-005(3) churn). A cleared entry keeps its key
-// node-retained (clearkey no-op, as in ClearValues). Returns the number of
-// entries cleared.
+// whose KEY satisfies clearedKey is set empty (the official's setempty(gval)
+// on an iscleared key). String keys are never cleared — but iscleared's
+// string arm (lgc.c:186-193) MARKS the key as its side effect (GC-009): the
+// retained birth object, gated on IsLinked (the official marks the node's
+// TString itself; unlinked bare-Str constants stay invisible to Lua-level
+// collection — TD-005(2)/(3)). Integer/float/bool keys are never
+// collectable (the official's gckeyN yields NULL for them). A cleared entry
+// keeps its key node-retained (clearkey no-op, as in ClearValues).
+// Returns the number of entries cleared.
 func (t *Table) ClearKeys(clearedKey func(value.Value) bool) int {
 	n := 0
 	for i := range t.hkeys {
@@ -366,9 +373,18 @@ func (t *Table) ClearKeys(clearedKey func(value.Value) bool) int {
 			continue // dead entry
 		}
 		k := &t.hkeys[i]
-		if k.t == keyRef && clearedKey(value.Ref(k.o)) {
-			t.hvals[i] = value.Nil() // setempty
-			n++
+		switch k.t {
+		case keyRef:
+			if clearedKey(value.Ref(k.o)) {
+				t.hvals[i] = value.Nil() // setempty
+				n++
+			}
+		case keyStr:
+			// iscleared's string arm: mark (never cleared). The IsLinked
+			// gate keeps unlinked constants untracked (TD-005(2)/(3)).
+			if o := t.hkeysObj[i]; o != nil && o.GC.IsLinked() {
+				clearedKey(value.Ref(o))
+			}
 		}
 		// clearkey no-op: dead entries retain their key node.
 	}
@@ -544,7 +560,7 @@ func (t *Table) Set(k, v value.Value) error {
 		}
 		return nil // absent key + nil value: nothing inserted
 	}
-	return t.setHash(nk, v)
+	return t.setHash(nk, v, k.Object())
 }
 
 // countsInt reports whether integer key i participates in the nums
@@ -639,11 +655,13 @@ func (t *Table) growFor(newLen int64) error {
 	copy(newArr, t.array)
 	var keys []key
 	var vals []value.Value
+	var objs []*value.Object
 	var pos map[key]int
 	if len(t.hkeys) > 0 {
 		pos = make(map[key]int, len(t.hkeys))
 		keys = make([]key, 0, len(t.hkeys))
 		vals = make([]value.Value, 0, len(t.hkeys))
+		objs = make([]*value.Object, 0, len(t.hkeys))
 		for j, k := range t.hkeys {
 			v := t.hvals[j]
 			if v.IsNil() {
@@ -656,10 +674,11 @@ func (t *Table) growFor(newLen int64) error {
 			pos[k] = len(keys)
 			keys = append(keys, k)
 			vals = append(vals, v)
+			objs = append(objs, t.hkeysObj[j]) // GC-009: parallel retention
 		}
 	}
 	t.array = newArr
-	t.hkeys, t.hvals, t.hpos = keys, vals, pos
+	t.hkeys, t.hvals, t.hpos, t.hkeysObj = keys, vals, pos, objs
 	// Official luaH_resize ends with alimit = newasize and the real-size
 	// flag set (setlimittosize at rehash entry normalized any stale hint).
 	t.alimit = newLen
@@ -736,7 +755,7 @@ func (t *Table) SetList(last int64, vals ...value.Value) error {
 // mutation — a rejected append leaves the table exactly as it was, and
 // the revive path (an existing dead slot) is not a growth and stays
 // ungated.
-func (t *Table) setHash(k key, v value.Value) error {
+func (t *Table) setHash(k key, v value.Value, keyObj *value.Object) error {
 	if t.hpos == nil {
 		t.hpos = make(map[key]int)
 	}
@@ -746,6 +765,9 @@ func (t *Table) setHash(k key, v value.Value) error {
 		}
 		t.hvals[pos] = v
 		t.barrierBackward(v) // existing-slot value barrier (lvm.h:110)
+		// hkeysObj[pos] stays: the official node's key pointer survives a
+		// value overwrite (luaH_finishset updates the value only) — the
+		// first key's retained object remains (GC-009 node-key caliber).
 		return nil
 	}
 	if t.gc != nil {
@@ -763,6 +785,17 @@ func (t *Table) setHash(k key, v value.Value) error {
 	}
 	t.hpos[k] = len(t.hkeys)
 	t.hkeys = append(t.hkeys, k)
+	// GC-009 retention: a string key's birth object rides the parallel
+	// slice (the key struct stays map-comparable — key.go). The official
+	// node holds the TString itself; the retained object is what the
+	// marking paths color (iscleared's string arm). Unlinked constants
+	// are retained too but stay invisible to Lua-level collection (the
+	// IsLinked gates in ForEachGC/ClearKeys — TD-005(2)/(3)).
+	var ko *value.Object
+	if k.t == keyStr {
+		ko = keyObj
+	}
+	t.hkeysObj = append(t.hkeysObj, ko)
 	// Key barrier (ltable.c:716-717): setnodekey then barrierback(t, key)
 	// — a collectable key (reference object) grays the parent before the
 	// node's value is committed. String keys are stored BY CONTENT (no
