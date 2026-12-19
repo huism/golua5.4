@@ -33,7 +33,12 @@ package vm
 //     go-side instack uses object-pointer identity for reference kinds
 //     and value equality for immediates (documented divergences: an
 //     earlier equal slot may shadow the blamed one; NaN immediates never
-//     match — the official pointer scan does).
+//     match — the official pointer scan does). The table-access sites
+//     (finishget/finishset/objlen) thread the blamed register instead
+//     (varInfoReg — the official blames the caller's vRB(i)/s2v(RA(i))
+//     pointer exactly, lvm.c:1282/1338; CONF-001 big.lua:47), so the scan
+//     survives only at the arithmetic/concat/callerr/toInt sites,
+//     probe-verified to parity against the official binary.
 //   - tointerror (ldebug.c): "number" + varinfo(p2) + " has no integer
 //     representation" — probe-verified: "number (local 't') has no
 //     integer representation" (the number value itself is NOT printed).
@@ -70,7 +75,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		p.LocVars = []bytecode.LocVar{{Name: "y", StartPc: 0, EndPc: 99}}
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform bitwise operation on a table value (local 'y')")
+			"[string \"\"]:-1: attempt to perform bitwise operation on a table value (local 'y')")
 	})
 
 	t.Run("constant name (and the MMMode exclusion)", func(t *testing.T) {
@@ -91,7 +96,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), // pc3
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a string value (constant 's')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a string value (constant 's')")
 	})
 
 	t.Run("field name via GETFIELD", func(t *testing.T) {
@@ -106,7 +111,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 2, tmsAdd, 0), // pc4
 			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a nil value (field 'x')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value (field 'x')")
 	})
 
 	t.Run("integer index field name via GETI", func(t *testing.T) {
@@ -121,7 +126,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 2, tmsAdd, 0), // pc4
 			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a nil value (field 'integer index')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value (field 'integer index')")
 	})
 
 	t.Run("question-mark field name for a local key register", func(t *testing.T) {
@@ -140,7 +145,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpReturn, 3, 2, 0, 0))
 		p.LocVars = []bytecode.LocVar{{Name: "k", StartPc: 0, EndPc: 99}}
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a nil value (field '?')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value (field '?')")
 	})
 
 	t.Run("constant field name via GETTABLE", func(t *testing.T) {
@@ -159,7 +164,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 3, tmsAdd, 0), // pc5
 			bytecode.NewABC(bytecode.OpReturn, 3, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a nil value (field 'x')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value (field 'x')")
 	})
 
 	t.Run("global name via the _ENV upvalue", func(t *testing.T) {
@@ -177,7 +182,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 		p.Upvalues = []bytecode.Upvaldesc{{Name: "_ENV"}}
 		ups := []*runtime.Upvalue{runtime.NewClosedUpvalue(env)}
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, ups, 1),
-			"?:-1: attempt to perform arithmetic on a nil value (global 'undefined_x')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value (global 'undefined_x')")
 	})
 
 	t.Run("method name via SELF", func(t *testing.T) {
@@ -197,7 +202,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 3, tmsAdd, 0), // pc4
 			bytecode.NewABC(bytecode.OpReturn, 3, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a table value (method 'm')")
+			"[string \"\"]:-1: attempt to perform arithmetic on a table value (method 'm')")
 	})
 
 	t.Run("NEWTABLE writes carry no name", func(t *testing.T) {
@@ -211,7 +216,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsBand, 0), // pc4
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform bitwise operation on a table value")
+			"[string \"\"]:-1: attempt to perform bitwise operation on a table value")
 	})
 
 	t.Run("LOADNIL writes carry no name", func(t *testing.T) {
@@ -224,7 +229,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsAdd, 0), // pc3
 			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a nil value")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value")
 	})
 
 	t.Run("tointerror names the local", func(t *testing.T) {
@@ -239,7 +244,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		p.LocVars = []bytecode.LocVar{{Name: "t", StartPc: 0, EndPc: 99}}
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: number (local 't') has no integer representation")
+			"[string \"\"]:-1: number (local 't') has no integer representation")
 	})
 
 	t.Run("tointerror without a name", func(t *testing.T) {
@@ -251,7 +256,7 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 1, tmsBand, 0),
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: number has no integer representation")
+			"[string \"\"]:-1: number has no integer representation")
 	})
 
 	t.Run("writes skipped by a jump get no name", func(t *testing.T) {
@@ -272,7 +277,70 @@ func TestExecVarinfoE2E(t *testing.T) {
 			bytecode.NewABC(bytecode.OpMmBin, 0, 2, tmsAdd, 0), // pc5
 			bytecode.NewABC(bytecode.OpReturn, 2, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to perform arithmetic on a nil value")
+			"[string \"\"]:-1: attempt to perform arithmetic on a nil value")
+	})
+
+	// --- blamed-register threading (CONF-001) --------------------------------
+	// The table-access sites thread the blamed operand's register index
+	// instead of scanning: the official luaV_finishget/finishset/objlen
+	// raise on the CALLER'S pointer (GETTABLE/GETI/GETFIELD/SELF: vRB(i),
+	// lvm.c:1282/1296/1310/1399; SET family: s2v(RA(i)), lvm.c:1338/1352/
+	// 1366), and varinfo's instack (ldebug.c:690-698) resolves that exact
+	// slot by pointer identity. golua54's varInfo value scan lets an
+	// earlier equal-valued slot shadow the blamed one — probed against the
+	// official binary: "local a = nil; local t = nil; t[1]" -> official
+	// "(local 't')", scan "(local 'a')"; "p/q" SETTABLE shape -> official
+	// "(local 'q')" (big.lua:47 is the suite-level instance).
+
+	t.Run("index typeerror names the blamed register, not the first equal slot", func(t *testing.T) {
+		k := []value.Value{}
+		p := execProtoK(4, k,
+			bytecode.NewABC(bytecode.OpLoadnil, 0, 1, 0, 0),  // pc0: R0 = nil (a)
+			bytecode.NewABC(bytecode.OpLoadnil, 1, 1, 0, 0),  // pc1: R1 = nil (t)
+			loadK(&k, 2, value.Int(1)),                       // pc2: R2 = 1 (key)
+			bytecode.NewABC(bytecode.OpGettable, 3, 1, 2, 0), // pc3: R3 = R1[R2]
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		p.LocVars = []bytecode.LocVar{
+			{Name: "a", StartPc: 0, EndPc: 99},
+			{Name: "t", StartPc: 0, EndPc: 99},
+		}
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"[string \"\"]:-1: attempt to index a nil value (local 't')")
+	})
+
+	t.Run("set typeerror names the blamed register", func(t *testing.T) {
+		k := []value.Value{}
+		p := execProtoK(4, k,
+			bytecode.NewABC(bytecode.OpLoadnil, 0, 1, 0, 0),  // pc0: R0 = nil (p)
+			bytecode.NewABC(bytecode.OpLoadnil, 1, 1, 0, 0),  // pc1: R1 = nil (q)
+			loadK(&k, 2, value.Int(1)),                       // pc2: R2 = 1 (key)
+			loadK(&k, 3, value.Int(5)),                       // pc3: R3 = 5 (value)
+			bytecode.NewABC(bytecode.OpSettable, 1, 2, 3, 0), // pc4: R1[R2] := R3
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		p.LocVars = []bytecode.LocVar{
+			{Name: "p", StartPc: 0, EndPc: 99},
+			{Name: "q", StartPc: 0, EndPc: 99},
+		}
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"[string \"\"]:-1: attempt to index a nil value (local 'q')")
+	})
+
+	t.Run("index chain typeerror is bare", func(t *testing.T) {
+		// Chain positions (loop > 0) blame the luaT_gettmbyobj-returned
+		// pointer — a metatable-array slot (ltm.c:83), never a frame slot
+		// or upvalue cell — so the official message carries no suffix
+		// (probe: setmetatable({}, {__index = 5})[1] -> "attempt to index
+		// a number value").
+		tv, tbl := newTable()
+		setMT(t, tbl, "__index", value.Int(5))
+		k := []value.Value{}
+		p := execProtoK(4, k,
+			loadK(&k, 0, tv),                                 // pc0: R0 = {__index = 5}
+			loadK(&k, 1, value.Int(1)),                       // pc1: R1 = 1 (key)
+			bytecode.NewABC(bytecode.OpGettable, 2, 0, 1, 0), // pc2: R2 = R0[R1]
+			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
+		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
+			"[string \"\"]:-1: attempt to index a number value")
 	})
 }
 
@@ -302,14 +370,14 @@ func TestExecTmNonFunction(t *testing.T) {
 
 	t.Run("MMBIN non-function __add (probe-verified)", func(t *testing.T) {
 		wantLuaErr(t, addCase(t, value.Int(5)),
-			"?:-1: attempt to call a number value (metamethod 'add')")
+			"[string \"\"]:-1: attempt to call a number value (metamethod 'add')")
 	})
 
 	t.Run("__name renames the callerror type (probe-verified)", func(t *testing.T) {
 		addVal, addTbl := newTable()
 		setMT(t, addTbl, "__name", value.Str("widget"))
 		wantLuaErr(t, addCase(t, addVal),
-			"?:-1: attempt to call a widget value (metamethod 'add')")
+			"[string \"\"]:-1: attempt to call a widget value (metamethod 'add')")
 	})
 
 	t.Run("__call function chains onto the metamethod call (ldo.c:438)", func(t *testing.T) {
@@ -348,7 +416,7 @@ func TestExecTmNonFunction(t *testing.T) {
 		addVal, addTbl := newTable()
 		setMT(t, addTbl, "__call", value.Int(7))
 		wantLuaErr(t, addCase(t, addVal),
-			"?:-1: attempt to call a number value (metamethod 'add')")
+			"[string \"\"]:-1: attempt to call a number value (metamethod 'add')")
 	})
 
 	t.Run("cyclic __call hits the chain cap (runtime.maxCallChain)", func(t *testing.T) {
@@ -360,7 +428,7 @@ func TestExecTmNonFunction(t *testing.T) {
 		addVal, addTbl := newTable()
 		setMT(t, addTbl, "__call", addVal)
 		wantLuaErr(t, addCase(t, addVal),
-			"?:-1: '__call' chain too long; possible loop")
+			"[string \"\"]:-1: '__call' chain too long; possible loop")
 	})
 
 	t.Run("UNM non-function __unm (probe-verified)", func(t *testing.T) {
@@ -372,7 +440,7 @@ func TestExecTmNonFunction(t *testing.T) {
 			bytecode.NewABC(bytecode.OpUnm, 0, 0, 0, 0),
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to call a number value (metamethod 'unm')")
+			"[string \"\"]:-1: attempt to call a number value (metamethod 'unm')")
 	})
 
 	t.Run("LEN non-function __len (probe-verified)", func(t *testing.T) {
@@ -384,7 +452,7 @@ func TestExecTmNonFunction(t *testing.T) {
 			bytecode.NewABC(bytecode.OpLen, 0, 0, 0, 0),
 			bytecode.NewABC(bytecode.OpReturn, 0, 2, 0, 0))
 		wantLuaErr(t, runExecErr(t, runtime.NewState(), p, nil, 1),
-			"?:-1: attempt to call a string value (metamethod 'len')")
+			"[string \"\"]:-1: attempt to call a string value (metamethod 'len')")
 	})
 
 	t.Run("EQ non-function __eq (probe-verified)", func(t *testing.T) {
@@ -392,7 +460,7 @@ func TestExecTmNonFunction(t *testing.T) {
 		setMT(t, at1, "__eq", value.Int(5))
 		a2, _ := newTable() // distinct table: pointers differ
 		wantLuaErr(t, runPreloadCondErr(t, eqCond(0, 1, 0), a1, a2),
-			"?:-1: attempt to call a number value (metamethod 'eq')")
+			"[string \"\"]:-1: attempt to call a number value (metamethod 'eq')")
 	})
 
 	t.Run("EQ function __eq executes (equalobj, lvm.c:609-624)", func(t *testing.T) {
@@ -419,7 +487,7 @@ func TestExecTmNonFunction(t *testing.T) {
 		setMT(t, at1, "__lt", value.Int(5))
 		a2, _ := newTable()
 		wantLuaErr(t, runPreloadCondErr(t, orderCond(bytecode.OpLt, 0, 1, 0), a1, a2),
-			"?:-1: attempt to call a number value (metamethod 'lt')")
+			"[string \"\"]:-1: attempt to call a number value (metamethod 'lt')")
 	})
 
 	t.Run("LE fallback to __lt names the instruction event (probe-verified)", func(t *testing.T) {
@@ -431,7 +499,7 @@ func TestExecTmNonFunction(t *testing.T) {
 		setMT(t, at1, "__lt", value.Int(5))
 		a2, _ := newTable()
 		wantLuaErr(t, runPreloadCondErr(t, orderCond(bytecode.OpLe, 0, 1, 0), a1, a2),
-			"?:-1: attempt to call a number value (metamethod 'le')")
+			"[string \"\"]:-1: attempt to call a number value (metamethod 'le')")
 	})
 }
 

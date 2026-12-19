@@ -68,11 +68,30 @@ type Proto struct {
 	// chunkid formatting). Exposed under a different name because the
 	// runtime.ProtoInfo interface requires the Source() method.
 	SourceName string
+
+	// sourceNil mirrors the official p->source == NULL (a TString* the
+	// renderers substitute "=?" for: ldebug.c:269-276 funcinfo,
+	// ldebug.c:827-828 addinfo, luac.c:670 PrintHeader). It is NOT the
+	// empty-string source — "" is a valid (interned) TString the official
+	// renders as [string ""] (lobject.c luaO_chunkid's string arm with
+	// srclen 0; probe dbprobe2 case 5: short_src and the error decoration
+	// both carry the empty rendering, db.lua:73). NULL arises only from a
+	// stripped dump's top-level chunk (lundump.c:259-261/330) and
+	// inherits to its nested protos. Unexported: the compiler never
+	// produces a nil source (every chunk carries its chunkname TString),
+	// only the bytecode loader sets it.
+	sourceNil bool
 }
 
 // Source implements runtime.ProtoInfo (internal/runtime/function.go):
 // the official Proto->source, raw before chunkid formatting.
 func (p *Proto) Source() string { return p.SourceName }
+
+// SourceNil implements runtime.ProtoInfo: whether the proto carries no
+// source at all (the official p->source == NULL). Distinct from an
+// empty-string source (Source() == "" with SourceNil() false), which
+// renders as [string ""] everywhere the official does.
+func (p *Proto) SourceNil() bool { return p.sourceNil }
 
 // LineAt implements runtime.ProtoInfo: the source line of instruction
 // pc (official luaG_getfuncline, ldebug.c:86-98). Returns -1 when the

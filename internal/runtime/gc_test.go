@@ -196,6 +196,7 @@ type gcProto struct {
 }
 
 func (f *gcProto) Source() string             { return "@fake" }
+func (f *gcProto) SourceNil() bool            { return false }
 func (f *gcProto) LineAt(pc int) int          { return -1 }
 func (f *gcProto) GCLiterals() []value.Value  { return f.lits }
 func (f *gcProto) GCChildProtos() []ProtoInfo { return f.subs }

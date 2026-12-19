@@ -114,7 +114,7 @@ func (d *disassembler) printHeader(p *Proto) {
 		kind = "main"
 	}
 	d.printf("\n%s <%s:%d,%d> (%d instruction%s)\n",
-		kind, displaySource(p.SourceName), p.Linedefined, p.Lastlinedefined,
+		kind, displaySource(p.SourceName, p.sourceNil), p.Linedefined, p.Lastlinedefined,
 		len(p.Code), plural(len(p.Code)))
 	d.printf("%d%s param%s, %d slot%s, %d upvalue%s, ",
 		p.NumParams, varargMark(p.IsVararg), plural(p.NumParams),
@@ -127,18 +127,20 @@ func (d *disassembler) printHeader(p *Proto) {
 }
 
 // displaySource applies the official source display rules (luac.c:670-
-// 676): '@'/'=' prefix stripped, binary signature → "(bstring)",
-// anything else → "(string)". An unset source prints "?" — the official
-// substitutes "=?", whose leading '=' is then stripped by the same
-// rule, yielding "<?:line,line>" in the header.
-func displaySource(source string) string {
-	if source == "" {
-		return "?" // official NULL source: "=?" → prefix strip → "?"
+// 676): "=?", the official's substitution for a NULL source, has its
+// '@'/'=' prefix stripped, binary signature → "(bstring)", anything
+// else → "(string)". A NULL source prints "?" (yielding "<?:line,line>"
+// in the header); a genuine empty-string source is NOT NULL — it falls
+// through to "(string)" exactly like the official, while the other
+// renderers show [string ""] for it (db.lua:73).
+func displaySource(source string, sourceNil bool) string {
+	if sourceNil {
+		source = "=?" // the official's NULL substitution (luac.c:670)
 	}
-	if source[0] == '@' || source[0] == '=' {
+	if len(source) > 0 && (source[0] == '@' || source[0] == '=') {
 		return source[1:]
 	}
-	if source[0] == 0x1B { // LUA_SIGNATURE[0]
+	if len(source) > 0 && source[0] == 0x1B { // LUA_SIGNATURE[0]
 		return "(bstring)"
 	}
 	return "(string)"
@@ -147,7 +149,7 @@ func displaySource(source string) string {
 // protoIdentity is the deterministic stand-in for the official %p
 // pointer (documented deviation).
 func protoIdentity(p *Proto) string {
-	return fmt.Sprintf("<%s:%d,%d>", displaySource(p.SourceName), p.Linedefined, p.Lastlinedefined)
+	return fmt.Sprintf("<%s:%d,%d>", displaySource(p.SourceName, p.sourceNil), p.Linedefined, p.Lastlinedefined)
 }
 
 func plural(n int) string {

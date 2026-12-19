@@ -200,21 +200,27 @@ func Dump(p *Proto, w Writer, strip bool) error {
 	d := &dumpState{w: w, strip: strip}
 	d.dumpHeader()
 	d.dumpByte(byte(len(p.Upvalues)))
-	d.dumpFunction(p, "", true)
+	d.dumpFunction(p, "", true) // the entry's NULL psource (ldump.c:227)
 	return d.status
 }
 
 // dumpFunction mirrors dumpFunction (ldump.c:183-198): field order =
 // source, linedefined, lastlinedefined, numparams, is_vararg,
 // maxstacksize, code, constants, upvalues, nested protos, debug info.
-// psource is the enclosing proto's source name; top marks the entry call
-// (the official passes a NULL psource there and the main chunk's
-// non-NULL source never compares equal to it). Under strip — or when a
-// proto inherits its parent's source (official lparser.c:749
-// `f->source = ls->source`, mirrored by funcstate.go:90) — the source
-// string collapses to NULL.
-func (d *dumpState) dumpFunction(p *Proto, psource string, top bool) {
-	d.dumpString(p.SourceName, d.strip || (!top && p.SourceName == psource))
+// psource/psourceNil are the enclosing proto's source (the entry call
+// passes the official NULL psource, ldump.c:227: dumpFunction(&D, f,
+// NULL)). The null-marker condition mirrors the official's three arms
+// (ldump.c:184-187 + dumpString's NULL branch, ldump.c:150-153): strip,
+// the proto's own NULL source (dumpString(NULL) writes the marker even
+// when psource differs), or a pointer-equal non-NULL pair — golua54
+// compares source strings; interned short strings are pointer-equal in
+// the official, and the content-equality caliber for long duplicates is
+// pre-existing. Inheritance keeps the collapse: a child dumped with its
+// parent's source (official lparser.c:749 `f->source = ls->source`,
+// mirrored by funcstate.go:90) compares equal and collapses to NULL.
+func (d *dumpState) dumpFunction(p *Proto, psource string, psourceNil bool) {
+	null := d.strip || p.sourceNil || (!psourceNil && p.SourceName == psource)
+	d.dumpString(p.SourceName, null)
 	d.dumpSize(uint64(p.Linedefined))
 	d.dumpSize(uint64(p.Lastlinedefined))
 	d.dumpByte(byte(p.NumParams))
@@ -223,7 +229,7 @@ func (d *dumpState) dumpFunction(p *Proto, psource string, top bool) {
 	d.dumpCode(p)
 	d.dumpConstants(p)
 	d.dumpUpvalues(p)
-	d.dumpProtos(p, p.SourceName)
+	d.dumpProtos(p, p.SourceName, p.sourceNil)
 	d.dumpDebug(p)
 }
 
@@ -292,12 +298,15 @@ func (d *dumpState) dumpUpvalues(p *Proto) {
 	}
 }
 
-// dumpProtos mirrors dumpProtos (ldump.c:138-144): the nested protos are
-// dumped with the parent's source as their psource.
-func (d *dumpState) dumpProtos(p *Proto, psource string) {
+// dumpProtos mirrors dumpProtos (ldump.c:138-144: dumpFunction(D,
+// f->p[i], f->source)): the nested protos are dumped with the parent's
+// source as their psource — the parent's NULL state travels with it, so
+// a stripped dump's children re-encode as the null marker the official
+// writes for them (lundump.c:259-261 inheritance mirror).
+func (d *dumpState) dumpProtos(p *Proto, psource string, psourceNil bool) {
 	d.dumpSize(uint64(len(p.P)))
 	for _, child := range p.P {
-		d.dumpFunction(child, psource, false)
+		d.dumpFunction(child, psource, psourceNil)
 	}
 }
 

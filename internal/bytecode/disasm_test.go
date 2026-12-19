@@ -500,16 +500,26 @@ func TestConstantFormatting(t *testing.T) {
 }
 
 func TestDisplaySource(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"@file.lua", "file.lua"},
-		{"=expression", "expression"},
-		{"\x1bLUA", "(bstring)"},
-		{"plain string", "(string)"},
-		{"", "?"}, // official NULL source: "=?" → prefix strip → "?"
+	cases := []struct {
+		in    string
+		nilIn bool
+		want  string
+	}{
+		{"@file.lua", false, "file.lua"},
+		{"=expression", false, "expression"},
+		{"\x1bLUA", false, "(bstring)"},
+		{"plain string", false, "(string)"},
+		// A NULL source: the official substitutes "=?" (luac.c:670), whose
+		// '=' is then stripped by the same rule → "?".
+		{"", true, "?"},
+		// A genuine empty-string source is NOT NULL — the official's
+		// *s=='\0' matches no arm and falls through to "(string)"
+		// (luac.c:670-676; probe dbprobe2 case 5 renders [string ""]).
+		{"", false, "(string)"},
 	}
 	for _, c := range cases {
-		if got := displaySource(c.in); got != c.want {
-			t.Errorf("displaySource(%q) = %q, want %q", c.in, got, c.want)
+		if got := displaySource(c.in, c.nilIn); got != c.want {
+			t.Errorf("displaySource(%q, %v) = %q, want %q", c.in, c.nilIn, got, c.want)
 		}
 	}
 }
@@ -572,15 +582,32 @@ func TestDisassembleGuards(t *testing.T) {
 }
 
 func TestDisassembleEmptyProto(t *testing.T) {
-	p := &Proto{} // zero value: no source, no code, no debug info
+	// Zero value: a genuine empty-string source (the compiler never
+	// produces a NULL source — only a stripped dump's chunks do), no
+	// code, no debug info. The official display rules render it
+	// "(string)": *s=='\0' matches neither the '@'/'=' prefix strip nor
+	// the binary signature (luac.c:670-676).
+	p := &Proto{}
 	want := "\n" +
+		"main <(string):0,0> (0 instructions)\n" +
+		"0 params, 0 slots, 0 upvalues, 0 locals, 0 constants, 0 functions\n" +
+		"constants (0) for <(string):0,0>:\n" +
+		"locals (0) for <(string):0,0>:\n" +
+		"upvalues (0) for <(string):0,0>:\n"
+	if got := DisassembleString(p); got != want {
+		t.Errorf("empty proto:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+	// A NULL source (sourceNil): the official substitutes "=?" (luac.c:670)
+	// whose leading '=' is then stripped → "?" (luac.c:672).
+	pNil := &Proto{sourceNil: true}
+	wantNil := "\n" +
 		"main <?:0,0> (0 instructions)\n" +
 		"0 params, 0 slots, 0 upvalues, 0 locals, 0 constants, 0 functions\n" +
 		"constants (0) for <?:0,0>:\n" +
 		"locals (0) for <?:0,0>:\n" +
 		"upvalues (0) for <?:0,0>:\n"
-	if got := DisassembleString(p); got != want {
-		t.Errorf("empty proto:\ngot:\n%q\nwant:\n%q", got, want)
+	if got := DisassembleString(pNil); got != wantNil {
+		t.Errorf("nil-source proto:\ngot:\n%q\nwant:\n%q", got, wantNil)
 	}
 }
 

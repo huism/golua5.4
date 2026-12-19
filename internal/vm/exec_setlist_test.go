@@ -201,7 +201,7 @@ func TestSetlistNotEnoughMemory(t *testing.T) {
 	)
 	L := runtime.NewState()
 	err := runExecErr(t, L, proto, nil, 1)
-	wantLuaErr(t, err, "?:-1: not enough memory")
+	wantLuaErr(t, err, "[string \"\"]:-1: not enough memory")
 }
 
 func TestSetlistOperandViolations(t *testing.T) {

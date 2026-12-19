@@ -155,6 +155,13 @@ type ProtoInfo interface {
 	// Source returns the chunk source name (official Proto->source, raw
 	// before chunkid formatting).
 	Source() string
+	// SourceNil reports whether the proto carries no source at all (the
+	// official p->source == NULL — a stripped dump's top-level chunk,
+	// lundump.c:259-261/330, inherited by its nested protos). The
+	// renderers substitute "=?" for it (ldebug.c:273-276, ldebug.c:827-
+	// 828, luac.c:670); an empty-string source is NOT nil — it renders
+	// as [string ""] (lobject.c luaO_chunkid, probe dbprobe2 case 5).
+	SourceNil() bool
 	// LineAt returns the source line of instruction index pc (official
 	// getlinetable; -1 when unknown).
 	LineAt(pc int) int

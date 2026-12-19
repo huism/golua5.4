@@ -393,7 +393,7 @@ func funcInfo(ar *Debug, f *Function) {
 	} else {
 		p := f.Closure.Proto
 		src := p.Source()
-		if src == "" { // p->source == NULL (ldebug.c:273-276)
+		if p.SourceNil() { // p->source == NULL (ldebug.c:269-276)
 			src = "=?"
 		}
 		ar.Source = src

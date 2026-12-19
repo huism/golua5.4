@@ -146,7 +146,7 @@ func TestCallNonFunction(t *testing.T) {
 	)
 	L := runtime.NewState()
 	err := runExecErr(t, L, proto, nil, 1)
-	wantLuaErr(t, err, "?:-1: attempt to call a number value")
+	wantLuaErr(t, err, "[string \"\"]:-1: attempt to call a number value")
 }
 
 func TestCallB0CountsFromTop(t *testing.T) {
@@ -213,7 +213,7 @@ func TestCallStackOverflow(t *testing.T) {
 		}
 		return Execute(L, ci)
 	})
-	wantLuaErr(t, err, "?:-1: stack overflow")
+	wantLuaErr(t, err, "[string \"\"]:-1: stack overflow")
 	// The protection boundary restores the state (ldo.c:976-995).
 	if got := L.FrameCount(); got != 1 {
 		t.Errorf("FrameCount = %d, want 1 (boundary restored the frame chain)", got)
@@ -419,7 +419,7 @@ func TestTailcallNonFunction(t *testing.T) {
 	)
 	L := runtime.NewState()
 	err := runExecErr(t, L, proto, nil, 1)
-	wantLuaErr(t, err, "?:-1: attempt to call a number value")
+	wantLuaErr(t, err, "[string \"\"]:-1: attempt to call a number value")
 }
 
 func TestTailcallTwoMillion(t *testing.T) {

@@ -31,10 +31,13 @@ package differential
 // — luaG_addinfo's NULL arm + luaG_getfuncline's -1) differs from a
 // source run's "name:line: "; pcall programs that PRINT the caught error
 // text therefore diverge on stdout under strip on both sides equally.
-// The golua54-side NULL-rendering deviations that strip exposes (the
-// ""-vs-NULL conflation in the redump bytes and the empty-source
-// decoration) are pinned as registered deviations in
-// TestInteropStrippedChunkDeviations (KI-043).
+// The golua54-side NULL-rendering deviations that strip exposed are
+// pinned in TestInteropStrippedChunkDeviations (KI-043): the SOURCE arm
+// (the ""-vs-NULL conflation in the redump bytes and the empty-source
+// decoration) is FIXED — Proto carries an explicit sourceNil mirroring
+// the official p->source == NULL (lundump.c:259-261/330); the
+// upvalue-name arm stays registered (Upvaldesc.Name's Go strings still
+// conflate NULL and "").
 //
 // Golden discipline (CLAUDE.md §6): nothing here is a pinned golden —
 // every expectation is captured live from the official reference build
@@ -545,17 +548,20 @@ func TestInteropStrippedChunkDeviations(t *testing.T) {
 			diffs = append(diffs, i)
 		}
 	}
-	// Exactly two differences, both golua54 0x81 ("") where the official
-	// writes 0x80 (NULL): the source field (header end = offset 32) and
-	// the final upvalue-name byte.
-	if len(diffs) != 2 || diffs[0] != 32 || diffs[1] != len(goluaFull)-1 {
-		t.Fatalf("KI-043 redump deviation shape changed: diffs=%v (len %d) — re-derive the pin (source offset 32, upvalue-name offset len-1, both 0x81 vs 0x80)",
+	// Exactly one difference remains: the final upvalue-name byte —
+	// golua54 0x81 ("") where the official writes 0x80 (NULL). The
+	// source field (header end = offset 32) now MATCHES the official
+	// (0x80 on both sides): the SourceNil fix threads a stripped
+	// chunk's NULL source through the redump, closing KI-043's source
+	// arm; the upvalue-name arm stays registered (Go strings conflate
+	// NULL and "" there — Upvaldesc.Name).
+	if len(diffs) != 1 || diffs[0] != len(goluaFull)-1 {
+		t.Fatalf("KI-043 redump deviation shape changed: diffs=%v (len %d) — re-derive the pin (upvalue-name offset len-1, 0x81 vs 0x80)",
 			diffs, len(goluaFull))
 	}
-	if goluaFull[32] != 0x81 || officialFull[32] != 0x80 ||
-		goluaFull[len(goluaFull)-1] != 0x81 || officialFull[len(goluaFull)-1] != 0x80 {
-		t.Errorf("KI-043 redump bytes: golua54 [%02x @32, %02x @end], official [%02x @32, %02x @end], want 81/80 and 81/80",
-			goluaFull[32], goluaFull[len(goluaFull)-1], officialFull[32], officialFull[len(goluaFull)-1])
+	if goluaFull[len(goluaFull)-1] != 0x81 || officialFull[len(goluaFull)-1] != 0x80 {
+		t.Errorf("KI-043 redump bytes: golua54 [%02x @end], official [%02x @end], want 81/80",
+			goluaFull[len(goluaFull)-1], officialFull[len(goluaFull)-1])
 	}
 
 	// 2. Empty-source decoration: the official renders a real empty
@@ -592,10 +598,12 @@ func TestInteropStrippedChunkDeviations(t *testing.T) {
 	if luaErr == nil {
 		t.Fatalf("non-Lua error: %v", callErr)
 	}
-	// golua54's registered value: the "?" arm of addInfo (the ""-vs-NULL
-	// conflation — KI-043). The official's value is documented above.
-	if got := luaErr.Value.Str(); got != "?:1: boom" {
-		t.Errorf("KI-043 golua54 empty-source decoration = %q, want ?:1: boom (the registered conflation value)", got)
+	// golua54 now matches the official (the SourceNil fix): a genuine
+	// empty-string source goes through chunkid's string arm; the bare
+	// "?" arm of addInfo belongs to the NULL source (stripped chunks)
+	// only (ldebug.c:827-828).
+	if got := luaErr.Value.Str(); got != wantOfficial {
+		t.Errorf("golua54 empty-source decoration = %q, want %q (the official value)", got, wantOfficial)
 	}
 }
 

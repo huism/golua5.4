@@ -90,8 +90,8 @@ func (L *State) RaiseRunError(msg string) error {
 // The result is always an *Error.
 func (L *State) raiseRunError(msg string) error {
 	if ci := L.Ci(); ci.IsLua() {
-		if src, line, ok := L.frameSourceLine(ci); ok {
-			msg = addInfo(msg, src, line)
+		if src, srcNil, line, ok := L.frameSourceLine(ci); ok {
+			msg = addInfo(msg, src, srcNil, line)
 		}
 	}
 	return L.applyErrfunc(&Error{Value: value.Str(msg)})
@@ -265,11 +265,14 @@ func ChunkID(source string) string {
 }
 
 // addInfo mirrors luaG_addinfo (ldebug.c:823-833): "src:line: msg" with
-// the chunkid-formatted source; a missing source renders as a bare "?"
-// used verbatim — NOT chunkid-processed (the official writes '?' into
-// the buffer directly, ldebug.c:827-828).
-func addInfo(msg, src string, line int) string {
-	if src == "" {
+// the chunkid-formatted source; a NULL source (srcNil) renders as a bare
+// "?" used verbatim — NOT chunkid-processed (the official writes '?'
+// into the buffer directly, ldebug.c:827-828). An empty-string source is
+// NOT NULL — it goes through chunkid and renders [string ""] (probe
+// dbprobe2 case 1: the official decorates "[string ""]:1: boom", while
+// only the stripped chunk's NULL source yields "?:1: ").
+func addInfo(msg, src string, srcNil bool, line int) string {
+	if srcNil {
 		return "?:" + strconv.Itoa(line) + ": " + msg
 	}
 	return ChunkID(src) + ":" + strconv.Itoa(line) + ": " + msg
@@ -298,11 +301,11 @@ func (L *State) Where(level int) string {
 	if ci.IsC() {
 		return "" // C frames carry no line (lua_getinfo "Sl" → currentline <= 0)
 	}
-	src, line, ok := L.frameSourceLine(ci)
+	src, srcNil, line, ok := L.frameSourceLine(ci)
 	if !ok || line <= 0 {
 		return ""
 	}
-	return addInfo("", src, line)
+	return addInfo("", src, srcNil, line)
 }
 
 // frameSourceLine resolves the decoration info of a Lua frame: the
@@ -310,10 +313,11 @@ func (L *State) Where(level int) string {
 // luaG_addinfo callers: ci_func(ci)->p->source + getcurrentline). Phase 3
 // has no real Lua frames; the path is exercised by synthetic frames in
 // tests and by real ones from Phase 4 (SavedPc + bytecode.Proto).
-func (L *State) frameSourceLine(ci *CallInfo) (src string, line int, ok bool) {
+func (L *State) frameSourceLine(ci *CallInfo) (src string, srcNil bool, line int, ok bool) {
 	f, okf := AsFunction(L.Get(ci.Func))
 	if !okf || f.Closure == nil || f.Closure.Proto == nil {
-		return "", 0, false
+		return "", false, 0, false
 	}
-	return f.Closure.Proto.Source(), f.Closure.Proto.LineAt(ci.SavedPc), true
+	p := f.Closure.Proto
+	return p.Source(), p.SourceNil(), p.LineAt(ci.SavedPc), true
 }

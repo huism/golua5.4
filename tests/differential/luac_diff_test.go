@@ -403,15 +403,16 @@ func TestLuacDumpArtifacts(t *testing.T) {
 		if !bytes.Equal(s2, outsFix) || !bytes.Equal(s3, outsFix) {
 			t.Error("re-strip of a stripped chunk is not idempotent")
 		}
-		// The full re-dump of the stripped bytes hits the registered
-		// KI-043 deviation: identical lengths, exactly two byte values
-		// differ — offset 32 (the source field: dumpFunction's first
-		// field, ldump.c:184-187 — the top-level NULL source) and the
-		// final byte (dumpDebug's last field, the upvalue name,
-		// ldump.c:176-179 — stripped chunks load NULL upvalue names,
-		// lundump.c:218) — the official writes the NULL form 0x80,
-		// golua54 the '' form 0x81 (Go strings cannot carry NULL;
-		// SourceName="" stands in for both official shapes). Pin the
+		// The full re-dump of the stripped bytes still hits the
+		// REMAINING KI-043 deviation: identical lengths, exactly one
+		// byte value differs — the final byte (dumpDebug's last field,
+		// the upvalue name, ldump.c:176-179 — stripped chunks load
+		// NULL upvalue names, lundump.c:218) — the official writes the
+		// NULL form 0x80, golua54 the '' form 0x81 (Go strings cannot
+		// carry NULL; Upvaldesc.Name="" stands in for both official
+		// shapes). The source field (offset 32) now MATCHES: the
+		// top-level NULL source travels through the re-dump via
+		// Proto.sourceNil (KI-043's source arm is fixed). Pin the
 		// shape so the CLI leg cannot drift from the registered
 		// deviation (the serializer-level pin is
 		// TestInteropStrippedChunkDeviations).
@@ -429,11 +430,11 @@ func TestLuacDumpArtifacts(t *testing.T) {
 				diffs = append(diffs, i)
 			}
 		}
-		if len(diffs) != 2 || diffs[0] != 32 || diffs[1] != len(fo)-1 {
-			t.Errorf("KI-043 redump diff positions = %v, want exactly {32, %d}", diffs, len(fo)-1)
-		} else if fo[32] != 0x80 || fm[32] != 0x81 || fo[len(fo)-1] != 0x80 || fm[len(fo)-1] != 0x81 {
-			t.Errorf("KI-043 redump bytes: official %02x/%02x, golua54 %02x/%02x, want 80 (NULL form) official vs 81 ('' form) golua54 at both positions",
-				fo[32], fo[len(fo)-1], fm[32], fm[len(fo)-1])
+		if len(diffs) != 1 || diffs[0] != len(fo)-1 {
+			t.Errorf("KI-043 redump diff positions = %v, want exactly {%d}", diffs, len(fo)-1)
+		} else if fo[len(fo)-1] != 0x80 || fm[len(fo)-1] != 0x81 {
+			t.Errorf("KI-043 redump bytes: official %02x, golua54 %02x, want 80 (NULL form) official vs 81 ('' form) golua54 at the upvalue-name position",
+				fo[len(fo)-1], fm[len(fo)-1])
 		}
 	})
 }

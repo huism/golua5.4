@@ -11,11 +11,13 @@ import (
 
 // fakeProto is a test ProtoInfo: a fixed source name and line for every pc.
 type fakeProto struct {
-	src  string
-	line int
+	src    string
+	line   int
+	nilSrc bool // SourceNil() arm — the official p->source == NULL
 }
 
 func (p *fakeProto) Source() string    { return p.src }
+func (p *fakeProto) SourceNil() bool   { return p.nilSrc }
 func (p *fakeProto) LineAt(pc int) int { return p.line }
 
 // STD-009 ProtoInfo extensions: the error-decoration fixtures never arm
@@ -34,6 +36,19 @@ func (p *fakeProto) LocalVars() []LocVarInfo  { return nil }
 // the Phase 4 VM will produce.
 func pushLuaFrame(L *State, src string, line, savedPc int) int {
 	fn := WrapFunction(&Function{Closure: &Closure{Proto: &fakeProto{src: src, line: line}}})
+	if err := L.Push(fn); err != nil {
+		panic(err)
+	}
+	funcIdx := L.Top() - 1
+	L.PushFrame(&CallInfo{Func: funcIdx, Top: L.Top() + MinStack, Nresults: 0, SavedPc: savedPc})
+	return funcIdx
+}
+
+// pushLuaFrameNilSrc pushes a synthetic Lua frame whose proto carries no
+// source at all (the official p->source == NULL — a stripped dump's
+// chunk; its decoration is the bare "?:line: " form, ldebug.c:827-828).
+func pushLuaFrameNilSrc(L *State, line, savedPc int) int {
+	fn := WrapFunction(&Function{Closure: &Closure{Proto: &fakeProto{line: line, nilSrc: true}}})
 	if err := L.Push(fn); err != nil {
 		panic(err)
 	}
@@ -111,13 +126,14 @@ func TestRaiseNoDecoration(t *testing.T) {
 
 func TestRaiseRunErrorDecoration(t *testing.T) {
 	tests := []struct {
-		name string
-		lua  bool
-		src  string
-		line int
-		want string
+		name   string
+		lua    bool
+		src    string
+		nilSrc bool
+		line   int
+		want   string
 	}{
-		{"Lua frame decorates", true, "=chunk.lua", 5, "chunk.lua:5: boom"},
+		{"Lua frame decorates", true, "=chunk.lua", false, 5, "chunk.lua:5: boom"},
 		// The official luaG_runerror (ldebug.c:848-860) has NO line gate:
 		// getcurrentline renders the resolved line verbatim (-1 when the
 		// proto carries no lineinfo — luaG_getfuncline, ldebug.c:86-88), and
@@ -125,16 +141,24 @@ func TestRaiseRunErrorDecoration(t *testing.T) {
 		// Probe 2026-12-18 (BC-006): a stripped chunk's runtime error
 		// decorates "?:-1: " on both sides. The former arms pinned
 		// golua54's line>0 gate — a registered deviation, fixed with BC-006.
-		{"Lua frame with negative line decorates -1", true, "=chunk.lua", -1, "chunk.lua:-1: boom"},
-		{"Lua frame with line 0 decorates 0", true, "=chunk.lua", 0, "chunk.lua:0: boom"},
-		{"stripped chunk (empty source, no lineinfo) decorates ?: -1", true, "", -1, "?:-1: boom"},
-		{"C frame stays bare", false, "=chunk.lua", 5, "boom"},
+		{"Lua frame with negative line decorates -1", true, "=chunk.lua", false, -1, "chunk.lua:-1: boom"},
+		{"Lua frame with line 0 decorates 0", true, "=chunk.lua", false, 0, "chunk.lua:0: boom"},
+		{"stripped chunk (NULL source, no lineinfo) decorates ?: -1", true, "", true, -1, "?:-1: boom"},
+		// A genuine empty-string source is NOT NULL — it goes through
+		// chunkid like any other string (probe dbprobe2 case 1, official
+		// golden "[string \"\"]:1: boom"; db.lua:73).
+		{`empty-string source (not NULL) decorates [string ""]`, true, "", false, 1, `[string ""]:1: boom`},
+		{"C frame stays bare", false, "=chunk.lua", false, 5, "boom"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			L := NewState()
 			if tt.lua {
-				pushLuaFrame(L, tt.src, tt.line, 3)
+				if tt.nilSrc {
+					pushLuaFrameNilSrc(L, tt.line, 3)
+				} else {
+					pushLuaFrame(L, tt.src, tt.line, 3)
+				}
 			} else {
 				// A C frame: push a native function value and a CistC frame.
 				idx := pushNative(L, func(L *State) (int, error) { return 0, nil })
@@ -369,13 +393,18 @@ func TestChunkIDAgainstOfficial(t *testing.T) {
 }
 
 func TestAddInfo(t *testing.T) {
-	if got := addInfo("boom", "=chunk.lua", 5); got != "chunk.lua:5: boom" {
+	if got := addInfo("boom", "=chunk.lua", false, 5); got != "chunk.lua:5: boom" {
 		t.Errorf("addInfo = %q", got)
 	}
-	// Missing source renders as a bare "?" — not chunkid-processed
-	// (luaG_addinfo, ldebug.c:823).
-	if got := addInfo("boom", "", 5); got != "?:5: boom" {
-		t.Errorf("addInfo empty src = %q, want %q", got, "?:5: boom")
+	// A NULL source renders as a bare "?" — not chunkid-processed
+	// (luaG_addinfo, ldebug.c:827-828).
+	if got := addInfo("boom", "", true, 5); got != "?:5: boom" {
+		t.Errorf("addInfo nil src = %q, want %q", got, "?:5: boom")
+	}
+	// A genuine empty-string source is NOT NULL — it goes through
+	// chunkid (probe dbprobe2 case 1, official golden "[string \"\"]:1: boom").
+	if got := addInfo("boom", "", false, 1); got != `[string ""]:1: boom` {
+		t.Errorf("addInfo empty src = %q", got)
 	}
 }
 

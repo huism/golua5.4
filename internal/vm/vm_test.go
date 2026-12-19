@@ -64,6 +64,7 @@ type fakeProto struct {
 }
 
 func (p *fakeProto) Source() string    { return p.src }
+func (p *fakeProto) SourceNil() bool   { return false }
 func (p *fakeProto) LineAt(pc int) int { return p.line }
 
 // STD-009 ProtoInfo extensions: the contract-violation fixtures never arm

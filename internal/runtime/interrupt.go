@@ -149,8 +149,8 @@ func (L *State) raiseInterrupt(err error) error {
 		}
 		msg = L.Where(level) + msg
 	} else if ci := L.Ci(); ci.IsLua() {
-		if src, line, ok := L.frameSourceLine(ci); ok {
-			msg = addInfo(msg, src, line)
+		if src, srcNil, line, ok := L.frameSourceLine(ci); ok {
+			msg = addInfo(msg, src, srcNil, line)
 		}
 	} else if w := L.Where(1); w != "" {
 		msg = w + msg

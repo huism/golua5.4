@@ -287,19 +287,19 @@ func TestExecOrder(t *testing.T) {
 			want string
 		}{
 			{"number lt string", condLt, value.Int(1), value.Str("s"),
-				"?:-1: attempt to compare number with string"},
+				"[string \"\"]:-1: attempt to compare number with string"},
 			{"string lt number", condLt, value.Str("s"), value.Int(1),
-				"?:-1: attempt to compare string with number"},
+				"[string \"\"]:-1: attempt to compare string with number"},
 			{"table lt number", condLt, tbl, value.Int(1),
-				"?:-1: attempt to compare table with number"},
+				"[string \"\"]:-1: attempt to compare table with number"},
 			{"number lt table", condLt, value.Int(1), tbl,
-				"?:-1: attempt to compare number with table"},
+				"[string \"\"]:-1: attempt to compare number with table"},
 			{"table le table", condLe, tbl, tbl2,
-				"?:-1: attempt to compare two table values"},
+				"[string \"\"]:-1: attempt to compare two table values"},
 			{"nil lt number", condLt, value.Nil(), value.Int(1),
-				"?:-1: attempt to compare nil with number"},
+				"[string \"\"]:-1: attempt to compare nil with number"},
 			{"boolean le boolean", condLe, value.Bool(true), value.Bool(false),
-				"?:-1: attempt to compare two boolean values"},
+				"[string \"\"]:-1: attempt to compare two boolean values"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				err := runPreloadCondErr(t, c.cond, c.a, c.b)
@@ -412,11 +412,11 @@ func TestExecOrder(t *testing.T) {
 			a    value.Value
 			want string
 		}{
-			{"lti table", bytecode.OpLti, tbl, "?:-1: attempt to compare table with number"},
-			{"lei table", bytecode.OpLei, tbl, "?:-1: attempt to compare table with number"},
-			{"gti table", bytecode.OpGti, tbl, "?:-1: attempt to compare number with table"},
-			{"gei table", bytecode.OpGei, tbl, "?:-1: attempt to compare number with table"},
-			{"gei string", bytecode.OpGei, value.Str("s"), "?:-1: attempt to compare number with string"},
+			{"lti table", bytecode.OpLti, tbl, "[string \"\"]:-1: attempt to compare table with number"},
+			{"lei table", bytecode.OpLei, tbl, "[string \"\"]:-1: attempt to compare table with number"},
+			{"gti table", bytecode.OpGti, tbl, "[string \"\"]:-1: attempt to compare number with table"},
+			{"gei table", bytecode.OpGei, tbl, "[string \"\"]:-1: attempt to compare number with table"},
+			{"gei string", bytecode.OpGei, value.Str("s"), "[string \"\"]:-1: attempt to compare number with string"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				err := runPreloadCondErr(t, iFormHarness(c.op), c.a, value.Nil())

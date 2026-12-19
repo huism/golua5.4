@@ -97,7 +97,10 @@ func Undump(r io.Reader, name string) (*Proto, error) {
 		return nil, err
 	}
 	p := &Proto{}
-	if err := s.loadFunction(p, ""); err != nil {
+	// The entry passes the official NULL psource (lundump.c:330:
+	// loadFunction(&S, cl->p, NULL)) — a top-level chunk whose dump
+	// carries no source stays sourceNil (its renderers substitute "=?").
+	if err := s.loadFunction(p, "", true); err != nil {
 		return nil, err
 	}
 	// The official equality check is debug-only (lua_assert,
@@ -410,7 +413,7 @@ func (s *loadState) loadProtos(f *Proto) error {
 	f.P = make([]*Proto, 0, min(n, vecPrealloc))
 	for range n {
 		child := &Proto{}
-		if err := s.loadFunction(child, f.SourceName); err != nil {
+		if err := s.loadFunction(child, f.SourceName, f.sourceNil); err != nil {
 			return err
 		}
 		f.P = append(f.P, child)
@@ -501,18 +504,24 @@ func (s *loadState) loadDebug(f *Proto) error {
 	return nil
 }
 
-// loadFunction mirrors loadFunction (lundump.c:259-273): the source
-// inherits psource when its encoding is NULL (the entry call passes ""
-// for the official's NULL psource — registered edge for handcrafted
-// chunks with a NULL main source), then the two line fields, the three
-// header bytes, and the five section loaders in official order.
-func (s *loadState) loadFunction(f *Proto, psource string) error {
+// loadFunction mirrors loadFunction (lundump.c:258-273): the source
+// inherits psource when its encoding is NULL (lundump.c:259-261), then
+// the two line fields, the three header bytes, and the five section
+// loaders in official order. The entry call passes ("", true) for the
+// official's NULL psource (lundump.c:330) — an inherited NULL keeps
+// sourceNil set, so the top-level stripped chunk and its nested protos
+// render the official "=?" (a genuine empty-string source is distinct:
+// SourceName "" with sourceNil false, probe dbprobe2 case 5).
+func (s *loadState) loadFunction(f *Proto, psource string, psourceNil bool) error {
 	src, isNull, err := s.loadStringN()
 	if err != nil {
 		return err
 	}
 	if isNull {
-		src = psource // no source in dump? reuse the parent's source
+		src = psource            // no source in dump? reuse the parent's source
+		f.sourceNil = psourceNil // the inherited source may itself be NULL
+	} else {
+		f.sourceNil = false
 	}
 	f.SourceName = src
 	f.Linedefined, err = s.loadInt()

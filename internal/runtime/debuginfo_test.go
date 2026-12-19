@@ -18,6 +18,7 @@ import (
 // the fields the query layer reads (source, lines, locvars, upvalue names).
 type dbgProto struct {
 	src         string
+	srcNil      bool  // SourceNil() arm — the official p->source == NULL
 	lines       []int // LineAt(pc); -1 when out of range
 	size        int   // SizeCode
 	params      int
@@ -29,6 +30,8 @@ type dbgProto struct {
 }
 
 func (p *dbgProto) Source() string { return p.src }
+
+func (p *dbgProto) SourceNil() bool { return p.srcNil }
 func (p *dbgProto) LineAt(pc int) int {
 	if pc < 0 || pc >= len(p.lines) {
 		return -1
