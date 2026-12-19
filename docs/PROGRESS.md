@@ -694,7 +694,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                一致）。**DOC-001 DONE**（2026-12-19，aa47999 + 文档批：
                45-KI 归属总表 + 归属补齐 13 项 + 零悬挂核验 +
                SECURITY.md 声称逐项核对 + CLI 评估不建独立矩阵 +
-               新 compatibility/README.md）。进行中 = **CONF-001
+               新 compatibility/README.md）。**CONF-001 发现 GC-008/
+               GC-009 DONE**（2026-12-19，2853849 + 502abf0 + 文档批：
+               GC-008 字符串创建计费——luaS_newlstr→createstrobj→
+               luaC_newobj 镜像（State.NewString 路径；string 库/
+               OP_CONCAT/base-render 接线，stdlib 余站 → GC-010；
+               gc.lua:68 挂死根因）；GC-009 字符串键对象存活——hkeysObj
+               保留 + iscleared 字符串臂四路径标记（gc.lua:466-487 电池
+               :473 窗口分歧修复；集成 wk01 golden true×3）；**gc.lua
+               双上下文核验 + 薄边际登记**：standalone plain FAIL :201
+               （dosteps pacing 薄窗——结构计费 vs 官方 C sizeof；C
+               harness ground truth 验证步进引擎算术忠实镜像，KI-048）、
+               _port FAIL :487（残差 1.03KB 超 1KB 容差 0.03KB——官方
+               CLI 0.68/宿主上下文 1.93 自身敏感，KI-049）——均
+               TD-005(3)/(7) 口径产物非引擎 bug）。进行中 = **CONF-001
                官方套件一致性 harness**（大锚，Phase 11 最后一项）。
                再后 Phase 12 性能/安全/
                发布（Profiling、审计、文档/API、构建、RC、最终验收；
@@ -1958,6 +1971,49 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-008/GC-009 字符串计费 + 键存活 + gc.lua 薄边际调查，
+2026-12-19）：
+
+- 官方行为核实（固定 5.4.9 源码逐字 + C harness ground truth——
+  /tmp/debt_harness：liblua.a 静态链 + G(L) debt(tag) 探针注册）：
+  1. GCSTEP 臂（lapi.c:1165-1183 逐字）：debt=1 信号位/gcstp 临时清零/
+     data==0 → setdebt(0)+step；否则 debt=data*1024+GCdebt → setdebt →
+     checkGC；恢复 gcstp；res=1 ⟺ debt>0 && GCSpause。
+  2. incstep（lgc.c:1672-1688 逐字）：stepmul=getgcparam|1（×4 存储，
+     lgc.h:135-136）/debt=(GCdebt/16)×stepmul/stepsize=(1<<gcstepsize)/
+     16×stepmul 或 MAX_LMEM（log2maxs 门）/do-while debt≤−stepsize‖
+     GCSpause/完成 → setpause 否则 debt=(debt/stepmul)×16 → setdebt。
+  3. setpause（lgc.c:1063-1074 逐字）：estimate=GCestimate/100
+     （PAUSEADJ lgc.c:60）/threshold=estimate×pause/debt=tb−threshold
+     钳 ≤0/setdebt 守恒（lstate.c:89-96：totalbytes=tb−debt 重分配）。
+  4. fullinc（lgc.c:1715-1727 逐字）尾 setpause；luaC_fullgc
+     （:1735-1747）无 gcrunning 门；luaC_step（:1695-1705）!gcrunning
+     → setdebt(−2000)。
+  5. 常量（lgc.h:128-141）：LUAI_GCPAUSE=200/LUAI_GCMUL=100/
+     LUAI_GCSTEPSIZE=13；gettotalbytes=totalbytes+GCdebt（lstate.h:394）；
+     luaM_malloc_ GCdebt+=size（lmem.c:212）/free −=（:154）/realloc
+     增量（:187）；luaC_condGC debt>0 门（lgc.h:167-169）。
+- C harness ground truth 实测（dosteps 复刻逐步）：官方 full GC setpause
+  debt₀=−23386（tb=23414，threshold=(23414/100)×200=46800——公式逐项
+  吻合）；100 轮表创建 +20504B 实际计费（≈68B/表）；d₁=−2882 ∈
+  (−4096,−2048] → step(2)#1 debt=−752≤0 不步（false）/#2 +1409>0
+  incstep 全周期完成（true）；dosteps(10)=1 < dosteps(2)=2 ✓（:201 官方
+  通过机制）。golua54 同口径（Lua 侧 count×1024）：tb0=53316/X=110240
+  （≈367B/表结构计费）→ d₁=+56924 → dosteps(2)=1 → :201 "1<1" false。
+- gc.lua:466-487 电池零扰动 instrumented 副本（DBG 表先于 m 测量分配、
+  记录点全部在真实测量位置、诊断专用——官方原件零篡改）：官方 CLI
+  真实上下文 c3−m=0.68 ✓ / 同脚本 harness 宿主 1.93 ✗（官方自身宿主
+  上下文敏感）；golua54 CLI 真实上下文 c3−m=1.03（超容差 0.03KB）；
+  c1−m=8193.86（官方 8192.63）/:473 ✓、c2−m=4096.93（官方 4096.59）/
+  :475-476 ✓——GC-009 修复后窗口断言全绿。
+- 官方基线：gc.lua standalone plain exit=0 OK、_port exit=0（2026-12-19
+  实测）。
+- 门禁：go build/vet/gofmt 全 clean；go test ./... 全绿（exit 0）；
+  GC-009 触及三包（table/runtime/integration）定向复跑 ok。
+- 分类结论：:201/:487 = TD-005(3)/(7) 结构计费口径产物（KI-048/KI-049
+  登记）；步进引擎算术忠实镜像验证——无 pacing/簿记 bug。口径分离研究
+  （pacing 估算 vs SEC-002 预算测量）登记 GC-010。
 
 Phase 7（GC-007 State close：lua_close→close_state→luaC_freeallobjects
 拆毁引擎 + 验证矩阵收尾，2026-12-15）：

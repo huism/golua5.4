@@ -42,11 +42,11 @@
 |---|---|---|---|---|
 | 1 | proto 字节不簿记 | proto 经 luaM 分配簿记 | bytecode⊥runtime 导入方向——proto 不链入 allgc；字面量经 lazy net/遍历链入，proto 自身物理回收由 Go GC 兜底 | count 偏低（proto 字节缺席）；语义无差异 |
 | 2 | 未链对象不可见 | 全部 luaM 分配即链入+簿记 | host 纯构造器产物/从未被 Lua 见过的对象不链入 → Lua GC 不可见（语义恒正确：不可达 ⇒ 不可复活） | count 偏低；Go GC 兜底物理回收 |
-| 3 | 字符串键按内容存储 | interned TString——节点键指针保身份，同内容共享一份 | 无 interning——keyStr 规范化按内容比较；键对象不经表格存活；Traverse 每轮重建键对象 → lazy net 逐 cycle 链入、次 cycle 扫除 | 簿记稳定（vm 测试断言）；弱表清除经 ForEachGC keyObj 协议免疫字符串键（GC-005 复核通过）；interned 共享节省缺席 → count 偏高 |
+| 3 | 字符串键按内容存储 | interned TString——节点键指针保身份，同内容共享一份 | 无 interning——keyStr 规范化按内容比较；**GC-009 更新（502abf0）**：hkeysObj 平行切片保留键值出生对象（append 写入/覆写保留首键 = node-key 语义），四条键读取路径经 iscleared 字符串臂标记（lgc.c:186-193）；IsLinked 门——未链裸常量保持项 2 口径不可见 | 键对象存活与官方一致（gc009 电池 + wk01 golden true×3）；interned 共享节省缺席 → count 偏高（KI-047） |
 | 4 | 栈增长不重簿记 | reallocstack 调整 GCdebt | Go 切片按需增长，无 GCdebt 调整 | 大栈场景 count 偏低 |
 | 5 | 主线程豁免机制 | 恒 root（restartcollection traversepush + atomic markobject + freeallobjects deletelist 显式豁免）；luaC_fix（lgc.c:243-251）= 内部字符串专用（fixedgc 链） | 恒 root 镜像正确；fixedgc 链无对应物（无 interned 永久字符串——字符串是普通 allgc 对象） | 无行为差异；close 后 fixedgc deletelist/strt.nuse==0 断言无对应（等价不变量 = 链上仅余主线程） |
 | 6 | registry/全局元表 root 缺席 | registry + g->mt[] 为 atomic root | registry 属 Phase 8；全局元表（host 持有 Go 对象）root 缺席 | Phase 8 接线后复评 |
-| 7 | size = 结构估算 | sizelstring/sizetable 等真实 C 结构大小 | sizeOfObject 每类型估算 | count 绝对值不可移植比较（cg06 golden 登记）；**GC-003 增补**：count 脚本可观察化（gc06/m03 goldens）——形状可移植、绝对值登记 |
+| 7 | size = 结构估算 | sizelstring/sizetable 等真实 C 结构大小 | sizeOfObject 每类型估算 | count 绝对值不可移植比较（cg06 golden 登记）；**GC-003 增补**：count 脚本可观察化（gc06/m03 goldens）——形状可移植、绝对值登记；**GC-008/GC-009 调查增补（2026-12-19）**：薄边际断言首个套件级可观测面——gc.lua:201 dosteps pacing 窗（KI-048）/gc.lua:487 残差 1KB 容差（KI-049）；步进引擎算术经 C harness ground truth 验证忠实镜像 |
 | 8 | 初始 debt | newstate GCdebt=0（lstate.c:406——链入后归零） | NewState 起 GCdebt=1544（threadObj 急切链簿记） | 仅 pacing 分歧（首 cycle 启动时机），无可观测输出差异 |
 | 9 | exec_closure top raise | checkGC 前钩仅 debt>0 时抬 top（luaC_condGC 宏守卫，lvm.c:1140） | SetTopUnfilled(ra+1) 在 CheckGC 前无条件 | parked 时不步但 top 仍抬；后续指令均自会重设 top，无可观测差异（保守向） |
 
@@ -68,6 +68,30 @@
   用户宏无对应。
 - 双重 `lua_close` 官方未定义；golua54 安全 no-op（二次 close 见空表
   立停，簿记不变）——保守向，TD-005 登记。
+
+## 字符串创建计费与键存活（GC-008/GC-009 增补，2026-12-19）
+
+- **创建计费（GC-008，2853849）**：官方 luaS_newlstr 未命中臂 →
+  createstrobj → luaC_newobj → `GCdebt += sizelstring(l)`（lmem.c:212；
+  lstring.h:26）+ 急切链入 allgc（lgc.c:258-268）。golua54
+  `State.NewString` 镜像：value.Str + Link（IsLinked 守卫去重 lazy net →
+  每字符串恰计费一次）。接线：string 库（basic/find/format/gsub/pack）+
+  OP_CONCAT + base/render；stdlib 余站未接线（GC-010，KI-046）。
+- **键存活（GC-009，502abf0）**：官方节点键指针 = TString 对象（节点
+  保留键身份），iscleared 字符串臂（lgc.c:186-193）在每条键读取路径
+  标记。golua54 hkeysObj 平行切片保留出生对象（覆写保留首键 = node-key
+  语义，luaH_finishset 只更新值）+ 四路径标记（强表 markkey 镜像 /
+  traverseweakvalue markkey / traverseephemeron 字符串子臂 /
+  clearbykeys clearedKey(Ref)）。未链常量（value.Str 直建）经 IsLinked
+  门保持不可见（项 2 口径）——零簿记移动（gc009 测试钉）。
+- **薄边际断言（调查结论，KI-048/KI-049）**：gc.lua:201 dosteps 关系与
+  :487 残差容差为官方精确字节簿记产物——C harness（liblua.a 静态链 +
+  G(L) 探针）ground truth：官方 d₁≈−2882 ∈ (−4096,−2048]（setpause 负
+  debt 与表创建 +20.5KB 实际计费几乎相消）；golua54 结构计费 ≈367B/表 →
+  d₁>0 → dosteps(2)=1。步进引擎算术（GCSTEP 累积/setdebt 守恒/condGC
+  门/incstep/setpause/fullinc/LUAI 常量）逐项验证为忠实镜像——分歧纯为
+  输入口径（项 3/项 7）。官方 :487 自身宿主上下文敏感（CLI 0.68 vs
+  harness 宿主 1.93）。
 
 ## 更新规则
 
