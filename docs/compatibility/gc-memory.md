@@ -51,9 +51,19 @@
 | 9 | exec_closure top raise | checkGC 前钩仅 debt>0 时抬 top（luaC_condGC 宏守卫，lvm.c:1140） | SetTopUnfilled(ra+1) 在 CheckGC 前无条件 | parked 时不步但 top 仍抬；后续指令均自会重设 top，无可观测差异（保守向） |
 
 另有登记（非 TD-005，DOC-001 审计归属）：**KI-017**——官方 luaD_pcall
-错误返回后调 luaD_shrinkstack（ldo.c:990）收缩栈；golua54 保护边界
-**从不收缩**（internal/runtime/pcall.go 文档注明）。可观测差异仅为
-溢出/深嵌套错误后的内存占用（栈容量停留峰值），不影响任何行为语义。
+错误返回后调 luaD_shrinkstack（ldo.c:989）收缩栈。原登记称 golua54
+保护边界**从不收缩**且「不影响任何行为语义」——**该判断被官方套件
+推翻**：errors.lua:504-506（"repeated stack overflows"）以行为区分
+——不收缩时第二次溢出落入 growStack 的 already-handling 臂
+（ldo.c:271-277），报 "error in error handling" 而非 "stack
+overflow"。**已修复（2026-12-19，06b58d9）**：stackInUse 镜像
+stackinuse（ldo.c:302-314）+ shrinkStack 镜像 luaD_shrinkstack
+（ldo.c:324-341——仅 cap 内且 >3× live 时收缩、降到 2×）；收缩点 =
+luaD_pcall 错误臂（ldo.c:989）+ finishpcallk 错误臂（ldo.c:710——
+yield 臂不收缩）+ GC atomic 阶段 traversethread（lgc.c:648，
+emergency cycle 跳过）；growStack 的 CheckGC 前移到增长之前
+（ldo.h:40-60）。errors.lua 全文件通过（rc=0）；shrink_test.go 钉
+几何/规则表/边界恢复 e2e/GC 站点臂。全文见 KNOWN_ISSUES.md KI-017 行。
 
 ## close 后口径（GC-007 增补）
 

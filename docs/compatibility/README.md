@@ -5,7 +5,7 @@
 > docs/KNOWN_ISSUES.md（KI 全文 + 探针证据）；各矩阵为特性状态与
 > 登记指向面，不复制登记全文。
 
-## 矩阵索引（11 文件）
+## 矩阵索引（12 文件）
 
 | 文件 | 域 | 覆盖形态 |
 |---|---|---|
@@ -20,6 +20,7 @@
 | security.md | 安全/资源限制（SEC-001..003 预算与能力面 + 边界声明） | 独立矩阵 |
 | embedding.md | 嵌入 API（官方 C API 对照面 + 未公开表面登记） | 独立矩阵 |
 | upstream.md | 参考实现核验记录（URL/SHA256/构建参数） | 核验记录（非差异矩阵） |
+| official-tests.md | 官方测试套件一致性记录（运行约定/最新结果/逐文件分析/已知预期登记索引） | 一致性记录（非差异矩阵；CONF-001，2026-12-20） |
 
 ## 覆盖面图（标准库 10 模块）
 
@@ -156,6 +157,17 @@ platform.md（本次新增）+ main.go 头注；KI-016 → platform.md
 | KI-043 | 偏差 | language.md（既有） |
 | KI-044 | 偏差 | platform.md（既有 KI-044(3)）+ main.go 头注；CLI 族 bullet 本次新增 |
 | KI-045 | 偏差 | platform.md 已知平台边界（本次新增）+ main.go 头注 |
+
+### 增补归属（KI-046..051，登记 2026-12-19）
+
+| KI | 类型 | 矩阵归属 |
+|---|---|---|
+| KI-046 | 偏差 | gc-memory.md（«字符串创建计费»节既有引用——stdlib 余站接线 = GC-010） |
+| KI-047 | 偏差 | gc-memory.md（TD-005 表项 3 既有引用——interning 共享节省缺席 → count 偏高） |
+| KI-048 | 偏差 | gc-memory.md（TD-005 表项 7 调查增补既有引用）+ official-tests.md §5.6（gc.lua:201 dosteps pacing 薄窗） |
+| KI-049 | 偏差 | gc-memory.md（TD-005 表项 7 调查增补既有引用）+ official-tests.md §5.6（gc.lua:487 残差容差） |
+| KI-050 | 偏差 | language.md 登记偏差索引（2026-12-20 新增行——interning 属语言/值表示域）+ official-tests.md §5.7（%p 可观测面） |
+| KI-051 | 偏差（边界模型） | 仅登记——official-tests.md §5.1（heavy.lua SKIP 分析承载）；内存边界族指向 security.md KI-002（ADR-0004/ADR-0010 同族）。security.md 不新增行：KI-051 为分配失败错误模型偏差，非能力裁剪边界 |
 
 ### 更新规则
 

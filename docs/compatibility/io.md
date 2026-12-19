@@ -15,8 +15,15 @@ nums2.txt/one.txt/two.txt + adir/（EISDIR 探针）；探针以 cwd = 临时
 （访问时经 Stream.host 闭包解析；协程创建臂继承创建者通道），
 常规/tmpfile 句柄包装 *os.File，popen 句柄包装 "sh -c cmd" 子进程
 管道单端（io_pclose 先关父端再 wait——阻塞子进程经 SIGPIPE/EOF
-终止而非死锁等待）。官方 FILE 缓冲无 golua54 对应物：通道构造上
-无缓冲（KI-034）。
+终止而非死锁等待）。官方 FILE 缓冲——**文件句柄忠实镜像 glibc 模型**
+（CONF-001，2026-12-20）：mode 路由（full 默认/line/no）、宽度 =
+常规文件 st_blksize（platform.FileBlksize，无 unsafe 口径 ADR-0009；
+非常规文件 BUFSIZ=8192）、flush 点 = 换行（line）/缓冲满（glibc fill
+循环）/seek/显式 flush/close/切 "no"、ro 句柄（裸 "r"/popen 读端）写
+立即 EBADF（glibc 方向规则）、setvbuf size record-only = 忠实（glibc
+buf==NULL 时忽略 size——官方恒用该形，liolib.c:731）；glibc 探针 +
+官方 golden 文件先验证，buffer_test.go 电池钉模型（KI-034 残余 =
+分配失败不模拟/popen 全局 fflush(NULL)/宿主通道写直通）。
 
 ## 表面矩阵
 
@@ -34,7 +41,7 @@ nums2.txt/one.txt/two.txt + adir/（EISDIR 探针）；探针以 cwd = 临时
 | f:read 格式族（a/n/l/数字 size） | ✅ | i03_read golden + e2e + TestIOReadFormats | LUA_TNUMBER 门：数字串走 FORMAT 路径非 size（"3" → invalid format；zz9 钉）；真数字走 checkinteger（2.5 → "number has no integer representation"）；read(0) 探测臂（test_eof） |
 | readNum 数字文法（十进制/hex/指数/p-P） | ✅ | i04_num golden + e2e + 差分 + stream_test.go 单元 | hex p/P 指数修正（0x1F/1e3/0x1p4 形）；小数点 '.' only（KI-011 增补）；数字强制经 NumberToString |
 | f:seek（cur/set/end + 可选偏移） | ✅ | i07_seek golden + e2e + 差分 | ESPIPE 经 os.File.Seek/宿主通道 file==nil 臂（zz6 双侧管道确定）；optinteger 0 偏移；非法 option RAISE |
-| f:setvbuf（mode + size） | ✅（记录形） | i09_misc golden + e2e + TestIOSetvbuf | 校验 + 记录 + 成功（KI-034——无缓冲通道不模拟分配失败）；非法 option/缺 mode RAISE（'?' C 边界名臂） |
+| f:setvbuf（mode + size） | ✅（mode 生效） | i09_misc golden + e2e + TestIOSetvbuf + CONF-001 buffer_test.go（glibc 探针先验证） | mode 驱动写路由（full/line/no——切 "no" 先 flush pending）；size record-only = 忠实（glibc buf==NULL 忽略 size，liolib.c:731）；非法 option/缺 mode RAISE（'?' C 边界名臂）；分配失败不模拟（KI-034 残余） |
 | f:lines / f:write / f:close | ✅ | i05/i06 golden + e2e + TestIOFLines | f:lines toclose=false（循环后句柄仍开——TestIOFLines 钉序）；f:write 返回 self；f:close 经 tofile（closed 句柄 RAISE "attempt to use a closed file"） |
 | 标准句柄 io.stdin/io.stdout/io.stderr | ✅ | i12_stdin golden（stdin 管道）+ e2e + 差分 | host 通道访问时解析（SetStreams 换通道）；协程继承臂（newState copy） |
 | 参数错误名通道（A1 seam） | ✅ | i13_funcname golden + e2e + 差分 + z9 隔离探针 | runtime.State.ArgName——getfuncname/funcnamefromcall 调用帧模型：method 臂 arg--（"bad argument #1 to 'seek'"）/"on bad self" 臂；NULL 臂 pushglobalfuncname io 拓扑回退（"io.open" 形 / 文件方法 '?'）；与官方字节一致 |
@@ -46,7 +53,7 @@ nums2.txt/one.txt/two.txt + adir/（EISDIR 探针）；探针以 cwd = 临时
 | 编号 | 偏差 | 说明 |
 |---|---|---|
 | KI-033 | huge-n 流式 | 官方 io.read(巨大 n) 经 luaL_prepbuffsize OOM（"not enough memory"，机器相关）；golua54 流式块读至 EOF。官方行为本身不可作 golden 钉（zz5 排除裁定）。 |
-| KI-034 | 无缓冲 flush/setvbuf | 通道构造上无缓冲：flush no-op 成功、setvbuf 校验+记录+成功。合法参数两侧同 true；差异仅资源枯竭路径（官方可失败）。 |
+| KI-034 | 缓冲残余（文件句柄已忠实落地） | 文件句柄现忠实镜像 glibc 缓冲（mode/宽度 st_blksize→BUFSIZ/flush 点/ro 方向 EBADF/错误浮现点——CONF-001，glibc 探针 + 官方 golden 先验证；官方 files.lua :669-694 缓冲段端到端通过）。残余（三）：缓冲分配失败不模拟（Go process-fatal——KI-051 同族，仅资源枯竭路径）；popen 前置 fflush(NULL) 不追踪全局打开流列表（其他句柄 pending 跨 spawn 保持——官方套件不测此）；标准宿主通道写直通（经宿主自有通道不可观测）。 |
 | KI-035 | popen 平台形态 | "sh -c cmd" spawn（官方 POSIX popen(3) 臂）；无 sh 宿主经 fileresult 明确失败（不模拟 ISO C 臂 "'popen' not supported"——平台不适用即明确报错）。Windows mode 语法 [rw][bt]? 未镜像（POSIX l_checkmodep 处处生效）。 |
 | KI-011（增补） | readNum 小数点 | 官方经 lua_getlocaledecpoint 读 locale；golua54 恒 '.'（无 locale 层）。官方 CLI 同 C locale——两侧字节一致（i04 + 差分钉）。 |
 | KI-028（族内一致） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（i13 + z9 隔离探针钉）；调用点局部名通道维持 Phase 10 边界（funcnamefromcode）——io 电池仅探 C 边界/方法/全局拓扑形态，无局部名分歧。 |
@@ -88,6 +95,18 @@ nums2.txt/one.txt/two.txt + adir/（EISDIR 探针）；探针以 cwd = 临时
   （0 DATA RACE）。
 - **交叉编译**：syscall.WaitStatus 全方法集 windows/darwin 构建
   核实（GOOS=windows/darwin go build——无 build tags）。
+- **CONF-001 缓冲增补（2026-12-20 实测）**：glibc C 探针（setvbuf
+  size 参数不达宽度——size-16 请求生效宽度与 16 无关、5000 字节写
+  恰刷 st_blksize=4096；popen 方向——ro 句柄 EBADF 逐调用、clearerr
+  不恢复可写；模式切换——切 "no" 先 flush、跨模式保持 pending）+
+  官方 golden 文件（bufgold/iobuf_edges 双实现差分一致 rc=0）+
+  官方 files.lua :669-694 缓冲段端到端通过；buffer_test.go 模型
+  电池（宽度不变量可移植——常规文件 st_blksize 否则 BUFSIZ=8192，
+  精确 4096 由差分 golden 钉）；platform.FileBlksize（unix 臂
+  FileInfo.Sys *syscall.Stat_t seam——ADR-0009 无 unsafe；!unix 臂
+  false → BUFSIZ fallback）；flush/seek/close/setvbuf("no") flush 点
+  接线 + ioFlushNative/fFlushNative 真 flush（fileresult errno 形，
+  liolib.c:737-745）。
 - **提交链**：fee16cf（A1 userdata metatable + ArgName seam）+
   4a68041（A2 io 核心 + host 通道）+ 21ece78（A3 popen）+
   79c1b77（B harness __tostring 分派）+ 21048b5（B golden 电池）+

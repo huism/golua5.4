@@ -5,10 +5,11 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
-               **Phase 11 兼容性完善进行中（2026-12-19 登记，
-               docs/TASKS.md «Phase 11» 节：CONF-001/FZ-001/CI-001/
-               DOC-001；CI-001/FZ-001/DOC-001 DONE，CONF-001 进行中）**——
+Current Phase: Phase 10 全 DONE（待复核签核，用户动作）；
+               **Phase 11 全 DONE**（2026-12-19 登记，docs/TASKS.md
+               «Phase 11» 节：CONF-001/FZ-001/CI-001/DOC-001 全 DONE——
+               CONF-001 于 2026-12-20 完成，详见下方快照；follow-up
+               DOC-002 已登记）→ **Next = Phase 12（待用户授权启动）**——
                Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
@@ -632,7 +633,14 @@ Actual Test Results: 全部通过（2026-12-19 实测）。golden 纪律：官�
                userdata/string）；m06/m07 RNG golden 字节不变（流位级
                不动——setrandfunc 镜像只改承载不改引擎）；全门重跑
                （build/vet/gofmt/test ./... 26 包 ok）+ -race 清洁。
-Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..042、TD-001..005；
+Known Issues: 见 docs/KNOWN_ISSUES.md（KI-001..051、TD-001..005；
+               **CONF-001 登记/更新（2026-12-19/20）**：KI-046..051 新
+               登记（字符串创建计费口径/键保留/gc 薄窗 ×2/%p interning/
+               内存耗尽模型）；KI-017 已解决（06b58d9——溢出后收缩栈）；
+               KI-034 重写（文件句柄缓冲忠实落地，残余三项）；KI-043
+               source 臂修复（Proto.SourceNil——upvalue-name 臂残余 1
+               字节）；KI-018 行归属增补；官方套件已知预期登记索引 =
+               compatibility/official-tests.md §6。
                **STD-009 文档批登记（2026-12-17）**：KI-040（debug REPL
                单遍——命令行明确 raise 而非伪造 load+pcall，提示/EOF/cont
                两侧字节一致）、KI-041（setcstacklimit 报告编译期 MaxCCalls
@@ -707,12 +715,41 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                harness ground truth 验证步进引擎算术忠实镜像，KI-048）、
                _port FAIL :487（残差 1.03KB 超 1KB 容差 0.03KB——官方
                CLI 0.68/宿主上下文 1.93 自身敏感，KI-049）——均
-               TD-005(3)/(7) 口径产物非引擎 bug）。进行中 = **CONF-001
-               官方套件一致性 harness**（大锚，Phase 11 最后一项）。
-               再后 Phase 12 性能/安全/
-               发布（Profiling、审计、文档/API、构建、RC、最终验收；
-               SEC-002/SEC-003 受限开销复测——security.md 双模式
-               声明承诺）。
+               TD-005(3)/(7) 口径产物非引擎 bug）。
+               **CONF-001 DONE**（2026-12-20，6b5247f..ab7717a 九提交 +
+               文档批）：官方套件一致性 harness 落地
+               （scripts/test-conformance.sh——零篡改/三模式/五分类/
+               已知预期登记/超时映射；CI reference-tests job 可复跑）；
+               最新运行（2026-12-19）PASS 23 / SKIP 2 / known-expected 7
+               / unexpected FAIL 0 / INFRA-ERROR 0 → EXIT 0；结果与逐文件
+               分析落 compatibility/official-tests.md（新矩阵——README
+               索引 12 文件 + KI-046..051 归属增补）。九项修复全部
+               golden-first（官方二进制先捕获、探针记录在案）：
+               ① parser/semantic/compiler——goto·label 作用域镜像
+               （movegotosout/removevars 截断/labelStat 贪婪跳过
+               pendingLabels/solveGotos 哨兵防悬挂）+ 官方 ls->lastline
+               行归属（AST 收尾 token 行字段 + compiler 接线；
+               TestMultiLineLineAttribution A-G）——6b5247f；
+               ② vm blamed-register 线程化（表访问类型错误 varinfo
+               精确定名——big.lua:47）——d1e6b56；③ runtime/bytecode
+               显式 null source 哨兵（Proto.SourceNil——KI-043 source 臂
+               修复，装饰 '[string ""]' 与官方一致；redump 残余 1 字节 =
+               upvalue-name 臂）——260bca0；④ io 文件句柄 glibc 缓冲
+               忠实落地（mode/宽度 st_blksize→BUFSIZ/flush 点/ro
+               EBADF——KI-034 残余三项；files.lua:669-694 端到端）——
+               d1fcd4f；⑤ string trymt 重派发栈几何（events.lua:160
+               argc=2）——5603cc9；⑥ string format C99 precision-0 +
+               '#' 替代形（strings.lua:350-351）——23e6968；⑦ loader
+               initialPortion 注释行后二进制签名（lauxlib.c:814-822——
+               files.lua:572-579）——4e73755；⑧ base dofile 官方 callk
+               continuation（files.lua:190-201 yield-resume-return）——
+               45be838；⑨ harness——ab7717a。全量验证：go build/vet/
+               gofmt 清洁 + go test ./... 全绿（RC=0）+ C1/C2/C3 三个
+               提交快照 worktree 构建+簇测试通过。follow-up 登记
+               DOC-002（language.md 特性表陈旧行——逐行证据复核）。
+               Next Action = **Phase 12**（Profiling、审计、文档/API、
+               构建、RC、最终验收；SEC-002/SEC-003 受限开销复测——
+               security.md 双模式声明承诺；待用户授权启动）。
                Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
                Phase 8 同待签核。登记 follow-ups 维持（KI-028
                funcnamefromcode——base/string/table/math/utf8 维持登记
