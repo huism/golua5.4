@@ -877,6 +877,13 @@ func (L *State) traverseThread(st *State) int {
 		L.markUpvalue(uv)
 	}
 	if g.GcState == gc.GCSatomic { // final traversal
+		if !g.GcEmergency {
+			// luaD_shrinkstack (lgc.c:648): "do not change stack in
+			// emergency cycle" — a thread that overflowed earlier in the
+			// cycle gets its stack restored here too, not only at the
+			// pcall/finishpcallk error boundaries (ldo.c:710/989).
+			st.shrinkStack()
+		}
 		for i := st.top; i < len(st.stack); i++ {
 			st.stack[i] = value.Nil()
 		}

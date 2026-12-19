@@ -43,7 +43,7 @@
 //	luaL_where (lauxlib.c) +        Where                level → frame decision table
 //	lua_getstack (ldebug.c:163)
 //	luaO_chunkid (lobject.c:567)    ChunkID              60-byte cap, '='/'@'/plain
-//	luaD_shrinkstack (ldo.c:990)    — (KI-017)           boundaries never shrink
+//	luaD_shrinkstack (ldo.c:990)    shrinkStack          stack recovery after overflow
 //	L->status (lua.h:48-54)         status/ThreadStatus  thread codes (COR-001)
 //	lua_newthread (lstate.c:293)    NewThread            coroutine thread (COR-001)
 //	L == G(L)->mainthread (lstate.c:387) IsMain          main-thread test (COR-001)
@@ -761,6 +761,16 @@ func (L *State) SetTopUnfilled(n int) error {
 // handling an overflow (size > cap) raises "error in error handling"
 // (ldo.c:271-277, ldo.c:200-211).
 func (L *State) growStack(n int) error {
+	// checkstackGC (ldo.h:40-60): the official steps the GC BEFORE the
+	// growth — checkstackaux runs its 'pre' (luaC_checkGC) ahead of
+	// luaD_growstack. The order matters now that a GC step can reach the
+	// atomic phase and shrink the stack (traverseThread, lgc.c:648): a
+	// step after the realloc would compute stackInUse from a top that has
+	// not accounted for the pending request yet (CheckStack's caller has
+	// not advanced it) and could cut the stack below what was just grown
+	// for it. Stepping first keeps the official's invariant: no GC runs
+	// between growing and the caller reserving the space.
+	L.CheckGC()
 	size := len(L.stack)
 	if size > L.maxStack {
 		// Handling a stack overflow already: cannot grow further.
@@ -776,7 +786,6 @@ func (L *State) growStack(n int) error {
 	}
 	if newSize <= L.maxStack {
 		L.reallocStack(newSize)
-		L.CheckGC() // checkstackGC (ldo.h:40-60): step once the stack grew
 		return nil
 	}
 	// Stack overflow (ldo.c:289-294): reserve the error stack so the
@@ -799,6 +808,56 @@ func (L *State) reallocStack(newSize int) {
 		L.stack = ns
 	} else {
 		L.stack = L.stack[:newSize]
+	}
+}
+
+// stackInUse mirrors the official stackinuse (ldo.c:302-314): the highest
+// stack position touched by the current top or by any LIVE frame's top —
+// the official walks the ci->previous chain from L->ci down to base_ci, so
+// frames above L.ci (an unwound region) do not count — counted one-based
+// exactly like the official (lim - L->stack.p + 1) and floored at
+// LUA_MINSTACK.
+func (L *State) stackInUse() int {
+	lim := L.top
+	for i := 0; i <= L.ci; i++ {
+		if t := L.frames[i].Top; t > lim {
+			lim = t
+		}
+	}
+	if lim+1 < MinStack {
+		return MinStack
+	}
+	return lim + 1
+}
+
+// shrinkStack mirrors luaD_shrinkstack (ldo.c:324-341): once an overflow
+// error has been handled at a boundary, the grown stack comes back down to
+// a "regular" size, so the NEXT deep recursion can overflow again instead
+// of tripping growStack's already-handling arm ("error in error handling")
+// — the official errors.lua "repeated stack overflows (to check stack
+// recovery)" gate (CONF-001/B2; resolves the KI-017 deviation). The rules
+// are the official's verbatim: shrink only when the live usage is within
+// the cap AND the stack is larger than 3x that usage, down to 2x the
+// usage (or to the cap when the usage is past half of it). The official's
+// condmovestack arm is a LUA_DEBUG no-op, and luaE_shrinkCI (the CallInfo
+// free-list trim, lstate.c) has no counterpart here: frames above L.ci are
+// dropped by the boundary restore and Go's GC frees the structs.
+func (L *State) shrinkStack() {
+	inuse := L.stackInUse()
+	maxSize := inuse * 3
+	if inuse > L.maxStack/3 {
+		maxSize = L.maxStack
+	}
+	// if thread is currently not handling a stack overflow and its
+	// size is larger than maximum "reasonable" size, shrink it
+	if inuse <= L.maxStack && len(L.stack) > maxSize {
+		newSize := inuse * 2
+		if inuse > L.maxStack/2 {
+			newSize = L.maxStack
+		}
+		// "ok if that fails" (ldo.c:336): a Go slice realloc cannot fail
+		// here (nsize >= inuse > top, so no live position is lost).
+		L.reallocStack(newSize)
 	}
 }
 

@@ -162,9 +162,12 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 //	                    the function slot (luaD_seterrorobj), status LUA_ERRRUN.
 //
 // Either way the CIST_YPCALL mark clears and the saved errfunc is restored
-// (ldo.c:714-715). The allowhook restore (ldo.c:707) and luaD_shrinkstack
-// (ldo.c:710) have no golua54 counterpart (hooks Phase 7/8; golua54 never
-// shrinks the stack — registered deviation).
+// (ldo.c:714-715). The allowhook saved-bit restore (ldo.c:707) has no
+// golua54 counterpart (no CIST_OAH bit; HookDispatch restores allowhook
+// through a defer on every path — callinfo.go), and the error branch runs
+// luaD_shrinkstack like the official (ldo.c:710 — "restore stack size in
+// case of overflow"); the yield arm does NOT shrink (the official's shrink
+// sits in the error arm only, ldo.c:705-712).
 func (L *State) finishpcallk(ci *CallInfo) (ThreadStatus, error) {
 	status := StatusYield
 	if ci.RecvErr != nil {
@@ -191,6 +194,9 @@ func (L *State) finishpcallk(ci *CallInfo) (ThreadStatus, error) {
 		if err := L.SetTopUnfilled(ci.FuncIdx + 1); err != nil {
 			return 0, err
 		}
+		// luaD_shrinkstack (ldo.c:710): restore the stack size in case of
+		// overflow (error arm only — the yield arm above keeps the stack).
+		L.shrinkStack()
 		status = StatusErrRun
 	}
 	ci.Status &^= CistYpcall    // ci->callstatus &= ~CIST_YPCALL (ldo.c:714)

@@ -81,11 +81,12 @@ func (L *State) Pcall(f func() error) error {
 // f pass through the handler at their raise site (applyErrfunc), which is
 // where the official luaG_errormsg does it too.
 //
-// Stack policy: the official shrinks the stack after an overflow error
-// (luaD_shrinkstack, ldo.c:990). golua54 never shrinks — the grown stack
-// is kept (a Go slice cannot cheaply shrink under the live top anyway,
-// and the SEC phase bounds actual consumption); documented deviation,
-// registered in docs/KNOWN_ISSUES.md. The error-path top reset goes to
+// Stack policy: the official shrinks the stack after an error return
+// (luaD_shrinkstack, ldo.c:990 — "restore stack size in case of
+// overflow"), so a repeated deep recursion overflows again instead of
+// tripping growStack's already-handling arm; golua54 mirrors that here
+// (shrinkStack, state.go — CONF-001/B2, resolving the former KI-017
+// deviation). The error-path top reset goes to
 // the ENTRY top (not the official's old_top+1): the host contract restores
 // the pre-call state and the error object rides the *Error; the callers
 // whose official old_top differs (PcallK path 1, GCTM) reset top to the
@@ -133,6 +134,12 @@ func (L *State) PcallAt(oldTop int, f func() error) error {
 		_ = L.CloseProtected(oldTop, nil)
 	}
 	L.top = savedTop
+	// luaD_shrinkstack (ldo.c:990): restore the stack size in case of
+	// overflow. The official runs it for any status != LUA_OK; a Go-level
+	// failure has no official status, but the shrink only fires on an
+	// overflow-sized stack (len > 3x live usage), so running it here is
+	// indistinguishable from the official's caliber.
+	L.shrinkStack()
 	return err
 }
 
