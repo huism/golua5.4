@@ -141,6 +141,15 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 			printUsage(s, argv[script]) // 'script' has index of bad arg
 			return 0, nil
 		}
+		if args&hasSandbox != 0 { // option '--sandbox'? (SEC-003)
+			// The restricted mode installs BEFORE the libraries open
+			// (OpenLibs consults the trim policy for the stub tables)
+			// and before any user code — the ApplyLimits/
+			// ApplyCapabilities contract. The main() state was built
+			// before argv parsing (the official's pmain-on-stack shape),
+			// so the policy installs through the runtime seams here.
+			applySandbox(L)
+		}
 		if args&hasV != 0 { // option '-v'? (lua.c:638-639)
 			printVersion(s)
 		}
@@ -209,11 +218,12 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 // Option mask bits (lua.c:279-283): has_error 1, has_i 2, has_v 4,
 // has_e 8, has_E 16.
 const (
-	hasError = 1  // bad option
-	hasI     = 2  // -i
-	hasV     = 4  // -v
-	hasStat  = 8  // -e (the official has_e)
-	hasNoEnv = 16 // -E (the official has_E)
+	hasError   = 1  // bad option
+	hasI       = 2  // -i
+	hasV       = 4  // -v
+	hasStat    = 8  // -e (the official has_e)
+	hasNoEnv   = 16 // -E (the official has_E)
+	hasSandbox = 32 // --sandbox (SEC-003 golua54 extension — not official)
 )
 
 // collectargs mirrors the official (lua.c:286-331). It returns the option
@@ -239,7 +249,16 @@ func collectargs(argv []string) (args int, first int) {
 			return args, first
 		}
 		switch a[1] {
-		case '-': // "--" (lua.c:301-305)
+		case '-': // "--" (lua.c:301-305); golua54's "--sandbox" (SEC-003)
+			if a == "--sandbox" {
+				// The restricted-mode option (ADR-0010's "--sandbox-
+				// class option", named in SEC-003). Not official: the
+				// usage block stays verbatim official (the extension is
+				// registered in SECURITY.md), and any other "--xxx"
+				// keeps the official rejection below.
+				args |= hasSandbox
+				continue
+			}
 			if len(a) > 2 { // extra characters after '--'?
 				return hasError, first
 			}
@@ -291,7 +310,10 @@ func collectargs(argv []string) (args int, first int) {
 // prefix, the bad-option line ('%s' needs argument for -e/-l,
 // unrecognized option otherwise) and the fixed usage block. The usage
 // text is verbatim official — the option table is the CLI contract; only
-// the program name is golua54's.
+// the program name is golua54's. The golua54 "--sandbox" extension
+// (SEC-003) is deliberately NOT listed here (the diff tests pin this
+// block byte-exact against the official): it is registered in
+// SECURITY.md and docs/compatibility/security.md instead.
 func printUsage(s *lua.State, badoption string) {
 	w := s.L.Stderr()
 	if !prognameNull {
