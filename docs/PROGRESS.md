@@ -752,6 +752,26 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                ⬜🚧→✅，行 16 KI-008(3) 指向更新——每行携
                测试/golden/官方套件证据引用，遵守「无证据不得
                标 ✅」纪律；TMS 枚举 25 项与官方 ltm.h 同序核实）。
+               **GC-010 DONE**（2026-12-20，fd8de55 + 16bed46 +
+               dbf1095 + 文档批）：字符串创建余站计费接线完成——
+               io/table/utf8/debug/os/coroutine/math/base 余部/runtime
+               全部站点经 State.NewString 计费路径（接线 diff 审计 =
+               权威站点清单，含静态枚举外站点：tolstring 槽替换/注册键/
+               错误装饰路径；零创建站点内联登记官方依据：utf8.codes
+               lutf8lib.c:265 / gmatch lstrlib.c:859-865 / lexer 编译期
+               常量 proto K 交接）；调查期间发现并修复 OP_VARARG
+               MultRet 增长点 stale-top 危害（官方 Protect/savestate
+               lvm.c:1120,1127,1887 镜像，fd8de55——双侧验证：有修复
+               bad=0/fired=200 = 官方 golden，无修复 bad=1/fired=201
+               finalizer 覆写 select 寄存器槽）；计费电池 dbf1095
+               （单元 8/8 精确 delta SizeObjectBase+len + 差分行为平价
+               字节级一致，官方 5.4.9 实测 stdout 相同）；口径分离研究
+               结论 = **ADR-0012**（pacing 与预算维持统一结构估算口径
+               ——计数器层面分离已存在：Ledger 有符号 vs memAlloc 单调；
+               双口径校准方案否决理由五项登记；复评触发器四项：pacing
+               失败面扩大/预算校准需求/interning 落地/raise-site 矩阵
+               重走）；薄边际断言全套件分类落 gc-memory.md（九处逐条
+               归属——薄边际面仅 gc.lua:201/:487，均 KI 登记）。
                Next Action = **Phase 12**（Profiling、审计、文档/API、
                构建、RC、最终验收；SEC-002/SEC-003 受限开销复测——
                security.md 双模式声明承诺；待用户授权启动）。
@@ -776,6 +796,34 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- GC-010 字符串创建余站计费接线 + 口径分离研究（fd8de55 +
+  16bed46 + dbf1095 + 文档批，2026-12-20，**GC-010 → DONE**）：
+  ① 回归修复（fd8de55）——OP_VARARG MultRet 增长点在 CheckGC 前抬
+  top 至 ci.Top（官方 Protect/savestate lvm.c:1120,1127,1887 +
+  checkstackGCp ltm.c:263→ldo.h:48-52 镜像；OP_CLOSURE/OP_CONCAT/
+  OP_NEWTABLE 站点已有同款，VARARG MultRet 是唯一缺失点）；确定性
+  回归钉 vararg_gc_raise_test.go（files.lua bug-in-5.3.1 形态：200
+  setup finalizer + victim 变参帧；双侧验证 bad=0/fired=200 vs
+  bad=1/fired=201；worktree 验证提交树独立成绿——debt 源 = GC-008
+  rep 计费已在 HEAD）。② 接线（16bed46，47 文件）——io/table/utf8/
+  debug/os/coroutine/math/base 余部/runtime 余站全部经
+  State.NewString（Ledger.Add + 急切链入）；零创建站点内联官方依据
+  （utf8.codes lua_pushvalue / gmatch upvalue 捕获 / lexer 编译期
+  常量）；NewLib 签名携 *runtime.State（注册计费），harness/
+  coroutine 矩阵测试随签名涟漪。③ 电池（dbf1095）——单元 8/8 精确
+  delta（type/math.type/utf8.char/utf8.len tolstring 槽/
+  RaiseRunError/OpenBase 26×104+171=2875）+ 差分字节级平价（嵌入
+  确定性探针，官方 5.4.9 实测 stdout 相同；装饰错误消息两侧同裸
+  文件名可比）。④ 口径研究结论 = ADR-0012——维持统一结构估算口径
+  （TD-005(3)/(7) 保守向），计数器分离已存在（Ledger 有符号 pacing
+  vs memAlloc 单调预算），双口径校准/interning/Go-MemStats 三替代
+  方案否决理由登记，复评触发器四项；薄边际断言全套件分类
+  （gc-memory.md 新节——九处归属，薄边际面仅 gc.lua:201/:487）。
+  文档批：ADR-0012 新文件 + gc-memory.md（TD-005(7) 增补/计费节
+  更新/分类节）+ KI-046/048/049 + official-tests.md §5.6 +
+  TASKS GC-010 → DONE。验证：go build/vet/gofmt 清洁 + go test
+  ./... 全绿 + conformance EXIT 0（unexpected FAIL 0）。
 
 - SEC 资源限制 B SEC-002 资源预算（767684a + fca05b4 + 037f855 +
   1fd8c9e + fd5aeaf + 文档批，2026-12-19，**SEC-002 → DONE**，
@@ -2013,6 +2061,61 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-010 计费接线验证 + vararg 回归双侧验证 + 口径研究，
+2026-12-20）：
+
+- vararg 回归双侧验证（探针 /tmp/gc010-diag/victest.lua v7 终版
+  几何）：有修复 bad=0/fired=200 EXIT 0（= 官方 5.4.9 参考构建
+  2026-12-20 捕获 golden）；无修复（sed 切换 raise 块）bad=1/
+  fired=201——iteration 1 victim OP_VARARG 增长步 stale top
+  （base_v+1=627），blast 跑尽 mark+sweep+callfin（默认
+  stepmul=100 预算 ≈70k 工作单元），首个 GCTM 推送（lgc.c:919-920）
+  落 finalizer 函数入 select 寄存器槽 → OP_CALL 调用 finalizer 而非
+  select → n=nil → "bad n: nil" ≠ "MSG"。提交树独立性验证：
+  fd8de55 worktree go build + TestVarargGCRaise 通过（用毕删除）
+  ——debt 源 = GC-008 rep 计费已在 HEAD，无需 GC-010 接线。
+- 诊断纪律：全部临时仪表（growStack DBG 日志/StackLen 方法/
+  gc.go·gcfin.go 探针）已回退——.keep 干净副本恢复并核验 0 DBG
+  标记；工作树仅含修复 + 接线。
+- 栈几何（探针确定性依据，实测调参 v5→v7）：prior 250-arg 调用
+  落 len≈526 → 主循环 placement 倍增 ≈1052 → victim spread 目标
+  ≈1229 > len → 增长 + CheckGC 仅 iteration 1 触发（边界收缩不再
+  触发：pcall C-frame Top ≈640 保持 inuse 高，shrink 需 len >
+  inuse×3）；
+  collectgarbage("restart") 必须最后（全部定义之后）——早 restart
+  留 debt=0（lapi.c:1147-1150），下一 OP_NEWTABLE/OP_CLOSURE
+  CheckGC 提前跑 cycle 1，循环前耗尽全部 200 finalizer（v6 实测
+  GCTM=0 双侧 bad=0——判别力消失教训）。
+- 电池实测（2026-12-20）：gc010_billing_test 8/8——精确 delta =
+  SizeObjectBase+len：type(1)=110/type(nil)=107/math.type(1)=111/
+  math.type(1.5)=109/utf8.char(65)=105/utf8.len(42)=106（tolstring
+  槽 "42"）/RaiseRunError("boom")=108/OpenBase=2875（26×104+171；
+  collectgarbage 14 字符 → sum(len)=171，首算 170 误、实测校正）。
+  差分：官方 CLI vs bin/lua 同名文件 stdout 字节级 diff 一致
+  （chunk-name 规范化后零差异——装饰行 "…:38: attempt to call a
+  nil value (local 'f')" 两侧逐字节相同）；嵌入脚本 golden 现算
+  （无 md5 门——无正典捕获漂移面）。
+- 口径研究事实（2026-12-20，代码走查 + 官方套件源码核实）：
+  计数器层面分离已存在——Ledger.GCDebt 有符号（gc.go:257-287
+  Add/Del/SetDebt）驱动 pacing；Group.memAlloc 单调不减
+  （gc.go:312-327 "NEVER decreases"）+ MemoryUsed()（gc.go:597）
+  驱动 SEC-002 CheckMemory 投影（budget.go:351-355）；两者共用
+  尺寸估算口径（TD-005(3)/(7)）。官方 standalone 启动 GENERATIONAL
+  源码核实（lua.c:645-646：lua_gc(L, LUA_GCRESTART) +
+  lua_gc(L, LUA_GCGEN, 0, 0)）——差分探针前缀
+  collectgarbage("incremental") 对齐正确。官方 gc.lua:201 守卫
+  `if not _port`（仅 standalone）+ :205 dosteps(20000)==1 巨预算
+  稳健 + :487 弱表块尾 1KB 残差核实；api.lua:833-857 ±1KB/±4KB
+  边界全 testC 门控（套件正常模式 T=nil → SKIP）；events.lua:
+  385-392 单次默认 step + 存活断言；gengc.lua age 断言 `not T or`
+  门控。分类结论落 gc-memory.md「薄边际断言分类」节；决定 =
+  ADR-0012（维持统一保守口径 + 复评触发器四项）。
+- 全量验证（2026-12-20）：go build ./... + go test ./... 全绿
+  （SUITE EXIT=0）；gofmt/vet 清洁（新文件 gofmt -w 后复检零输出）；
+  conformance scripts/test-conformance.sh EXIT 0（PASS 23 / SKIP 2 /
+  known-expected 7 / unexpected FAIL 0 / INFRA-ERROR 0——bin/lua
+  本段重建清洁，运行后 internal/ 内容零变化）。
 
 Phase 7（GC-008/GC-009 字符串计费 + 键存活 + gc.lua 薄边际调查，
 2026-12-19）：

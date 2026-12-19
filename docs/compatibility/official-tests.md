@@ -182,6 +182,10 @@ problems"），:41-42 置 `T=nil`。口径差异由此而来：
   （KI-049 — 结构化估算口径残差 ~0.03KB 越限；官方自身亦宿主上下文
   敏感：CLI 0.68 vs harness 1.93）。
 - 两条登记的全文分析见 KNOWN_ISSUES.md 对应行。
+- 全套件薄边际断言分类（gc/api/events/gengc/all 九处逐条归属——
+  薄边际面仅 :201/:487）+ 口径分离研究结论（ADR-0012：维持统一保守
+  口径，复评触发器登记）：docs/compatibility/gc-memory.md（GC-010
+  调查，2026-12-20）。
 
 ### 5.7 literals.lua / strings.lua — KI-050（%p 地址身份）
 

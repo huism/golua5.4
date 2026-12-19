@@ -46,7 +46,7 @@
 | 4 | 栈增长不重簿记 | reallocstack 调整 GCdebt | Go 切片按需增长，无 GCdebt 调整 | 大栈场景 count 偏低 |
 | 5 | 主线程豁免机制 | 恒 root（restartcollection traversepush + atomic markobject + freeallobjects deletelist 显式豁免）；luaC_fix（lgc.c:243-251）= 内部字符串专用（fixedgc 链） | 恒 root 镜像正确；fixedgc 链无对应物（无 interned 永久字符串——字符串是普通 allgc 对象） | 无行为差异；close 后 fixedgc deletelist/strt.nuse==0 断言无对应（等价不变量 = 链上仅余主线程） |
 | 6 | registry/全局元表 root 缺席 | registry + g->mt[] 为 atomic root | registry 属 Phase 8；全局元表（host 持有 Go 对象）root 缺席 | Phase 8 接线后复评 |
-| 7 | size = 结构估算 | sizelstring/sizetable 等真实 C 结构大小 | sizeOfObject 每类型估算 | count 绝对值不可移植比较（cg06 golden 登记）；**GC-003 增补**：count 脚本可观察化（gc06/m03 goldens）——形状可移植、绝对值登记；**GC-008/GC-009 调查增补（2026-12-19）**：薄边际断言首个套件级可观测面——gc.lua:201 dosteps pacing 窗（KI-048）/gc.lua:487 残差 1KB 容差（KI-049）；步进引擎算术经 C harness ground truth 验证忠实镜像 |
+| 7 | size = 结构估算 | sizelstring/sizetable 等真实 C 结构大小 | sizeOfObject 每类型估算 | count 绝对值不可移植比较（cg06 golden 登记）；**GC-003 增补**：count 脚本可观察化（gc06/m03 goldens）——形状可移植、绝对值登记；**GC-008/GC-009 调查增补（2026-12-19）**：薄边际断言首个套件级可观测面——gc.lua:201 dosteps pacing 窗（KI-048）/gc.lua:487 残差 1KB 容差（KI-049）；步进引擎算术经 C harness ground truth 验证忠实镜像；**GC-010 口径研究结论（2026-12-20，ADR-0012）**：维持统一保守口径（pacing 与预算共用本估算），双口径分离暂不实施，复评触发器四项登记（pacing 失败面扩大/预算校准需求/interning 落地/raise-site 矩阵重走） |
 | 8 | 初始 debt | newstate GCdebt=0（lstate.c:406——链入后归零） | NewState 起 GCdebt=1544（threadObj 急切链簿记） | 仅 pacing 分歧（首 cycle 启动时机），无可观测输出差异 |
 | 9 | exec_closure top raise | checkGC 前钩仅 debt>0 时抬 top（luaC_condGC 宏守卫，lvm.c:1140） | SetTopUnfilled(ra+1) 在 CheckGC 前无条件 | parked 时不步但 top 仍抬；后续指令均自会重设 top，无可观测差异（保守向） |
 
@@ -79,14 +79,32 @@ emergency cycle 跳过）；growStack 的 CheckGC 前移到增长之前
 - 双重 `lua_close` 官方未定义；golua54 安全 no-op（二次 close 见空表
   立停，簿记不变）——保守向，TD-005 登记。
 
-## 字符串创建计费与键存活（GC-008/GC-009 增补，2026-12-19）
+## 字符串创建计费与键存活（GC-008/GC-009/GC-010 增补，2026-12-19/20）
 
-- **创建计费（GC-008，2853849）**：官方 luaS_newlstr 未命中臂 →
-  createstrobj → luaC_newobj → `GCdebt += sizelstring(l)`（lmem.c:212；
-  lstring.h:26）+ 急切链入 allgc（lgc.c:258-268）。golua54
-  `State.NewString` 镜像：value.Str + Link（IsLinked 守卫去重 lazy net →
-  每字符串恰计费一次）。接线：string 库（basic/find/format/gsub/pack）+
-  OP_CONCAT + base/render；stdlib 余站未接线（GC-010，KI-046）。
+- **创建计费（GC-008，2853849；GC-010 接线完成，16bed46）**：官方
+  luaS_newlstr 未命中臂 → createstrobj → luaC_newobj →
+  `GCdebt += sizelstring(l)`（lmem.c:212；lstring.h:26）+ 急切链入
+  allgc（lgc.c:258-268）。golua54 `State.NewString` 镜像：value.Str +
+  Link（IsLinked 守卫去重 lazy net → 每字符串恰计费一次）。接线：
+  GC-008 覆盖 string 库（basic/find/format/gsub/pack）+ OP_CONCAT +
+  base/render；**GC-010（16bed46）完成余站**——io/table/utf8/debug/os/
+  coroutine/math/base 余部/runtime（2026-12-19 审计枚举 io 28/table 8/
+  utf8 7/debug 21/os 12/coroutine 6/math 4/runtime 13/lexer；接线 diff
+  审计为权威站点清单——另发现 tolstring 槽替换、注册键、错误装饰路径
+  等静态枚举外站点）。每个接线站点携 GC-010 注释标记。
+- **未接线站点登记（零创建依据，GC-010）**：utf8.codes 迭代器——官方
+  iter_codes 推送原始字符串（lua_pushvalue，lutf8lib.c:265——零创建零
+  计费，library.go:516 内联依据）；string.gmatch 闭包——upvalue 捕获
+  既有字符串（lstrlib.c:859-865，每调用零创建，gmatch.go:70 内联依据）；
+  lexer token 文本——编译期常量经 proto K 由闭包创建交接 chokepoint
+  注册（TD-005(1)/(2) 口径），无运行期计费站点。
+- **验证电池（GC-010，dbf1095）**：tests/integration/gc010_billing_test.go
+  ——逐站点精确 delta（type/math.type/utf8.char 单码点臂/utf8.len
+  tolstring 槽/RaiseRunError/OpenBase 26×104+171=2875；8/8）；
+  tests/differential/gc010_billing_diff_test.go——行为平价（嵌入确定性
+  探针对官方 5.4.9 字节级一致，2026-12-20 实测）；套件上下文 =
+  scripts/test-conformance.sh EXIT 0 + TestVarargGCRaise（计费-pacing
+  回归钉，fd8de55——stale-top 危害双侧验证）。
 - **键存活（GC-009，502abf0）**：官方节点键指针 = TString 对象（节点
   保留键身份），iscleared 字符串臂（lgc.c:186-193）在每条键读取路径
   标记。golua54 hkeysObj 平行切片保留出生对象（覆写保留首键 = node-key
@@ -94,14 +112,36 @@ emergency cycle 跳过）；growStack 的 CheckGC 前移到增长之前
   traverseweakvalue markkey / traverseephemeron 字符串子臂 /
   clearbykeys clearedKey(Ref)）。未链常量（value.Str 直建）经 IsLinked
   门保持不可见（项 2 口径）——零簿记移动（gc009 测试钉）。
-- **薄边际断言（调查结论，KI-048/KI-049）**：gc.lua:201 dosteps 关系与
-  :487 残差容差为官方精确字节簿记产物——C harness（liblua.a 静态链 +
-  G(L) 探针）ground truth：官方 d₁≈−2882 ∈ (−4096,−2048]（setpause 负
-  debt 与表创建 +20.5KB 实际计费几乎相消）；golua54 结构计费 ≈367B/表 →
-  d₁>0 → dosteps(2)=1。步进引擎算术（GCSTEP 累积/setdebt 守恒/condGC
-  门/incstep/setpause/fullinc/LUAI 常量）逐项验证为忠实镜像——分歧纯为
-  输入口径（项 3/项 7）。官方 :487 自身宿主上下文敏感（CLI 0.68 vs
-  harness 宿主 1.93）。
+- **薄边际断言（调查结论，KI-048/KI-049；全套件分类见下节）**：
+  gc.lua:201 dosteps 关系与 :487 残差容差为官方精确字节簿记产物——
+  C harness（liblua.a 静态链 + G(L) 探针）ground truth：官方 d₁≈−2882
+  ∈ (−4096,−2048]（setpause 负 debt 与表创建 +20.5KB 实际计费几乎
+  相消）；golua54 结构计费 ≈367B/表 → d₁>0 → dosteps(2)=1。步进引擎
+  算术（GCSTEP 累积/setdebt 守恒/condGC 门/incstep/setpause/fullinc/
+  LUAI 常量）逐项验证为忠实镜像——分歧纯为输入口径（项 3/项 7）。
+  官方 :487 自身宿主上下文敏感（CLI 0.68 vs harness 宿主 1.93）。
+  口径分离研究结论 = **ADR-0012**（维持统一保守口径，复评触发器登记）。
+
+## 薄边际断言分类（GC-010 口径研究，2026-12-20）
+
+官方 5.4.9 测试套件中 pacing/计费敏感的断言全量分类（逐条实测归属；
+薄边际面 = 仅 gc.lua:201/:487 两处，均已登记）：
+
+| 位置 | 断言 | 分类 | golua54 状态 |
+|---|---|---|---|
+| gc.lua:201 | `dosteps(10) < dosteps(2)` step 计数关系（`if not _port` 守卫——仅 standalone 触发） | **薄窗**——step 计数算术（TD-005(7) 表计费 367B vs 官方 ≈68B → d₁ 符号翻转） | standalone FAIL（KI-048 登记）；套件上下文 PASS |
+| gc.lua:487 | `collectgarbage("count") <= m + 1` 1KB 残差容差（弱表块尾 "everything collected"） | **薄边际**——count 残差；官方自身宿主敏感（CLI 0.68 ✓ / luaL_dofile 宿主 1.93 ✗） | suite-basic FAIL（KI-049 登记；CLI 实测 1.03 超 0.03KB） |
+| gc.lua:473/475-476 | 弱表 count 窗口 `> m+2^13` / `[m+2^12, m+2^13)` | 稳健——MB 级边际 ≫ 字节级口径差 | PASS（GC-009 后：c1−m=8193.86/c2−m=4096.93 vs 官方 8192.63/4096.59） |
+| gc.lua:205-207 | `dosteps(20000) == 1` + step(20000)==true ×2 | 稳健——巨预算 ≫ 任何 debt 量级 | PASS |
+| api.lua:833-857 | ±1KB/±4KB count 边界（userdata 收集时机族） | 薄边际但 **INACTIVE**——testC 模块门控（C-ABI 边界 KI-001，套件正常模式 T=nil） | SKIP（conformance 登记） |
+| api.lua:1322-1324 | gcinfo 断言（官方已注释掉） | INACTIVE | N/A |
+| events.lua:385-392 | 单次默认 `collectgarbage("step")` + 存活断言（"bug in 5.4" 循环元表） | 稳健——pacing nudge 非 step 计数算术 | PASS（events.lua 唯一 FAIL :464 = KI-042） |
+| gengc.lua | step(0) 探针 + age 断言（`not T or` 门控） | 稳健——age 断言 T 门控不活动；分代引擎 GC-004 落地 | PASS |
+| all.lua:109-119 | showmem count——仅展示无断言 | 稳健——输出值异但退出状态不受影响 | PASS（trailer 判定） |
+
+分类结论：pacing/计费可观察面的薄边际收敛于 :201/:487 两处已登记
+偏差；其余 count/step 观察或为 MB 级边际、或巨预算、或门控不活动、
+或仅展示。口径分离研究（pacing 估算 vs SEC-002 预算测量）= ADR-0012。
 
 ## 更新规则
 
