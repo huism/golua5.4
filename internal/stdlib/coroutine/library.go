@@ -249,22 +249,19 @@ func auxwrap(L *runtime.State, co *runtime.State) (int, error) {
 // (the resume geometry: the body is the single pushed value above the base
 // sentinel — NewCoroutine's shape, harness.go).
 //
-// name parameterizes the checktype message. Registered divergence: the
-// official derives the function name dynamically (ar.name via lua_getinfo
-// "n"); for wrap's internal cocreate call the lookup resolves to the
-// registered entry point — probe w6: coroutine.wrap(42) reports
-// 'coroutine.wrap', coroutine.create(42) reports 'coroutine.create'. The
-// parameterized name reproduces both observations exactly (same policy as
-// getco, close.go).
+// name is the qualified fallback of the official's dual name channel
+// (lauxlib.c:180-190, the A1 seam — lauxlib.go): a Lua call site resolves
+// the bare field name (probe cor4/cor5: coroutine.wrap(42) reports 'wrap',
+// coroutine.create(42) reports 'create'), and the C-boundary NULL arm takes
+// the package.loaded scan shape the official's pushglobalfuncname produces
+// ('coroutine.wrap' / 'coroutine.create' — probe w6's pcall-boundary
+// observations).
 func cocreate(L *runtime.State, name string) (*runtime.State, error) {
-	if L.GetTop() < 1 {
-		return nil, L.RaiseRunError(
-			"bad argument #1 to '" + name + "' (function expected, got no value)")
-	}
-	v := L.Get(L.Ci().Func + 1) // argument 1, frame-relative (index2value)
+	v, _ := stackArg(L, 1) // argument 1, frame-relative (index2value)
 	if _, ok := runtime.AsFunction(v); !ok {
-		return nil, L.RaiseRunError(
-			"bad argument #1 to '" + name + "' (function expected, got " + v.TypeName() + ")")
+		// Official: luaL_checktype(L, 1, LUA_TFUNCTION) -> tag_error ->
+		// luaL_typeerror (a missing argument reads LUA_TNONE -> "no value").
+		return nil, typeError(L, 1, name, "function")
 	}
 	nl := runtime.NewThread(L) // lua_newthread
 	if err := L.Push(runtime.NewThreadValue(nl)); err != nil {

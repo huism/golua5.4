@@ -12,7 +12,6 @@ package coroutine
 
 import (
 	"errors"
-	"fmt"
 
 	"golua54/internal/runtime"
 	"golua54/internal/value"
@@ -36,8 +35,9 @@ import (
 // (ERRRUN/ERRERR) into the close pass, so close returns false + the ORIGINAL
 // message and the __close methods see it as their err argument (probe p4b).
 // COS_RUN (closing the running thread) and COS_NORM (running, observed from
-// elsewhere) are errors. The message is raised from a C frame, so it is bare
-// (no chunk:line decoration; probe c04).
+// elsewhere) are errors — raised through the official luaL_error channel
+// (Where(1) caller-frame decoration; probe c04 saw the bare shape because it
+// raised across the pcall boundary, where Where(1) is "").
 func CloseNative(L *runtime.State) (int, error) {
 	co, err := getco(L, "coroutine.close")
 	if err != nil {
@@ -69,34 +69,32 @@ func CloseNative(L *runtime.State) (int, error) {
 		}
 		return 2, nil
 	default:
-		// normal or running coroutine (lcorolib.c:187-188).
-		return 0, L.RaiseRunError(
-			"cannot close a " + runtime.CoStateName(status) + " coroutine")
+		// normal or running coroutine (lcorolib.c:187-188): the official
+		// luaL_error — the Where(1) caller-frame decoration applies (a Lua
+		// caller decorates "src:line: ", the pcall boundary leaves it bare;
+		// probes c04/cor13).
+		return 0, raiseError(L,
+			"cannot close a "+runtime.CoStateName(status)+" coroutine")
 	}
 }
 
 // getco mirrors getco (lcorolib.c:20-24) and its luaL_argexpected message
 // chain: lua_tothread(L, 1) (lapi.c:462-465) -> non-thread ->
 // luaL_typeerror -> "bad argument #1 to '<fn>' (thread expected, got <type>)"
-// (lauxlib.c:194-205, via luaL_argerror). A MISSING argument reads as
-// LUA_TNONE — "no value": index2value returns nilvalue for a slot at/above
-// top and lua_type maps an invalid slot to LUA_TNONE (probe c10).
-//
-// Registered divergence: the official derives <fn> dynamically (ar.name via
-// lua_getinfo "n"; a local alias reports the alias, or "?" when the function
-// is not found in the global table). golua54 parameterizes the name, so the
-// message carries the function's canonical library name regardless of the
-// binding it was called through.
+// (lauxlib.h:136's macro arm -> lauxlib.c:194-205, via luaL_argerror). A
+// MISSING argument reads as LUA_TNONE — "no value" (probe c10). The <fn> name
+// is the official's dual channel (lauxlib.c:180-190): the A1 resolver seam
+// answers lua_getinfo(L, "n") — the caller-resolved bare name, a local alias
+// reporting the alias (luaF_getlocalname, lfunc.c:283-292; probe cor_probe2),
+// a method call taking the arg-- / "on bad self" arm (probe cor9) — and the
+// NULL arm takes the qualified fallback the official's pushglobalfuncname
+// (lauxlib.c:79-100) produces through package.loaded ("coroutine.<fn>"; the
+// `name` parameter).
 func getco(L *runtime.State, name string) (*runtime.State, error) {
-	if L.GetTop() < 1 {
-		return nil, L.RaiseRunError(fmt.Sprintf(
-			"bad argument #1 to '%s' (thread expected, got no value)", name))
-	}
-	v := L.Get(L.Ci().Func + 1) // argument 1, frame-relative (index2stack)
-	co, ok := runtime.AsThread(v)
-	if !ok {
-		return nil, L.RaiseRunError(fmt.Sprintf(
-			"bad argument #1 to '%s' (thread expected, got %s)", name, v.TypeName()))
+	v, ok := stackArg(L, 1) // argument 1, frame-relative (index2value)
+	co, isThread := runtime.AsThread(v)
+	if !ok || !isThread {
+		return nil, typeError(L, 1, name, "thread")
 	}
 	return co, nil
 }
