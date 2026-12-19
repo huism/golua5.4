@@ -382,6 +382,13 @@ func renderInt(n int64, sp spec) string {
 			sign = " "
 		}
 	}
+	// C99 7.19.6.1: with an explicit precision, a zero value contributes no
+	// digits ("%.0d" of 0 -> ""); the sign and the field width still apply.
+	// The official (glibc snprintf) probe: %+.0d 0 -> "+", % .0d 0 -> " ",
+	// %5.0d 0 -> five spaces. (strings.lua:350; CONF-001.)
+	if sp.hasPrec && sp.prec == 0 && n == 0 {
+		digits = ""
+	}
 	if sp.hasPrec && sp.prec > len(digits) {
 		digits = strings.Repeat("0", sp.prec-len(digits)) + digits
 	}
@@ -413,6 +420,12 @@ func renderUint(u uint64, sp spec, conv byte) string {
 			prefix = "0X"
 		}
 	}
+	// C99 7.19.6.1: explicit precision 0 + zero value -> no digits (the '#'
+	// prefix is already suppressed for u == 0 above). Probe: %.0u/%.0o/%.0x/
+	// %.0X of 0 -> "", %05.0u 0 -> five spaces. (strings.lua:350; CONF-001.)
+	if sp.hasPrec && sp.prec == 0 && u == 0 {
+		digits = ""
+	}
 	if sp.hasPrec && sp.prec > len(digits) {
 		digits = strings.Repeat("0", sp.prec-len(digits)) + digits
 	}
@@ -439,10 +452,26 @@ func renderFloat(f float64, sp spec, conv byte) string {
 	switch conv {
 	case 'f':
 		body = strconv.FormatFloat(f, 'f', prec, 64)
+		// '#' (alt) forces the decimal point even when no fractional digit
+		// follows (C99 7.19.6.1; glibc %#.0f 100 -> "100."). Probe: official
+		// %#.0f 100 -> "100.", %+#014.0f 100 -> "+000000000100."
+		// (strings.lua:351; CONF-001). Only fires when strconv emitted no
+		// point (precision 0); a positive precision already carries it.
+		if sp.alt && !strings.Contains(body, ".") {
+			body += "."
+		}
 	case 'e':
 		body = strconv.FormatFloat(f, 'e', prec, 64)
+		if sp.alt && !strings.Contains(body, ".") {
+			// precision 0 -> single mantissa digit before 'e'; force the
+			// point (%#.0e 100 -> "1.e+02", official probe).
+			body = body[:1] + "." + body[1:]
+		}
 	case 'E':
 		body = strconv.FormatFloat(f, 'E', prec, 64)
+		if sp.alt && !strings.Contains(body, ".") {
+			body = body[:1] + "." + body[1:]
+		}
 	default: // g, G
 		body = renderG(f, sp, conv == 'G')
 	}

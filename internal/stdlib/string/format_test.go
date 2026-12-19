@@ -298,6 +298,84 @@ func TestFormatProbeIntegers(t *testing.T) {
 	})
 }
 
+// TestFormatPrecisionZeroInteger pins the C99 7.19.6.1 rule for the integer
+// conversions (d i o u x X) with an explicit precision: a zero value
+// contributes NO digits when the precision is zero ("%.0d" of 0 -> ""),
+// while the sign (+/space) and the field width still apply. Non-zero values
+// and positive precisions are unaffected. Golden: official Lua 5.4.9
+// string.format (glibc snprintf), probed 2026-12-19 — %.0d/%.0i/%.0u/%.0o/
+// %.0x/%.0X of 0 -> "", %.u 0 -> "", %+.0d 0 -> "+", % .0d 0 -> " ",
+// %5.0d 0 / %-5.0d 0 / %05.0u 0 -> five spaces, %.0d 5 -> "5", %.5d 0 ->
+// "00000". strings.lua:350 asserts the bare case (string.format("%.u", 0)
+// == ""); CONF-001 triage.
+func TestFormatPrecisionZeroInteger(t *testing.T) {
+	pinValues(t, []struct {
+		name string
+		args []value.Value
+		want string
+	}{
+		{"d-zero", []value.Value{value.Str("%.0d"), value.Int(0)}, ""},
+		{"i-zero", []value.Value{value.Str("%.0i"), value.Int(0)}, ""},
+		{"u-zero", []value.Value{value.Str("%.0u"), value.Int(0)}, ""},
+		{"o-zero", []value.Value{value.Str("%.0o"), value.Int(0)}, ""},
+		{"x-zero", []value.Value{value.Str("%.0x"), value.Int(0)}, ""},
+		{"X-zero", []value.Value{value.Str("%.0X"), value.Int(0)}, ""},
+		// '.' with no digits is precision 0 (C99/glibc; parseSpec).
+		{"dot-u-zero", []value.Value{value.Str("%.u"), value.Int(0)}, ""},
+		// sign still applies to the empty digit run
+		{"plus-d-zero", []value.Value{value.Str("%+.0d"), value.Int(0)}, "+"},
+		{"space-d-zero", []value.Value{value.Str("% .0d"), value.Int(0)}, " "},
+		// width pads the empty body ('0' flag ignored under a precision)
+		{"w5-d-zero", []value.Value{value.Str("%5.0d"), value.Int(0)}, "     "},
+		{"w5-left-d-zero", []value.Value{value.Str("%-5.0d"), value.Int(0)}, "     "},
+		{"zeroflag-u-zero", []value.Value{value.Str("%05.0u"), value.Int(0)}, "     "},
+		// unaffected: non-zero value, positive precision, no precision
+		{"d-nonzero", []value.Value{value.Str("%.0d"), value.Int(5)}, "5"},
+		{"u-nonzero", []value.Value{value.Str("%.0u"), value.Int(5)}, "5"},
+		{"d-neg-nonzero", []value.Value{value.Str("%.0d"), value.Int(-5)}, "-5"},
+		{"prec5-d-zero", []value.Value{value.Str("%.5d"), value.Int(0)}, "00000"},
+		{"prec3-hash-x-zero", []value.Value{value.Str("%#.3x"), value.Int(0)}, "000"},
+		{"d-no-prec", []value.Value{value.Str("%d"), value.Int(0)}, "0"},
+		{"u-no-prec", []value.Value{value.Str("%u"), value.Int(0)}, "0"},
+	})
+}
+
+// TestFormatAltFlagFloat pins the '#' (alternative-form) flag for the float
+// conversions f/e/E: it forces the decimal point even when no fractional
+// digit follows (C99 7.19.6.1; glibc). A positive precision already carries
+// the point, so '#' only changes the precision-0 rendering; g/G keep their
+// own '#' meaning (retain trailing zeros) via renderG. Golden: official Lua
+// 5.4.9 string.format, probed 2026-12-19 — %#.0f 100 -> "100.", %#.0e 100 ->
+// "1.e+02", %#.0E 100 -> "1.E+02", %#14.0f 100 -> 10 spaces + "100.",
+// %#014.0f 100 -> "0000000000100.", %+#014.0f 100 -> "+000000000100.".
+// strings.lua:351 asserts the last; CONF-001 triage.
+func TestFormatAltFlagFloat(t *testing.T) {
+	pinValues(t, []struct {
+		name string
+		args []value.Value
+		want string
+	}{
+		{"f-zero-prec", []value.Value{value.Str("%#.0f"), value.Int(100)}, "100."},
+		{"e-zero-prec", []value.Value{value.Str("%#.0e"), value.Int(100)}, "1.e+02"},
+		{"E-zero-prec", []value.Value{value.Str("%#.0E"), value.Int(100)}, "1.E+02"},
+		{"f-zero-val", []value.Value{value.Str("%#.0f"), value.Int(0)}, "0."},
+		{"e-zero-val", []value.Value{value.Str("%#.0e"), value.Int(0)}, "0.e+00"},
+		{"f-neg", []value.Value{value.Str("%#.0f"), value.Int(-100)}, "-100."},
+		{"f-left", []value.Value{value.Str("%#-.0f"), value.Int(100)}, "100."},
+		// width + zero-pad operate on the point-forced body
+		{"f-w14", []value.Value{value.Str("%#14.0f"), value.Int(100)}, "          100."},
+		{"f-w14-zero", []value.Value{value.Str("%#014.0f"), value.Int(100)}, "0000000000100."},
+		{"f-w14-plus", []value.Value{value.Str("%+#014.0f"), value.Int(100)}, "+000000000100."},
+		// positive precision already carries the point -> '#' is a no-op
+		{"f-prec2", []value.Value{value.Str("%#.2f"), value.Float(1.5)}, "1.50"},
+		{"f-default", []value.Value{value.Str("%#f"), value.Int(100)}, "100.000000"},
+		{"e-prec2", []value.Value{value.Str("%#.2e"), value.Int(100)}, "1.00e+02"},
+		// control: no '#' -> no forced point
+		{"f-no-alt", []value.Value{value.Str("%.0f"), value.Int(100)}, "100"},
+		{"e-no-alt", []value.Value{value.Str("%.0e"), value.Int(100)}, "1e+02"},
+	})
+}
+
 // ---- pfmt10 section B: the c conversion ----
 
 func TestFormatProbeChars(t *testing.T) {
