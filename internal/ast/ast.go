@@ -536,6 +536,15 @@ type ForInStmt struct {
 	Names   []string
 	Explist []Expr
 	Body    *Block
+	// ExplistLine is the source line of the FIRST token following 'in' —
+	// what the official forlist captures as `line = ls->linenumber` right
+	// after consuming 'in' (lparser.c:1611-1612): the line the lexer
+	// reached while reading the next token, i.e. the iterator expression's
+	// first token (not necessarily Pos's line — the head may span lines).
+	// forbody attributes TFORCALL (generic for only) and TFORLOOP to it
+	// via luaK_fixline (lparser.c:1561-1566), so a runtime error at the
+	// iterator call reports that line (errors.lua lineerror, CONF-001/B2).
+	ExplistLine int
 }
 
 // IfStmt is "if Cond then Then {elseif ...} [else Else] end". An elseif

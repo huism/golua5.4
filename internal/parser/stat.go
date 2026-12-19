@@ -282,13 +282,19 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 		names = append(names, n)
 	}
 	p.checkNext(token.In)
+	// Official forlist (lparser.c:1611-1612): `line = ls->linenumber` right
+	// after consuming 'in' — the line the lexer reached reading the NEXT
+	// token, i.e. the first token of the iterator expression list (the head
+	// may span lines; 'for' and the explist need not share one). forbody
+	// attributes TFORCALL/TFORLOOP to it (luaK_fixline).
+	explistLine := p.tok.Pos.Line
 	exprs := p.explist()
 	for _, n := range names { // control variables: body scope
 		p.analyzer.DeclareLocal(n, semantic.KindReg, p.spos(), p.tok.Near())
 	}
 	p.checkNext(token.Do)
 	body := p.block(pos)
-	return &ast.ForInStmt{Pos: pos, Names: names, Explist: exprs, Body: body}
+	return &ast.ForInStmt{Pos: pos, Names: names, Explist: exprs, Body: body, ExplistLine: explistLine}
 }
 
 // ifStat -> IF cond THEN block {ELSEIF cond THEN block} [ELSE block] END.

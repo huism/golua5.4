@@ -671,11 +671,12 @@ func (c *Compiler) forList(fs *FuncState, n *ast.ForInStmt) {
 	c.markToBeClosed(fs) // last control var. must be closed
 	c.checkStack(fs, 3)  // extra space to call generator
 	// Official: line = ls->linenumber right after the 'in' token — the
-	// line of the first token following 'in' (lparser.c:1611-1612). The
-	// AST does not carry that token's position (Expr has no Pos accessor
-	// through its interface), so the 'for' line is used: identical for
-	// single-line code, a documented refinement for multi-line heads.
-	c.forBody(fs, n.Body, base, n.Pos.Line, nvars-4, true)
+	// line of the first token following 'in' (lparser.c:1611-1612), which
+	// the parser captures as ForInStmt.ExplistLine (stat.go forList).
+	// forbody attributes TFORCALL (generic for only) and TFORLOOP to it
+	// (luaK_fixline, lparser.c:1561-1566): a runtime error at the iterator
+	// call reports that line (errors.lua lineerror, CONF-001/B2).
+	c.forBody(fs, n.Body, base, n.ExplistLine, nvars-4, true)
 }
 
 // forBody generates the loop machinery around a for body (official
