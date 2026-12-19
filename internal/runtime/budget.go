@@ -64,7 +64,7 @@ type Limits struct {
 	// "string length budget exhausted". Strings built inside Go natives
 	// are outside the caliber (ADR-0010's native boundary — the host
 	// manages the Go side). 0 = unlimited. Negative panics.
-	MaxStringLen int
+	MaxStringLen int64
 	// MaxTableNodes caps the node count of a single table — the logical
 	// total len(array) + len(hkeys) (dead hash entries occupy node slots
 	// and count). Growth beyond the cap raises "table capacity budget

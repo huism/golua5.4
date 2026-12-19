@@ -64,11 +64,37 @@ func NewState(opts ...Option) *State {
 		if c.limits.MaxCoroutines < 0 {
 			panic("golua54: WithLimits: MaxCoroutines must not be negative")
 		}
+		// SEC-002: the resource-budget family (ADR-0010's budget table
+		// second row) — the same programmer-error contract.
+		if c.limits.MemoryBudget < 0 {
+			panic("golua54: WithLimits: MemoryBudget must not be negative")
+		}
+		if c.limits.MaxStringLen < 0 {
+			panic("golua54: WithLimits: MaxStringLen must not be negative")
+		}
+		if c.limits.MaxTableNodes < 0 {
+			panic("golua54: WithLimits: MaxTableNodes must not be negative")
+		}
+		if c.limits.MaxChunkSize < 0 {
+			panic("golua54: WithLimits: MaxChunkSize must not be negative")
+		}
+		if c.limits.MaxParseDepth < 0 {
+			panic("golua54: WithLimits: MaxParseDepth must not be negative")
+		}
+		if c.limits.PatternBudget < 0 {
+			panic("golua54: WithLimits: PatternBudget must not be negative")
+		}
 		L.ApplyLimits(runtime.Limits{
 			InstructionBudget: c.limits.InstructionBudget,
 			MaxStackSlots:     c.limits.MaxStackSlots,
 			MaxCCalls:         c.limits.MaxCCalls,
 			MaxCoroutines:     c.limits.MaxCoroutines,
+			MemoryBudget:      c.limits.MemoryBudget,
+			MaxStringLen:      c.limits.MaxStringLen,
+			MaxTableNodes:     c.limits.MaxTableNodes,
+			MaxChunkSize:      c.limits.MaxChunkSize,
+			MaxParseDepth:     c.limits.MaxParseDepth,
+			PatternBudget:     c.limits.PatternBudget,
 		})
 	}
 	s := &State{L: L, ctx: c.ctx}

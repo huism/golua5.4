@@ -420,6 +420,12 @@ func TestWithLimitsNegativePanics(t *testing.T) {
 		{"stack slots below minimum", Limits{MaxStackSlots: 1}},
 		{"c calls", Limits{MaxCCalls: -1}},
 		{"coroutines", Limits{MaxCoroutines: -1}},
+		{"memory budget", Limits{MemoryBudget: -1}},
+		{"string length", Limits{MaxStringLen: -1}},
+		{"table nodes", Limits{MaxTableNodes: -1}},
+		{"chunk size", Limits{MaxChunkSize: -1}},
+		{"parse depth", Limits{MaxParseDepth: -1}},
+		{"pattern budget", Limits{PatternBudget: -1}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -455,5 +461,183 @@ func TestDefaultModeUnaffected(t *testing.T) {
 	}
 	if got := globalString(t, s, "result"); got != "10100" {
 		t.Errorf("result = %q, want 10100", got)
+	}
+}
+
+// --- SEC-002 resource-budget battery (limits.go, ADR-0010's budget table
+// second row) ------------------------------------------------------------
+//
+// The malicious-script integration: every script is a runaway class the
+// matching ceiling must stop — allocation growth, string construction,
+// table capacity, parser nesting, pattern complexity, chunk size — and the
+// battery pins the registered message through the public surface plus the
+// combination story and the default-mode regression (the same script shapes
+// complete unbounded without WithLimits). The mechanism-level pins live in
+// internal/runtime/budget_sec002_test.go; the boundary placement in
+// internal/{parser,lexer,loader,vm,stdlib,pattern}.
+
+// TestMemoryBudgetStopsAllocationBomb: dense-array growth charges the
+// logical delta at every growFor — a 1M-slot fill under a 1 MiB ceiling
+// dies partway (the counter never decreases; catching cannot restore).
+func TestMemoryBudgetStopsAllocationBomb(t *testing.T) {
+	s := newLimited(t, Limits{MemoryBudget: 1 << 20})
+	err := s.DoString(`
+		local t = {}
+		for i = 1, 1000000 do t[i] = i end
+	`)
+	if err == nil {
+		t.Fatal("the 1M-slot fill ran past a 1 MiB memory budget")
+	}
+	if !strings.Contains(err.Error(), "memory budget exhausted") {
+		t.Errorf("error = %q, want the registered memory wording", err.Error())
+	}
+}
+
+// TestStringBudgetStopsConcatBomb: the VM concat gate runs before the
+// join — the accumulating result crosses the ceiling and aborts (the
+// per-call rep under the same ceiling passes: the ceiling is stateless).
+func TestStringBudgetStopsConcatBomb(t *testing.T) {
+	s := newLimited(t, Limits{MaxStringLen: 4096})
+	err := s.DoString(`
+		local s = ""
+		for i = 1, 100000 do s = s .. string.rep("x", 100) end
+	`)
+	if err == nil {
+		t.Fatal("the concat bomb ran past a 4096-byte string ceiling")
+	}
+	if !strings.Contains(err.Error(), "string length budget exhausted") {
+		t.Errorf("error = %q, want the registered string wording", err.Error())
+	}
+}
+
+// TestStringBudgetStopsHugeLiteral: the lexer-side ceiling fires at the
+// string token's completion — the source literal never becomes a token.
+func TestStringBudgetStopsHugeLiteral(t *testing.T) {
+	s := newLimited(t, Limits{MaxStringLen: 100})
+	src := `local s = "` + strings.Repeat("x", 5000) + `"`
+	err := s.DoString(src)
+	if err == nil {
+		t.Fatal("the 5000-byte literal passed a 100-byte string ceiling")
+	}
+	if !strings.Contains(err.Error(), "string length budget exhausted") {
+		t.Errorf("error = %q, want the registered string wording", err.Error())
+	}
+}
+
+// TestTableNodesBudgetStopsHashBomb: string keys never array — every
+// append counts against the node ceiling before the mutation, and the
+// rejection leaves the table as it was.
+func TestTableNodesBudgetStopsHashBomb(t *testing.T) {
+	s := newLimited(t, Limits{MaxTableNodes: 100})
+	err := s.DoString(`
+		local t = {}
+		for i = 1, 100000 do t["k" .. i] = i end
+	`)
+	if err == nil {
+		t.Fatal("the 100k-key hash fill ran past a 100-node ceiling")
+	}
+	if !strings.Contains(err.Error(), "table capacity budget exhausted") {
+		t.Errorf("error = %q, want the registered table wording", err.Error())
+	}
+}
+
+// TestParseDepthBudgetStopsDeepNesting: the configured ceiling reports
+// the registered wording (the official default would say "C stack
+// overflow" — a non-default limit is the golua54 extension).
+func TestParseDepthBudgetStopsDeepNesting(t *testing.T) {
+	s := newLimited(t, Limits{MaxParseDepth: 32})
+	src := "local x = " + strings.Repeat("(", 500) + "1" + strings.Repeat(")", 500)
+	err := s.DoString(src)
+	if err == nil {
+		t.Fatal("the 500-deep nesting passed a 32-level parse ceiling")
+	}
+	if !strings.Contains(err.Error(), "parse depth budget exhausted") {
+		t.Errorf("error = %q, want the registered parse-depth wording", err.Error())
+	}
+}
+
+// TestPatternBudgetStopsComplexPattern: the "a+" expansion scans the
+// subject one step per character — the budget of 100 fires mid-scan
+// through the library's error channel.
+func TestPatternBudgetStopsComplexPattern(t *testing.T) {
+	s := newLimited(t, Limits{PatternBudget: 100})
+	err := s.DoString(`
+		local big = string.rep("a", 100000)
+		string.find(big, "a+")
+	`)
+	if err == nil {
+		t.Fatal("the 100k-subject pattern scan ran past a 100-step budget")
+	}
+	if !strings.Contains(err.Error(), "pattern complexity budget exhausted") {
+		t.Errorf("error = %q, want the registered pattern wording", err.Error())
+	}
+}
+
+// TestChunkBudgetStopsHugeSource: the load-entry ceiling rejects the
+// collected source before any dispatch (the official load shape: nil +
+// message — DoString surfaces it as the load error).
+func TestChunkBudgetStopsHugeSource(t *testing.T) {
+	s := newLimited(t, Limits{MaxChunkSize: 1000})
+	src := strings.Repeat("-- pad\n", 500) + "return 1" // ~5.5 KB
+	err := s.DoString(src)
+	if err == nil {
+		t.Fatal("the 5.5 KB source passed a 1000-byte chunk ceiling")
+	}
+	if !strings.Contains(err.Error(), "chunk size budget exhausted") {
+		t.Errorf("error = %q, want the registered chunk wording", err.Error())
+	}
+}
+
+// TestLimitsCombination pins the ADR-0010 combination story: the whole
+// family installs at once and the ONE tight ceiling is what fires — the
+// generous siblings stay idle (the script's source, nesting, string and
+// memory footprints all sit under their ceilings; the pattern scan does
+// not under its 100).
+func TestLimitsCombination(t *testing.T) {
+	s := newLimited(t, Limits{
+		InstructionBudget: 1 << 20,
+		MemoryBudget:      1 << 20,
+		MaxStringLen:      1 << 20,
+		MaxTableNodes:     1 << 16,
+		MaxChunkSize:      1 << 16,
+		MaxParseDepth:     64,
+		PatternBudget:     100,
+	})
+	err := s.DoString(`
+		local big = string.rep("a", 50000)
+		string.find(big, "a+")
+	`)
+	if err == nil {
+		t.Fatal("the combination let the pattern scan run past its budget")
+	}
+	if !strings.Contains(err.Error(), "pattern complexity budget exhausted") {
+		t.Errorf("error = %q, want the pattern wording (the only tight ceiling)", err.Error())
+	}
+}
+
+// TestSEC002DefaultModeUnbounded is the SEC-002 default-mode regression:
+// the same runaway shapes (table growth, pattern scan, string
+// construction, parse nesting) complete without WithLimits — the gates
+// are idle (the near-zero-overhead promise).
+func TestSEC002DefaultModeUnbounded(t *testing.T) {
+	s := NewState()
+	t.Cleanup(s.Close)
+	if err := s.OpenLibs(); err != nil {
+		t.Fatalf("OpenLibs: %v", err)
+	}
+	if err := s.DoString(`
+		local t = {}
+		for i = 1, 10000 do t["k" .. i] = i end
+		local big = string.rep("a", 10000)
+		string.find(big, "a+")
+		local s = ""
+		for i = 1, 100 do s = s .. "xy" end
+		local x = (((1)))
+		result = #s + #big + t["k10000"]
+	`); err != nil {
+		t.Fatalf("default-mode script: %v", err)
+	}
+	if got := globalString(t, s, "result"); got != "20200" {
+		t.Errorf("result = %q, want 20200 (200 + 10000 + 10000)", got)
 	}
 }
