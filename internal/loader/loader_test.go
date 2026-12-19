@@ -582,6 +582,41 @@ func TestLoadReaderStreamed(t *testing.T) {
 		}
 	})
 
+	t.Run("lexer-error-decoration", func(t *testing.T) {
+		// A lexical error reaches formatError raw (parser.go's setErr keeps
+		// the *lexer.Error — the official lexerror decorates at the throw,
+		// llex.c:111-112, so no parser layer wraps it): the
+		// chunkID:LINE: MSG[ near X] composition applies (formatError's
+		// lexer.Error branch, the CLI-001 fix). Official captures
+		// 2026-12-19 (lex_eoz/lex_nl probes): the EOF arm renders
+		// "near <eof>" (lexerror's TK_EOS token, llex.c:386-388); the
+		// newline arm raises TK_STRING (llex.c:389-391) and txtToken
+		// renders the buffer content — delimiter kept by the leading
+		// save_and_next (llex.c:383) — single-quoted ("near '\"abc'").
+		L := newState()
+		reader, _ := chunkReader("print(\"abc")
+		fn, errObj, gerr := LoadReader(L, reader, "=(load)", ModeDefault, L.Globals().Wrap())
+		if gerr != nil {
+			t.Fatalf("LoadReader: %v", gerr)
+		}
+		if !fn.IsNil() {
+			t.Errorf("fn = %v; want nil on a lexical error", fn)
+		}
+		if want := "(load):1: unfinished string near <eof>"; errObj.Str() != want {
+			t.Errorf("errObj = %q, want %q", errObj.Str(), want)
+		}
+
+		L2 := newState()
+		reader2, _ := chunkReader("print(\"abc\n")
+		_, errObj2, gerr2 := LoadReader(L2, reader2, "=(load)", ModeDefault, L2.Globals().Wrap())
+		if gerr2 != nil {
+			t.Fatalf("LoadReader: %v", gerr2)
+		}
+		if want := "(load):1: unfinished string near '\"abc'"; errObj2.Str() != want {
+			t.Errorf("errObj = %q, want %q", errObj2.Str(), want)
+		}
+	})
+
 	t.Run("binary-signature-dispatch", func(t *testing.T) {
 		// The first-byte dispatch runs through the pumped path too: a
 		// signature chunk reaches the undumper (BC-004), whose checkHeader

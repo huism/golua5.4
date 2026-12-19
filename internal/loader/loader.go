@@ -480,6 +480,14 @@ func formatError(chunkname string, err error) string {
 	if errors.As(err, &perr) {
 		return perr.FormatChunked(cid)
 	}
+	// A lexical error reaches Parse's err slot raw (parser.go's setErr keeps
+	// the *lexer.Error — the official lexerror decorates at the throw,
+	// llex.c:111-112, so no parser layer wraps it): the same
+	// chunkID:LINE: MSG[ near X] composition applies.
+	var lerr *lexer.Error
+	if errors.As(err, &lerr) {
+		return lerr.FormatChunked(cid)
+	}
 	var cerr *compiler.Error
 	if errors.As(err, &cerr) {
 		if cerr.Line > 0 {
