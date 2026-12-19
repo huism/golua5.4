@@ -80,13 +80,25 @@ func funcName(L *runtime.State, registered string) string {
 	return "string." + registered
 }
 
-// argError mirrors luaL_argerror's message construction (lauxlib.c:176-191)
-// for the non-method case: "bad argument #N to 'name' (extra)" through
-// libError (the official's where(1) decoration). The method arg-- and the
-// "calling 'x' on bad self" arm have no golua54 counterpart yet (registered
-// deviation; KI-026 family).
+// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// channel: the STD-007 seam (L.ArgName) resolves the caller-frame name —
+// the "method" kind drives the official arg-- adjustment ("do not count
+// 'self'", lauxlib.c:184-188) and an adjusted index of 0 becomes the
+// distinct "calling '<name>' on bad self" message; the NULL arm (a C-frame
+// caller chain, a tail call) takes the package.loaded-scan fallback
+// (funcName). Raised through libError (the official where(1) decoration).
 func argError(L *runtime.State, arg int, fname, extra string) error {
-	return libError(L, "bad argument #%d to '%s' (%s)", arg, funcName(L, fname), extra)
+	name, kind := L.ArgName()
+	if kind == "method" {
+		arg-- // "do not count 'self'" (lauxlib.c:185)
+		if arg == 0 {
+			return libError(L, "calling '%s' on bad self (%s)", name, extra)
+		}
+	}
+	if name == "" {
+		name = funcName(L, fname)
+	}
+	return libError(L, "bad argument #%d to '%s' (%s)", arg, name, extra)
 }
 
 // typeError mirrors luaL_typeerror (lauxlib.c:194-205): the "%s expected,
@@ -128,7 +140,9 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 		L.Set(L.Ci().Func+arg, L.NewString(s))
 		return s, nil
 	default:
-		return "", typeError(L, arg, fname, "string", v.TypeName())
+		// The official tag_error -> luaL_typeerror channel is __name-aware
+		// (lauxlib.c:194-205; CONF-001/B2).
+		return "", typeError(L, arg, fname, "string", runtime.TypeArgName(L, v))
 	}
 }
 
@@ -171,7 +185,9 @@ func checkIntegerVal(L *runtime.State, arg int, fname string, v value.Value) (in
 		}
 		return checkIntegerVal(L, arg, fname, nv)
 	default:
-		return 0, typeError(L, arg, fname, "number", v.TypeName())
+		// The official tag_error -> luaL_typeerror channel is __name-aware
+		// (lauxlib.c:194-205; CONF-001/B2).
+		return 0, typeError(L, arg, fname, "number", runtime.TypeArgName(L, v))
 	}
 }
 

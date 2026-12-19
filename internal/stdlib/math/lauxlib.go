@@ -39,10 +39,22 @@ func funcName(L *runtime.State, registered string) string {
 	return "math." + registered
 }
 
-// argError mirrors luaL_argerror's message construction (lauxlib.c:176-191):
-// "bad argument #N to 'name' (extra)" through libError.
+// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// channel: the STD-007 seam (L.ArgName) for the method arm (arg-- /
+// "on bad self"), the package.loaded-scan fallback (funcName) for the
+// NULL arm. Raised through libError.
 func argError(L *runtime.State, arg int, fname, extra string) error {
-	return libError(L, "bad argument #%d to '%s' (%s)", arg, funcName(L, fname), extra)
+	name, kind := L.ArgName()
+	if kind == "method" {
+		arg-- // "do not count 'self'" (lauxlib.c:185)
+		if arg == 0 {
+			return libError(L, "calling '%s' on bad self (%s)", name, extra)
+		}
+	}
+	if name == "" {
+		name = funcName(L, fname)
+	}
+	return libError(L, "bad argument #%d to '%s' (%s)", arg, name, extra)
 }
 
 // typeError mirrors luaL_typeerror (lauxlib.c:194-205): the "%s expected, got
@@ -141,7 +153,10 @@ func checkNumber(L *runtime.State, arg int, fname string) (float64, error) {
 	if n, ok2 := toNumberValue(v); ok2 {
 		return n, nil
 	}
-	return 0, typeError(L, arg, fname, "number", v.TypeName())
+	// The official tag_error -> luaL_typeerror channel is __name-aware
+	// (lauxlib.c:194-205): a FILE* argument reads "FILE*", not "userdata"
+	// (errors.lua:245, CONF-001/B2).
+	return 0, typeError(L, arg, fname, "number", runtime.TypeArgName(L, v))
 }
 
 // checkInteger mirrors luaL_checkinteger (lauxlib.c:445): tointeger coercion,
@@ -158,7 +173,10 @@ func checkInteger(L *runtime.State, arg int, fname string) (int64, error) {
 	if isNumberValue(v) {
 		return 0, argError(L, arg, fname, "number has no integer representation")
 	}
-	return 0, typeError(L, arg, fname, "number", v.TypeName())
+	// The official tag_error -> luaL_typeerror channel is __name-aware
+	// (lauxlib.c:194-205): a FILE* argument reads "FILE*", not "userdata"
+	// (errors.lua:245, CONF-001/B2).
+	return 0, typeError(L, arg, fname, "number", runtime.TypeArgName(L, v))
 }
 
 // optNumber mirrors luaL_optnumber (lauxlib.c:432): none or nil → the default.

@@ -627,11 +627,22 @@ func pkgFuncName(L *runtime.State, registered string) string {
 	return "package." + registered
 }
 
-// argError mirrors luaL_argerror's non-method message (lauxlib.c:176-191):
-// "bad argument #N to 'name' (extra)". fname is used verbatim (the caller
-// resolves it: literal for require, pkgFuncName for the package fields).
+// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// channel: the STD-007 seam (L.ArgName) for the method arm (arg-- /
+// "on bad self"); the NULL arm uses fname verbatim (the caller resolves
+// it: literal for require, pkgFuncName for the package fields).
 func argError(L *runtime.State, arg int, fname, extra string) error {
-	return libError(L, "bad argument #%d to '%s' (%s)", arg, fname, extra)
+	name, kind := L.ArgName()
+	if kind == "method" {
+		arg-- // "do not count 'self'" (lauxlib.c:185)
+		if arg == 0 {
+			return libError(L, "calling '%s' on bad self (%s)", name, extra)
+		}
+	}
+	if name == "" {
+		name = fname
+	}
+	return libError(L, "bad argument #%d to '%s' (%s)", arg, name, extra)
 }
 
 // typeError mirrors luaL_typeerror (lauxlib.c:194-205): the "%s expected, got
@@ -667,7 +678,9 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 		L.Set(L.Ci().Func+arg, value.Str(s)) // lua_tolstring slot replacement
 		return s, nil
 	default:
-		return "", typeError(L, arg, fname, "string", v.TypeName())
+		// The official tag_error -> luaL_typeerror channel is __name-aware
+		// (lauxlib.c:194-205; CONF-001/B2).
+		return "", typeError(L, arg, fname, "string", runtime.TypeArgName(L, v))
 	}
 }
 

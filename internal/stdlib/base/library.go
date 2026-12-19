@@ -59,20 +59,31 @@ func luaError(L *runtime.State, msg string) error {
 	return L.Raise(value.Str(L.Where(1) + msg))
 }
 
-// argError mirrors luaL_argerror's message construction (lauxlib.c:176-191)
-// for the non-method case: "bad argument #N to 'f' (extra)" raised through
-// luaError's luaL_where(1) decoration. The official reads the function name
-// from lua_getinfo "n"; golua54 passes the registered name literally (see
-// the package doc — probe e07: a local alias still reports the registered
-// name via the official's global identity binding). The caught object
-// carries the decoration when the caller is a Lua frame (probe:
-// pcall(function() collectgarbage(42) end) -> "(command line):1: bad
-// argument #1 to 'collectgarbage' (invalid option '42')"); a direct C-call
-// caller (pcall(f, ...) at the boundary) yields "" — the bare object the
-// corpus conventions pin (cg09/m01).
+// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// channel: the STD-007 seam (L.ArgName) resolves the caller-frame name —
+// the "method" kind drives the official arg-- adjustment ("do not count
+// 'self'", lauxlib.c:184-188) and an adjusted index of 0 becomes the
+// distinct "calling '<name>' on bad self" message; the NULL arm (a C-frame
+// caller chain — probe e07 ran through pcall, whose identity scan reports
+// the registered name — or a tail call) takes the registered name, the
+// official pushglobalfuncname shape. Raised through luaError's luaL_where(1)
+// decoration: the caught object carries it when the caller is a Lua frame
+// (probe: pcall(function() collectgarbage(42) end) -> "(command line):1:
+// bad argument #1 to 'collectgarbage' (invalid option '42')"); a direct
+// C-call caller (pcall(f, ...) at the boundary) yields "" — the bare object
+// the corpus conventions pin (cg09/m01).
 func argError(L *runtime.State, arg int, fname, extra string) error {
-	return luaError(L, fmt.Sprintf(
-		"bad argument #%d to '%s' (%s)", arg, fname, extra))
+	name, kind := L.ArgName()
+	if kind == "method" {
+		arg-- // "do not count 'self'" (lauxlib.c:185)
+		if arg == 0 {
+			return luaError(L, fmt.Sprintf("calling '%s' on bad self (%s)", name, extra))
+		}
+	}
+	if name == "" {
+		name = fname
+	}
+	return luaError(L, fmt.Sprintf("bad argument #%d to '%s' (%s)", arg, name, extra))
 }
 
 // typeError mirrors luaL_typeerror (lauxlib.c:194-205): the "%s expected,

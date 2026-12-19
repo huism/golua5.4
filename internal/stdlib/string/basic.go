@@ -247,7 +247,9 @@ func DumpNative(L *runtime.State) (int, error) {
 	if !ok || v.Kind() != value.KindFunction {
 		got := "no value"
 		if ok {
-			got = v.TypeName()
+			// The official luaL_checktype -> tag_error -> luaL_typeerror
+			// channel is __name-aware (lauxlib.c:194-205; CONF-001/B2).
+			got = runtime.TypeArgName(L, v)
 		}
 		return 0, typeError(L, 1, fname, "function", got)
 	}
