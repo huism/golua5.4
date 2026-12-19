@@ -8,7 +8,7 @@
 Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
                **Phase 11 兼容性完善进行中（2026-12-19 登记，
                docs/TASKS.md «Phase 11» 节：CONF-001/FZ-001/CI-001/
-               DOC-001；CI-001/FZ-001 DONE，DOC-001 进行中）**——
+               DOC-001；CI-001/FZ-001/DOC-001 DONE，CONF-001 进行中）**——
                Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
@@ -268,13 +268,34 @@ Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: **CI-001 + FZ-001 DONE**（2026-12-19，ca5dabb + 312cdcb
-               + 文档批）；进行中 = DOC-001 全部差异记录审计
-               （Phase 11 执行顺序：CI-001 → FZ-001 → DOC-001 →
-               CONF-001 大锚）；Phase 9 BC-001..006 全 DONE
+Current Task: **CI-001 + FZ-001 + DOC-001 DONE**（2026-12-19，ca5dabb +
+               312cdcb + aa47999 + 文档批）；进行中 = CONF-001 官方套件
+               一致性 harness（大锚，Phase 11 最后一个任务）；Phase 9
+               BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: FZ-001 fuzz 表面对齐 DONE（2026-12-19，312cdcb +
+Last Completed Task: DOC-001 全部差异记录审计 DONE（2026-12-19，
+               aa47999 + 文档批——KI 登记 45 条 ↔ 11 矩阵逐项对照 +
+               引用真实性核验（73 个 7 位 hex 串：70 真实 commit 经
+               git cat-file 核实 + 3 纯数值 MaxStack/utf8 字节长——
+               零悬挂）+ SECURITY.md 声称逐项核对实现面（Scope 十项 ↔
+               Limits 十字段 / 能力裁剪 ↔ capabilities.go 五字段 +
+               三消息词表 + 豁免面 / --sandbox ↔ main.go+sandbox.go /
+               Fuzzing ↔ FZ-001 十靶 / 边界声明 ↔ KI-001/002）+ 覆盖面
+               检查（11 矩阵 + 十库模块归属图——五库独立矩阵；
+               string/table/math/coroutine/utf8 归 language.md 行 25
+               阶段日志 + 逐库电池，如实记录非缺口掩盖）+ CLI 矩阵评估
+               （不建独立 cli.md——宿主形态偏差归登记全文 + main.go
+               头注同源 + 电池 BANNER 归一；platform.md 指向面
+               KI-044(3)/045/016 全归位）。归属补齐 13 项：language.md
+               «登记偏差索引» 十项（KI-007/009/010/012/013/018/019/
+               022/024/026 一句话归属）+ security.md KI-002 +
+               embedding.md KI-006 + gc-memory.md KI-017 + platform.md
+               KI-045/KI-016；仅登记分类 4 项（KI-003 历史注记 /
+               KI-015 探针事实非偏差 / KI-023·025 已解决历史）。新
+               docs/compatibility/README.md（11 矩阵索引 + 覆盖面图 +
+               审计记录 + 45-KI 归属总表 + 更新规则）。
+               FZ-001 fuzz 表面对齐 DONE（2026-12-19，312cdcb +
                文档批——五新靶落地：FuzzNumeric（Str2Num 转换面：
                成功⇒Int/Float/失败⇒nil/确定性/整数规范形往返精确含
                MinInt64/有限浮点 %.14g 可重解析/inf·nan 拒绝双侧
@@ -670,9 +691,11 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                矩阵记录）。**FZ-001 DONE**（2026-12-19，312cdcb +
                文档批：五新靶 numeric/compiler/pattern/pack/utf8 +
                共享表面 + 十靶同步——SECURITY.md 声称与实况逐项
-               一致）。进行中 = **DOC-001 全部差异记录审计**
-               （KI ↔ compatibility 矩阵对照 + 覆盖面检查 +
-               SECURITY.md 声称核对）。随后 CONF-001（大锚）。
+               一致）。**DOC-001 DONE**（2026-12-19，aa47999 + 文档批：
+               45-KI 归属总表 + 归属补齐 13 项 + 零悬挂核验 +
+               SECURITY.md 声称逐项核对 + CLI 评估不建独立矩阵 +
+               新 compatibility/README.md）。进行中 = **CONF-001
+               官方套件一致性 harness**（大锚，Phase 11 最后一项）。
                再后 Phase 12 性能/安全/
                发布（Profiling、审计、文档/API、构建、RC、最终验收；
                SEC-002/SEC-003 受限开销复测——security.md 双模式

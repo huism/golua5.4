@@ -384,7 +384,7 @@ coverage + reference-tests job。纪律：官方机制先捕获再钉扎（all.l
 | CONF-001 | 官方套件一致性 harness：scripts/test-conformance.sh 落地驱动——官方套件对 golua54 运行（先捕获 all.lua 执行机制：逐文件/整组、内部/外部测试划分、依赖 C helper 的用例清单），每用例分类 PASS/FAIL/SKIP/UNSUPPORTED/INFRA ERROR 并报告计数；C helper 依赖用例单独分析不计通过；结果记录 compatibility 文档（新 conformance.md 或 upstream.md 扩展）；CI reference-tests job 复跑 | P1 | CLI-001、参考构建 | TODO | 官方套件零篡改运行 + 五分类计数落文档 + CI 可复跑 + 无伪造通过 | scripts + compatibility 记录 | |
 | FZ-001 | Fuzz 表面对齐：SECURITY.md 声称的靶面逐项核对（lexer/parser/numeric parser/bytecode decoder+validator/compiler/pattern engine/pack+unpack/UTF-8/tables/VM-with-budgets）——现有五靶覆盖 lexer/parser/bytecode/table/budget；缺口补靶（compiler 源表面、pattern、pack/unpack、UTF-8、numeric 归属 lexer 靶则登记说明）或修正 SECURITY.md 措辞（不得夸大声称） | P1 | — | DONE | 每靶 seeds + 短时 fuzz 无未恢复 panic；SECURITY.md 声称与实况逐项一致 | tests/fuzz + go test | 312cdcb + 文档批 |
 | CI-001 | CI 完善收尾：① fuzz 定时 job（schedule cron 跑各靶固定时长，crasher 失败 job）② test-differential.sh 与实际 harness 对齐（Go 差分电池为差分实现——脚本改指 Go 电池、移除 stale "lands with LEX-010" SKIP 措辞；cases/ shell runner 去留评估登记）③ 跨平台矩阵复核（配置已存在——记录验证方式与已知平台边界，如 KI-044(3) tty 探针） | P2 | — | DONE | fuzz schedule job 落地 + 两脚本措辞与实况一致 + 矩阵记录 | ci.yml + scripts | ca5dabb + 文档批 |
-| DOC-001 | 全部差异记录审计：KI 登记 ↔ compatibility 矩阵逐项对照（每条登记偏差有矩阵归宿；docs/compatibility/ 覆盖面检查：language/base/io/os/package/debug/gc-memory/platform/security/embedding/upstream）；SECURITY.md 声称核对（与 FZ-001 联动）；CLI 差异矩阵必要性评估（KI-044/KI-045 归宿确认） | P2 | FZ-001 | TODO | 审计记录落 PROGRESS/compatibility；无悬挂引用、无夸大表述 | 文档审查 | |
+| DOC-001 | 全部差异记录审计：KI 登记 ↔ compatibility 矩阵逐项对照（每条登记偏差有矩阵归宿；docs/compatibility/ 覆盖面检查：language/base/io/os/package/debug/gc-memory/platform/security/embedding/upstream）；SECURITY.md 声称核对（与 FZ-001 联动）；CLI 差异矩阵必要性评估（KI-044/KI-045 归宿确认） | P2 | FZ-001 | DONE | 审计记录落 PROGRESS/compatibility；无悬挂引用、无夸大表述 | 文档审查 | aa47999 + 文档批 |
 
 ## Phase 5+（占位，随开发展开）
 
@@ -401,8 +401,8 @@ COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已�
 | API-001..00n | Go 嵌入 API（已展开为 «Phase 10» 节 API-001..004） | API-001..004 全 DONE（2026-12-19；ADR-0006 R4 签名收敛评审完毕） |
 | CLI-001..00n | lua/luac CLI 与 REPL（已展开为 «Phase 10» 节 CLI-001..002） | CLI-001..002 全 DONE（2026-12-19；偏差登记 KI-044/KI-045，--sandbox 扩展登记 SECURITY.md） |
 | SEC-001..00n | 资源限制模式（已展开为 «Phase 10» 节 SEC-001..003） | SEC-001..003 全 DONE（2026-12-19；compatibility/security.md 矩阵与口径/豁免登记完毕） |
-| CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分（已展开为 «Phase 11» 节 CI-001/FZ-001/CONF-001） | 已登记 2026-12-19，TODO |
-| DOC-001..00n | 文档持续维护（已展开为 «Phase 11» 节 DOC-001——全部差异记录审计） | 已登记 2026-12-19，TODO |
+| CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分（已展开为 «Phase 11» 节 CI-001/FZ-001/CONF-001） | CI-001/FZ-001 DONE（2026-12-19）；CONF-001 TODO |
+| DOC-001..00n | 文档持续维护（已展开为 «Phase 11» 节 DOC-001——全部差异记录审计） | DOC-001 DONE（2026-12-19；审计记录落 compatibility/README.md） |
 
 ## BLOCKED 记录
 
