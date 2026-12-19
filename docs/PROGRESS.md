@@ -8,7 +8,7 @@
 Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
                **Phase 11 兼容性完善进行中（2026-12-19 登记，
                docs/TASKS.md «Phase 11» 节：CONF-001/FZ-001/CI-001/
-               DOC-001；CI-001 DONE，FZ-001 进行中）**——
+               DOC-001；CI-001/FZ-001 DONE，DOC-001 进行中）**——
                Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
@@ -268,12 +268,37 @@ Current Phase: Phase 10 全 DONE（待复核签核，用户动作）→
                单测——LoadStdin 读进程 os.Stdin 镜像官方 C stdin）+ pairs
                __pairs L.Call 臂 + raw 参数词表，base 包单元覆盖 81.0%→93.0%
                （目标 ≥85%））
-Current Task: **CI-001 CI 完善收尾 DONE**（2026-12-19，ca5dabb + 文档批）；
-               进行中 = FZ-001 fuzz 表面对齐（Phase 11 执行顺序：
-               CI-001 → FZ-001 → DOC-001 → CONF-001 大锚）；Phase 9 BC-001..006 全 DONE
+Current Task: **CI-001 + FZ-001 DONE**（2026-12-19，ca5dabb + 312cdcb
+               + 文档批）；进行中 = DOC-001 全部差异记录审计
+               （Phase 11 执行顺序：CI-001 → FZ-001 → DOC-001 →
+               CONF-001 大锚）；Phase 9 BC-001..006 全 DONE
                （待复核签核，用户动作）；Phase 8 标准库 STD-001..009
                全部落地，待复核签核（用户动作）
-Last Completed Task: CI-001 CI 完善收尾 DONE（2026-12-19，ca5dabb +
+Last Completed Task: FZ-001 fuzz 表面对齐 DONE（2026-12-19，312cdcb +
+               文档批——五新靶落地：FuzzNumeric（Str2Num 转换面：
+               成功⇒Int/Float/失败⇒nil/确定性/整数规范形往返精确含
+               MinInt64/有限浮点 %.14g 可重解析/inf·nan 拒绝双侧
+               实测）、FuzzCompiler（源→字节码全管线：三阶段错误
+               分类/mainfunc 契约 vararg+单 _ENV instack idx0/
+               bytecode.Dump 字节级确定性）、FuzzPattern（find/
+               match/gmatch/gsub 真实库表面，pat+subj 双参数：pcall
+               失败消息必属登记词表——pattern.go 常量块+SEC-002
+               预算消息，LastIndex(": ") 剥装饰；确定性双跑；
+               PatternBudget=50000 接线炸弹靶）、FuzzPack（pack/
+               packsize/unpack 格式语法，样本值参数检查族，仅长度/
+               计数/短消息入 digest）、FuzzUTF8（len/offset/codes/
+               char，codes 非法错误捕获，char 任意值双侧同接受）；
+               共享表面 statesurface_test.go——luaQuoted 转义（\x
+               恰读两位 hex/≥0x80 原样双侧实测）+ runStateScript
+               （DoString 必 nil 契约）+ runTwiceEqual +
+               stripDecoration。同步：Makefile FUZZTARGETS/fuzz.yml
+               周扫十靶、workflow.md §5、SECURITY.md Fuzzing 逐项
+               映射。验证：十靶种子全过 + 五新靶各 10s fuzz 零
+               crasher + make fuzz 十靶全 ok + 门禁全绿；生成器自身
+               一处缺陷种子运行即修（gsub-err 误印 cnt）。归属
+               登记：numeric 字面量归 FuzzLexer、转换归 FuzzNumeric
+               （SECURITY.md + 靶注释）。
+               CI-001 CI 完善收尾 DONE（2026-12-19，ca5dabb +
                文档批——.github/workflows/fuzz.yml 每周 cron + dispatch
                逐靶 120s、crasher 失败 job、不保留跨 run 语料缓存；
                Makefile fuzz 靶三处既有缺陷实测修复（FUZZTIME ?= 误置
@@ -642,10 +667,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                占位行 CI-001..00n / DOC-001..00n 已注记展开）。
                **CI-001 DONE**（2026-12-19，ca5dabb + 文档批：fuzz
                定时 job + Makefile fuzz 靶修复 + 差分脚本对齐 +
-               矩阵记录）。进行中 = **FZ-001 fuzz 表面对齐**
-               （SECURITY.md 声称靶面逐项核对 + 缺口补靶或措辞
-               修正）。随后 DOC-001 → CONF-001（大锚）。再后
-               Phase 12 性能/安全/
+               矩阵记录）。**FZ-001 DONE**（2026-12-19，312cdcb +
+               文档批：五新靶 numeric/compiler/pattern/pack/utf8 +
+               共享表面 + 十靶同步——SECURITY.md 声称与实况逐项
+               一致）。进行中 = **DOC-001 全部差异记录审计**
+               （KI ↔ compatibility 矩阵对照 + 覆盖面检查 +
+               SECURITY.md 声称核对）。随后 CONF-001（大锚）。
+               再后 Phase 12 性能/安全/
                发布（Profiling、审计、文档/API、构建、RC、最终验收；
                SEC-002/SEC-003 受限开销复测——security.md 双模式
                声明承诺）。
