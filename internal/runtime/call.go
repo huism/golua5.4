@@ -505,9 +505,12 @@ func (L *State) moveResults(res, nres, wanted int) {
 // does (ldebug.c:751-755) — including the call error below, so
 // "attempt to call a widget value" names a __name="widget" table (the
 // Phase 4 VM pin TestExecTmNonFunction verified against the reference).
-// The bare core gives only tables metatables (string metatables arrive
-// with the string library, Phase 8 — KI-020; userdata with the userdata
-// library), so the table branch covers every reachable case today.
+// The full-userdata arm is reachable since the io library installs its
+// FILE* metatable (luaL_newmetatable carries __name, lauxlib.c:317-320):
+// "bad 'for' initial value (number expected, got FILE*)" (official
+// errors.lua:227, CONF-001/B2). Light userdata has no metatable in the
+// official (ttisfulluserdata gate) — UserdataMetatable's kind guard
+// mirrors it.
 func ObjTypeName(v value.Value) string {
 	if tbl, ok := table.AsTable(v); ok {
 		if mt := tbl.Metatable(); mt != nil {
@@ -515,8 +518,50 @@ func ObjTypeName(v value.Value) string {
 				return name.Str()
 			}
 		}
+	} else if mt := UserdataMetatable(v); mt != nil {
+		if name := mt.Get(value.Str("__name")); name.IsString() {
+			return name.Str()
+		}
 	}
 	return value.TypeName(v.Kind())
+}
+
+// TypeArgName is the official luaL_typeerror's actual-argument type name
+// (lauxlib.c:194-205) — the message channel every library's argument checks
+// share (tag_error -> luaL_typeerror, lauxlib.c:208-210): the __name
+// metafield when it is a string (luaL_getmetafield's metatable resolution:
+// per-object for tables and userdata, the type-default slot for strings —
+// the official string metatable carries no __name, so strings fall through
+// to the standard name), else the "light userdata" spelling
+// (lauxlib.c:199-200 — the public type() name is "userdata" for both
+// userdata tags, value.TypeName's note), else the standard type name.
+//
+// The VM error family uses ObjTypeName (luaT_objtypename, ltm.c:91-100)
+// instead — the two channels differ only in the light-userdata spelling
+// and the string default-slot probe. CONF-001/B2: math.sin(io.input())
+// must read "number expected, got FILE*" (official errors.lua:245) — the
+// argument-check channel is __name-aware like every other library's.
+func TypeArgName(L *State, v value.Value) string {
+	var mt *table.Table
+	switch v.Kind() {
+	case value.KindTable:
+		if t, ok := table.AsTable(v); ok {
+			mt = t.Metatable()
+		}
+	case value.KindUserdata:
+		mt = UserdataMetatable(v)
+	case value.KindString:
+		mt = L.StringMetatable()
+	}
+	if mt != nil {
+		if name := mt.Get(value.Str("__name")); name.IsString() {
+			return name.Str()
+		}
+	}
+	if v.Kind() == value.KindLightUserdata {
+		return "light userdata"
+	}
+	return v.TypeName()
 }
 
 // callError raises the official call error for a non-function value
