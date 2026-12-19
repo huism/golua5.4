@@ -92,6 +92,16 @@ const binarySignature = 0x1b
 // the caller passes L.Globals().Wrap() for the default (lua_load binds
 // getGtable, lapi.c:1100-1103) or an explicit load(..., env) argument.
 func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value.Value, value.Value, error) {
+	// SEC-002 chunk ceiling (Limits.MaxChunkSize): the collected source past
+	// the cap is rejected on the load error channel (the official load shape:
+	// nil + message) before any dispatch. The official has no chunk-size knob
+	// — the ceiling is the restricted-mode extension (registered in
+	// docs/compatibility/security.md). LoadFile/LoadStdin cap their reads too
+	// (this check then only sees post-skipComment bytes); LoadReader streams
+	// past the collected prefix and counts in its pump instead.
+	if lim := L.ChunkSizeLimit(); lim > 0 && int64(len(src)) > lim {
+		return value.Nil(), value.Str(runtime.BudgetMessage(runtime.BudgetChunkSize)), nil
+	}
 	// f_parser first-character dispatch (ldo.c:1021-1029): 0x1b selects the
 	// binary path, anything else (including EOF on an empty source) the text
 	// path.
@@ -120,18 +130,25 @@ func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value
 	}
 
 	// luaY_parser (the official parse+codegen, lparser.c): golua54 splits it
-	// into lexer -> parser -> compiler over the collected source.
-	return compileText(lexer.NewString(src), chunkname, env)
+	// into lexer -> parser -> compiler over the collected source. The SEC-002
+	// ceilings wire in here: the string-token cap on the lexer, the
+	// parse-depth ceiling on the parser (0 = the official default).
+	lex := lexer.NewString(src)
+	if lim := L.StringLenLimit(); lim > 0 {
+		lex.LimitStringLen(int(lim))
+	}
+	return compileText(lex, chunkname, env, L.ParseDepthLimit())
 }
 
 // compileText runs the parse+codegen+wrap tail over a lexed source (the
 // codegen half of the official luaY_parser, lparser.c). Shared by Load
-// (one-shot source) and LoadReader (pumped source). A parse or semantic
-// error becomes the load error object (formatted with the chunkname); the
-// upvalue-set invariant is an internal failure (a Go error, never a Lua
-// value).
-func compileText(lex *lexer.Lexer, chunkname string, env value.Value) (value.Value, value.Value, error) {
-	block, perr := parser.Parse(lex)
+// (one-shot source) and LoadReader (pumped source). maxDepth is the SEC-002
+// parse-depth ceiling (0 = the official DefaultMaxDepth). A parse or
+// semantic error becomes the load error object (formatted with the
+// chunkname); the upvalue-set invariant is an internal failure (a Go error,
+// never a Lua value).
+func compileText(lex *lexer.Lexer, chunkname string, env value.Value, maxDepth int) (value.Value, value.Value, error) {
+	block, perr := parser.ParseWithDepth(lex, maxDepth)
 	if perr != nil {
 		return value.Nil(), value.Str(formatError(chunkname, perr)), nil
 	}
@@ -262,6 +279,10 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 		errObj value.Value
 		goFail error // an internal-invariant Go failure inside a reader call
 		eof    bool  // sticky EOZ (the pump never calls the reader again)
+		// SEC-002 chunk accounting: the cumulative pumped source bytes and the
+		// overflow flag (the pump crossed Limits.MaxChunkSize mid-stream).
+		chunkTotal int64
+		overflow   bool
 	)
 	// pump: one generic_reader call per fill (the official luaZ_fill,
 	// lzio.c:23-34). The call runs inside a protection boundary mirroring
@@ -317,6 +338,7 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 			eof = true
 			return nil, false // EOF: the reader returned nil (generic_reader: NULL)
 		}
+		var chunk []byte
 		switch {
 		case v.IsString():
 			s := v.Str()
@@ -327,11 +349,11 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 				eof = true
 				return nil, false
 			}
-			return []byte(s), true
+			chunk = []byte(s)
 		case v.IsNumber():
 			// lua_isstring is true for numbers; lua_tolstring coerces them
 			// (probe p10c pinned the coercion + termination-on-nil).
-			return []byte(value.ToString(v)), true
+			chunk = []byte(value.ToString(v))
 		default:
 			// luaL_error "reader function must return a string" (lbaselib.c:381):
 			// luaL_where(L, 1) decorates with the frame above load's C frame
@@ -348,6 +370,20 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 			goFail = err
 			return nil, false
 		}
+		// SEC-002 chunk ceiling (Limits.MaxChunkSize): the cumulative pumped
+		// bytes past the cap end the stream here (EOZ) and flag the overflow;
+		// the check below the parse region reports the budget on the load
+		// error channel, taking priority over whatever the truncated source
+		// produced (the stream ended by budget decree, not by a syntax fault).
+		if lim := L.ChunkSizeLimit(); lim > 0 {
+			chunkTotal += int64(len(chunk))
+			if chunkTotal > lim {
+				overflow = true
+				eof = true
+				return nil, false
+			}
+		}
+		return chunk, true
 	}
 	// The single protection boundary: the official luaD_protectedparser
 	// (ldo.c:1009-1052) wraps the whole parse region, so a reader raise at
@@ -392,7 +428,11 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 			return nil
 		}
 		var cerr error
-		fn, errObj, cerr = compileText(lexer.NewPumped(first, pump), chunkname, env)
+		lex := lexer.NewPumped(first, pump)
+		if lim := L.StringLenLimit(); lim > 0 {
+			lex.LimitStringLen(int(lim))
+		}
+		fn, errObj, cerr = compileText(lex, chunkname, env, L.ParseDepthLimit())
 		return cerr
 	})
 	if perr != nil {
@@ -406,6 +446,12 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 	}
 	if goFail != nil {
 		return value.Nil(), value.Nil(), goFail
+	}
+	if overflow {
+		// The chunk ceiling fired mid-stream: the truncated parse's own
+		// diagnostics (errObj, if any) must not mask it — the stream ended by
+		// budget decree, and the budget is what the caller needs to see.
+		return value.Nil(), value.Str(runtime.BudgetMessage(runtime.BudgetChunkSize)), nil
 	}
 	return fn, errObj, nil
 }
@@ -427,7 +473,25 @@ func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.V
 		return value.Nil(), value.Str("cannot open " + filename + ": " + strerror(err)), nil
 	}
 	defer src.Close()
-	data, rerr := io.ReadAll(src)
+	// SEC-002 chunk ceiling (Limits.MaxChunkSize): the read is capped at
+	// lim+1 bytes — a file past the cap reports the budget on the load error
+	// channel instead of committing the full read (the official
+	// luaL_loadfilex reads unbounded; the ceiling is the restricted-mode
+	// extension). The caliber measures the file as read, BEFORE skipComment's
+	// shebang/BOM strip: a file whose opening line alone exceeds the cap is
+	// over budget by the same measure (registered in security.md).
+	var (
+		data []byte
+		rerr error
+	)
+	if lim := L.ChunkSizeLimit(); lim > 0 {
+		data, rerr = io.ReadAll(io.LimitReader(src, lim+1))
+		if rerr == nil && int64(len(data)) > lim {
+			return value.Nil(), value.Str(runtime.BudgetMessage(runtime.BudgetChunkSize)), nil
+		}
+	} else {
+		data, rerr = io.ReadAll(src)
+	}
 	if rerr != nil {
 		// errfile(L, "read", ...) (lauxlib.c:833).
 		return value.Nil(), value.Str("cannot read " + filename + ": " + strerror(rerr)), nil
@@ -446,7 +510,20 @@ func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.V
 // behind it (registered deviation — pathological; in practice stdin is /dev/null,
 // a pipe, or an interactive terminal, none of which fail ReadAll).
 func LoadStdin(L *runtime.State, mode string, env value.Value) (value.Value, value.Value, error) {
-	data, err := io.ReadAll(os.Stdin)
+	// SEC-002 chunk ceiling: the same capped-read caliber as LoadFile — the
+	// read is bounded before the budget check, not after committing it.
+	var (
+		data []byte
+		err  error
+	)
+	if lim := L.ChunkSizeLimit(); lim > 0 {
+		data, err = io.ReadAll(io.LimitReader(os.Stdin, lim+1))
+		if err == nil && int64(len(data)) > lim {
+			return value.Nil(), value.Str(runtime.BudgetMessage(runtime.BudgetChunkSize)), nil
+		}
+	} else {
+		data, err = io.ReadAll(os.Stdin)
+	}
 	if err != nil {
 		return value.Nil(), value.Nil(), err
 	}

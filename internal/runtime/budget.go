@@ -180,6 +180,15 @@ type BudgetError struct {
 	Limit int64
 }
 
+// BudgetMessage renders the registered Lua-visible message of a kind. The
+// raise paths carry a *BudgetError and render it through Error(); the
+// value-channel paths (the loader's chunk rejection) cannot carry a typed
+// error across their package boundary and quote this instead — one
+// wording, one source of truth.
+func BudgetMessage(kind BudgetKind) string {
+	return (&BudgetError{Kind: kind}).Error()
+}
+
 func (e *BudgetError) Error() string {
 	switch e.Kind {
 	case BudgetInstruction:

@@ -24,11 +24,13 @@ import (
 	"golua54/internal/token"
 )
 
-// maxDepth is LUAI_MAXCCALLS (llimits.h): the parser recursion-depth
-// limit. Official Lua increments the interpreter C-call counter at three
-// recursion sites (subexpr, the restassign recursion, statement) and
-// raises "C stack overflow" when the counter reaches 200.
-const maxDepth = 200
+// DefaultMaxDepth is LUAI_MAXCCALLS (llimits.h): the parser
+// recursion-depth limit. Official Lua increments the interpreter C-call
+// counter at three recursion sites (subexpr, the restassign recursion,
+// statement) and raises "C stack overflow" when the counter reaches 200.
+// ParseWithDepth (SEC-002) may configure a different ceiling; 200 is
+// the official value and the default.
+const DefaultMaxDepth = 200
 
 // TokenSource is the lexical interface consumed by a Parser.
 //
@@ -56,8 +58,9 @@ type Parser struct {
 	tok token.Token // current token (result of the last successful next)
 	err error       // first error; sticky
 
-	depth int         // parser recursion depth; Parse starts it at 1
-	funcs []funcState // function stack; funcs[0] is the main chunk
+	depth      int         // parser recursion depth; Parse starts it at 1
+	depthLimit int         // configured recursion ceiling; 0 = DefaultMaxDepth (SEC-002)
+	funcs      []funcState // function stack; funcs[0] is the main chunk
 
 	// analyzer performs compile-time semantic analysis, driven at the
 	// official check points (ADR-0011). It reports the first Diagnostic
@@ -206,10 +209,14 @@ func (p *Parser) checkMatch(what, who token.Kind, where int) {
 	}
 }
 
-// enterLevel increments the parser recursion depth and raises
-// "C stack overflow" once the depth reaches maxDepth (official
-// enterlevel -> luaE_incCstack; LUAI_MAXCCALLS = 200). The official
-// message carries neither a line number nor a "near" token.
+// enterLevel increments the parser recursion depth and raises "C stack
+// overflow" once the depth reaches the limit (official enterlevel ->
+// luaE_incCstack; LUAI_MAXCCALLS = 200). The official message carries
+// neither a line number nor a "near" token. A configured ceiling
+// (ParseWithDepth, SEC-002) has no official counterpart — the official
+// depth is a compile-time constant with no knob — so a limit other than
+// DefaultMaxDepth reports the registered budget wording instead, still
+// bare (the same decoration-free shape as the official message).
 //
 // Call sites match official lparser.c exactly: subexpr, the restassign
 // recursion, and statement. Sequential statements do NOT accumulate:
@@ -217,8 +224,16 @@ func (p *Parser) checkMatch(what, who token.Kind, where int) {
 // grows only through nesting (verified: ';'×500 never overflows).
 func (p *Parser) enterLevel() {
 	p.depth++
-	if p.depth >= maxDepth {
-		p.setErr(&Error{Msg: "C stack overflow"})
+	limit := p.depthLimit
+	if limit <= 0 {
+		limit = DefaultMaxDepth
+	}
+	if p.depth >= limit {
+		msg := "C stack overflow"
+		if limit != DefaultMaxDepth {
+			msg = "parse depth budget exhausted"
+		}
+		p.setErr(&Error{Msg: msg})
 	}
 }
 

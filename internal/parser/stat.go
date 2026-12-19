@@ -17,11 +17,24 @@ import (
 //
 // The main chunk is always a vararg function (official mainfunc:
 // setvararg(fs, 0)), so '...' is valid at the top level.
-func Parse(src TokenSource) (*ast.Block, error) {
+func Parse(src TokenSource) (*ast.Block, error) { return ParseWithDepth(src, 0) }
+
+// ParseWithDepth parses a chunk with a configured recursion ceiling
+// (SEC-002, Limits.MaxParseDepth): maxDepth <= 0 selects the official
+// DefaultMaxDepth (and its "C stack overflow" message); a limit equal to
+// DefaultMaxDepth keeps the official wording; any other configured limit
+// reports the registered "parse depth budget exhausted" when it fires —
+// the official depth is a compile-time constant, so a configured ceiling
+// is a golua54 extension (registered in docs/compatibility/security.md).
+func ParseWithDepth(src TokenSource, maxDepth int) (*ast.Block, error) {
+	if maxDepth < 0 {
+		maxDepth = 0
+	}
 	p := &Parser{
-		src:   src,
-		depth: 1,
-		funcs: []funcState{{varParam: true}},
+		src:        src,
+		depth:      1,
+		depthLimit: maxDepth,
+		funcs:      []funcState{{varParam: true}},
 	}
 	// The semantic analyzer reports the first Diagnostic through this sink,
 	// stored as the parser's sticky error (ADR-0011). A semantic error thus

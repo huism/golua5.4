@@ -62,6 +62,7 @@ type Lexer struct {
 	look      lookState
 	sticky    *Error                // sticky lexical error (see Next)
 	fill      func() ([]byte, bool) // pumped input (NewPumped); nil = one-shot
+	maxStrLen int                   // string-token content ceiling in bytes; 0 = off (SEC-002)
 }
 
 type lookState struct {
@@ -91,6 +92,18 @@ func NewString(s string) *Lexer { return New([]byte(s)) }
 func NewPumped(src []byte, fill func() ([]byte, bool)) *Lexer {
 	return &Lexer{src: src, line: 1, fill: fill}
 }
+
+// LimitStringLen caps the decoded content length of string tokens
+// (SEC-002, Limits.MaxStringLen): a quoted or long string whose content
+// exceeds n bytes is a lexical error ("string length budget exhausted",
+// registered in docs/compatibility/security.md — the official has no
+// such knob). 0 (the default) removes the cap. The check fires when the
+// token completes: the scan itself is bounded by the source size (host
+// I/O is the caller's), the cap bounds the token the compiler would
+// build. Comments are exempt — their content is discarded, never a
+// token. Escape sequences count decoded (the caliber matches the token's
+// Str, not the raw source span).
+func (l *Lexer) LimitStringLen(n int) { l.maxStrLen = n }
 
 // curr returns the current byte as an int, or eof (-1) at end of input.
 // In pumped mode, hitting the end of the collected source runs the fill
@@ -513,6 +526,9 @@ loop:
 	if isComment {
 		return token.Token{}, nil
 	}
+	if l.maxStrLen > 0 && len(l.buff)-2*sep > l.maxStrLen {
+		return token.Token{}, l.newError("string length budget exhausted", "")
+	}
 	return token.Token{
 		Kind: token.String,
 		Pos:  pos,
@@ -622,6 +638,9 @@ func (l *Lexer) readString(delim byte, pos token.Position) (token.Token, *Error)
 		}
 	}
 	l.saveAndNext() // skip delimiter
+	if l.maxStrLen > 0 && len(l.buff)-2 > l.maxStrLen {
+		return token.Token{}, l.newError("string length budget exhausted", "")
+	}
 	return token.Token{
 		Kind: token.String,
 		Pos:  pos,
