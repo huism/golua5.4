@@ -76,7 +76,29 @@ entries, and credit reporters when desired.
 
 ## Fuzzing
 
-Fuzz targets exist for the Lexer, Parser, numeric parser, bytecode
-decoder/validator, compiler, pattern engine, pack/unpack, UTF-8, tables, and
-the VM (with resource budgets). Findings are converted into regression corpus
-files under `tests/fuzz`/`testdata` and tracked in `docs/TASKS.md`.
+Fuzz targets (`tests/fuzz/`) align item-by-item with the surfaces
+below (FZ-001, 2026-12-19):
+
+- Lexer — `FuzzLexer` (source-level numeral literals ride the same
+  surface);
+- Parser — `FuzzParser`;
+- Numeric parser — `FuzzNumeric` (string→number conversion, the
+  `tonumber` machinery; numeral literals themselves are lexed, covered
+  by `FuzzLexer`);
+- Bytecode decoder/validator — `FuzzChunkLoad` (load path only; the
+  decoded chunk is never executed);
+- Compiler — `FuzzCompiler` (source→bytecode pipeline + dump
+  determinism);
+- Pattern engine — `FuzzPattern` (find/match/gmatch/gsub under the
+  SEC-002 matcher-step budget);
+- Pack/unpack — `FuzzPack` (`string.pack`/`packsize`/`unpack`
+  grammar);
+- UTF-8 — `FuzzUTF8` (len/offset/codes/char);
+- Tables — `FuzzTable`;
+- VM with resource budgets — `FuzzBudget` (SEC-002 ceilings).
+
+Every target runs its versioned seed corpus in the normal test job
+(`go test ./...`); scheduled sweeps run each target for a fixed
+duration (`.github/workflows/fuzz.yml`, weekly; local short sweeps:
+`make fuzz`). Findings are converted into regression corpus files
+under `tests/fuzz`/`testdata` and tracked in `docs/TASKS.md`.

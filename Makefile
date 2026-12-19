@@ -50,7 +50,8 @@ test-race: ## Run tests with -race (CGO allowed for tooling, production stays pu
 
 # Go's fuzzer refuses "-fuzz matches more than one fuzz test", so the
 # bare default sweeps each target in turn (FUZZTIME applies per target).
-FUZZTARGETS := FuzzLexer FuzzParser FuzzChunkLoad FuzzTable FuzzBudget
+FUZZTARGETS := FuzzLexer FuzzParser FuzzNumeric FuzzCompiler FuzzChunkLoad \
+               FuzzPattern FuzzPack FuzzUTF8 FuzzTable FuzzBudget
 
 fuzz: ## Run fuzz targets for a short period (override with FUZZTIME/FUZZTARGET)
 ifeq ($(FUZZTARGET),)

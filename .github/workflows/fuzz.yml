@@ -31,7 +31,8 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          for t in FuzzLexer FuzzParser FuzzChunkLoad FuzzTable FuzzBudget; do
+          for t in FuzzLexer FuzzParser FuzzNumeric FuzzCompiler FuzzChunkLoad \
+                   FuzzPattern FuzzPack FuzzUTF8 FuzzTable FuzzBudget; do
             echo "::group::$t (120s)"
             go test -fuzz="$t" -fuzztime=120s ./tests/fuzz/
             echo "::endgroup::"

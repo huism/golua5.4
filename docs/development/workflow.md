@@ -55,11 +55,14 @@ make test-differential    # 差分测试（同上）
 
 ## 5. Fuzz 约定
 
-- 目标命名：`Fuzz<Component>`；现行五靶（tests/fuzz/）：
-  FuzzLexer、FuzzParser、FuzzChunkLoad（字节码解码/校验）、
-  FuzzTable、FuzzBudget（VM + 资源预算）。更多靶面（compiler/
-  pattern/pack·unpack/UTF-8/numeric 归属）由 FZ-001 对齐登记
-  （docs/TASKS.md «Phase 11»；SECURITY.md 声称逐项核对）。
+- 目标命名：`Fuzz<Component>`；现行十靶（tests/fuzz/，FZ-001
+  对齐完毕——SECURITY.md 声称逐项一致）：FuzzLexer（词法，含
+  源码数字字面量）、FuzzParser（语法）、FuzzNumeric（字符串→
+  数字转换，tonumber 机械）、FuzzCompiler（源→字节码管线）、
+  FuzzChunkLoad（字节码解码/校验）、FuzzPattern（模式引擎
+  find/match/gmatch/gsub，带步数预算）、FuzzPack（pack/unpack）、
+  FuzzUTF8（utf8 库）、FuzzTable（表）、FuzzBudget（VM +
+  资源预算）。
 - 本地短扫：`make fuzz FUZZTARGET=FuzzLexer FUZZTIME=30s`；
   定时全靶扫：`.github/workflows/fuzz.yml`（每周，crasher 失败
   job，CI-001）。
