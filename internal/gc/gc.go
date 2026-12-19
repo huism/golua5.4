@@ -304,6 +304,28 @@ type Group struct {
 	CurWhite byte    // born-white pattern (WHITE0Bit/White1Bit)
 	Ledger   Ledger
 
+	// --- SEC-002: group-wide resource caps (ADR-0010's restricted-mode
+	// budgets; configured by runtime.ApplyLimits on the main thread and
+	// inherited by every thread through the shared group — the same
+	// inheritance as the Ledger and the budget cell) ---
+
+	// MemLimit is the cumulative memory budget in bytes
+	// (Limits.MemoryBudget; 0 = off). The counter is memAlloc: charged at
+	// every Link event (eager creation and the lazy net alike) plus the
+	// table-growth deltas Link does not see. The runtime's allocation
+	// chokepoints probe the projection before committing the memory.
+	MemLimit int64
+	// TableNodeLimit caps the node count of a single table
+	// (Limits.MaxTableNodes; 0 = off) — the logical node total
+	// len(array) + len(hkeys). The table package enforces it at the
+	// growth chokepoints (growFor/setHash) before the allocation.
+	TableNodeLimit int64
+	// memAlloc is the cumulative charged bytes. It NEVER decreases: the
+	// budget bounds total allocation work, so GC reclamation does not
+	// restore capacity — the exhaustion is persistent exactly like the
+	// instruction countdown (a host that needs more mints a fresh State).
+	memAlloc int64
+
 	// --- GC-002: incremental engine control (the official global_State
 	// GC block, lstate.h:394-425 region; verbatim field-for-field) ---
 
@@ -551,6 +573,13 @@ func OtherWhite(white byte) byte {
 // luaC_newobjdt tail (lgc.c:258-268): `o->marked = luaC_white(g);
 // o->next = g->allgc; g->allgc = o` plus the lmem.c allocation accounting.
 // Idempotence is the caller's responsibility (the linked check).
+//
+// SEC-002: every Link event charges its size to the cumulative memory
+// counter (memAlloc) — the ADR-0004 estimate caliber of the memory
+// budget. Link cannot raise (the lazy net runs inside the collector), so
+// the enforcement is a probe at the runtime's user-driven allocation
+// chokepoints; the charge here keeps the counter honest for every path,
+// and the next probe sees it.
 func (g *Group) Link(h *Header, size int, owner any) {
 	SetWhite(h, g.CurWhite)
 	h.Next = g.AllGC
@@ -559,7 +588,20 @@ func (g *Group) Link(h *Header, size int, owner any) {
 	h.Owner = owner
 	h.linked = true
 	g.Ledger.Add(size)
+	g.memAlloc += int64(size)
 }
+
+// MemoryUsed returns the cumulative charged bytes (memAlloc — the
+// ADR-0004 estimate caliber: every Link event plus the table-growth
+// deltas; never decreased by reclamation).
+func (g *Group) MemoryUsed() int64 { return g.memAlloc }
+
+// ChargeMemory adds delta to the cumulative allocation counter — the
+// table-growth deltas (growFor/setHash) that the Link path does not see.
+// Callers probe MemLimit before charging (the table package raises its
+// own table.Error channel; Link-time charges need no probe — they ride
+// the next chokepoint's projection).
+func (g *Group) ChargeMemory(delta int64) { g.memAlloc += delta }
 
 // SweepList is the official sweeplist verbatim in Go (lgc.c:828-849, read
 // 2026-12-15): sweep at most `count` objects from the resume slot `pp`,

@@ -48,8 +48,12 @@
 //     (mass deletion then a hash-full rehash) the two may return
 //     different valid borders (KI-013).
 //   - "table overflow" (official setnodevector at MAXHBITS) is unreachable
-//     here: Go maps grow until the runtime refuses, and resource caps are
-//     a SEC-phase concern (KI-014).
+//     here: Go maps grow until the runtime refuses. The SEC phase (SEC-002)
+//     adds the configurable resource caps this note anticipated: the
+//     single-table node ceiling (Limits.MaxTableNodes, enforced at
+//     growFor/setHash before the allocation) and the cumulative memory
+//     budget (Limits.MemoryBudget, charged at the growth deltas) —
+//     registered in docs/compatibility/security.md (KI-014 closed).
 package table
 
 import (
@@ -88,11 +92,20 @@ func (t *Table) GCSize() int {
 
 // maxArrayCap bounds the array part length. The official bound is
 // memory-driven (MAXASIZE via luaM_limitN); this cap keeps a single
-// pathological table from allocating unbounded Go memory before the SEC
-// phase introduces explicit resource limits. Reaching it requires ~2^24
-// densely packed integer keys (512 MB of slots), comparable to the
-// official memory-limited behavior.
+// pathological table from allocating unbounded Go memory in DEFAULT mode
+// (no budget configured). Reaching it requires ~2^24 densely packed
+// integer keys (512 MB of slots), comparable to the official
+// memory-limited behavior. The SEC-002 node ceiling (Limits.
+// MaxTableNodes) layers below it in restricted mode and fires first; the
+// internal ceiling stays unconditional beyond 2^24 (registered in
+// docs/compatibility/security.md).
 const maxArrayCap = int64(1) << 24
+
+// EmptyGCSize returns the estimated accounting size of a freshly created
+// empty table — the GCSize caliber at zero entries (object base + struct
+// estimate). The VM's OP_NEWTABLE memory probe (SEC-002) uses it as the
+// projection estimate before table.New commits the allocation.
+func EmptyGCSize() int { return gc.SizeObjectBase + tableStructBase }
 
 // numsRanges is the number of power-of-two key ranges tracked in nums:
 // ranges 0..24 cover the array-eligible keys 1..2^24 (= maxArrayCap),
@@ -504,7 +517,9 @@ func (t *Table) Set(k, v value.Value) error {
 			// already live in nums) and grow the array needlessly.
 			if _, present := t.hpos[key{t: keyInt, i: i}]; !present {
 				if opt := t.computesizesOpt(i); opt > int64(len(t.array)) {
-					t.growFor(opt)
+					if err := t.growFor(opt); err != nil {
+						return err // SEC-002: the growth was rejected (cap or budget)
+					}
 					if i <= int64(len(t.array)) {
 						// The slot is in the freshly grown region (i exceeded
 						// the old length), hence nil; the key goes live.
@@ -529,8 +544,7 @@ func (t *Table) Set(k, v value.Value) error {
 		}
 		return nil // absent key + nil value: nothing inserted
 	}
-	t.setHash(nk, v)
-	return nil
+	return t.setHash(nk, v)
 }
 
 // countsInt reports whether integer key i participates in the nums
@@ -583,7 +597,44 @@ func ceilLog2(x int64) int {
 // keys <= newLen moved; survivors were > oldLen and any survivor <= newLen
 // would have moved, so survivors are > newLen. Liveness of every key is
 // unchanged, so nums needs no adjustment.
-func (t *Table) growFor(newLen int64) {
+//
+// SEC-002 enforcement (group caps; host-owned tables — t.gc == nil —
+// carry no caps and grow unbounded: the host manages its own side,
+// ADR-0010's native boundary). Both checks run BEFORE the allocation —
+// a budget must reject before the memory is committed — and before any
+// mutation, so a rejected growth leaves the table exactly as it was (the
+// error is catchable):
+//
+//   - the node ceiling (TableNodeLimit) projects the post-growth total:
+//     the new array length plus the surviving hash entries (live keys
+//     that are neither moved into the array nor purged dead slots — the
+//     same classification the move loop performs);
+//   - the memory budget charges the logical array-growth delta
+//     (newLen - len(array)) × valueSize — the GCSize estimate caliber —
+//     after probing the projection against MemLimit.
+func (t *Table) growFor(newLen int64) error {
+	if t.gc != nil {
+		if limit := t.gc.TableNodeLimit; limit > 0 {
+			survivors := int64(0)
+			for j, k := range t.hkeys {
+				if t.hvals[j].IsNil() {
+					continue // purged (rehash equivalent)
+				}
+				if !(k.t == keyInt && k.i >= 1 && k.i <= newLen) {
+					survivors++
+				}
+			}
+			if newLen+survivors > limit {
+				return &Error{Msg: "table capacity budget exhausted"}
+			}
+		}
+		if delta := (newLen - int64(len(t.array))) * valueSize; delta > 0 {
+			if lim := t.gc.MemLimit; lim > 0 && t.gc.MemoryUsed()+delta > lim {
+				return &Error{Msg: "memory budget exhausted"}
+			}
+			t.gc.ChargeMemory(delta)
+		}
+	}
 	newArr := make([]value.Value, newLen)
 	copy(newArr, t.array)
 	var keys []key
@@ -613,6 +664,7 @@ func (t *Table) growFor(newLen int64) {
 	// flag set (setlimittosize at rehash entry normalized any stale hint).
 	t.alimit = newLen
 	t.alimitReal = true
+	return nil
 }
 
 // SetList fills keys last-n+1..last (n = len(vals)) from vals in order —
@@ -654,7 +706,9 @@ func (t *Table) SetList(last int64, vals ...value.Value) error {
 		return &Error{Msg: "not enough memory"}
 	}
 	if last > t.realAsize() {
-		t.growFor(last) // exact-size growth + rehash equivalent
+		if err := t.growFor(last); err != nil { // exact-size growth + rehash equivalent
+			return err // SEC-002: the growth was rejected (cap or budget)
+		}
 	}
 	for j, v := range vals {
 		slot := last - n + int64(j) // 0-based; key = slot+1
@@ -674,7 +728,15 @@ func (t *Table) SetList(last int64, vals ...value.Value) error {
 // official in-place node update); a new key appends to the insertion
 // order. Live-integer-key bookkeeping (nums) is updated here for keys
 // that were not already counted by the Set insertion path.
-func (t *Table) setHash(k key, v value.Value) {
+//
+// SEC-002: the append is the hash growth — the node ceiling (TableNodeLimit)
+// projects the new total (len(array) + len(hkeys) + 1) and the memory
+// budget charges the entry estimate (hashEntrySize, the GCSize caliber),
+// group caps only (host-owned tables exempt). Both checks run before any
+// mutation — a rejected append leaves the table exactly as it was, and
+// the revive path (an existing dead slot) is not a growth and stays
+// ungated.
+func (t *Table) setHash(k key, v value.Value) error {
 	if t.hpos == nil {
 		t.hpos = make(map[key]int)
 	}
@@ -684,7 +746,17 @@ func (t *Table) setHash(k key, v value.Value) {
 		}
 		t.hvals[pos] = v
 		t.barrierBackward(v) // existing-slot value barrier (lvm.h:110)
-		return
+		return nil
+	}
+	if t.gc != nil {
+		if limit := t.gc.TableNodeLimit; limit > 0 &&
+			int64(len(t.array))+int64(len(t.hkeys))+1 > limit {
+			return &Error{Msg: "table capacity budget exhausted"}
+		}
+		if lim := t.gc.MemLimit; lim > 0 && t.gc.MemoryUsed()+hashEntrySize > lim {
+			return &Error{Msg: "memory budget exhausted"}
+		}
+		t.gc.ChargeMemory(hashEntrySize)
 	}
 	if k.t == keyInt && t.countsInt(k.i) {
 		t.nums[ceilLog2(k.i)]++ // new live integer key
@@ -704,6 +776,7 @@ func (t *Table) setHash(k key, v value.Value) {
 	// value protection; a no-op when the key barrier already grayed the
 	// parent (the isblack gate fails).
 	t.barrierBackward(v)
+	return nil
 }
 
 // Next implements the official luaH_next/findindex traversal: it returns

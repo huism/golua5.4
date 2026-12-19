@@ -3,13 +3,16 @@ package runtime
 import (
 	"strconv"
 	"sync/atomic"
+
+	"golua54/internal/gc"
 )
 
-// Limits is the runtime mirror of the public lua.Limits (SEC-001,
+// Limits is the runtime mirror of the public lua.Limits (SEC-001/SEC-002,
 // ADR-0010's restricted-mode budget table): every field is a ceiling;
 // zero (the default) leaves the budget off — the dimension falls back to
-// the official constant (MaxStack, MaxCCalls) or to no limit at all.
-// Negative values are programmer errors: ApplyLimits panics on them.
+// the official constant (MaxStack, MaxCCalls, parse depth) or to no limit
+// at all. Negative values are programmer errors: ApplyLimits panics on
+// them.
 //
 // The budget is a GROUP property, not a per-thread one: the instruction
 // budget counts dispatches across every thread of the group (a coroutine
@@ -45,6 +48,52 @@ type Limits struct {
 	// the Lua GC (the sweep releases the slot — the official reclaims
 	// unanchored threads, g03 golden). 0 = unlimited.
 	MaxCoroutines int
+	// MemoryBudget caps the cumulative Lua-managed allocation bytes of the
+	// group (SEC-002, ADR-0004's estimate caliber): every accounted
+	// allocation — the Link events (eager creation and the lazy net
+	// alike) plus the table-growth deltas — charges its estimated size to
+	// the shared counter, and the user-driven allocation chokepoints probe
+	// the projection before committing the memory. Exhaustion raises
+	// "memory budget exhausted" and is PERSISTENT like the instruction
+	// countdown: the counter never decreases, so GC reclamation and pcall
+	// alike cannot restore capacity. 0 = unlimited. Negative panics.
+	MemoryBudget int64
+	// MaxStringLen caps the length in bytes of a single string built at a
+	// State-aware construction chokepoint (the VM concat, the string
+	// library producers, the lexer's string tokens). Exhaustion raises
+	// "string length budget exhausted". Strings built inside Go natives
+	// are outside the caliber (ADR-0010's native boundary — the host
+	// manages the Go side). 0 = unlimited. Negative panics.
+	MaxStringLen int
+	// MaxTableNodes caps the node count of a single table — the logical
+	// total len(array) + len(hkeys) (dead hash entries occupy node slots
+	// and count). Growth beyond the cap raises "table capacity budget
+	// exhausted" at the growth chokepoint, before the memory is
+	// committed. The unconditional internal array ceiling (maxArrayCap,
+	// the official MAXASIZE caliber) still fires beyond it. 0 =
+	// unlimited. Negative panics.
+	MaxTableNodes int64
+	// MaxChunkSize caps the source/bytecode length in bytes at the load
+	// entries (load/loadstring/loadfile/dofile, the reader pump and the
+	// CLI's script reads). Overflow raises "chunk size budget exhausted"
+	// on the official load error channel (the nil+message shape). 0 =
+	// unlimited. Negative panics.
+	MaxChunkSize int64
+	// MaxParseDepth caps the parser's recursion nesting (expressions,
+	// blocks, function bodies — the official enterlevel guard sites).
+	// The default mirrors the official LUAI_MAXCCALLS guard (200,
+	// "C stack overflow"); a configured cap raises "parse depth budget
+	// exhausted" at the configured depth, on the load error channel. 0 =
+	// the default. Negative panics.
+	MaxParseDepth int
+	// PatternBudget caps the matcher steps of one string-library pattern
+	// operation (find/match/gsub/gmatch): every Match entry, every
+	// per-character singleMatch test and every %b balance scan charges
+	// one step. Exhaustion raises "pattern complexity budget exhausted"
+	// — distinct from the official recursion guard's "pattern too
+	// complex", which the depth budget (maxCCalls) still mirrors. 0 =
+	// unlimited. Negative panics.
+	PatternBudget int64
 }
 
 // budgetCell is the group-shared budget storage (SEC-001, ADR-0010): one
@@ -74,16 +123,50 @@ type budgetCell struct {
 	// (sweepOnDead). The per-State threadCounted bool makes the release
 	// idempotent: a thread holds at most one slot.
 	coroLive atomic.Int64
+
+	// --- SEC-002 per-operation caps (immutable after ApplyLimits; the
+	// memory and table-node dimensions live on gc.Group — the table
+	// package reads them there) ---
+
+	// stringLen is the configured MaxStringLen (0 = unlimited).
+	stringLen int64
+	// chunkLimit is the configured MaxChunkSize (0 = unlimited).
+	chunkLimit int64
+	// parseDepth is the configured MaxParseDepth (0 = the official
+	// default, 200).
+	parseDepth int
+	// patternBudget is the configured PatternBudget (0 = unlimited).
+	patternBudget int64
 }
 
 // BudgetKind classifies a BudgetError. SEC-001 ships the instruction
-// budget; SEC-002's resource budgets (memory, string length, table
-// capacity, parse depth, pattern complexity, chunk size) extend the enum.
+// budget; SEC-002 extends the enum with the resource budgets (memory,
+// string length, table capacity, chunk size, parse depth, pattern
+// complexity). The table-package dimensions (table capacity, the memory
+// delta at table growth) travel the table.Error message channel instead
+// — the table package cannot import runtime (the cycle) — so their Kind
+// is not typed at the raise site; the registered message is the contract
+// (docs/compatibility/security.md).
 type BudgetKind int
 
 const (
 	// BudgetInstruction is the VM instruction-dispatch budget.
 	BudgetInstruction BudgetKind = iota + 1
+	// BudgetMemory is the cumulative Lua-managed allocation budget.
+	BudgetMemory
+	// BudgetStringLen is the single-string length ceiling.
+	BudgetStringLen
+	// BudgetTableNodes is the single-table node ceiling. (Raised through
+	// the table.Error channel — see the type doc.)
+	BudgetTableNodes
+	// BudgetChunkSize is the source/bytecode length ceiling.
+	BudgetChunkSize
+	// BudgetParseDepth is the parser recursion-nesting ceiling.
+	BudgetParseDepth
+	// BudgetPattern is the per-operation matcher-step budget. (The
+	// pattern engine reports through MatchState.Err — the message channel;
+	// the drivers surface it as a Lua error.)
+	BudgetPattern
 )
 
 // BudgetError is the typed error a budget exhaustion raises (ADR-0008's
@@ -101,6 +184,18 @@ func (e *BudgetError) Error() string {
 	switch e.Kind {
 	case BudgetInstruction:
 		return "instruction budget exhausted"
+	case BudgetMemory:
+		return "memory budget exhausted"
+	case BudgetStringLen:
+		return "string length budget exhausted"
+	case BudgetTableNodes:
+		return "table capacity budget exhausted"
+	case BudgetChunkSize:
+		return "chunk size budget exhausted"
+	case BudgetParseDepth:
+		return "parse depth budget exhausted"
+	case BudgetPattern:
+		return "pattern complexity budget exhausted"
 	default:
 		return "resource budget exhausted (kind " + strconv.Itoa(int(e.Kind)) + ")"
 	}
@@ -133,16 +228,50 @@ func (L *State) ApplyLimits(limits Limits) {
 	if limits.MaxCoroutines < 0 {
 		panic("golua54: negative MaxCoroutines limit")
 	}
+	if limits.MemoryBudget < 0 {
+		panic("golua54: negative MemoryBudget limit")
+	}
+	if limits.MaxStringLen < 0 {
+		panic("golua54: negative MaxStringLen limit")
+	}
+	if limits.MaxTableNodes < 0 {
+		panic("golua54: negative MaxTableNodes limit")
+	}
+	if limits.MaxChunkSize < 0 {
+		panic("golua54: negative MaxChunkSize limit")
+	}
+	if limits.MaxParseDepth < 0 {
+		panic("golua54: negative MaxParseDepth limit")
+	}
+	if limits.PatternBudget < 0 {
+		panic("golua54: negative PatternBudget limit")
+	}
 	if limits.MaxStackSlots > 0 {
 		L.maxStack = limits.MaxStackSlots
 	}
 	if limits.MaxCCalls > 0 {
 		L.maxCCalls = limits.MaxCCalls
 	}
-	if limits.InstructionBudget > 0 || limits.MaxCoroutines > 0 {
+	// SEC-002: the memory and table-node ceilings live on the group (the
+	// table package and the Link path read them there — the group is the
+	// shared object both can reach without a runtime import).
+	if limits.MemoryBudget > 0 {
+		L.gc.MemLimit = limits.MemoryBudget
+	}
+	if limits.MaxTableNodes > 0 {
+		L.gc.TableNodeLimit = limits.MaxTableNodes
+	}
+	if limits.InstructionBudget > 0 || limits.MaxCoroutines > 0 ||
+		limits.MemoryBudget > 0 || limits.MaxStringLen > 0 ||
+		limits.MaxTableNodes > 0 || limits.MaxChunkSize > 0 ||
+		limits.MaxParseDepth > 0 || limits.PatternBudget > 0 {
 		cell := &budgetCell{
-			instrLimit: limits.InstructionBudget,
-			coroLimit:  int64(limits.MaxCoroutines),
+			instrLimit:    limits.InstructionBudget,
+			coroLimit:     int64(limits.MaxCoroutines),
+			stringLen:     int64(limits.MaxStringLen),
+			chunkLimit:    limits.MaxChunkSize,
+			parseDepth:    limits.MaxParseDepth,
+			patternBudget: limits.PatternBudget,
 		}
 		cell.instrLeft.Store(limits.InstructionBudget)
 		L.budget = cell
@@ -151,6 +280,87 @@ func (L *State) ApplyLimits(limits Limits) {
 		// unlimited) must not countdown, or every dispatch would fire.
 		// CheckBudget gates the countdown on instrLimit > 0.
 	}
+}
+
+// --- SEC-002 ceiling readers (the consumers outside runtime read the
+// configured ceiling through these; 0 = unlimited / the default) ---
+
+// StringLenLimit returns the configured single-string ceiling in bytes.
+func (L *State) StringLenLimit() int64 {
+	if L.budget == nil {
+		return 0
+	}
+	return L.budget.stringLen
+}
+
+// ChunkSizeLimit returns the configured source/bytecode ceiling in bytes.
+func (L *State) ChunkSizeLimit() int64 {
+	if L.budget == nil {
+		return 0
+	}
+	return L.budget.chunkLimit
+}
+
+// ParseDepthLimit returns the configured parser nesting ceiling (0 = the
+// official default, 200).
+func (L *State) ParseDepthLimit() int {
+	if L.budget == nil {
+		return 0
+	}
+	return L.budget.parseDepth
+}
+
+// PatternStepLimit returns the configured per-operation matcher-step
+// budget.
+func (L *State) PatternStepLimit() int64 {
+	if L.budget == nil {
+		return 0
+	}
+	return L.budget.patternBudget
+}
+
+// CheckMemory probes the cumulative memory budget (SEC-002) at a
+// user-driven allocation chokepoint: the projection (charged bytes +
+// the estimate of the allocation about to happen) against the configured
+// ceiling. Exhaustion raises "memory budget exhausted" through the
+// budget family's decoration caliber (raiseInterrupt — the frame
+// addInfo arm plus the errfunc mechanism) with the typed cause. The
+// probe is persistent by construction: the counter never decreases, so
+// catching the error does not restore capacity. With no ceiling
+// configured (the default mode) it is a single field test.
+func (L *State) CheckMemory(estimate int64) error {
+	g := L.gc
+	if g.MemLimit <= 0 {
+		return nil
+	}
+	if g.MemoryUsed()+estimate > g.MemLimit {
+		return L.raiseInterrupt(&BudgetError{Kind: BudgetMemory, Limit: g.MemLimit})
+	}
+	return nil
+}
+
+// CheckStringBuild probes both string dimensions at a State-aware
+// string-construction chokepoint (SEC-002): the single-string ceiling
+// against n, then the cumulative memory budget against the fresh-object
+// estimate — sizeOfObject's string caliber (object base + n bytes). The
+// charge itself rides the Link path (the lazy net at first GC sighting);
+// the probe keeps the projection honest at construction time.
+func (L *State) CheckStringBuild(n int64) error {
+	if b := L.budget; b != nil && b.stringLen > 0 && n > b.stringLen {
+		return L.raiseInterrupt(&BudgetError{Kind: BudgetStringLen, Limit: b.stringLen})
+	}
+	return L.CheckMemory(gc.SizeObjectBase + n)
+}
+
+// CheckNewThreadMemory probes the memory budget for a fresh coroutine
+// (SEC-002) — the creation entries (cocreate, CreateNative, the public
+// CreateThread) call it beside CheckCoroutineLimit, before NewThread.
+// The estimate is the full birth-thread charge threadGCSize makes at
+// Link: object base + State estimate + the birth stack allocation
+// (BasicStackSize slots) — the same caliber as the string probe's
+// fresh-object estimate.
+func (L *State) CheckNewThreadMemory() error {
+	return L.CheckMemory(int64(gc.SizeObjectBase + stateBase + BasicStackSize*gcValueSize))
 }
 
 // HasBudget reports whether the group's budget cell exists — the
