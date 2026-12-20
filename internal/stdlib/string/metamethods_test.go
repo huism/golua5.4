@@ -1,6 +1,6 @@
 package string
 
-// STD-002 commit B unit tests: stringmetamethods (lstrlib.c:253-341) — the
+// STD-002 commit B unit tests: stringmetamethods (lstrlib.c:253-343) — the
 // arith family, tonum, trymt, getMetaField and createMetatable. Every
 // expected value and message below was derived from the official Lua 5.4.9
 // FIRST (golden t08 plus the probes recorded in /tmp/std002/GOLDENS.txt,

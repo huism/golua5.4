@@ -59,7 +59,7 @@ import (
 
 // ---- lauxlib.c mirrors (error construction) ----
 
-// libError mirrors luaL_error (lauxlib.c:139-146): the where(1) "file:line: "
+// libError mirrors luaL_error (lauxlib.c:235-243): the where(1) "file:line: "
 // prefix from the immediate caller frame plus the message, raised as the Lua
 // error value. A C or absent caller frame yields the bare message (the
 // goldens' pcall-direct shapes).
@@ -81,17 +81,17 @@ func funcName(L *runtime.State, registered string) string {
 	return "string." + registered
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the STD-007 seam (L.ArgName) resolves the caller-frame name —
 // the "method" kind drives the official arg-- adjustment ("do not count
-// 'self'", lauxlib.c:184-188) and an adjusted index of 0 becomes the
+// 'self'", lauxlib.c:181-186) and an adjusted index of 0 becomes the
 // distinct "calling '<name>' on bad self" message; the NULL arm (a C-frame
 // caller chain, a tail call) takes the package.loaded-scan fallback
 // (funcName). Raised through libError (the official where(1) decoration).
 func argError(L *runtime.State, arg int, fname, extra string) error {
 	name, kind := L.ArgName()
 	if kind == "method" {
-		arg-- // "do not count 'self'" (lauxlib.c:185)
+		arg-- // "do not count 'self'" (lauxlib.c:182)
 		if arg == 0 {
 			return libError(L, "calling '%s' on bad self (%s)", name, extra)
 		}
@@ -121,7 +121,7 @@ func stackArg(L *runtime.State, arg int) (value.Value, bool) {
 
 // ---- lauxlib.c mirrors (argument checks) ----
 
-// checkString mirrors luaL_checklstring (lauxlib.c:493-498 -> lua_tolstring
+// checkString mirrors luaL_checklstring (lauxlib.c:405-409 -> lua_tolstring
 // + tag_error LUA_TSTRING): strings pass; numbers convert through
 // value.NumberToString and REPLACE the stack slot (the official lua_tolstring
 // pollutes the number into a string — unobservable from Lua, ported for
@@ -147,7 +147,7 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 	}
 }
 
-// optString mirrors luaL_optlstring (lauxlib.c:499-506): a missing or nil
+// optString mirrors luaL_optlstring (lauxlib.c:412-420): a missing or nil
 // argument takes the default; otherwise checkString.
 func optString(L *runtime.State, arg int, def, fname string) (string, error) {
 	v, ok := stackArg(L, arg)
@@ -157,7 +157,7 @@ func optString(L *runtime.State, arg int, def, fname string) (string, error) {
 	return checkString(L, arg, fname)
 }
 
-// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-451 -> interror):
+// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-452 -> interror):
 // integers pass, floats need an exact integral value ("number has no integer
 // representation"), numeric strings coerce through the full-consumption
 // Str2Num (probed: string.sub("abc", "2") -> "bc"), anything else is
@@ -192,7 +192,7 @@ func checkIntegerVal(L *runtime.State, arg int, fname string, v value.Value) (in
 	}
 }
 
-// optInteger mirrors luaL_optinteger (lauxlib.c:452-456): a missing or nil
+// optInteger mirrors luaL_optinteger (lauxlib.c:455-458): a missing or nil
 // argument takes the default; otherwise checkInteger.
 func optInteger(L *runtime.State, arg int, def int64, fname string) (int64, error) {
 	v, ok := stackArg(L, arg)
@@ -246,7 +246,7 @@ func getendpos(L *runtime.State, arg int, def int64, length int, fname string) (
 	return length + int(pos) + 1, nil
 }
 
-// ---- luaopen_string (lstrlib.c:1873-1875) ----
+// ---- luaopen_string (lstrlib.c:1868-1872) ----
 
 // strlibRegs is the official strlib[] registration table (lstrlib.c:1829-1848)
 // in official order — the complete set (pack/packsize/unpack landed in

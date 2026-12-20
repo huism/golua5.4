@@ -1,7 +1,7 @@
 package string
 
 // string.pack / string.packsize / string.unpack — a verbatim port of the
-// lstrlib.c binary packing core (lstrlib.c:1385-1824, STD-002 commit D).
+// lstrlib.c binary packing core (lstrlib.c:1382-1826, STD-002 commit D).
 //
 // The golden battery is t03.lua (231 lines: the original 60-line probe set
 // plus the appended supp A-M sections), captured from the official Lua 5.4.9
@@ -47,7 +47,7 @@ const (
 	nb = 8
 	mc = 0xFF
 	// szInt is SZINT = sizeof(lua_Integer) (lstrlib.c:1404). The default
-	// configuration types lua_Integer as long long (luaconf.h:551,
+	// configuration types lua_Integer as long long (luaconf.h:118/551,
 	// LUA_INT_DEFAULT = LUA_INT_LONGLONG), so this is 8 on every platform —
 	// including the Windows LLP64 and 32-bit targets where 'long' is 4.
 	szInt = 8
@@ -641,7 +641,7 @@ func UnpackNative(L *runtime.State) (int, error) {
 			return 0, argError(L, 2, fname, "data string too short")
 		}
 		pos += ntoalign // skip alignment
-		// luaL_checkstack(L, 2, "too many results") (lauxlib.c:383-391): the
+		// luaL_checkstack(L, 2, "too many results") (lauxlib.c:383-390): the
 		// item + the next position must fit; beyond the thread's stack cap
 		// (LUAI_MAXSTACK by default, SEC-001's MaxStackSlots when
 		// configured) the official raises through luaL_error with the

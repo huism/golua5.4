@@ -108,7 +108,7 @@ func replFn(t *testing.T, f func(arg value.Value) value.Value) value.Value {
 // callIter runs one step of a gmatch iterator on a bare state. It returns the
 // results (empty when exhausted) and the Lua error message ("" when none).
 // The iterator reads its state from upvalue 3 (the official gmatch_aux,
-// lstrlib.c:836), so the call runs over a synthetic frame with the official
+// lstrlib.c:838), so the call runs over a synthetic frame with the official
 // geometry — the closure in the Ci().Func slot (the math rngUpvalCall
 // pattern, KI-030): that is the frame the VM call site builds.
 func callIter(t *testing.T, iter value.Value) ([]value.Value, string) {
@@ -187,7 +187,7 @@ func TestNewLib(t *testing.T) {
 			t.Errorf("strlibRegs[%d] = %q, want %q (official order)", i, r.name, want)
 		}
 	}
-	// createmetatable (lstrlib.c:1851-1863): the type-default slot carries
+	// createmetatable (lstrlib.c:1851-1862): the type-default slot carries
 	// the metamethod table, whose __index chains to the library (golden
 	// t08 line 1: type(mt)=table, mt==getmetatable(""), type(mt.__index)=
 	// table; line 2: mt.__index == string).

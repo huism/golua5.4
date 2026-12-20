@@ -1,7 +1,7 @@
 package string
 
 // STD-002 commit D unit tests — string.pack / string.packsize / string.unpack
-// (lstrlib.c:1385-1824).
+// (lstrlib.c:1382-1826).
 //
 // Provenance: every expectation below was captured FIRST from the official
 // Lua 5.4.9 reference build — golden battery /tmp/std002/t03.lua (231 lines)
@@ -670,7 +670,7 @@ func TestUnpackPositions(t *testing.T) {
 		t.Errorf("unpack(i1, ab, \"1\") = %s, want 97 2", render(res))
 	}
 	// Probe 2026-12-16: an explicit nil position takes the default
-	// (lua_optinteger, lauxlib.c:452-456: noneornil -> def).
+	// (lua_optinteger, lauxlib.c:455-458: noneornil -> def).
 	res = callBase(t, UnpackNative, value.Str("i1"), value.Str("ab"), value.Nil())
 	if want := []value.Value{value.Int(97), value.Int(2)}; !sameVals(res, want) {
 		t.Errorf("unpack(i1, ab, nil) = %s, want 97 2", render(res))
@@ -913,7 +913,7 @@ func TestUnpackErrors(t *testing.T) {
 		{[]value.Value{value.Nil()}, "bad argument #1 to 'string.unpack' (string expected, got nil)"},
 		// Golden 88 shape for unpack: the number coerces to the format string
 		// ("123"), whose first option '1' is invalid. (unpack(123) ALONE fails
-		// earlier — checkstring(2) runs before the format loop, lstrlib.c:1755.)
+		// earlier — checklstring(2) runs before the format loop, lstrlib.c:1757.)
 		{[]value.Value{value.Int(123), value.Str("ab")}, "invalid format option '1'"},
 	}
 	for _, c := range cases {

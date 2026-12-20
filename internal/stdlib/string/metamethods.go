@@ -1,7 +1,7 @@
 package string
 
-// stringmetamethods (lstrlib.c:253-341): the metatable createmetatable
-// (lstrlib.c:1851-1863) installs on the string type — the eight arithmetic
+// stringmetamethods (lstrlib.c:253-343): the metatable createmetatable
+// (lstrlib.c:1851-1862) installs on the string type — the eight arithmetic
 // natives plus the __index chain to the library. This is the KI-020 closure:
 // numeric strings coerce through the arith natives ("10" + 5 == 15, probed
 // goldens t08), non-numeric operands fall to trymt's "attempt to <op> a
@@ -15,7 +15,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// tonum mirrors tonum (lstrlib.c:265-276): an operand that is already a
+// tonum mirrors tonum (lstrlib.c:264-273): an operand that is already a
 // number is pushed as a copy (lua_pushvalue); a string converts through
 // value.Str2Num — the full-consumption lua_stringtonumber == len+1 test
 // (probed: " 10 " -> 10, "0x10" -> 16, "10\n" -> 10; "10abc" fails).
@@ -121,7 +121,7 @@ func getMetaField(L *runtime.State, obj value.Value, event string) value.Value {
 	return field
 }
 
-// arith mirrors arith (lstrlib.c:291-297): both operands through tonum;
+// arith mirrors arith (lstrlib.c:288-294): both operands through tonum;
 // success runs the official lua_arith engine (luaO_arith, lobject.c:126 —
 // the value package's Add/Sub/Mul/Div/IDiv/Mod/Pow mirror it operation for
 // operation, integer-first with float fallback), failure delegates to
@@ -148,7 +148,7 @@ func arith(L *runtime.State, compute func(a, b value.Value) (value.Value, error)
 	if err != nil {
 		// Zero divisor: luaV_idiv/luaV_mod raise through luaG_runerror
 		// (lvm.c:736/756) — from this C frame isLua(ci) is false, so the
-		// message arrives BARE (ldebug.c:854-858; probe: ("9") % 0 ->
+		// message arrives BARE (ldebug.c:856-860; probe: ("9") % 0 ->
 		// "attempt to perform 'n%0'", ("9") // 0 -> "attempt to divide
 		// by zero"). RaiseRunError applies the same rule.
 		return 0, L.RaiseRunError(err.Error())
@@ -157,8 +157,8 @@ func arith(L *runtime.State, compute func(a, b value.Value) (value.Value, error)
 	return 1, L.SetTop(L.Top() - 1)
 }
 
-// arithUnm mirrors arith_unm (lstrlib.c:333-335) through lua_arith's unary
-// arm (lapi.c:337-345): the VM passes the operand TWICE (lvm.c:1560
+// arithUnm mirrors arith_unm (lstrlib.c:325-327) through lua_arith's unary
+// arm (lapi.c:339-346): the VM passes the operand TWICE (lvm.c:1560
 // trybinTM(rb, rb) — probed: __unm sees select("#", ...) == 2), so
 // tonum(1) && tonum(2) both convert the same value; lua_arith then
 // duplicates the top as a fake second operand, luaO_arith writes the unary
@@ -192,7 +192,7 @@ func plain(f func(a, b value.Value) value.Value) func(a, b value.Value) (value.V
 	return func(a, b value.Value) (value.Value, error) { return f(a, b), nil }
 }
 
-// arithAdd..arithIdiv mirror arith_add..arith_idiv (lstrlib.c:300-331):
+// arithAdd..arithIdiv mirror arith_add..arith_idiv (lstrlib.c:297-323):
 // each names its metamethod event for trymt's error message ("__add" ->
 // "add", mtname[2:]).
 func arithAdd(L *runtime.State) (int, error)  { return arith(L, plain(value.Add), "__add") }
@@ -203,7 +203,7 @@ func arithPow(L *runtime.State) (int, error)  { return arith(L, plain(value.Pow)
 func arithDiv(L *runtime.State) (int, error)  { return arith(L, plain(value.Div), "__div") }
 func arithIdiv(L *runtime.State) (int, error) { return arith(L, value.IDiv, "__idiv") }
 
-// stringmetamethodsRegs mirrors stringmetamethods[] (lstrlib.c:337-345) in
+// stringmetamethodsRegs mirrors stringmetamethods[] (lstrlib.c:330-341) in
 // official order. The official's {"__index", NULL} placeholder is pushed
 // nil by luaL_setfuncs and immediately overwritten by createmetatable's
 // __index = string-library assignment — unobservable, so the Go mirror
@@ -222,7 +222,7 @@ var stringmetamethodsRegs = []struct {
 	{"__unm", arithUnm},
 }
 
-// createMetatable mirrors createmetatable (lstrlib.c:1851-1863): build the
+// createMetatable mirrors createmetatable (lstrlib.c:1851-1862): build the
 // metamethod table from stringmetamethods[], install it as the string type's
 // default metatable, then chain __index to the string library (the
 // method-sugar dispatch: ("abc").upper -> the library function; the official
