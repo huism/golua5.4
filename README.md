@@ -67,8 +67,8 @@ fmt.Println(result[0].Int()) // 30
 ```
 
 Runnable walkthroughs live in [examples/](examples/): embedding,
-native_function, userdata, coroutine, sandbox (each `go run`-verified
-in CI).
+native_function, userdata, coroutine, sandbox, limits, context, hook,
+loading (each `go run`-verified in CI).
 
 CLI usage (official-compatible): `lua script.lua`, `lua -e 'print(1+1)'`,
 REPL via `lua -i` (or `lua` alone on a TTY); `luac -l -l script.lua` to

@@ -61,7 +61,8 @@ fmt.Println(result[0].Int()) // 30
 ```
 
 可运行走查见 [examples/](examples/)：embedding、native_function、
-userdata、coroutine、sandbox（每族 CI go run 验证）。
+userdata、coroutine、sandbox、limits、context、hook、loading（每族
+CI go run 验证）。
 
 CLI（官方兼容）：`lua script.lua`、`lua -e 'print(1+1)'`、`lua -i` 进入
 REPL（TTY 下裸 `lua` 同）；`luac -l -l script.lua` 编译并反汇编。
