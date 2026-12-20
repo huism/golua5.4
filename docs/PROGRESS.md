@@ -780,7 +780,11 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                文档/API、构建、RC、最终验收；SEC-002/SEC-003 受限开销
                复测——security.md 双模式声明承诺；2026-12-20 用户授权
                启动，任务行 FIN-001..007 + 授权开发项 STD-010/011、
-               GC-011/012、VM-010 已登记 TASKS «Phase 12» 节）。
+               GC-011/012、VM-010 已登记 TASKS «Phase 12» 节；
+               **GC-011 DONE（2026-12-20）**——Step/Raise 站点矩阵
+               全量复核：无缺失站点，三族 pacing 分歧登记
+               TD-005(10)-(12)，矩阵 = gc-memory.md；执行序列下一项
+               = STD-010 io.popen fd 放置进程级差分）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -811,6 +815,23 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **GC-011 → DONE（2026-12-20）**：Step/Raise 站点矩阵全量复核
+  （ADR-0012 触发器 4 落实，文档批——零代码改动）——官方 5.4.9 step
+  站点全集逐行源码核验（ldo.h:26-58 宏族 pre-增长路径语义 + 22 处
+  debt-gated 机会：VM 3 站 lvm.c:1385/1593/1881 + VARARG Protect
+  lvm.c:1887→ltm.c:263、stack 4 站 ldo.c:441/546/582/629、API 入口
+  lapi.c 11 站、newthread lstate.c:298、parser lparser.c:773、runerror
+  ldebug.c:852；plain 站点族 ltm.c:244/ldo.c:342,373,658/lapi.c:111-125
+  → luaD_growstack 纯增长）→ golua54 对照：**无缺失站点**（CheckGC
+  显式 6 站 + CheckStack 21 调用点逐站归属；fd8de55 VARARG 序与
+  savestate/checkstackGCp/top=where+nextra 逐点一致）；三族 pacing
+  分歧登记 TD-005(10)-(12)（C1 plain/guard 增长过步 16 站·保守向·
+  登记不修复 / C2 API 入口步进密度缺席 = embedding.md 未公开表面
+  边界 corollary·需求出现时按任务登记 / C3 runerror 非循环路径豁免
+  ·输出平价实测）+ 增长触发几何随记（EXTRA_STACK 边际 5+1 槽口径，
+  KI-026 另行登记）；矩阵全表落 gc-memory.md «Step/Raise 站点矩阵»
+  + ADR-0012 触发器 4 落实注记 + embedding.md corollary。
 
 - Phase 8/9/10/11 复核签核 + Phase 12 登记与授权开发项登记（文档批，
   2026-12-20，**用户授权**）：签核复核证据 = TASKS.md 逐行核验
@@ -2093,6 +2114,46 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 7（GC-011 step 站点矩阵复核验证，2026-12-20）：
+
+- 官方源码逐行核验（~/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src，
+  2026-12-20）：ldo.h:26-58 宏族（checkstackaux `stack_last - top
+  <= n` 增长触发 + pre 仅增长路径执行；checkstackp/checkstackGCp
+  指针保存/恢复臂；condmovestack 正常构建 = `((void)0)`
+  llimits.h:366——非增长路径恒不步）；lvm.c:1370-1392/1578-1600/
+  1866-1900（NEWTABLE/CONCAT/CLOSURE/VARARG 站点序）；ltm.c:236-272
+  （adjustvarargs plain checkstack vs getvarargs checkstackGCp）；
+  ldo.c:341-346/355-380/540-550/576-586/623-633/648-665（inctop/
+  tracecall top-raise+plain checkstack/precallC/vararg-move/precall
+  Lua/ccall n=0）；lapi.c:105-125（lua_checkstack → luaD_growstack
+  纯增长 :120 无步）+ 11 处 luaC_checkGC 站点函数归属（tolstring/
+  pushlstring/pushstring/pushvfstring/pushfstring/pushcclosure/
+  createtable/load/GCStep/concat/newuserdatauv）；lstate.c:188/193
+  （EXTRA_STACK=5、stack_last=end−5）/:298（newthread checkGC）；
+  lparser.c:760-775（body 尾 shrink×7+checkGC）；ldebug.c:840-860
+  （runerror "error message uses memory"）；库守卫族 lstrlib.c:188/
+  738/1769、liolib.c:580/640、lutf8lib.c:142、ltablib.c:201、
+  lcorolib.c:34/41、lbaselib.c:372 全经 luaL_checkstack → 纯增长。
+- golua54 侧枚举：CheckGC 显式 6 站（gcapi.go:158/coro.go:181/
+  exec_concat.go:70/exec_table.go:481/exec_closure.go:141/state.go:
+  775 growStack 烘焙）+ CheckStack 21 调用点（GC 镜像 4 直接站
+  call.go:309/385、frame.go:73、exec_call.go:210 + VARARG MultRet 经
+  SetTopUnfilled state.go:750 + C1 族 16 站）；fd8de55 序复核 =
+  savestate raise → SetTopUnfilled(ra+nextra) 内 CheckStack 增长步
+  top=ci.Top → top=where+nextra，与官方逐点一致；公开 API 层（lua/
+  包）零 CheckGC；CheckMemory（budget.go:347-357）= 纯预算门无步进
+  补偿；embedding.md:120-122 «无公开 GC 步进» + :126-133 «未公开
+  表面登记»（lua_gc 步进/lua_checkstack 公开形）边界登记既有；
+  calling.md:78 同口径。
+- 结论：无缺失站点 → 无新回归钉需求（纪律钉既有：vararg_gc_raise
+  _test.go + gc010_billing 电池）；分歧登记 + 矩阵文档落（gc-memory
+  .md 新节 + TD-005(10)-(12) + embedding.md corollary + ADR-0012
+  落实注记）。零代码改动——门：go build/vet/gofmt 清洁 + CGO0 CLI
+  构建 + go test ./... EXIT 0 + 定向电池 fresh（-count=1）：
+  TestVarargGCRaise ok / TestGC010Billing ok / tests/differential ok
+  （7.68s）。conformance 未重跑（零代码改动，同会话 822693d 批
+  EXIT 0 结论维持）。
 
 Phase 7（GC-010 计费接线验证 + vararg 回归双侧验证 + 口径研究，
 2026-12-20）：

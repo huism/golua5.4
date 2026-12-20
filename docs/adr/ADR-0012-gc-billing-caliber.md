@@ -102,6 +102,13 @@ lvm.c:1120,1127,1887 镜像 + 确定性回归钉）。这证明口径/节奏变�
   计费节奏变化会改变 GC step 落点并可能暴露潜伏缺陷（fd8de55），故
   **任何口径变化都必须重走 raise-site 矩阵全量验证**，不止 count
   golden——此义务记入触发器 4。
+- **触发器 4 已落实（2026-12-20，GC-011）**：raise-site 矩阵全量
+  复核完成——官方 22 处 debt-gated step 机会逐行源码核验 →
+  golua54 对照：无缺失站点；三族 pacing 级分歧登记 TD-005(10)-(12)
+  （plain/guard 增长过步·保守向 / API 入口步进密度缺席·登记边界
+  corollary / runerror 非循环路径豁免）；矩阵全表 =
+  docs/compatibility/gc-memory.md «Step/Raise 站点矩阵»。复核结论
+  维持本 ADR 决定：统一保守口径继续有效，触发器 1-3 仍不活动。
 
 ## Validation
 

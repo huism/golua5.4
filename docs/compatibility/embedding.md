@@ -119,6 +119,11 @@ Lua C ABI 二进制兼容**（明确边界，KI-001/ADR-0010）：本矩阵对�
   State 独立 GC/栈；race 测试覆盖）。
 - **无公开 GC 步进**：__gc 触发归收集器（内部 Collect seam；官方
   lua_gc 无公开对照）；Close 不运行 __gc（官方 lua_close 同）。
+  pacing corollary（GC-011 登记，TD-005(11)）：官方宿主 API 创建/
+  转换入口自动步进 GC（lapi.c 9 站 debt-gated，含库内 helper 路径）；
+  golua54 宿主入口计费不步——API-only 宿主循环（不执行 Lua）不推进
+  Lua 收集器（__gc 顺延至 Lua 执行时），VM 驱动工作负载步进平价。
+  站点矩阵 = docs/compatibility/gc-memory.md «Step/Raise 站点矩阵»。
 - 禁用部分库 ≠ 完整沙箱；进程内预算 ≠ OS 隔离（ADR-0010 边界，
   SECURITY.md 同口径）。
 

@@ -143,6 +143,108 @@ emergency cycle 跳过）；growStack 的 CheckGC 前移到增长之前
 偏差；其余 count/step 观察或为 MB 级边际、或巨预算、或门控不活动、
 或仅展示。口径分离研究（pacing 估算 vs SEC-002 预算测量）= ADR-0012。
 
+## Step/Raise 站点矩阵（GC-011 复核，2026-12-20）
+
+ADR-0012 触发器 4 落实（GC-010 计费面变化 → GC step 落点全量重走）。
+官方 5.4.9 step 站点全集（22 处 debt-gated 机会 + 非 debt-gated 面）
+逐行源码核验（ldo.h:26-58 宏族；`luaD_checkstackaux` 触发
+`stack_last - top <= n`，pre 仅在增长路径执行——正常构建 else 臂
+`condmovestack = ((void)0)`（llimits.h:366），非增长路径恒不步；
+`checkstackp`/`luaD_checkstack` pre 空 = **never steps**；
+`checkstackGCp`/`checkstackGC` pre = `luaC_checkGC` = 增长路径步、
+debt>0 门（lgc.h:167-169））。结论：**无缺失站点**；三族 pacing 级
+分歧登记（TD-005(10)-(12)），全部保守向或非循环路径，可观测输出
+零差异。
+
+### 官方站点 → golua54 对照
+
+| # | 官方站点（源码行号核验） | 性质 | golua54 对照 | 判定 |
+|---|---|---|---|---|
+| 1 | OP_NEWTABLE lvm.c:1380 无条件 `top=ra+1`（luaH_new 前，"correct top in case of emergency GC"）+ :1385 `checkGC(ra+1)` | VM debt-gated | exec_table.go:468-482：CheckMemory → New → JoinTable → Set → SetTopUnfilled(ra+1) → CheckGC | ✓ 镜像（raise 时点差：官方分配前抬 top = emergency GC 保护；golua54 分配后抬——KI-051 下 Go 分配失败 = process-fatal、无 emergency GC 路径，分配与 raise 之间无 step，等价） |
+| 2 | OP_CONCAT lvm.c:1590 `top=ra+n`（标记操作数）→ ProtectNT(luaV_concat) → :1593 `checkGC(L->top.p)`（concat 确保 top=ra+1） | VM debt-gated | exec_concat.go:60-70：SetTopUnfilled(ra+n) → luaVConcat → SetTopUnfilled(ra+1) 显式 → CheckGC | ✓ 镜像（ProtectNT = savestate 不移动 top + updatetrap——savepc/trap 无对应物，CheckGC 文档注释登记） |
+| 3 | OP_CLOSURE lvm.c:1881 `checkGC(ra+1)`；pre 钩仅 debt>0 抬 top（condGC 门） | VM debt-gated | exec_closure.go:125-141：SetTopUnfilled(ra+1) 无条件 → CheckGC | ✓ 镜像 + TD-005(9) 已登记（无条件抬 vs debt>0 门——保守向） |
+| 4 | OP_VARARG lvm.c:1887 Protect(savestate `top=ci->top`) → getvarargs ltm.c:263 `checkstackGCp(nextra)`（增长步、top=ci->top）→ :264 `top=where+nextra` | VM+stack debt-gated | exec_vararg.go:69-82（fd8de55）：ci.Top>top → SetTopUnfilled(ci.Top) → SetTopUnfilled(ra+nextra)（内部 CheckStack 增长路径 CheckGC 步，top 仍 =ci.Top）→ 序逐点一致 | ✓ 镜像（fd8de55 + vararg_gc_raise_test.go 钉；条件抬 vs 官方无条件 savestate——well-formed 几何 top=base+nfix ≤ ci.Top 下等价，malformed 几何防御臂） |
+| 5 | tryfuncTM ldo.c:441 `checkstackGCp(1,func)`（__call 元方法） | stack debt-gated | call.go:309 CheckStack(1) | ✓ GC 站点镜像 |
+| 6 | precallC ldo.c:546 `checkstackGCp(LUA_MINSTACK,func)` | stack debt-gated | call.go:385 CheckStack(MinStack) | ✓ GC 站点镜像 |
+| 7 | precall Lua ldo.c:629 `checkstackGCp(fsize,func)`（fsize=maxstacksize） | stack debt-gated | frame.go:68-73 CheckStack(fsize) | ✓ GC 站点镜像 |
+| 8 | vararg move-down ldo.c:582 `checkstackGCp` | stack debt-gated | exec_call.go:210 CheckStack(fsize-delta) | ✓ GC 站点镜像 |
+| 9 | lua_newthread lstate.c:298 `luaC_checkGC` | 创建 debt-gated | coro.go:176-181 parent.CheckGC()（NewThread） | ✓ 镜像 |
+| 10 | GCStep lapi.c:1166-1183（data>0 臂累积 debt 后 :1177 checkGC；data==0 臂 SetDebt(0)+无条件步 :1170-1172） | 显式 API | gcapi.go:147-165 两臂逐点 | ✓ 镜像（GC-003） |
+| 11 | API 入口 9 站：tolstring lapi.c:416 / pushlstring :532 / pushstring :549 / pushvfstring :560 / pushfstring :573 / pushcclosure :599 / concat :1295 / newuserdatauv :1351 + createtable :770 | API 入口 debt-gated（宿主边界自动 pacing） | **无步进**：宿主面 NewUserdata（userdata.go:25，急切计费+链入）/Register·NewFunction（library.go:187/210，C 闭包计费）/raw value.Str（value.go:115，TD-005(2) 未链口径）；库内 Tolstring/render 计费无步；createtable 无公开对照（表 Lua 级创建） | ⚠ **分歧 C2 → TD-005(11)** |
+| 12 | lua_load lapi.c:1092 | API 入口 | Load 路径：parser 零簿记（TD-005(1)）→ 零 debt 面 | ✓ 豁免（TD-005(1)） |
+| 13 | parser body 尾 lparser.c:773（shrinkvector ×7 后 checkGC） | 编译 debt-gated | parser 零簿记 → 无对应 | ✓ 豁免（TD-005(1)） |
+| 14 | luaG_runerror ldebug.c:852（"error message uses memory"，pushvfstring 前） | 错误路径 debt-gated | 错误装饰 NewString 计费（GC-010 接线），**无步** | ⚠ **分歧 C3 → TD-005(12)**（非循环路径豁免，见下） |
+| 15 | luaT_adjustvarargs ltm.c:244 **plain** `luaD_checkstack(maxstacksize+1)` — never steps | plain | exec_vararg.go:155 CheckStack(ensure=max(maxstacksize+1, nfix+1)) — 增长路径步 | ⚠ **分歧 C1 → TD-005(10)** |
+| 16 | tracecall hook ldo.c:371-372 `top=ci->top` raise（protect entire activation register）+ :373 **plain** checkstack(MinStack) | plain | hook.go:218-224：top raise ✓ 镜像 + CheckStack(MinStack) 增长步 | ⚠ **分歧 C1 → TD-005(10)** |
+| 17 | ccall ldo.c:658 `checkstackp(L,0,func)`（free EXTRA_STACK，n=0 恒不增长） | plain no-op | 无对照 | ✓ 豁免（Go 切片无 EXTRA_STACK） |
+| 18 | luaD_inctop ldo.c:341-344 plain（调用方 lparser.c:1949/1952、lundump.c:124/327——编译/装载期） | plain | 无 VM 对照 | ✓ 豁免（编译期 top 管理，零 GC 面） |
+| 19 | lua_checkstack lapi.c:111-125 → `luaD_growstack(L,n,0)` 纯增长**无步**（:120）；库守卫族全经 luaL_checkstack → 同纯增长：lstrlib.c:188/738/1769、liolib.c:580/640、lutf8lib.c:142、ltablib.c:201、lcorolib.c:34/41、lbaselib.c:372 | plain | 库守卫 + API 镜像守卫 CheckStack——增长步（站点群见 C1） | ⚠ **分歧 C1 → TD-005(10)** |
+
+非 debt-gated 面（另行登记，不在本矩阵展开）：collectgarbage 选项族
+（fullgc/restart/genc/inc——GC-003/004 落地，language.md «GC» 行）；
+GCStep data==0 臂（行 10）；emergency GC（官方 luaM 分配失败 →
+luaC_fullgc）——KI-051（Go 分配失败 = process-fatal，路径不可达）。
+
+### golua54 侧站点清点（2026-12-20 枚举）
+
+- **CheckGC 显式 6 站**：gcapi.go:158（行 10）/ coro.go:181（行 9）/
+  exec_concat.go:70（行 2）/ exec_table.go:481（行 1）/
+  exec_closure.go:141（行 3）/ state.go:775（growStack 烘焙——机制，
+  见 C1）。
+- **CheckStack 21 调用点**：GC 镜像 4 直接站（call.go:309/385、
+  frame.go:73、exec_call.go:210）+ VARARG MultRet 经 SetTopUnfilled
+  （state.go:750 共用守卫，行 4）+ C1 plain/guard 族 16 站
+  （exec_vararg.go:155、hook.go:221、tbc.go:227、state.go:479/504/514、
+  utf8/library.go:298、string/pack.go:639、string/basic.go:189、
+  string/find.go:25、io/read.go:383、debug/library.go:117、
+  table/library.go:626、stdlib/coroutine/library.go:56/67、
+  runtime/coro.go:380）。
+- **公开 API 层（lua/ 包）零 CheckGC**：宿主创建面计费不步
+  （NewUserdata/Register/NewFunction）；宿主字符串 = raw value.Str
+  （TD-005(2) 未链口径）；CheckMemory（budget.go:347-357）= 纯预算
+  门，无步进补偿机制。
+
+### 分歧类与处置（全部 pacing 级，可观测输出零差异）
+
+- **C1 — plain/guard 站点增长过步（TD-005(10)）**：golua54 growStack
+  在增长路径烘焙 debt-gated 步进（state.go:775——checkstackGCp pre
+  位置镜像，KI-017 排序修复的有意产物：扩容与收缩交互需 CheckGC
+  先于增长）；官方仅 5 个 checkstackGCp 站点步（行 4-8），plain/守卫
+  站点恒不步（行 15/16/19）。golua54 的 16 个 plain/guard 对照点在
+  增长时过步。方向 = **保守**（GC 推进不慢于官方，liveness 与预算
+  安全同向受保护）；可达性 = 防御性/边界几何（帧经 precall GC 镜像
+  预留——VARARGPREP ensure 超出 fsize 1 槽，仅当预留恰好耗尽栈时
+  可增长）；影响 = 仅 pacing（step 计数窗口族——薄边际面已登记
+  KI-048 口径分歧）。处置 = **登记不修复**：修复需并行非步进增长
+  路径（16 站点），零可观测收益，且 growStack CheckGC 位置为 KI-017
+  有意设计。
+- **C2 — API 入口步进密度缺席（TD-005(11)）**：官方在宿主 API 创建/
+  转换入口自动 pacing（行 11 九站，含库内 API helper 路径——
+  print→lua_tolstring:416 族）；golua54 宿主入口计费不步。登记边界
+  corollary：embedding.md «无公开 GC 步进»（:120-122）+ «未公开表面
+  登记»（:126-133，lua_gc 步进/lua_checkstack 公开形）+ calling.md:78。
+  后果面 = API-only 宿主循环（不执行 Lua）不推进 Lua 收集器 →
+  __gc/finalizer 顺延至 Lua 执行时；count 不随 API churn 回落。
+  VM 驱动工作负载（主导嵌入形态 + 全部 conformance/differential
+  覆盖）步进平价（行 1-10 站点全镜像）。处置 = **登记不修复**：修复
+  涉及公开 GC 控制面设计（embedding.md 规则「宿主需求出现时按任务
+  登记，不静默缺失」——需求未出现）+ 嵌入级验证（API-only 场景/
+  __gc 时机/golden count 影响）。
+- **C3 — runerror 步进缺席（TD-005(12)）**：错误消息构造计费不步
+  （行 14）；错误路径非循环（unwind → 保护边界 → VM 恢复 → 下一
+  站点步；未捕获 → 程序终止）。输出平价实测验证（gc010 差分电池
+  pcall(error) 探针字节级一致，dbf1095）。处置 = **豁免登记**。
+
+### 增长触发几何观察（随记，非 GC 分歧本身）
+
+官方增长触发 `stack_last - top <= n`，stack_last = end −
+EXTRA_STACK(5)（lstate.c:188/193）；golua54 `top+n > len` 单边界、
+无 EXTRA_STACK（state.go:731-737）→ 官方至多早 6 槽触发（5 边际 +
+1 边界保守性 ≤n vs >n）。EXTRA_STACK 缺席按站点处理（tbc.go
+"assumes EXTRA_STACK" → 边界检查模式，同 tryFuncTM 政策）。溢出
+深度分歧 KI-026 另行登记（帧窗口口径，消息/装饰/exit 一致）；容量
+触发边界 = Go 切片几何口径，无独立可观测输出面。
+
 ## 更新规则
 
 - 口径变化（如 registry 接线、interning 评估、SEC 资源限制层）必须
