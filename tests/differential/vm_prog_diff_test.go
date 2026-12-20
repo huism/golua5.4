@@ -67,18 +67,25 @@ func TestVMProgramDifferential(t *testing.T) {
 				if gotErr != nil {
 					t.Fatalf("golua54 errored, official did not: %v", gotErr)
 				}
-				if got := out.String(); got != stdout.String() {
-					t.Errorf("stdout = %q, want %q", got, stdout.String())
+				// The official's stdio rides the CRT text-mode stream
+				// (CRLF on Windows — hostadapt_test.go); the golua54 side
+				// is the harness buffer (LF by the registered conversion
+				// boundary) — fold the official's endings before the
+				// comparison.
+				wantOut := normalizeEOL(stdout.String())
+				if got := out.String(); got != wantOut {
+					t.Errorf("stdout = %q, want %q", got, wantOut)
 				}
 				return
 			}
 			// Uncaught error: compare the first stderr line (minus the
 			// interpreter prefix) and the exit class against the golua54
-			// boundary error.
+			// boundary error. The official's stderr rides the text-mode
+			// stream — fold the endings first.
 			if gotErr == nil {
 				t.Fatalf("official exited %d, golua54 did not error", exitCode)
 			}
-			wantMsg := firstLine(stderr.String())
+			wantMsg := firstLine(normalizeEOL(stderr.String()))
 			wantMsg = strings.TrimPrefix(wantMsg, lua+": ")
 			if got := harness.LuaError(gotErr).Error(); got != wantMsg {
 				t.Errorf("error = %q, want %q", got, wantMsg)

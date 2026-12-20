@@ -221,12 +221,12 @@ func TestArgnameCLIDifferential(t *testing.T) {
 			dir := t.TempDir()
 			writeCLIFixture(t, dir, c.file, c.src)
 
-			out, errOut, rc := runCLI(t, bin, dir, "", c.file)
+			out, errOut, rc := runCLI(t, bin, dir, "", "", c.file)
 			checkArgnameSide(t, "golua54", out, errOut, rc, c)
 			if ref == "" {
 				return // reference absent: the embedded goldens pin this side
 			}
-			oOut, oErr, oRC := runCLI(t, ref, dir, "", c.file)
+			oOut, oErr, oRC := runCLI(t, ref, dir, "", "", c.file)
 			checkArgnameSide(t, "official", oOut, oErr, oRC, c)
 		})
 	}

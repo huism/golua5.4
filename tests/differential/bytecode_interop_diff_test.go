@@ -208,13 +208,18 @@ func runGoluaChunk(t *testing.T, bin []byte, chunkname string) (stdout string, f
 // residual diff on the nested-function corpus programs after the first
 // two forms normalize). The at-only pattern of disasmAddrRe
 // (TestDisasmD1Parity) predates the other two forms; this corpus
-// comparison normalizes all three.
+// comparison normalizes all three. The address token is protoAddrAlt
+// (hostadapt_test.go): glibc's "0x"+lowercase hex or the MSVC CRT's
+// bare uppercase hex — the Windows listing carries the latter.
 var (
-	listingAddrRe = regexp.MustCompile(`(at|for) 0x[0-9a-f]+`)
-	listingClsRe  = regexp.MustCompile(`(?m); 0x[0-9a-f]+$`)
+	listingAddrRe = regexp.MustCompile(`(at|for) ` + protoAddrAlt)
+	listingClsRe  = regexp.MustCompile(`(?m); ` + protoAddrAlt + `$`)
 )
 
 func normalizeListing(s string) string {
+	// The official listing rides the host's text-mode stdio (CRLF on
+	// Windows): fold first so the end-anchored CLOSURE pattern matches.
+	s = normalizeEOL(s)
 	s = listingAddrRe.ReplaceAllString(s, "$1 <addr>")
 	return listingClsRe.ReplaceAllString(s, "; <addr>")
 }
@@ -377,8 +382,12 @@ func TestInteropOfficialToGolua54(t *testing.T) {
 				outBin, errBin, codeBin := runRefArgs(t, lua, dir, binName)
 
 				gotOut, failed, errVal := runGoluaChunk(t, bin, "@"+p.name)
-				if gotOut != outBin {
-					t.Errorf("stdout of %s:\n got %q\nwant %q", binName, gotOut, outBin)
+				// The official CLI's stdout rides the CRT text-mode stream
+				// (CRLF on Windows — hostadapt_test.go); fold before the
+				// harness-side (LF) comparison.
+				wantOut := normalizeEOL(outBin)
+				if gotOut != wantOut {
+					t.Errorf("stdout of %s:\n got %q\nwant %q", binName, gotOut, wantOut)
 				}
 				if codeBin == 0 {
 					if failed {

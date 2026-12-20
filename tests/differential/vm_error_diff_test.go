@@ -184,8 +184,9 @@ func TestVMErrorDifferential(t *testing.T) {
 				if gotErr != nil {
 					t.Fatalf("golua54 errored, official did not: %v", gotErr)
 				}
-				if got := out.String(); got != stdout.String() {
-					t.Errorf("stdout = %q, want %q", got, stdout.String())
+				wantStr := normalizeEOL(stdout.String()) // CRT text-mode stdio
+				if got := out.String(); got != wantStr {
+					t.Errorf("stdout = %q, want %q", got, wantStr)
 				}
 				return
 			}
@@ -201,7 +202,12 @@ func TestVMErrorDifferential(t *testing.T) {
 	}
 }
 
+// firstLine returns the first line of s. The host's text-mode line
+// endings fold first (normalizeEOL, hostadapt_test.go): on Windows the
+// official CLI's CRLF pairs carry the CRT's '\r', not content — a line
+// split without folding would keep it and mismatch the LF side.
 func firstLine(s string) string {
+	s = normalizeEOL(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
 	}

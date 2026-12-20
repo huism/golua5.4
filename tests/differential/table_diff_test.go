@@ -129,8 +129,11 @@ func TestTableDifferential(t *testing.T) {
 }
 
 // splitOutputLines splits official stdout into output lines, preserving a
-// trailing empty line (print("") emits just "\n").
+// trailing empty line (print("") emits just "\n"). The host's text-mode
+// line endings fold first (normalizeEOL): on Windows the CRT renders CRLF
+// where the LF-side comparisons expect '\n' line ends.
 func splitOutputLines(s string) []string {
+	s = normalizeEOL(s)
 	if s == "" {
 		return nil
 	}

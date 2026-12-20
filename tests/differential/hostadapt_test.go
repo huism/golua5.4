@@ -13,8 +13,11 @@ package differential
 // batteries (file/stdout byte captures), never by these normalizers.
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"testing"
 )
 
 // normalizeEOL folds the host's text-mode line endings onto '\n'. The
@@ -36,3 +39,32 @@ const protoAddrAlt = `(?:0x[0-9a-f]+|[0-9A-F]{8,})`
 
 // Compile-time sanity: the alternation keeps both calibers matchable.
 var _ = regexp.MustCompile(`at (` + protoAddrAlt + `)`)
+
+// rewriteExeDir folds an interpreter's executable-directory anchor onto a
+// shared token: the official Windows defaults expand the "!" (LUA_EXEC_DIR)
+// marker with the official binary's directory (loadlib.c setprogdir —
+// GetModuleFileNameA truncated at the last backslash), golua54's with its
+// own (platform.ExpandExecDir mirrors the same rule off os.Executable).
+// The anchors are environment facts — where each interpreter lives — and
+// the template shape is the comparison target. The POSIX arm needs no
+// fold: both sides carry the fixed /usr/local defaults, which contain no
+// anchor (the replace is a no-op).
+func rewriteExeDir(s, root string) string {
+	if root == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, root, "<EXEDIR>")
+}
+
+// selfExeDir returns the running test binary's directory — golua54's
+// executable-directory anchor when the library runs in-process (the
+// harness side of the batteries; the CLI batteries use the built binary's
+// directory instead).
+func selfExeDir(t *testing.T) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("executable path: %v", err)
+	}
+	return filepath.Dir(exe)
+}

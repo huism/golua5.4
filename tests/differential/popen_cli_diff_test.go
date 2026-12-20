@@ -152,10 +152,15 @@ func refLuaPath() string {
 // against the embedded official goldens on both sides.
 func TestPopenCLIDifferential(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		// KI-035 (registered): golua's io.popen always spawns "sh -c" —
-		// Windows hosts have no sh on PATH (interop ground truth
-		// 2026-12-20), so the fd-placement shapes cannot run there.
-		t.Skip("KI-035: no sh on Windows hosts (registered popen deviation)")
+		// The embedded goldens are the official POSIX sh captures (the five
+		// fd-placement shapes: pipe echo / stderr inherit / stdin inherit /
+		// w-mode child stdout / exit-signal status). golua54's Windows
+		// io.popen spawns the cmd.exe channel (cc0e8ce closed the KI-035
+		// spawn gap), but those renderings carry none of the sh-caliber
+		// content the goldens pin (and the exit-signal shape has no Windows
+		// counterpart) — no Windows golden capture exists, so the shapes
+		// skip as a whole. Registered: KI-035 family.
+		t.Skip("goldens are POSIX sh captures; the Windows cmd.exe channel renders differently (KI-035 family)")
 	}
 	bin := cliLuaBin(t)
 	ref := refLuaPath()
@@ -165,7 +170,7 @@ func TestPopenCLIDifferential(t *testing.T) {
 			dir := t.TempDir()
 			writeCLIFixture(t, dir, c.file, c.src)
 
-			mOut, mErr, mRC := runCLI(t, bin, dir, c.stdin, c.file)
+			mOut, mErr, mRC := runCLI(t, bin, dir, "", c.stdin, c.file)
 			if mOut != c.wantOut {
 				t.Errorf("golua54 stdout = %q, want %q", mOut, c.wantOut)
 			}
@@ -179,7 +184,7 @@ func TestPopenCLIDifferential(t *testing.T) {
 			if ref == "" {
 				return // reference absent: the embedded goldens pin this side
 			}
-			oOut, oErr, oRC := runCLI(t, ref, dir, c.stdin, c.file)
+			oOut, oErr, oRC := runCLI(t, ref, dir, "", c.stdin, c.file)
 			if oOut != c.wantOut {
 				t.Errorf("official stdout = %q, want golden %q (capture drifted?)",
 					oOut, c.wantOut)

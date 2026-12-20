@@ -249,7 +249,11 @@ func runOfficial(t *testing.T, lua, name, dir, stdin string, env []string) (stri
 	default:
 		t.Fatalf("official run: %v\n%s", runErr, stderr.String())
 	}
-	return stdout.String(), stderr.String(), exitCode
+	// The official CLI writes through the host CRT's text-mode stdio
+	// (CRLF on Windows); fold onto '\n' so the harness-side (LF)
+	// comparisons line up — the same caliber the vm_prog/value batteries
+	// apply to the official side (hostadapt_test.go).
+	return normalizeEOL(stdout.String()), normalizeEOL(stderr.String()), exitCode
 }
 
 // luaEnvWithoutLUA returns the process environment with every LUA_* variable
@@ -267,6 +271,14 @@ func luaEnvWithoutLUA() []string {
 
 func TestPackageLibraryDifferential(t *testing.T) {
 	lua := refLua(t)
+	// The Windows defaults expand the "!" anchor (LUA_EXEC_DIR) with each
+	// interpreter's own executable directory (loadlib.c setprogdir;
+	// golua54's platform.ExpandExecDir off the test binary in-process):
+	// fold both anchors onto a shared token so the template shapes compare
+	// (rewriteExeDir, hostadapt_test.go — the POSIX arm carries fixed
+	// /usr/local defaults, no fold happens).
+	officialExeDir := filepath.Dir(lua)
+	goluaExeDir := selfExeDir(t)
 	for _, name := range pkgDiffComparable {
 		t.Run(name, func(t *testing.T) {
 			src, dir := pkgDiffSetup(t, name)
@@ -286,7 +298,7 @@ func TestPackageLibraryDifferential(t *testing.T) {
 				if gotErr != nil {
 					t.Fatalf("golua54 errored, official did not: %v", gotErr)
 				}
-				got, want := out.String(), stdout
+				got, want := rewriteExeDir(out.String(), goluaExeDir), rewriteExeDir(stdout, officialExeDir)
 				if got != want {
 					t.Errorf("stdout differs from the official output (%d vs %d bytes)",
 						len(got), len(want))
@@ -452,8 +464,10 @@ func TestPackageLibraryDifferentialStdinEnv(t *testing.T) {
 		if err := harness.Run("p15_envvar.lua", src, &out); err != nil {
 			t.Fatalf("harness error: %v", err)
 		}
-		if got := out.String(); got != stdout {
-			t.Errorf("golua54 package.path = %q, official = %q", got, stdout)
+		got := rewriteExeDir(out.String(), selfExeDir(t))
+		want := rewriteExeDir(stdout, filepath.Dir(lua))
+		if got != want {
+			t.Errorf("golua54 package.path = %q, official = %q", got, want)
 		}
 	})
 }

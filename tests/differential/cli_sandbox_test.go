@@ -23,7 +23,7 @@ func TestCLISandbox(t *testing.T) {
 	dir := t.TempDir()
 
 	run := func(stdin string, args ...string) (string, string, int) {
-		return runCLI(t, bin, dir, stdin, args...)
+		return runCLI(t, bin, dir, "", stdin, args...)
 	}
 
 	t.Run("pure-computation", func(t *testing.T) {

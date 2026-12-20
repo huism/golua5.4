@@ -95,8 +95,8 @@ func TestProgramsExecutionDifferential(t *testing.T) {
 	dir := programsFixtureDir(t)
 	for _, name := range programsList(t) {
 		t.Run(strings.TrimSuffix(name, ".lua"), func(t *testing.T) {
-			rOut, rErr, rRc := runCLI(t, ref, dir, "", name)
-			gOut, gErr, gRc := runCLI(t, lua, dir, "", name)
+			rOut, rErr, rRc := runCLI(t, ref, dir, "", "", name)
+			gOut, gErr, gRc := runCLI(t, lua, dir, "", "", name)
 			if rOut != gOut || rErr != gErr || rRc != gRc {
 				t.Errorf("execution differential for %s (rc ref=%d gol=%d):\n"+
 					"--- official stdout ---\n%s--- official stderr ---\n%s"+
@@ -119,8 +119,8 @@ func TestProgramsStdinDifferential(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read fixture %s: %v", name, err)
 			}
-			rOut, rErr, rRc := runCLI(t, ref, dir, string(src), "-")
-			gOut, gErr, gRc := runCLI(t, lua, dir, string(src), "-")
+			rOut, rErr, rRc := runCLI(t, ref, dir, "", string(src), "-")
+			gOut, gErr, gRc := runCLI(t, lua, dir, "", string(src), "-")
 			if rOut != gOut || rErr != gErr || rRc != gRc {
 				t.Errorf("stdin differential for %s (rc ref=%d gol=%d):\n"+
 					"--- official stdout ---\n%s--- official stderr ---\n%s"+
@@ -223,13 +223,13 @@ func TestProgramsLuacArtifacts(t *testing.T) {
 			// execution round-trip: each side's lua on its own artifact reproduces
 			// that side's source run; the two artifact runs agree cross-side
 			// (the corpus prints nothing chunkname-dependent).
-			sOut, sErr, sRc := runCLI(t, refLuaBin, dir, "", name)
-			raOut, raErr, raRc := runCLI(t, refLuaBin, dir, "", refDump)
+			sOut, sErr, sRc := runCLI(t, refLuaBin, dir, "", "", name)
+			raOut, raErr, raRc := runCLI(t, refLuaBin, dir, "", "", refDump)
 			if sOut != raOut || sErr != raErr || sRc != raRc {
 				t.Errorf("official artifact run differs from source run for %s:\nsource:\n%s%s\nartifact:\n%s%s",
 					name, sOut, sErr, raOut, raErr)
 			}
-			gaOut, gaErr, gaRc := runCLI(t, luaBin, dir, "", golDump)
+			gaOut, gaErr, gaRc := runCLI(t, luaBin, dir, "", "", golDump)
 			if raOut != gaOut || raErr != gaErr || raRc != gaRc {
 				t.Errorf("cross-side artifact runs differ for %s:\nofficial artifact:\n%s%s\ngolua54 artifact:\n%s%s",
 					name, raOut, raErr, gaOut, gaErr)
