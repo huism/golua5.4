@@ -425,6 +425,17 @@ GC-012 评估）。纪律：每任务走 CLAUDE.md §6 全环；开发报告 §8
 | FIN-006 | RC 发布候选态：CHANGELOG v1.0 条目 + 版本号策略记录（SemVer v1.0 里程碑）+ 验收矩阵终态记录；tag/push/发布维持暂缓（用户第 3 项明示暂不做） | P1 | FIN-001..005 | DONE | RC 状态记录落文档（CHANGELOG + PROGRESS） | — | 执行记录（2026-12-20）：CHANGELOG 缺口回补 ea90e40——791f7a6..HEAD 87 提交（权威 git log 面）按任务族归组：Added 九族（API-003/CLI-001/CLI-002/SEC-001..003/examples·API-004/CI-001/FZ-001）+ Fixed 十条目（STD-012 race/VM-010 KI-028 处置/STD-011 收敛/STD-010 popen/GC-008..011 族（含 GC-012 评估指针）/CONF-001 harness+修复族/KI-017 闭合/值身份族/命名族/小修复 57d7138+ba23019）；Known deviations KI-017 stale 条目移除（06b58d9 闭合——Fixed 段有载）+ cmd stub 条注记 superseded；RC 状态块注（版本策略指针 + 暂缓授权 + 未验收不得宣称）；内部 ledger 提交有意不入（用户可见面为准；hash 逐一对照 git log 核验）。版本策略记录 = ROADMAP «里程碑与 SemVer» 子节（SemVer 2.0.0 / -rc.N 约定 / 现态 v0.0.0-dev / 发布流水线 release.sh×release.yml 六平台×Makefile / 暂缓纪律）。验收矩阵终态记录 = PROGRESS 验证记录 Phase 12（FIN-006）条目（全阶段签核 + 全门现态最新实测证据 + 无意外失败 + 登记偏差终态：KI 52/TD-001..010/VM-011 ~26/SEC-002 cell 候选/VLCF 观察/KI-028 残余）。ROADMAP Phase 12 行同步更新（stale「FIN-004..007 进行中」清除）。tag/push/发布维持暂缓（用户第 3 项）。零代码变化 ✓ | ea90e40（CHANGELOG）+ 文档批（本行所在提交） |
 | FIN-007 | 最终验收：验收矩阵 = 全阶段签核齐 + 全门绿（build/vet/gofmt/test/race/coverage/conformance/differential/fuzz）+ 无意外失败 + 登记偏差终态清单 → v1.0 验收记录（ROADMAP「未验收不得宣称」——宣称动作随 RC 完成状态与用户确认） | P1 | FIN-006 + STD-010/011 + GC-011/012 + VM-010 | DONE | 验收记录落 PROGRESS + ROADMAP 里程碑状态更新 | 全门终态复核。执行记录（2026-12-20）：fresh 批九门全绿——build（go build + CGO_ENABLED=0 CLI 双构建）/ vet / gofmt / test（-count=1 SUITE EXIT=0 28 包 0 FAIL）/ race（-count=1 RACE2 EXIT=0 28 包 0 缓存命中 0 DATA RACE——STD-012 验证批同结论双 fresh 证据）/ coverage（TD-004 纪律 union 13241/14234 = 93.02%；§7 逐项：lexer 98.40 / parser 97.17 / compiler 94.14 / vm 1481/1640=90.30 / value 97.34 / table 98.83 / gc 100 / stdlib 最低 package 85.94——全达标；基线 + STD-012 新增 9/9 一致）/ conformance（CONF EXIT=0：PASS 23 / SKIP 2 / known-expected 7（FAIL×5 KI-042/048/049/050×2 + UNSUPPORTED×2 KI-001）/ unexpected FAIL 0 / INFRA-ERROR 0——计数与 STD-011 批复核一致）/ differential（DIFF EXIT=0 15.3s——Go 电池 harness）/ fuzz（十目标种子语料常规 job + 有界扫描 10×10s 全 PASS ~10.4M execs 0 crashes；仓库种子零变化）。无意外失败 ✓；登记偏差终态引 FIN-006 矩阵记录。v1.0 验收记录成立 → PROGRESS 验证记录 Phase 12（FIN-007）条目 + ROADMAP Phase 12 行 DONE + «v1.0 验收状态»子节。宣称动作（tag/push/发布 + banner 版本串更新）待用户确认——暂缓维持（第 3 项）。零代码变化 ✓ | 文档批（本行所在提交） |
 
+## 验收后验证（2026-12-20 登记，用户指示）
+
+用户指示（2026-12-20）：「在本地搭建github CI流程，然后本地验证发布，
+打包等流程。」纪律：release/tag/push/publish 对外动作维持第 3 项授权
+暂缓（ROADMAP «版本策略记录»）；本节只做本地重放与验证，不执行任何
+对外动作。
+
+| ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
+|---|---|---|---|---|---|---|---|
+| CI-002 | 本地 CI 流程搭建 + 发布/打包本地验证：① ci-local 重放设施（scripts/ci-local.sh 八 job 重放 + make ci-local + runbook docs/development/ci-local.md——ci.yml 五 job / fuzz.yml / benchmark.yml / release.yml build+checksums 逐步等价重放，runner 环境模拟 GITHUB_ENV/STEP_SUMMARY）；② release.yml publish checksums 步骤潜在缺陷修复（`sha256sum *` 对 dist/ 目标子目录报错 RC=1 → bash -e 杀 job；workflow 从未实跑——潜在缺陷；本地复现后修复）；③ 发布/打包本地验证（六目标交叉构建、VERSION 命名覆盖、tar.gz 归档完整性、SHA256SUMS 镜像、宿主 smoke） | P2 | — | IN_PROGRESS | 重放脚本 + make 目标 + runbook 落地；所选 job 本地重放全绿（不可重放矩阵格诚实标注）；缺陷修复复现（RC=1）→验证（RC=0）证据在案；验证记录写入 PROGRESS | ci-local.sh 全量重放 + 六目标 cross + 归档/smoke 探针 + sha256sum 复现对照 | 376e5b2（缺陷修复）+ 构建批（本行所在提交） |
+
 ## Phase 5+（占位，随开发展开）
 
 COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已于上文
@@ -440,7 +451,7 @@ COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已�
 | API-001..00n | Go 嵌入 API（已展开为 «Phase 10» 节 API-001..004） | API-001..004 全 DONE（2026-12-19；ADR-0006 R4 签名收敛评审完毕） |
 | CLI-001..00n | lua/luac CLI 与 REPL（已展开为 «Phase 10» 节 CLI-001..002） | CLI-001..002 全 DONE（2026-12-19；偏差登记 KI-044/KI-045，--sandbox 扩展登记 SECURITY.md） |
 | SEC-001..00n | 资源限制模式（已展开为 «Phase 10» 节 SEC-001..003） | SEC-001..003 全 DONE（2026-12-19；compatibility/security.md 矩阵与口径/豁免登记完毕） |
-| CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分（已展开为 «Phase 11» 节 CI-001/FZ-001/CONF-001） | CI-001/FZ-001 DONE（2026-12-19）；CONF-001 DONE（2026-12-20——harness EXIT 0 + 九项修复 6b5247f..ab7717a；DOC-002 follow-up 闭合） |
+| CI-001..00n | CI 完善：跨平台矩阵、race、coverage、fuzz 定时、官方测试、差分（已展开为 «Phase 11» 节 CI-001/FZ-001/CONF-001；CI-002 展开为 «验收后验证» 节——本地 CI 重放 + 发布/打包本地验证，2026-12-20） | CI-001/FZ-001 DONE（2026-12-19）；CONF-001 DONE（2026-12-20——harness EXIT 0 + 九项修复 6b5247f..ab7717a；DOC-002 follow-up 闭合） |
 | DOC-001..00n | 文档持续维护（已展开为 «Phase 11» 节 DOC-001——全部差异记录审计 DONE；DOC-002——language.md 特性表陈旧行复核 DONE，2026-12-20） | DOC-001 DONE（2026-12-19；审计记录落 compatibility/README.md） |
 
 ## BLOCKED 记录

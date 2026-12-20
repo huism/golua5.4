@@ -1,0 +1,76 @@
+# 本地 CI 重放流程（CI-002）
+
+- **日期**：2026-12-20（用户指示：「在本地搭建github CI流程，然后本地
+  验证发布，打包等流程。」）
+- **设施**：`scripts/ci-local.sh` + `make ci-local` + 本 runbook。
+- **纪律**：release/tag/push/publish 对外动作维持暂缓（用户授权第 3 项；
+  ROADMAP «版本策略记录»）——本流程只镜像 workflow 的本地可执行部分，
+  对外步骤（tag 触发、softprops/action-gh-release 发布创建）**永不执行**。
+
+## 目的与边界
+
+在开发机上逐步等价重放 `.github/workflows/` 的四个 workflow（ci / fuzz /
+benchmark / release），使 CI 门本地可复现、可检查，并在无远程/无 runner
+的条件下完成发布与打包流程验证。
+
+**诚实边界（本地不可重放项，照实记录）**：
+
+- ci.yml test job 中需要其他平台的矩阵格（macOS/Windows OS 格）与第二
+  Go 工具链（"stable" vs 宿主 1.25.x）——本地无法重放；cross job 覆盖
+  OS/架构**编译**（workflow 自己的注记：绝不把交叉编译产物宣称为
+  "tested"）。
+- release.yml 对外动作（tag 触发语义、GitHub Release 创建）——不执行；
+  release job 只镜像 build + checksums 步骤。
+- 宿主工具差异照实报告：无 `zip` 二进制时 release.sh 的 windows 目标走
+  其内建 fallback（二进制不归档 + note；ubuntu runner 预装 zip）。
+- runner 环境模拟：`GITHUB_ENV` / `GITHUB_STEP_SUMMARY` 指向临时文件
+  （setup-reference.sh --ci 写 GITHUB_ENV；benchmark 环境记录步骤写
+  GITHUB_STEP_SUMMARY）。
+- 本地重放工具：`act` 未安装、Docker 在本 WSL2 发行版不可用（integration
+  off）——故采用「逐步等价重放」而非容器化 runner 模拟。
+
+## 用法
+
+```bash
+./scripts/ci-local.sh                        # 全部 job（全保真约 45-60 分钟，
+                                             # 主导因素为 fuzz 10×120s）
+./scripts/ci-local.sh test race              # 选定 job
+make ci-local CI_LOCAL_JOBS="test cross"     # make 入口（job 透传）
+FUZZTIME=10s ./scripts/ci-local.sh fuzz      # 缩短 fuzz 扫描
+RELEASE_VERSION=v0.0.0-rc.1 ./scripts/ci-local.sh release   # 产物命名验证
+CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目录
+```
+
+- 退出码：0 = 所选步骤全 ok；1 = 存在 FAIL（逐条列出）；2 = 参数错误。
+- 日志：`$LOG_DIR/<job>.log`（每步完整输出）+ `$LOG_DIR/summary.txt`
+  （ok/FAIL 汇总）。失败不中断后续 job（镜像 workflow 的
+  `fail-fast: false`）。
+
+## Job ↔ workflow 映射
+
+| job | 来源 | 镜像步骤 |
+|---|---|---|
+| test | ci.yml test job（ubuntu 格） | gofmt 检查 / vet / CGO=0 构建（bin/lua·bin/luac）/ CGO=0 `test -count=1 ./...` / examples ×5 独立运行 |
+| race | ci.yml race job | `go test -race -count=1 ./...`（CGO 默认允许——工具链用途） |
+| cross | ci.yml cross-compile job | 6 目标 CGO=0 GOOS/GOARCH 构建；本地保留 per-cell 产物为证据（与 CI 的 /tmp/lua 路径的偏离——见脚本注记） |
+| coverage | ci.yml coverage job | CGO=0 `-coverprofile -covermode=atomic` + `cover -func \| tail -1`（**self 口径**——§7 门槛判定 = TD-004 union 纪律，另行测量；本 job 是 CI 回归信号） |
+| reference | ci.yml reference-tests job | setup-reference.sh --ci（GITHUB_ENV 模拟 + source）+ test-conformance.sh + test-differential.sh |
+| fuzz | fuzz.yml | 10 目标 × FUZZTIME（默认 120s = CI 保真）CGO=0 |
+| benchmark | benchmark.yml | CGO=0 `-bench=. -benchmem -count=1 \| tee bench.txt` + 环境记录（STEP_SUMMARY 模拟） |
+| release | release.yml build job + publish checksums 步骤 | 6 目标 × release.sh（VERSION 覆盖）+ checksums 镜像（376e5b2 修正后形式）+ tar.gz 完整性列表 + 宿主 smoke（lua 跑脚本 / luac 列表） |
+
+## 本验证发现的已知缺陷（已修复）
+
+- **release.yml publish checksums 步骤**（修复提交 376e5b2）：原
+  `sha256sum *` 在 merge-multiple 下载后的 dist/ 含目标子目录
+  （`golua54_<ver>_<os>_<arch>/`）时对目录报 "Is a directory"（RC=1）→
+  `bash -e` 使 job 必失败。workflow 从未实跑（无 tag/远程——发布动作
+  暂缓），属潜在缺陷。本地复现（模拟合并树 → RC=1 + 部分
+  SHA256SUMS.txt）→ 修复（`find . -type f ! -name SHA256SUMS.txt
+  -printf '%P\n' | sort | xargs -d '\n' sha256sum`——仅文件、相对名、
+  确定性排序、自排除）→ 验证（RC=0，六条目含子目录内二进制）。
+
+## 验证记录
+
+见 PROGRESS «验证记录» Phase 12（CI-002）条目（2026-12-20）——逐 job
+实测结果与发布/打包验证证据。

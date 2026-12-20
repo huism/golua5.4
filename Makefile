@@ -13,7 +13,7 @@ FUZZTIME ?= 30s
 
 .PHONY: help init build test test-unit test-integration test-conformance \
         test-differential test-regression test-race fuzz bench coverage \
-        lint fmt vet check clean docs release
+        lint fmt vet check clean docs release ci-local
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -94,6 +94,9 @@ docs: ## Validate documentation presence
 	          docs/PROGRESS.md docs/KNOWN_ISSUES.md CHANGELOG.md; do \
 	  test -f "$$f" || { echo "missing $$f"; exit 1; }; \
 	done; echo "docs present"
+
+ci-local: ## Replay the GitHub CI flows locally (jobs: CI_LOCAL_JOBS="test race ..."; default all; FUZZTIME/RELEASE_VERSION via script env)
+	@./scripts/ci-local.sh $(CI_LOCAL_JOBS)
 
 release: ## Build release artifacts for 6 targets into dist/ (see .github/workflows/release.yml)
 	@./scripts/release.sh

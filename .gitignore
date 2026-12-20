@@ -19,6 +19,8 @@ coverage.out
 coverage.html
 *.coverprofile
 /testdata/fuzz/
+# Local CI replay artifact (benchmark.yml mirror writes bench.txt)
+/bench.txt
 
 # Go workspace files (local only)
 go.work
