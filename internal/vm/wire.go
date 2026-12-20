@@ -6,7 +6,7 @@ import (
 
 // VM wiring (VM-003): the official call machinery is one binary —
 // luaD_precall's LUA_VLCL branch (ldo.c:623-636) prepares a Lua frame and
-// ccall's tail (ldo.c:666-669) runs it through luaV_execute (lvm.c:1159).
+// ccall's tail (ldo.c:661-666) runs it through luaV_execute (lvm.c:1159).
 // golua54 splits the same logic across packages (vm -> runtime, so the
 // runtime never sees *bytecode.Proto), which turns those two link edges into
 // registration seams: runtime declares luaFramePrep/luaExecute (runtime/
@@ -49,7 +49,7 @@ func init() {
 	runtime.SetTableLen(tableLenImpl)
 	runtime.SetTableCompare(compareImpl)
 	// STD-007: the argument-error name resolver (official luaL_argerror's
-	// lua_getinfo "n" query, lauxlib.c:181 — getfuncname/funcnamefromcall/
+	// lua_getinfo "n" query, lauxlib.c:180 — getfuncname/funcnamefromcall/
 	// funcnamefromcode/getobjname, ldebug.c) — the tenth seam; stdlib
 	// argument checks consult runtime.State.ArgName for the method arg--
 	// adjustment and the bad-self message (argname.go).

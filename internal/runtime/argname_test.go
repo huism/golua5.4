@@ -2,7 +2,7 @@ package runtime
 
 // STD-007 commit A1: the argument-error name seam (runtime/argname.go) —
 // the runtime half of the official luaL_argerror's lua_getinfo(L, "n")
-// query (lauxlib.c:181). The vm package registers the real resolver in its
+// query (lauxlib.c:180). The vm package registers the real resolver in its
 // init (wire.go); these tests pin the seam contract itself:
 //
 //   - no resolver registered (a runtime-only embedder, or this package's

@@ -3,7 +3,7 @@ package vm
 // STD-007 commit A1: the argument-error name resolver (argname.go — the
 // tenth wire seam) exercised through REAL compiled call shapes, not stubs.
 // The resolver answers the official luaL_argerror's lua_getinfo(L, "n")
-// query (lauxlib.c:181) from the C function's own frame: getfuncname ->
+// query (lauxlib.c:180) from the C function's own frame: getfuncname ->
 // funcnamefromcall -> funcnamefromcode -> getobjname (ldebug.c). The io
 // library's argument errors (STD-007 A2) consume the method arm
 // (arg-- / "on bad self") through runtime.State.ArgName.
@@ -56,7 +56,7 @@ func TestArgNameResolverCallShapes(t *testing.T) {
 	}{
 		{
 			// OP_SELF + OP_CALL: the writer-instruction arm names the method
-			// key with kind "method" (ldebug.c:604-607) — the arm that drives
+			// key with kind "method" (ldebug.c:603-606) — the arm that drives
 			// the io library's arg-- adjustment (f:read -> #1 not #2).
 			name:     "method call",
 			src:      "local t = {}\nt.g = rep\nt:g(\"x\")\n",
@@ -64,7 +64,7 @@ func TestArgNameResolverCallShapes(t *testing.T) {
 			wantKind: "method",
 		},
 		{
-			// OP_GETTABUP writer + isEnv: the global arm (ldebug.c:586-591).
+			// OP_GETTABUP writer + isEnv: the global arm (ldebug.c:584-588).
 			name:     "global call",
 			src:      "rep(\"x\")\n",
 			wantName: "rep",
@@ -78,7 +78,7 @@ func TestArgNameResolverCallShapes(t *testing.T) {
 			wantKind: "local",
 		},
 		{
-			// OP_GETFIELD writer, non-env base: the field arm (ldebug.c:592-597).
+			// OP_GETFIELD writer, non-env base: the field arm (ldebug.c:598-602).
 			name:     "field call",
 			src:      "local t = {}\nt.f = rep\nt.f(\"x\")\n",
 			wantName: "f",
@@ -155,7 +155,7 @@ func TestArgNameResolverMetamethod(t *testing.T) {
 	}
 }
 
-// TestArgNameResolverNoLuaCaller pins the NULL arm (lauxlib.c:181's ar.name
+// TestArgNameResolverNoLuaCaller pins the NULL arm (lauxlib.c:187's ar.name
 // == NULL channel): a native called straight from Go has no Lua caller
 // frame — funcnamefromcall's non-Lua arm (ldebug.c:676-677) resolves no
 // name, and the stdlib falls back to its registered-name channel (the
@@ -201,7 +201,7 @@ func tmTable(t *testing.T, fn value.Value, event string) value.Value {
 // the luaL_argerror message channel (probe 2026-12-20: string.rep installed
 // as the metamethod raises "bad argument #1 to '<arm>' (string expected,
 // got table)" identically on both implementations — the resolver's name
-// fills the official argerror's "to '%s'" slot, lauxlib.c:189-191).
+// fills the official argerror's "to '%s'" slot, lauxlib.c:189-190).
 //
 // The opcodes each shape compiles to (luac -l verified, 2026-12-20):
 // SETFIELD / MMBINI (the ADDI fall-through pair, event 6 = TM_ADD in C) /
@@ -327,7 +327,7 @@ func TestArgNameResolverMetamethodArms(t *testing.T) {
 // ldebug.c:666-668): a native running inside a hook dispatch reports
 // ("?", "hook"). The official marks the triggering frame for the duration
 // of the hook call (ldo.c:377 `ci->callstatus |= mask` before
-// `(*hook)(L, &ar)`, cleared after, ldo.c:386); golua54's hook function is
+// `(*hook)(L, &ar)`, cleared after, ldo.c:385); golua54's hook function is
 // a Go callback with no frame of its own (HookDispatch, hook.go), so a
 // native it calls has the armed triggering frame as its caller — the same
 // correspondence as the official C hook function, whose own frame's
@@ -359,7 +359,7 @@ func TestArgNameResolverHooked(t *testing.T) {
 }
 
 // TestArgNameResolverFinalized pins the CIST_FIN arm (funcnamefromcall,
-// ldebug.c:669-671): a native running as __gc reports ("__gc",
+// ldebug.c:670-673): a native running as __gc reports ("__gc",
 // "metamethod"). The official arms the current frame around the protected
 // finalizer call (lgc.c:926 `L->ci->callstatus |= CIST_FIN`, cleared
 // lgc.c:928) — the finalizer's frame previous is that armed frame. Driven
@@ -368,7 +368,7 @@ func TestArgNameResolverHooked(t *testing.T) {
 // sentinel as the current frame, so the native's previous is the armed
 // sentinel — the same arm reading the official's mutator-side step site
 // arms (the bit is read off the caller frame either way; golua54's GCTM
-// mirrors lgc.c:913-941 verbatim, gcfin.go).
+// mirrors lgc.c:911-936 verbatim, gcfin.go).
 func TestArgNameResolverFinalized(t *testing.T) {
 	var c argNameCapture
 	gcNative := argNameNative(&c)
@@ -403,7 +403,7 @@ func TestArgNameResolverFinalized(t *testing.T) {
 // installed as __close with an error raised inside the same do-block
 // prints identically on official 5.4.9 and golua54 —
 // "bad argument #1 to 'string.rep' (string expected, got table)" — the
-// pushglobalfuncname qualified-name fallback (lauxlib.c:150-167) firing
+// pushglobalfuncname qualified-name fallback (lauxlib.c:79-98) firing
 // because ar.name == NULL. The capturing native here confirms the resolver
 // side of the same fact (the raise shape is a nil call — the bare vm env
 // carries no globals beyond the test's own). No new coverage: the arm
@@ -453,7 +453,7 @@ func TestArgNameResolverCloseDuringUnwinding(t *testing.T) {
 //     call; the official would index tmname[] out of bounds (UB) here.
 //   - argname.go:148 (default "no reasonable name"): every official
 //     instruction that can trigger a call is a switch case — the official
-//     switch (ldebug.c:619-652) is the authoritative list, and the two
+//     switch (ldebug.c:624-655) is the authoritative list, and the two
 //     candidate escapes are excluded by the official itself: TFORLOOP does
 //     not call the iterator (lvm.c:1844-1852 — it only saves the control
 //     variable and jumps back; the call happens at TFORCALL, whose arm is

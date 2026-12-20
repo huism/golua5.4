@@ -3,13 +3,13 @@ package vm
 // STD-007: the argument-error name resolver registered through the runtime
 // seam (runtime.SetArgNameResolver, wire.go — the tenth seam). It answers
 // the official luaL_argerror's lua_getinfo(L, "n", &ar) query
-// (lauxlib.c:181): the function name and namewhat kind of the running C
+// (lauxlib.c:180): the function name and namewhat kind of the running C
 // function, resolved from the CALLER frame through getfuncname ->
-// funcnamefromcall -> funcnamefromcode -> getobjname (ldebug.c:349-355 /
-// 664-678 / 617-660 / 575-611).
+// funcnamefromcall -> funcnamefromcode -> getobjname (ldebug.c:324-329 /
+// 664-678 / 620-658 / 575-611).
 //
 // The stdlib layer consumes it for the method arm of luaL_argerror: the
-// arg-- adjustment ("do not count 'self'", lauxlib.c:181-186) and the
+// arg-- adjustment ("do not count 'self'", lauxlib.c:182) and the
 // distinct "calling '<name>' on bad self (<msg>)" message when the failing
 // argument IS self (lauxlib.c:183-185). The io library's file methods make
 // that arm their primary argument-error surface (probe i13: f:read("%d")
@@ -18,7 +18,7 @@ package vm
 // The ("", "") answer is the official NULL arm (ar.name == NULL): the
 // caller chain reaches no Lua frame, the frame is a tail call, or the
 // operand resolves to no name. Each stdlib library then applies its own
-// fallback — the official's pushglobalfuncname (lauxlib.c:150-167): the
+// fallback — the official's pushglobalfuncname (lauxlib.c:79-98): the
 // findfield qualified-name scan of package.loaded (the "io.open" shape) or
 // the "?" literal (the file-method shape — the method table is not a field
 // of any loaded module, so the scan cannot reach it).
@@ -27,7 +27,7 @@ package vm
 //   - CIST_TAIL (the getfuncname guard, ldebug.c:326): implemented — the VM
 //     sets CistTail on tail-entered frames (exec_call.go), so a tail-called
 //     function reports no name, matching the official.
-//   - CIST_HOOKED / CIST_FIN (funcnamefromcall, ldebug.c:668-673): both
+//   - CIST_HOOKED / CIST_FIN (funcnamefromcall, ldebug.c:666-673): both
 //     status bits are tested on the caller frame. CistHooked is armed by
 //     HookDispatch (hook.go) and CistFin by the finalizer engine (gcfin.go),
 //     so a function called from inside a hook reports ("?", "hook") and one
@@ -55,12 +55,12 @@ import (
 //	  CIST_FIN      -> ("metamethod", "__gc")
 //	  isLua(ci)     -> funcnamefromcode(p, currentpc, name)
 //	  else          -> NULL                     (the C-frame caller chain)
-//	funcnamefromcode:                   ldebug.c:617-660
+//	funcnamefromcode:                   ldebug.c:620-658
 //	  OP_CALL/OP_TAILCALL -> getobjname(p, pc, A) — the function operand's
 //	                          name: local/upvalue/constant (basicgetobjname)
 //	                          or field/global/method via the writer
 //	                          instruction (the OP_SELF arm -> "method" +
-//	                          the bare method key, ldebug.c:604-607)
+//	                          the bare method key, ldebug.c:603-606)
 //	  OP_TFORCALL   -> ("for iterator", "for iterator")
 //	  the metamethod ops -> ("metamethod", tmShortName(event))
 //	  default       -> NULL
@@ -106,7 +106,7 @@ func argNameResolver(L *runtime.State, ci *runtime.CallInfo) (string, string) {
 	}
 	switch proto.Code[pc].Opcode() {
 	case bytecode.OpCall, bytecode.OpTailcall:
-		// funcnamefromcode OP_CALL/OP_TAILCALL (ldebug.c:619-622): name the
+		// funcnamefromcode OP_CALL/OP_TAILCALL (ldebug.c:625-627): name the
 		// function operand (register A) — the same getobjName the call-error
 		// namer uses (callerr.go), but here the kind drives the arg-- and
 		// the name fills the message's function name.

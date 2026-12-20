@@ -1,10 +1,10 @@
 package runtime
 
 // STD-007: the argument-error name seam — the official luaL_argerror's
-// lua_getinfo(L, "n", &ar) query (lauxlib.c:181): the function name and
+// lua_getinfo(L, "n", &ar) query (lauxlib.c:180): the function name and
 // namewhat kind of the RUNNING C function, resolved from the caller frame
 // through getfuncname -> funcnamefromcall -> funcnamefromcode -> getobjname
-// (ldebug.c:349-355 / 664-678 / 617-660 / 575-611). The vm package
+// (ldebug.c:324-329 / 664-678 / 620-658 / 575-611). The vm package
 // registers the resolver in its init (wire.go, same pattern as
 // SetCallExtraNamer / SetTbcVarNamer); without one (a runtime-only embedder,
 // or the runtime package's own tests) ArgName reports ("", "") and the
@@ -35,8 +35,8 @@ func SetArgNameResolver(fn func(L *State, ci *CallInfo) (string, string)) {
 
 // getFuncName resolves the (name, kind) of the function that frame ci calls —
 // the official getfuncname -> funcnamefromcall -> funcnamefromcode chain
-// (ldebug.c:324-329 / 664-678 / 617-660). Two consumers share it:
-// luaL_argerror's "n" query (ArgName, lauxlib.c:181) and debug.getinfo's 'n'
+// (ldebug.c:324-329 / 664-678 / 620-658). Two consumers share it:
+// luaL_argerror's "n" query (ArgName, lauxlib.c:180) and debug.getinfo's 'n'
 // option (GetInfo, ldebug.c:361-367). The frame walk and the CIST_TAIL /
 // CIST_HOOKED / CIST_FIN guards live in the registered resolver — the vm
 // package implements funcnamefromcode's opcode switch, which needs the

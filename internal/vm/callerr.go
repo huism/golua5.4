@@ -3,7 +3,7 @@ package vm
 // VM-004: the call-error operand namer registered through the runtime seam
 // (runtime.SetCallExtraNamer, wire.go). It builds the " (kind 'name')"
 // suffix of "attempt to call a X value" — the official funcnamefromcall
-// chain (ldebug.c:664-678 -> funcnamefromcode 617-660 -> getobjname
+// chain (ldebug.c:664-678 -> funcnamefromcode 620-658 -> getobjname
 // 575-611 / varinfo 732-745), probed against 5.4.9 on 2026-12-14
 // (p52b-e/q: local/upvalue/field/global/for-iterator forms; p39/p52k: the
 // bare form from a C-frame context).
@@ -65,7 +65,7 @@ func callExtraNamer(L *runtime.State, ci *runtime.CallInfo, v value.Value) strin
 	}
 	switch proto.Code[pc].Opcode() {
 	case bytecode.OpCall, bytecode.OpTailcall:
-		// funcnamefromcode OP_CALL/OP_TAILCALL (ldebug.c:619-622): name the
+		// funcnamefromcode OP_CALL/OP_TAILCALL (ldebug.c:625-627): name the
 		// function operand (register A) via getobjname; when it resolves,
 		// that is the description (probes p52b-e/q: local/upvalue/field/
 		// global forms).

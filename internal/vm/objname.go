@@ -10,7 +10,7 @@ package vm
 // (reachable only for GETTABUP/SETTABUP direct-cell operands) is mirrored
 // by the explicit uvIdx threading into varInfoUpval — see varInfo's doc.
 // currentpc = the erroring instruction (golua54's SavedPc; the official
-// reads savedpc-1, ldebug.h:14 — observationally the same instruction).
+// reads savedpc-1, ldebug.c:44-47 — observationally the same instruction).
 //
 // Documented Go divergence (pinned in exec_varinfo_test.go's header):
 //   - instack scans by value equality (value.Equal: object-pointer identity
@@ -266,7 +266,7 @@ func (x *execCtx) inStack(o value.Value) int {
 
 // varInfo builds the "description" suffix for a value (the official varinfo,
 // ldebug.c:732-745). The official's first step, getupvalname (ldebug.c:
-// 702-717), matches the upvalue CELL POINTER (c->upvals[i]->v.p == o) — per
+// 706-717), matches the upvalue CELL POINTER (c->upvals[i]->v.p == o) — per
 // its comment, reachable only for the OP_GETTABUP/OP_SETTABUP direct-cell
 // operands (lvm.c:1257-1268/1313-1325 pass cl->upvals[i]->v.p as the object
 // through luaV_finishget/finishset). golua54 error sites pass values, not
@@ -279,7 +279,7 @@ func (x *execCtx) inStack(o value.Value) int {
 // register: instack + the symbolic-execution getobjname(currentpc).
 //
 // currentpc = the erroring instruction (golua54's SavedPc; the official
-// reads savedpc-1, ldebug.h:14 — observationally the same instruction).
+// reads savedpc-1, ldebug.c:44-47 — observationally the same instruction).
 //
 // The official gates the whole lookup on isLua(ci) (ldebug.c:736): a C frame
 // yields no description. STD-003's C-API seams (api_table.go) run under a
