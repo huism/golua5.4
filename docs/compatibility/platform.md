@@ -120,6 +120,13 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   199/200/201/219/220 固定，lstate.c:170 checkCstack 逐例核实）。
   缓解：差分 CDEPTH 采用远离边界阈值（150 成功/300 溢出），不依赖
   精确触发点。
+- Windows 错误口径族（KI-053，登记 2026-12-20）：Go 面呈 raw win32/
+  Go 组合 errno（EBADF=536870921 等组合值；仅 ENOENT=2 恰与 win32
+  重合），官方 MSVC CRT 口径无本地可核实捕获（UNVERIFIED）——口径钉
+  （golden errno 断言）Windows 跳过，机制断言改宿主常量或平台条件；
+  sh 依赖族（KI-035/039：io.popen/os.execute）与 SIGINT 投递
+  （KI-044(5) 族：Signal(Interrupt) 未实现）同列。测试矩阵保留
+  （降低验收禁止），适配证据见 KNOWN_ISSUES KI-053。
 
 ## 变更纪律
 

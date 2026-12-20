@@ -5,17 +5,22 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: **review 项目全部完成（2026-12-20）——八波次全 DONE
-               （runtime bulk + loader/bytecode + pattern core + stdlib 余项 +
-               CLI + lua/ 公开 API + objname 深读 + 余留待验证簇；含横断引用族
-               批 450a365），PRJ-018 ledger 已闭合，Next Action = 无（见下
-               «Next Action»）**。
-               用户指令链："review项目并修复问题" + "继续后续波次，直到
-               全部完成" + **独自执行**（用户明示：不要用多 agent，子
-               agent 工作交接 main 会话）。风险序：runtime bulk（DONE）→
-               loader/bytecode（DONE）→ pattern core（DONE）→ stdlib 余项（DONE）
-               → CLI（DONE）→ lua/ 公开 API（DONE）→ objname 深读（DONE）→
-               余留待验证簇（DONE）→ 波次收尾记录（本快照）。
+Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库已建
+               （huism/golua5.4，SSH origin，PUBLIC），CI 三轮失败系统性
+               诊断：run 50623293748/50625138111/50626493169。前五族已修复
+               推送（TZ 依赖 0e4a4e0、reference 解压 aa57ba2、Windows CRLF
+               7e45dc2、errno 分 OS 表 b39bfaf、NaN 符号 c0aed54、DoFile
+               截断 9ff782c）；Windows 口径族（W1-W7）适配批本地全量验证
+               完成（linux 双 TZ EXIT 0 + race 6 包 + vet 三平台 + windows
+               interop 7 包 exit 0 + differential C:\ 原生路径全量 PASS），
+               KI-053 登记，提交/推送待执行。Next Action = 批次提交 +
+               单次推送 + 观察 CI（见下 «Next Action»）**。
+               用户指令链：\"review项目并修复问题\" → \"完成PRJ17-18\" →
+               **当前：\"我已经创建github仓库:https://github.com/huism/golua5.4
+               将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁
+               推送。\"** + 持续约束：独自执行（不要用多 agent）、金板纪律
+               （期望值源自官方，禁止钉 golua 自身输出）、降低验收禁止
+               （Windows 矩阵保留）、每修复附回归测试。
                **runtime bulk 复核+修复完成（本会话 8 commits，全测试绿）**：
                - b09ee08 fix(runtime): errfunc handler 走 CallNoYield
                  （luaD_callnoyield，ldebug.c:843）+ 协程内 handler yield
@@ -342,7 +347,7 @@ Current Phase: **review 项目全部完成（2026-12-20）——八波次全 DON
                near ','/','/'in'/'='）。codegen 后备降为纯防御（statement.go/
                funcstate.go 注释同步）。KI-009 → 已修复，language.md 索引同步。
                全门禁：build/vet/gofmt/CGO=0/go test ./... 全绿。
-               Next Action: **无——review 项目全部完成**（2026-12-20）。
+               Next Action: **执行批次提交（三粒度）+ 单次推送 + 观察 CI run**（2026-12-20）——Windows 适配批本地验证全绿（见«最近完成»首条）；遵守「不要频繁推送」：单批单推。
                八波次全闭合，PRJ-018 ledger DONE（TASKS «验收后验证»
                456 行）。既有诊断登记（非 review 引入）：rangeint
                main.go:616 + library.go:542（惯例拒绝——官方 C 形
@@ -1437,6 +1442,37 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **GitHub 推送 + CI 修复轮 · Windows 适配批（2026-12-20）**：用户指令
+  「将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁推送」
+  ——远程 huism/golua5.4（SSH origin，PUBLIC；tag/release 未请求，不
+  触碰）。CI 三轮失败系统性诊断（无日志权限：jobs/steps API + 本地
+  复现 + 用户粘贴片段）：run 50623293748/50625138111 前五族已修复
+  推送（std008 TZ pinLocalZone + TestMain UTC 0e4a4e0、reference
+  解压 aa57ba2、Windows CRLF .gitattributes 7e45dc2、errno 分 OS 表
+  b39bfaf、NaN 符号宿主自适应 c0aed54、DoFile 长路径截断钉 9ff782c）；
+  run 50626493169 Windows 口径族 W1-W7 本批适配：W1 errno 口径
+  （windowsErrnoSkip 族——loader/io/integration golden Windows 跳过，
+  机制断言宿主常量或平台条件：stream errnoOf/seek、TestIOSeekErrno、
+  behaviors popen 族）、W2 Lua 源码路径嵌入（withFixture/bufPath/
+  std006_core/lua capabilities → ToSlash；Go Windows API 接受 \"/\"）、
+  W3 CLI .exe 后缀（cliExe——cli_diff/luac_diff）、W4 句柄泄漏
+  （harness runChunk defer CloseState——镜像官方 lua_close finalizer
+  通道 lgc.c:1515；回归钉 tests/harness TestRunClosesStateFileHandles
+  /proc/self/fd 观察；stream 单测 defer Close；TestDefaultModeUntrimmed
+  脚本内 close）、W5 pack 宽度推导（platform.SizeLong/SizeSizeT——
+  LLP64 long=4 忠实镜像）、W6 capability 根路径原生化（windows
+  C:\\srv\\app\\data；outside POSIX 字面量两侧同拒——CheckPath Abs
+  语义核实 capability.go:249-266）、W7 随 W3 消失；SIGINT（Signal
+  (Interrupt) 未实现——KI-044(5) 族）/popen（sh 缺失——KI-035 族）
+  Windows 跳过。登记 KI-053 + platform.md「已知平台边界」节。验证
+  （全实际执行）：linux 全套 EXIT 0 ×2（默认 TZ + TZ=Asia/Shanghai）、
+  race 6 包 ok、gofmt 净、vet linux/windows/darwin 三平台净、windows
+  interop 7 包 exit 0（交叉编译测试二进制经 WSL interop 实跑；
+  differential 4 项 CLI 电池 UNC RLock 伪影经 C:\\ 原生路径复跑全量
+  PASS——cliExe 修复端到端实证）、harness 回归钉 linux ok、探针实证
+  Go windows errno 组合值（EBADF=536870921 等，KI-053 登记依据）。
+  待办：批次提交（fix(harness) / test(windows) 适配 / docs 三粒度）
+  + 单次推送 + CI 观察。
 - **PRJ-017 → DONE（2026-12-20）**：语义分析 MAXVARS 隐藏计数对齐（KI-009
   闭合）——语义层 ndecl 声明计数口径 + DeclareForHead/ActivateForVar 两阶段
   （官方 lparser.c:1574-1577/1601-1610/311-321），for 头 MAXVARS 报告与官方
