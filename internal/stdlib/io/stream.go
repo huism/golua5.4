@@ -557,58 +557,19 @@ func errnoOf(err error) int {
 	return 0
 }
 
-// strerror renders the errno through the glibc C-locale table (strerror(3)):
-// the messages the reference build produces (the captures pin ENOENT 2 "No
-// such file or directory", EISDIR 21 "Is a directory", EINVAL 22 "Invalid
-// argument", ESPIPE 29 "Illegal seek", EBADF 9 "Bad file descriptor"). The
-// table covers the errnos a file operation can raise; unknown numbers take
-// glibc's "Unknown error %d" fallback.
+// strerror renders the errno through platform.ErrnoString — the per-OS
+// table of C strerror(3) strings the reference build produces on that host
+// (the captures pin ENOENT 2 "No such file or directory", EISDIR 21 "Is a
+// directory", EINVAL 22 "Invalid argument", ESPIPE 29 "Illegal seek",
+// EBADF 9 "Bad file descriptor"). The table covers the errnos a file
+// operation can raise and is host-number-aware: darwin swaps EDEADLK/
+// EAGAIN to 11/35 and moves ELOOP/ENAMETOOLONG to 62/63 (mac CI run
+// 50625138111 — the former linux-only table rendered "Unknown error
+// 62/63" there). Unknown numbers take C's own "Unknown error %d"
+// fallback.
 func strerror(en int) string {
-	if msg, ok := errnoMessages[en]; ok {
+	if msg, ok := platform.ErrnoString(en); ok {
 		return msg
 	}
 	return fmt.Sprintf("Unknown error %d", en)
-}
-
-// errnoMessages is the glibc C-locale strerror table for the errno range a
-// file operation can raise (errno.h, Linux/glibc). Entries 5 (EIO) and 18
-// (EXDEV) carried musl-style strings until the KI-032 audit corrected them to
-// the host glibc's authoritative rendering (C strerror(3) probe, 2026-12-18);
-// both are latent for io's file operations (EXDEV unreachable, EIO device-only)
-// but the table must not drift from the official's rendering if they surface.
-var errnoMessages = map[int]string{
-	1:  "Operation not permitted",          // EPERM
-	2:  "No such file or directory",        // ENOENT
-	3:  "No such process",                  // ESRCH
-	4:  "Interrupted system call",          // EINTR
-	5:  "Input/output error",               // EIO
-	6:  "No such device or address",        // ENXIO
-	7:  "Argument list too long",           // E2BIG
-	8:  "Exec format error",                // ENOEXEC
-	9:  "Bad file descriptor",              // EBADF
-	10: "No child processes",               // ECHILD
-	11: "Resource temporarily unavailable", // EAGAIN
-	12: "Cannot allocate memory",           // ENOMEM
-	13: "Permission denied",                // EACCES
-	14: "Bad address",                      // EFAULT
-	15: "Block device required",            // ENOTBLK
-	16: "Device or resource busy",          // EBUSY
-	17: "File exists",                      // EEXIST
-	18: "Invalid cross-device link",        // EXDEV
-	19: "No such device",                   // ENODEV
-	20: "Not a directory",                  // ENOTDIR
-	21: "Is a directory",                   // EISDIR
-	22: "Invalid argument",                 // EINVAL
-	23: "Too many open files in system",    // ENFILE
-	24: "Too many open files",              // EMFILE
-	25: "Inappropriate ioctl for device",   // ENOTTY
-	26: "Text file busy",                   // ETXTBSY
-	27: "File too large",                   // EFBIG
-	28: "No space left on device",          // ENOSPC
-	29: "Illegal seek",                     // ESPIPE
-	30: "Read-only file system",            // EROFS
-	31: "Too many links",                   // EMLINK
-	32: "Broken pipe",                      // EPIPE
-	33: "Numerical argument out of domain", // EDOM
-	34: "Numerical result out of range",    // ERANGE
 }
