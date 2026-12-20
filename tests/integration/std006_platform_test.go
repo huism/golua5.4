@@ -3,15 +3,18 @@ package integration
 // Windows-branch fidelity pins for the package library's path constants and
 // setprogdir expansion (KI-054; the 2026-12-20 Windows observation round).
 //
-// lua.org distributes no official Windows binary (its download page points
-// at third-party builds), so the Windows branch has no empirical capture.
 // Every expected value below is derived verbatim from the authoritative
 // fixed-version source — luaconf.h v5.4.9 (#if defined(_WIN32) arms) and
 // loadlib.c (setprogdir / setpath / searchpath) — per the reference
 // hierarchy (official manual > fixed-version official source > official test
-// suite). The POSIX-branch pins stay in the md5-guarded golden battery
-// (official Linux reference captures); the POSIX arms here guard the same
-// values for branch symmetry.
+// suite). The Windows branch gained its empirical capture on 2026-12-21
+// (the MSVC-built official reference, scripts/build-reference-msvc.ps1):
+// the differential batteries render the expanded defaults through the
+// package p01 / CLI l-missing comparisons, and the first-draft
+// transcription's seven dropped backslashes were caught there. The
+// POSIX-branch pins stay in the md5-guarded golden battery (official Linux
+// reference captures); the POSIX arms here guard the same values for branch
+// symmetry.
 
 import (
 	"bytes"
@@ -31,16 +34,18 @@ import (
 const (
 	// LUA_PATH_DEFAULT — the _WIN32 arm (LUA_LDIR "!\\lua\\", LUA_CDIR
 	// "!\\", LUA_SHRDIR "!\\..\\share\\lua\\5.4\\", LUA_VDIR "5.4") and
-	// the #else arm (LUA_ROOT "/usr/local/").
-	winPathDefault = `!\lua\?.lua;!\lua?\init.lua;!?.lua;!?\init.lua;` +
-		`!\..\share\lua\5.4\?.lua;!\..\share\lua\5.4?\init.lua;` +
+	// the #else arm (LUA_ROOT "/usr/local/"). Every directory macro ends
+	// with a backslash, so each "?"-entry inherits its separator
+	// (empirically confirmed against the MSVC-built official, 2026-12-21).
+	winPathDefault = `!\lua\?.lua;!\lua\?\init.lua;!\?.lua;!\?\init.lua;` +
+		`!\..\share\lua\5.4\?.lua;!\..\share\lua\5.4\?\init.lua;` +
 		`.\?.lua;.\?\init.lua`
 	posixPathDefault = "/usr/local/share/lua/5.4/?.lua;/usr/local/share/lua/5.4/?/init.lua;" +
 		"/usr/local/lib/lua/5.4/?.lua;/usr/local/lib/lua/5.4/?/init.lua;" +
 		"./?.lua;./?/init.lua"
 
 	// LUA_CPATH_DEFAULT — both arms.
-	winCpathDefault   = `!?.dll;!..\lib\lua\5.4\?.dll;!loadall.dll;.\?.dll`
+	winCpathDefault   = `!\?.dll;!\..\lib\lua\5.4\?.dll;!\loadall.dll;.\?.dll`
 	posixCpathDefault = "/usr/local/lib/lua/5.4/?.so;/usr/local/lib/lua/5.4/loadall.so;./?.so"
 )
 
