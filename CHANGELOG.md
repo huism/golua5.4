@@ -19,6 +19,24 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: CLI — CLI-003 DONE (3eafbe3 + 1e47519 +
+  eeeccee + docs batch): a twelve-program real-Lua corpus
+  (testdata/scripts/programs/p01-fizzbuzz … p12-lifegame — loops,
+  closures, metatable OO, strings, tables, coroutines, errors,
+  goto, const·close, numeric semantics, JSON round-trip, life-game
+  simulation) under deterministic cross-implementation rules pinned
+  in the test header (no pairs-order dependence, no os time/env, no
+  math.random — own LCG, no libm transcendentals or float ^, no #
+  on holes, total-order sort, ASCII, no chunkname-dependent output,
+  all exit 0), plus tests/differential/programs_diff_test.go: six
+  command-effect groups against the official 5.4.9 reference —
+  execution (file + stdin `lua -`) stdout/stderr/exit byte
+  equality, listing (-l and -l -l with address normalization),
+  artifacts (-o byte equality, -s strip equality, re-dump identity,
+  round-trip execution), parse-only (-p), and multi-file combine.
+  Corpus 12/12 execution-identical; battery 80/80 subtests PASS.
+  The battery exposed two real defect families — fixed per §6, not
+  relaxed (see Fixed below).
 - Post-acceptance: examples — API-005 DONE (1fbba5c + docs batch):
   four new self-verifying example families close the coverage gaps
   found by audit (WithContext/SetHook/LoadFile·LoadReader/DoFile/PCall
@@ -2263,6 +2281,24 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Compiler/Parser — CMP-009: line attribution now mirrors the
+  official ls->lastline — the line the last consumed token's LEXING
+  COMPLETED on. luaX_next captures ls->linenumber before advancing
+  (llex.c:566), and read_long_string advances it per embedded
+  newline (inclinenumber), so a multi-line long string stamps its
+  END line: LOADK/value materializations, funcargs fixline (the
+  STRING sugar entry line), block-exit RETURN inheritance, and
+  error-message lines (syntaxError/checkMatch/spos) all carried the
+  start line before; the official carries the closing line.
+  Mechanism source-verified (llex.c/lparser.c/lcode.c); 18
+  instruction-level listings MATCH the reference, errA/errB/km
+  error output identical (1e47519).
+- Bytecode — CMP-010: the disassembler rendered LOADK/LOADKX
+  constant comments through fmt as a format string — a constant
+  containing '%' printed as garbage ("%d|%x|%%" → "%!d(MISSING)").
+  The official addcomment path (luac.c printcode) appends the
+  quoted text verbatim; the constant now prints with %s. Golden
+  regression pins the official rendering (3eafbe3).
 - String — STD-013: bounded two resource-amplification paths found
   by the CI-002 fuzz replay. `string.pack` 'c<N>' padding appended
   byte-by-byte (geometric realloc chain with GC-kept generations:

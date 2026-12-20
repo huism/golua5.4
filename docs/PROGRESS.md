@@ -911,6 +911,21 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                接线 ci.yml + ci-local 5→9 族；examples/README.md 索引 +
                docs/api/README 清单 → 九族 115 探针 0 失配 → DONE
                （1fbba5c + 文档批）。
+               CLI-003（真实 Lua 程序语料 + lua/luac 命令效果验证，
+               用户指示 2026-12-20）：十二真实程序
+               p01-fizzbuzz…p12-lifegame（确定性跨实现约定：无
+               pairs 序依赖/os 时间/math.random/超越函数与浮点 ^/#
+               空洞/chunkname 依赖输出，全 exit 0）× 六组命令效果
+               差分（执行 文件+stdin `lua -` / listing -l 与 -l -l /
+               产物 -o·-s·re-dump·执行往返 / -p 仅解析 / 多文件
+               combine）——电池暴露两真实缺陷族按 §6 修复+登记
+               （非放宽）：CMP-010 反汇编器常量注释格式串渲染、
+               CMP-009 行归属（官方 lastline = 被消费 token 词法
+               完成行——多行长字符串取尾行；指令行归属 H/K 族 +
+               错误消息行号；18 探针指令级 MATCH + errA/errB/km
+               字节一致）→ 语料执行 12/12、电池 80/80、全套件 +
+               race 干净 → DONE（3eafbe3 + 1e47519 + eeeccee +
+               文档批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -942,6 +957,28 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **CLI-003 → DONE（2026-12-20）**：真实 Lua 程序语料 + lua/luac
+  命令效果验证（用户指示）——十二程序 p01-fizzbuzz…p12-lifegame
+  （确定性跨实现约定钉板：无 pairs 序依赖/os 时间/math.random/
+  超越函数与浮点 ^/# 空洞/chunkname 依赖输出，全 exit 0）× 六组
+  命令效果差分（执行 文件+stdin `lua -` / listing -l·-l -l / 产物
+  -o·-s·re-dump·执行往返 / -p 仅解析 / 多文件 combine），harness
+  纪律复用（无参考 skip、test-differential.sh 零接线）。电池暴露
+  两真实缺陷族 → 按 §6 修复+登记（非放宽）：CMP-010 反汇编器
+  常量注释经 fmt 格式串渲染（含 '%' 常量 → "%!d(MISSING)" 乱码；
+  官方 addcomment 逐字追加）；CMP-009 行归属——官方 ls->lastline
+  = 被消费 token **词法完成行**（luaX_next 先捕获 linenumber；
+  read_long_string 逐内嵌换行 inclinenumber → 多行长字符串取
+  **尾行**；simpleexp 消费 = codestring + 函数尾统一 luaX_next），
+  golua54 原记首行 → 指令行归属（H 族定界符行 + K 族尾行：
+  LOADK/值章、funcargs fixline STRING sugar 入口行、块尾 RETURN
+  继承）与错误消息行号（syntaxError/checkMatch/spos）两族偏差；
+  机制全源码核实（llex.c/lparser.c/lcode.c），field() lookahead
+  特例经 kn2 探针实证不可观测。验证：RED 先行（K 族 9 失败 +
+  错误行 2 失败 → 实现 → GREEN）、18 探针指令级
+  pc:line:opcode MATCH、errA/errB/km 字节一致、电池 80/80、语料
+  12/12、全套件 + race（CGO=1）干净、gofmt/vet。Commits:
+  3eafbe3 + 1e47519 + eeeccee + 文档批。
 - **API-005 → DONE（2026-12-20）**：examples 补充完善（用户指示）——
   覆盖缺口审计（WithContext/SetHook/LoadFile·LoadReader/DoFile/PCall
   五族零覆盖、WithLimits 仅 sandbox）→ 四新自验证族（API-004 harness
@@ -2500,6 +2537,33 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（CLI-003 语料+电池与两缺陷族修复，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，WSL2）；CGO_ENABLED=0（race 用
+  CGO_ENABLED=1——§4 口径；CGO_ENABLED=0 下 go test -race 立即
+  失败且管道退出码可为 0，须显式核对）。
+- 语料执行差分：十二程序 stdout/stderr/exit 两侧字节一致 12/12；
+  电池六组 80/80 子测试 PASS（带参考 5.4.9：执行 文件+stdin、
+  listing -l/-l -l、产物 -o/-s/re-dump/往返、-p、combine）。
+- K 族行归属探针（18 个：k1-k14、ko/km2 定界符换行、kn 字面量
+  换行、kn2 recfield lookahead）：官方 luac -l -p 主 chunk 序列
+  程序化提取（python3 -I 解析 [N] 列），修复后 golua54 指令级
+  pc:line:opcode 全 MATCH；修前 RED 记录在案（K1/K2/K5/K7-K12
+  九例失败，回归组 KO/KM2/KN/KN2/K3/K4/K6 保持绿）。
+- 错误行探针：errA（错误 token = 多行长字符串）官方/golua54 均报
+  尾行 4 + near 渲染逐字一致；errB（EOF 于长串后）两侧均 4；
+  km（checkMatch 失配于长串）两侧均 3 + 完整消息逐字一致。
+- 全套件：go test ./... 全绿（含 CMP 差分、programs_diff 电池）；
+  go test -race ./...（CGO_ENABLED=1）0 报告；go vet ./... 干净；
+  gofmt -l . 空。
+- 机制源码核实（未凭记忆）：llex.c luaX_next（lastline 捕获先于
+  lex）/read_long_string（inclinenumber 逐内嵌换行 + 首换行跳过
+  仍计数）/skip_sep；lparser.c simpleexp（codestring + 函数尾统一
+  luaX_next——STRING 确被消费，悬串疑团消解）/funcargs（入口 line
+  = ls->linenumber，STRING sugar = 尾行）/suffixedexp/subexpr；
+  lcode.c savelineinfo。官方参考 = ~/code/lua-ref 5.4.9 源码 +
+  构建产物（差分基准）。
 
 验收后验证（API-005 examples 补充完善，2026-12-20）：
 
