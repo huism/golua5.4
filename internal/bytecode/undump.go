@@ -6,7 +6,7 @@
 // truncation at every structural offset, integer overflow, name
 // normalization, and the two tolerance cases). The official error message
 // grammar is "<name>: bad binary format (<reason>)" (lundump.c error(),
-// lines 36-40) where <name> is the normalized chunk name.
+// lines 40-43) where <name> is the normalized chunk name.
 
 package bytecode
 
@@ -20,7 +20,8 @@ import (
 )
 
 // vecPrealloc caps the up-front slice capacity for file-declared counts.
-// Counts come from the chunk (loadInt bounds them to 2^28-1), so they are
+// Counts come from the chunk (loadInt's INT_MAX wall bounds them to
+// 2^31-129), so they are
 // never trusted for allocation (ADR-0010 fuzz resistance): vectors grow
 // incrementally from the bytes actually present, and a hostile huge count
 // deterministically reaches "truncated chunk" instead of exhausting
@@ -34,7 +35,7 @@ const vecPrealloc = 1024
 // bounded steps so memory stays proportional to the bytes present).
 const longStrStep = 4096
 
-// loadState is the Go face of the official LoadState (lundump.c:31-35:
+// loadState is the Go face of the official LoadState (lundump.c:33-37:
 // L/Z/name). golua54 holds no lua_State: the proto tree is self-contained
 // and the Go GC keeps the partially built tree alive physically (the
 // official anchors only the in-flight long string for the Lua GC —
@@ -46,17 +47,17 @@ type loadState struct {
 }
 
 // Undump parses a complete binary chunk from r — the Go face of the
-// official luaU_undump (lundump.c:312-335). r must be positioned AFTER
+// official luaU_undump (lundump.c:313-334). r must be positioned AFTER
 // the signature's first byte: the official caller f_parser (ldo.c)
 // consumes it via zgetc before dispatching to the binary path, and
 // golua54's loader dispatches the same way (the binarySignature check).
 //
 // name is the chunk name for error decoration, normalized exactly as the
-// official luaU_undump does (lundump.c:315-321): a leading '@' or '=' is
+// official luaU_undump does (lundump.c:316-321): a leading '@' or '=' is
 // stripped; a name starting with the signature byte (0x1b) renders as
 // "binary string"; anything else is used as-is. (Official note: load()
 // on a string source defaults the chunkname to the source text itself —
-// lbaselib.c:395 — so loading binary data without a name renders
+// lbaselib.c:394 — so loading binary data without a name renders
 // "binary string".)
 //
 // Errors route on two channels (ADR-0008): a malformed chunk produces
@@ -112,7 +113,7 @@ func Undump(r io.Reader, name string) (*Proto, error) {
 	return p, nil
 }
 
-// undumpName mirrors the luaU_undump name normalization (lundump.c:315-321).
+// undumpName mirrors the luaU_undump name normalization (lundump.c:316-321).
 // The empty name is used as-is (the official C string always exists; the
 // error message then starts with the bare ": bad binary format" prefix —
 // probe-verified 2026-12-18).
@@ -157,7 +158,7 @@ func (s *loadState) readExact(buf []byte) error {
 	}
 }
 
-// readByte mirrors loadByte (lundump.c:62-67): zgetc; EOZ becomes
+// readByte mirrors loadByte (lundump.c:61-66): zgetc; EOZ becomes
 // "truncated chunk".
 func (s *loadState) readByte() (byte, error) {
 	var b [1]byte
@@ -167,7 +168,7 @@ func (s *loadState) readByte() (byte, error) {
 	return b[0], nil
 }
 
-// loadUnsigned mirrors loadUnsigned (lundump.c:69-79): the limit is
+// loadUnsigned mirrors loadUnsigned (lundump.c:69-80): the limit is
 // shifted right by 7 once up front; each iteration reads a byte, guards
 // the accumulated value against the shifted limit, then folds in 7 bits;
 // the 0x80 mark byte ENDS the sequence. Non-canonical encodings (leading
@@ -193,18 +194,26 @@ func (s *loadState) loadUnsigned(limit uint64) (uint64, error) {
 
 // loadSize mirrors loadSize (lundump.c:83-85): the MAX_SIZET limit. The
 // official loader rejects decoding values in [2^57-1 shifted wall,
-// MaxUint64] — the ten-group encodings trip "integer overflow" at the
-// tenth iteration (pinned in BC-001's dump tests); the guard here
-// reproduces that asymmetry verbatim.
+// MaxUint64] — the accumulation wall is 2^57-1, so a ten-group canonical
+// encoding trips "integer overflow" at the tenth iteration exactly when
+// its nine-group accumulation (the value >> 7) reaches it (pinned in
+// BC-001's dump tests); the guard here reproduces that asymmetry
+// verbatim.
 func (s *loadState) loadSize() (uint64, error) {
 	return s.loadUnsigned(math.MaxUint64)
 }
 
 // loadInt mirrors loadInt (lundump.c:88-90): cast_int(loadUnsigned(S,
-// INT_MAX)). The INT_MAX limit bounds the decodable value to 2^28-1: a
-// fourth 7-bit group always passes the guard (the accumulated value is
-// at most 2^21-1 < 2^24-1) but a fifth iteration trips "integer
-// overflow" (2^28-1 >= 2^24-1).
+// INT_MAX)). The limit shifts to a 2^24-1 wall on the pre-fold
+// accumulation: a fourth group always passes it (the accumulation is at
+// most 2^21-1), so every value up to 2^28-1 decodes; a fifth iteration
+// trips "integer overflow" once the accumulation reaches the wall —
+// the maximum decodable value is (2^24-2)<<7|0x7f = 2^31-129, and the
+// canonical five-group encodings at or above 2^31-128 (INT_MAX itself
+// included — the official dumper's own dumpInt(INT_MAX) output would be
+// rejected by its own loader; latent, since no official site dumps
+// INT_MAX as an int) are rejected. Leading-zero encodings decode
+// value-identically at any group count.
 func (s *loadState) loadInt() (int, error) {
 	v, err := s.loadUnsigned(math.MaxInt32)
 	if err != nil {
@@ -213,7 +222,7 @@ func (s *loadState) loadInt() (int, error) {
 	return int(v), nil
 }
 
-// loadNumber and loadInteger mirror their namesakes (lundump.c:93-105):
+// loadNumber and loadInteger mirror their namesakes (lundump.c:93-104):
 // the raw 8-byte payload in native order. golua54 reads little-endian
 // explicitly — the registered platform boundary from the dump side
 // (dumpInteger). A NaN payload never equals LUAC_NUM in checkHeader, so
@@ -234,7 +243,7 @@ func (s *loadState) loadInteger() (int64, error) {
 	return int64(binary.LittleEndian.Uint64(b[:])), nil
 }
 
-// loadStringN mirrors loadStringN (lundump.c:110-131): size 0 is the
+// loadStringN mirrors loadStringN (lundump.c:110-130): size 0 is the
 // NULL encoding (isNull true); the remaining size-1 bytes (the NUL is
 // counted, never written) load into a short buffer at or below
 // LUAI_MAXSHORTLEN, or directly into place above it. golua54 reads
@@ -269,7 +278,7 @@ func (s *loadState) loadStringN() (str string, isNull bool, err error) {
 	return string(buf), false, nil
 }
 
-// loadString mirrors loadString (lundump.c:137-142): the NULL encoding
+// loadString mirrors loadString (lundump.c:136-141): the NULL encoding
 // is a format error in the non-nullable constant-string slots.
 func (s *loadState) loadString() (string, error) {
 	str, isNull, err := s.loadStringN()
@@ -282,7 +291,7 @@ func (s *loadState) loadString() (string, error) {
 	return str, nil
 }
 
-// loadCode mirrors loadCode (lundump.c:148-153) with incremental growth:
+// loadCode mirrors loadCode (lundump.c:144-149) with incremental growth:
 // the official allocates n Instructions from the file's count and reads
 // the vector in one loadBlock; golua54 appends as bytes arrive. The
 // consumed-byte accounting is identical, so every input (valid or not)
@@ -307,7 +316,7 @@ func (s *loadState) loadCode(f *Proto) error {
 	return nil
 }
 
-// loadConstants mirrors loadConstants (lundump.c:158-186): the official
+// loadConstants mirrors loadConstants (lundump.c:155-188): the official
 // nil-fills the whole array first, then fills each slot by tag. golua54's
 // value space starts at KindNil (the zero Value), so incremental appends
 // reproduce the nil-fill order without the up-front allocation. An
@@ -360,7 +369,7 @@ func (s *loadState) loadConstants(f *Proto) error {
 	return nil
 }
 
-// loadUpvalues mirrors loadUpvalues (lundump.c:205-219): the official
+// loadUpvalues mirrors loadUpvalues (lundump.c:212-224): the official
 // two-phase fill (NULL names first for GC consistency, then the byte
 // triples) exists because C struct fields hold garbage until assigned;
 // golua54's zero Upvaldesc is already nil-named, so the descriptors are
@@ -398,7 +407,7 @@ func (s *loadState) loadUpvalues(f *Proto) error {
 	return nil
 }
 
-// loadProtos mirrors loadProtos (lundump.c:188-201): each child inherits
+// loadProtos mirrors loadProtos (lundump.c:191-203): each child inherits
 // the parent's source when its own encoding is NULL (the official parser
 // sets the child's source to the parent's at parse time, lparser.c:749;
 // the dump collapses an inherited source to NULL, ldump.c:183-198).
@@ -421,7 +430,7 @@ func (s *loadState) loadProtos(f *Proto) error {
 	return nil
 }
 
-// loadDebug mirrors loadDebug (lundump.c:222-256): the lineinfo raw
+// loadDebug mirrors loadDebug (lundump.c:227-255): the lineinfo raw
 // vector, the abslineinfo (pc, line) pairs, the locvars (nullable name +
 // start/end pc), then the upvalue names under the official quirk — a
 // non-zero count is replaced by the descriptor count ("does it have
@@ -504,7 +513,7 @@ func (s *loadState) loadDebug(f *Proto) error {
 	return nil
 }
 
-// loadFunction mirrors loadFunction (lundump.c:258-273): the source
+// loadFunction mirrors loadFunction (lundump.c:258-272): the source
 // inherits psource when its encoding is NULL (lundump.c:259-261), then
 // the two line fields, the three header bytes, and the five section
 // loaders in official order. The entry call passes ("", true) for the
@@ -562,7 +571,7 @@ func (s *loadState) loadFunction(f *Proto, psource string, psourceNil bool) erro
 	return s.loadDebug(f)
 }
 
-// checkLiteral mirrors checkLiteral (lundump.c:276-283): read len bytes
+// checkLiteral mirrors checkLiteral (lundump.c:275-281): read len bytes
 // (EOF is "truncated chunk") and compare; a mismatch reports why.
 func (s *loadState) checkLiteral(lit, why string) error {
 	buf := make([]byte, len(lit))
@@ -575,7 +584,7 @@ func (s *loadState) checkLiteral(lit, why string) error {
 	return nil
 }
 
-// checkSize mirrors fchecksize/checksize (lundump.c:286-289): the sizeof
+// checkSize mirrors fchecksize/checksize (lundump.c:284-290): the sizeof
 // byte must equal the platform value, else "<tname> size mismatch".
 func (s *loadState) checkSize(size int, tname string) error {
 	b, err := s.readByte()
@@ -588,7 +597,7 @@ func (s *loadState) checkSize(size int, tname string) error {
 	return nil
 }
 
-// checkHeader mirrors checkHeader (lundump.c:292-309): the signature's
+// checkHeader mirrors checkHeader (lundump.c:292-307): the signature's
 // first byte was consumed by the caller's dispatch (the official f_parser
 // zgetc — "skip 1st char (already read and checked)"), then the literal
 // tail, the version and format bytes, LUAC_DATA, the three sizeof bytes,

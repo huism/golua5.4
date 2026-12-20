@@ -110,7 +110,7 @@ func Load(L *runtime.State, src, chunkname, mode string, env value.Value) (value
 		if msg, bad := checkmode(mode, 'b', "binary"); bad {
 			return value.Nil(), value.Str(msg), nil
 		}
-		// BC-004: the official luaU_undump (lundump.c:313-335) runs over the
+		// BC-004: the official luaU_undump (lundump.c:313-334) runs over the
 		// bytes after the signature byte. The collected source is an
 		// in-memory stream here (LoadFile/LoadStdin funnel through Load; the
 		// reader path feeds Undump a pumpReader over the same pump instead).
@@ -405,7 +405,7 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 				fn, errObj = value.Nil(), value.Str(msg)
 				return nil
 			}
-			// BC-004: the official luaU_undump (lundump.c:313-335) reads the
+			// BC-004: the official luaU_undump (lundump.c:313-334) reads the
 			// rest of the chunk through the same stream (ldo.c:1024 passes
 			// p->z straight through) — the pump adapts to io.Reader in
 			// pumpReader below. The format error rides the errObj channel (not
