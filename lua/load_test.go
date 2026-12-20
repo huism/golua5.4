@@ -155,15 +155,28 @@ func TestDoFile(t *testing.T) {
 }
 
 func TestDoFileError(t *testing.T) {
-	// A short absolute path keeps the "@file" chunkname under LUA_IDSIZE
-	// so the decoration renders the bare path (official probe mini6:
-	// ATRUN "short.lua:1: boom").
+	// A short chunkname keeps the "@file" decoration under LUA_IDSIZE so
+	// it renders the bare path (official probe mini6: ATRUN "short.lua:1:
+	// boom"). The fixture must be host-independent: macOS temp dirs are
+	// deep (/var/folders/td/<hash>/T/...), which overflows LUA_IDSIZE and
+	// triggers the official truncated "@" arm ("..." + tail) instead of
+	// the bare path this probe pins (CI macos failure 2026-12-20, run
+	// 50625138111). chdir into the fixture dir and use the relative
+	// name — the same short-chunkname caliber on every host.
 	dir, err := os.MkdirTemp("", "glua")
 	if err != nil {
 		t.Fatalf("MkdirTemp: %v", err)
 	}
 	defer os.RemoveAll(dir)
-	name := filepath.Join(dir, "bad.lua")
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer os.Chdir(origWD)
+	name := "bad.lua"
 	if err := os.WriteFile(name, []byte(`error("boom")`), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -180,6 +193,35 @@ func TestDoFileError(t *testing.T) {
 	}
 	if s.Top() != 0 {
 		t.Errorf("stack after DoFile error = %d, want 0", s.Top())
+	}
+}
+
+// TestDoFileLongPathTruncation pins the official truncated "@" chunkname
+// arm (luaO_chunkid, lobject.c; the ChunkID mirror in runtime/error.go)
+// end-to-end through DoFile: a chunkname longer than LUA_IDSIZE (60)
+// renders "..." plus the last 56 characters. The fixture path is a fixed
+// segment structure, so the 56-character tail is host-independent (the
+// random temp prefix never reaches the tail) and always overflows the
+// limit (segments alone exceed 60). Caliber capture 2026-12-20 (probe
+// /tmp/truncprobe): official 5.4.9 and golua54 byte-identical —
+// "...0000001/seg_beta_0000000002/seg_gamma_0000000003/bad.lua:1: boom".
+func TestDoFileLongPathTruncation(t *testing.T) {
+	dir := t.TempDir()
+	deep := filepath.Join(dir,
+		"seg_alpha_0000000001", "seg_beta_0000000002", "seg_gamma_0000000003")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatalf("mkdir deep: %v", err)
+	}
+	name := filepath.Join(deep, "bad.lua")
+	if err := os.WriteFile(name, []byte(`error("boom")`), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	s := newExecState(t)
+	err := s.DoFile(name)
+	le := asLuaError(t, err)
+	want := "...0000001/seg_beta_0000000002/seg_gamma_0000000003/bad.lua:1: boom"
+	if le.Value.Str() != want {
+		t.Errorf("DoFile error = %q, want %q", le.Value.Str(), want)
 	}
 }
 
