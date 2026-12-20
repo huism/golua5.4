@@ -293,12 +293,14 @@ type StringExpr struct {
 	Pos   Pos
 	Value string
 	// EndLine is the line the string token's lexing completed on: the
-	// closing bracket line for a multi-line long string, 0 otherwise
-	// (then Pos.Line applies). Official simpleexp consumes the token
-	// (codestring + the trailing luaX_next), and luaX_next records
-	// ls->linenumber — which read_long_string already advanced to the
-	// closing line — into lastline, so every stamp after a multi-line
-	// long string carries that end line (llex.c; CLI-003 K family).
+	// closing bracket line for a multi-line long string, or the completion
+	// line for a short string whose backslash continuation / z-zap crossed
+	// lines; 0 otherwise (then Pos.Line applies). Official simpleexp
+	// consumes the token (codestring + the trailing luaX_next), and
+	// luaX_next records ls->linenumber — which read_long_string /
+	// read_string already advanced (inclinenumber, llex.c:406-407/415) —
+	// into lastline, so every stamp after a multi-line string carries that
+	// end line (llex.c; CLI-003 K family + review L1, 2026-12-20).
 	EndLine int
 }
 
@@ -419,9 +421,11 @@ type CallExpr struct {
 	// `line = ls->linenumber` with the opener token current
 	// (lparser.c funcargs), and luaK_fixline stamps CALL with it. For the
 	// '(' and '{' openers that is the token's line; for the STRING sugar
-	// the opener is already lexed, so a multi-line long string carries
-	// its END line (ls->linenumber = the closing line; CLI-003 probes
-	// K11/K12). 0 falls back to Pos.Line for hand-built trees.
+	// the opener is already lexed, so a multi-line string carries its END
+	// line (ls->linenumber = the completion line — the long string's
+	// closing line, or a short string's continuation/zap line; CLI-003
+	// probes K11/K12 + review L1 probe sugar1.lua: string-sugar CALL [3]
+	// both sides). 0 falls back to Pos.Line for hand-built trees.
 	OpenLine int
 	// EndLine is the line of the closing token: ')' for the paren form, '}'
 	// for the table sugar, the STRING token's END line for the string
@@ -450,8 +454,9 @@ type MethodCallExpr struct {
 	// Official funcargs captures `line = ls->linenumber` at entry — with
 	// the opener current — and luaK_fixline's the CALL to it; that is the
 	// opener line, NOT the ':' line (lparser.c funcargs; CLI-003 probe
-	// H7 / suffixedexp case ':'). For a multi-line long-string opener
-	// ls->linenumber is already the string's END line (probe K12).
+	// H7 / suffixedexp case ':'). For a multi-line string opener (long
+	// string, or short string with a continuation/zap) ls->linenumber is
+	// already the string's END line (probes K12 + review L1).
 	OpenLine int
 	// SepLines/EndLine: as CallExpr (the closer is the funcargs opener's
 	// matching ')' / '}' / STRING line).

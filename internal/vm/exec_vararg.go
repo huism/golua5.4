@@ -56,7 +56,7 @@ func (x *execCtx) execVarargInstr(i bytecode.Instruction) error {
 		// inside (ltm.c:263 -> ldo.h:48-52: growStack runs luaC_checkGC
 		// ahead of the growth, with top not yet advanced): a step that
 		// reaches the finalizer phase pushes the __gc call at L->top
-		// (lgc.c:919-920: setobj2s(L, L->top.p++, tm/v)), and the atomic
+		// (lgc.c:924-925: setobj2s(L, L->top.p++, tm/v)), and the atomic
 		// dead-slice clearing wipes [top, stack_last) (traversethread,
 		// lgc.c:649-650). The frame window [base, ci->top) is live while
 		// L->top sits at base+nfix after OP_VARARGPREP — every register the

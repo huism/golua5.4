@@ -881,7 +881,7 @@ func (L *State) stackInUse() int {
 	return lim + 1
 }
 
-// shrinkStack mirrors luaD_shrinkstack (ldo.c:324-341): once an overflow
+// shrinkStack mirrors luaD_shrinkstack (ldo.c:326-338): once an overflow
 // error has been handled at a boundary, the grown stack comes back down to
 // a "regular" size, so the NEXT deep recursion can overflow again instead
 // of tripping growStack's already-handling arm ("error in error handling")

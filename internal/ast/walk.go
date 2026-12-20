@@ -32,9 +32,9 @@ type Inspector interface {
 //     are therefore guarded at the call site, where the comparison runs
 //     on the concrete type before boxing (`if n.Then != nil { ... }`).
 //
-// Children are visited in source order. Walk is the shared traversal for
-// semantic analysis and tooling; the compiler builds its own passes over
-// the tree and need not use it.
+// Children are visited in source order. Walk is the traversal for tooling
+// and tests; semantic analysis and the compiler build their own passes over
+// the tree and do not use it.
 func Walk(node Node, v Visitor) {
 	if node == nil {
 		return
