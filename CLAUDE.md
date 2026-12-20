@@ -39,11 +39,13 @@ Source -> Lexer -> Tokens -> Parser -> AST -> Semantic Analysis
 cmd/{lua,luac}/        CLI 入口
 lua/                   公开嵌入 API（state/api/options/errors）
 internal/              实现细节（token/lexer/parser/ast/semantic/compiler/
-                       bytecode/vm/runtime/value/table/memory/gc/coroutine/
-                       debug/pattern/platform/stdlib/*）
-tests/                 integration/conformance/differential/regression/fuzz/benchmark
-testdata/              lexer/parser/compiler/bytecode/scripts/upstream
-examples/              embedding/native_function/userdata/coroutine/sandbox
+                       bytecode/loader/vm/runtime/value/table/gc/pattern/
+                       platform/stdlib/*）
+tests/                 integration/conformance/differential/regression/
+                       fuzz/benchmark/harness
+testdata/              lexer/bytecode/scripts
+examples/              embedding/native_function/userdata/coroutine/
+                       sandbox/hook/limits/loading/context
 docs/                  architecture/adr/specifications/development/api/
                        compatibility/guide/manual/reviews + ROADMAP/TASKS/
                        PROGRESS/KNOWN_ISSUES

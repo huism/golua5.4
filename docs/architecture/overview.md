@@ -28,8 +28,8 @@ Reader/Writer/Validator/Disassembler（ADR-0007）。
 cmd/* ──► lua（公开 API）
 lua   ──► internal/{vm,runtime,stdlib,compiler,bytecode,...}
 internal/stdlib ──► internal/{vm,runtime,value,table,...}
-internal/vm     ──► internal/{value,table,bytecode,runtime(底层原语),coroutine}
-internal/runtime──► internal/{value,table,gc,memory}
+internal/vm     ──► internal/{value,table,bytecode,runtime(底层原语)}
+internal/runtime──► internal/{value,table,gc}
 internal/value  ──► （仅标准库；不得依赖上层）
 internal/token  ──► （无依赖）
 internal/lexer  ──► internal/token
@@ -38,21 +38,26 @@ internal/ast    ──► （无依赖）
 internal/semantic ─► internal/ast
 internal/compiler ─► internal/{ast,bytecode}
 internal/bytecode ─► internal/token（仅指令枚举/助记符共享）
-internal/gc     ──► internal/memory（对象头/池）
+internal/loader  ──► internal/{lexer,parser,compiler,bytecode,runtime,value}
+internal/gc     ──► （leaf：零内部依赖——GC 簿记/对象头均在本包）
 ```
 
 规则：
 
-- 底层包（token/ast/value/memory）不得 import 上层。
-- `value`、`table`、`gc`、`memory` 之间允许受控横向依赖，
-  方向固定：`gc → memory`，`table → value`，`runtime → value/table/gc`。
+- 底层包（token/ast/value/gc）不得 import 上层。
+- `value`、`table`、`gc` 之间允许受控横向依赖，
+  方向固定：`table → value`，`runtime → value/table/gc`。
 - `vm` 是运行时核心，允许依赖 runtime 原语；stdlib 通过 `lua` 包
   或 runtime 注册函数接入，不得反向依赖 stdlib。
 - 依赖调整记录（2026-12-13，VM-001）：`internal/vm` 增加对
   `internal/bytecode` 的依赖——执行需要完整 `*bytecode.Proto`
   （Code/K/P/MaxStacksize/NumParams），而 `runtime` 保持只依赖
-  `{value,table,gc,memory}`（经 `ProtoInfo` 接口面向 VM，避免
+  `{value,table,gc}`（经 `ProtoInfo` 接口面向 VM，避免
   runtime→bytecode 反向依赖）；`bytecode` 仅依赖 `token`，无环。
+- 依赖记录修正（2026-12-20，PRJ-011）：`internal/memory` 占位清理
+  （SEC 阶段 lmem 簿记已落 `internal/gc` Ledger，独立分配器包未落地）；
+  协程/调试无独立包——逻辑分别位于 `vm`/`runtime`/`stdlib`；依赖图按
+  生产代码实际导入核验（排除测试文件）同步，补 `loader` 行。
 - CI 中 `go vet` + 定向测试守护依赖方向（新增 lint 任务登记于 TASKS）。
 
 ## 3. 核心对象模型

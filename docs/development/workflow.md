@@ -49,9 +49,13 @@ make ci-local             # GitHub CI 流程本地重放（scripts/ci-local.sh�
 
 ## 4. 测试数据与 golden
 
-- `testdata/lexer|parser|compiler|bytecode/`：各阶段输入/期望 golden。
-- `testdata/upstream/`：官方 luac 生成的字节码样本（标注生成命令与
-  官方版本）；`testdata/scripts/`：差分用 Lua 脚本（标注期望来源）。
+- `testdata/lexer/`：词法 fuzz 种子语料（`tests/fuzz` 引用，小体积入库）。
+- `testdata/bytecode/`：字节码 golden——`official/` 为官方 5.4.9 luac
+  生成的字节码样本（标注生成命令与官方版本，见其 README），由
+  `internal/bytecode` dump 互操作测试引用。
+- parser/compiler 阶段期望值内联于测试用例（无独立 testdata 目录）。
+- `testdata/scripts/`：差分用 Lua 脚本（标注期望来源；按标准库分族，
+  io_lib 含 adir 空目录夹具——语料脚本以相对路径引用，.gitkeep 保留）。
 - golden 更新必须经人工确认差异原因，不得静默刷新。
 
 ## 5. Fuzz 约定

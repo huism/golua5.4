@@ -974,6 +974,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                （bin/dist/coverage.out/benchmark.test/luac.out/
                bench.txt；fuzz 分类证据按 CI-002 登记保留）→ DONE
                （本批）。
+               PRJ-011（测试结构整理与目录清理——用户指示 2026-12-20，
+               「整理分析test的相关代码，分析其位置是否合理」）：39
+               .gitkeep 清点——30 陈旧删除（所在目录已有实内容）+ 6
+               死占位目录删除（internal/coroutine·debug——逻辑实在
+               runtime/vm/stdlib；internal/memory——lmem 簿记已落 gc
+               Ledger；testdata/parser·compiler——golden 内联；
+               testdata/upstream——样本实在 bytecode/official/）；adir
+               活夹具保留（语料引用 + Chdir 机制核实）；conformance/
+               regression 空 .gitkeep 换自说明 README；CLAUDE.md §3 +
+               overview.md §2（生产导入图核验 + loader 行 + 依赖记录
+               修正）+ workflow.md §4 三处文档同步 → DONE（本批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -1006,6 +1017,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **PRJ-011 → DONE（2026-12-20）**：测试相关代码位置整理与目录结构
+  清理（用户指示：「整理分析test的相关代码，分析其位置是否合理，
+  可修改其文件目录结构，相关的.gitkeep文件可删除」）——分析结论：
+  单元测试同置 + tests/ 七目录族布局合理；执行：30 陈旧 .gitkeep
+  删除 + 6 死占位目录删除（internal/coroutine·debug·memory、
+  testdata/parser·compiler·upstream——实际代码/样本均在别处，
+  全库引用扫描核实构建侧零引用）+ conformance/regression 锚点
+  .gitkeep 换自说明 README；adir 活夹具保留（i02/zz9 语料引用 +
+  Chdir 机制核实）；CLAUDE.md §3、overview.md §2（生产导入图核验
+  + loader 行 + 依赖记录修正）、workflow.md §4 三处文档同步 → 本批。
 
 - **PRJ-010 → DONE（2026-12-20）**：无用/冗余文件清理（用户指示：
   「清理本项目里的无用/冗余文件或目录，修改前分析，若有必要增加
@@ -2639,6 +2661,39 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-011 测试结构整理与目录清理，2026-12-20）：
+
+- 分析工件（全部只读扫描）：39 个 .gitkeep 全清点——30 陈旧
+  （所在目录已有实内容：internal 13 + stdlib 9 + lua + testdata
+  lexer/bytecode/scripts + tests benchmark/differential/fuzz/
+  integration）；6 死占位目录核实（internal/coroutine——协程逻辑
+  在 runtime/resume.go + vm/resumeop.go + stdlib/coroutine；
+  internal/debug——调试设施在 runtime/debuginfo.go + hook.go +
+  stdlib/debug 库；internal/memory——SEC 阶段 lmem 簿记已落
+  internal/gc Ledger（gc-memory.md:22-23），独立分配器包未落地，
+  TASKS L210「留待 SEC 阶段」失效；testdata/parser + compiler——
+  解析/编译 golden 内联于测试用例（零 testdata 引用）；
+  testdata/upstream——官方 luac 样本实在 testdata/bytecode/
+  official/（README 载生成命令/版本/md5））；adir 夹具活引用核实
+  （io_lib 语料 i02_open.lua:18 / zz9.lua:6 引用 "adir"，
+  std007_io_test.go:141 Chdir 至 testdata 目录 + :138 MkdirAll
+  兜底）保留；全库路径引用扫描（Makefile/CI workflows/scripts/
+  .gitignore/docs）——构建侧零引用，仅历史记载（TASKS L196/L210、
+  ADR-0004:20、CHANGELOG:1206——零改写）与 workflow.md §4 陈旧
+  表述。
+- 生产代码导入图核验（排除 _test.go）：gc 零内部依赖（leaf 属实）；
+  runtime → {value,table,gc}；vm → {value,table,bytecode,runtime}；
+  loader → {lexer,parser,compiler,bytecode,runtime,value}——
+  overview.md 依赖图据此修正并补 loader 行。
+- 执行与复核：git rm .gitkeep ×38（30 陈旧 + 6 死目录 + 2 锚点
+  换 README）；死目录随 git rm 消失（find 复核：磁盘零空目录，
+  仅 adir 夹具保留）；tests/conformance + tests/regression 各增
+  自说明 README；CLAUDE.md §3 四行同步（internal 列表/tests 行增
+  harness/testdata 行/examples 行五族→九族 ls 实核）；overview.md
+  §2 修正 + 依赖记录修正追加；workflow.md §4 重写为实况；执行后
+  go build ./... + go vet ./... 通过、gofmt -l 空；git status 仅
+  预期删除/新增/修改；零 .go 文件变化（全套测试基线沿 PRJ-009 批）。
 
 验收后验证（PRJ-010 无用/冗余文件清理，2026-12-20）：
 
