@@ -194,8 +194,31 @@ KNOWN=(
   # waitpid — where the suite expects the Linux form ("exit",129): :762.
   # golua54's io mirrors the official fd/system semantics case-by-case
   # (the stdin-seek fd caliber: stream.go seekHostChannel). On linux (pipe
-  # stdin, the CI caliber) the file passes on both builds. (KI-055)
+  # stdin, the CI caliber) the file passes on both builds. Windows local
+  # replay context: the official MSVC build fails identically at :84
+  # (probe 2026-12-21 — SEEKDBG injection: ambient stdin seekable in the
+  # harness context, seek("set",1000) answers 1000/nil/nil on BOTH
+  # builds); CI-ubuntu and WSL linux (pipe stdin) pass. (KI-055)
   "per-file|files.lua|FAIL|KI-055"
+  # attrib.lua on Windows — the suite's require-extension asserts hardcode
+  # POSIX-separator expectations ("libs/B.lua") while ll_require's second
+  # return (loader data = the resolved file path, loadlib.c:648 "return 2;
+  # /* return module result and loader data */") carries the dirsep-resolved
+  # path ("libs\B.lua"). The official MSVC build fails identically at :154
+  # (probe 2026-12-21: identical ext/x values, byte-identical generated
+  # fixtures — the CRLF text-mode artifacts bind BOTH builds). Not a
+  # golua54 divergence. (KI-061)
+  "per-file|attrib.lua|FAIL|KI-061"
+  # main.lua on Windows — the suite drives subprocesses with POSIX-shell
+  # assumptions: (1) RUN() spawns '"<progname>" ...' via os.execute and
+  # cmd.exe cannot execute a quoted extension-less path ("bin\lua" →
+  # "not recognized as an internal or external command" → assert at :67);
+  # (2) the echo-pipe case relies on sh's echo \n escapes and pipe
+  # redirection semantics (empty capture → getoutput's io.open nil at
+  # :41). The official MSVC build fails identically on both surfaces
+  # (probe 2026-12-21: extension-less binary → :67 "exit"; .exe binary →
+  # :41). Not a golua54 divergence. (KI-061)
+  "per-file|main.lua|FAIL|KI-061"
 )
 
 known_hit () { # $1 scope, $2 file, $3 class -> prints KI ref, rc 0 when found
@@ -379,7 +402,20 @@ echo "  popen/execute table's self-kill case (sh -c running an inner HUP"
 echo "  signal) answers (nil,signal,1) where the suite expects the Linux"
 echo "  form (exit 129) — macOS sh exec-tail-calls the single command, so"
 echo "  the self-kill surfaces as signal death. On linux (pipe stdin) both"
-echo "  builds pass."
+echo "  builds pass. Windows local replay: files.lua:84 fails on BOTH"
+echo "  builds too (probe 2026-12-21: ambient stdin seekable in the"
+echo "  harness context — SEEKDBG 1000/nil/nil on both); CI-ubuntu and"
+echo "  WSL linux (pipe stdin) pass — same host-bound mechanism class."
+echo "- Windows host-bound family (verified: identical failures on BOTH"
+echo "  builds, probe 2026-12-21; known-expected via KI-061): attrib.lua's"
+echo "  require-extension asserts hardcode POSIX-separator expectations"
+echo "  ('libs/B.lua') while ll_require's loader-data second return carries"
+echo "  the dirsep-resolved path ('libs\\B.lua', loadlib.c 'return 2'); main.lua"
+echo "  drives subprocesses with POSIX-shell assumptions cmd.exe does not"
+echo "  honor (quoted extension-less progname at :67; echo-pipe capture at"
+echo "  :41). Both pass on linux; the helper-dependent cells (suite-complete"
+echo "  and the C helpers) need gcc/make — CI-ubuntu only, INFRA locally"
+echo "  without them (host limitation, cf. the race job)."
 echo "- attrib.lua's loadlib section is environment-dependent for BOTH"
 echo "  builds: the official's 'if not st' branch (:270-274) asserts the"
 echo "  NO-DL caliber ('absent'), which a dlopen-enabled official build"

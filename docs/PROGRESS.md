@@ -3463,6 +3463,31 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   文本模式位置追踪损坏 / zz6 管道 seek / tonumber hex 溢出 strtod）；
   KI-058(4)(7)（!%Z 系统显示名——纯 Go 不可镜像；TZ 环境变量——Go
   的 Windows time.Local 直读系统 TZI）。
+- conformance 分诊补记（2026-12-21，ci-local 全量重放原生 Windows 现
+  两个 unexpected FAIL——本宿主 conformance 首次实跑）：分诊结论 =
+  官方套件宿主依赖族（KI-061），**官方 MSVC 构建同形失败**——双侧
+  探针核实：attrib.lua:154（ll_require 第二返回值 = loader data =
+  解析后路径 "libs\B.lua" dirsep vs 套件硬编码 "libs/B.lua" POSIX
+  字面量——loadlib.c:648 `return 2; /* return module result and loader
+  data */`；DBG 注入双侧 ext/x 同值 + 生成 fixture 字节 cmp 全同 +
+  Lua 词法器吞 `[[` 后首换行双侧同行为 → fixture 拼接 "require 'A'
+  NAME" 为套件侧产物）；main.lua:67（cmd.exe 无法执行引号包裹的无
+  扩展名 progname "bin\lua" → os.execute nil+"exit"——官方无扩展名
+  二进制同形 :67）；main.lua:41（echo 管道捕获依赖 sh \n 转义语义
+  ——官方 lua.exe 同形 :41）；files.lua:84（SEEKDBG 注入：harness
+  上下文 ambient stdin 可寻址，双侧 seek("set",1000) 答
+  1000/nil/nil——与 macOS KI-055 ① 同机制族，官方 MSVC 同形）。登记
+  = conformance KNOWN 表两条目（per-file|attrib.lua|FAIL|KI-061、
+  per-file|main.lua|FAIL|KI-061——files.lua/KI-055 先例，Linux/macOS
+  零影响）+ KI-055 三处 Windows 补记 + notes。复核：原生 Windows
+  conformance **unexpected FAIL 0**（PASS 21/SKIP 2/known-expected 8/
+  INFRA 1——helper INFRA = 宿主限制：gcc+make 双缺，ci.yml conformance
+  = ubuntu-latest 显式安装独有；MSVC helper 移植登记 CI-004 TODO）；
+  **WSL Linux conformance 全量核验 EXIT 0**（PASS 23/SKIP 2/
+  known-expected 7/unexpected 0/INFRA 0——helper 构建、suite-complete
+  边界单元 KI-001 接通、files.lua/attrib/main 全过）。宿主限制口径 =
+  PRJ-019 先例（race-no-gcc 同类——race 经 WSL 另证 5 包 0 DATA
+  RACE，conformance helper 单元经 WSL 全量另证）。
 
 验收后验证（PRJ-023 平台臂命名统一，2026-12-20）：
 

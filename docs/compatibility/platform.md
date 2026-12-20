@@ -185,6 +185,12 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
 - MSVC CRT 行为伪象族（KI-060）：i07_seek 文本模式位置追踪损坏 /
   zz6 管道 seek 答 success / tonumber hex 溢出 strtod 失 spec——
   差分电池 Windows 臂跳过或双侧语料排除，登记不镜像。
+- Windows 官方套件宿主依赖族（KI-061）：官方 MSVC 构建同形失败
+  （attrib.lua:154 ll_require loader-data dirsep vs 套件 POSIX 字面量 /
+  main.lua:67 cmd 引号无扩展名路径 / main.lua:41 echo 管道语义——
+  双侧探针 2026-12-21）——conformance KNOWN 登记（files.lua/KI-055
+  先例）；C helper 单元需 gcc/make = CI-ubuntu 独有（原生 INFRA
+  登记宿主限制，MSVC 移植 = CI-004 TODO）。
 - Windows 参考实证通道：scripts/build-reference-msvc.ps1（MSVC
   工具链构建官方固定版本源码——参考层级 #1）取代 KI-053/KI-054
   的「无官方 Windows 二进制」前提；upstream.md «Windows 参考构建»。
