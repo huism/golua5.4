@@ -846,7 +846,8 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                形覆盖，85.0%；余 28 = 27 破坏输入守卫 + 1 文档不可达）；
                缺口定性记录（159 语句/19 文件：死/防御 ~133 /
                可达未覆盖 ~26，逐形官方源码对照 + 差分探针）落
-               acceptance-audit.md §F 闭合注记。工作提交 8e733c6；
+               acceptance-audit.md §F 闭合注记。工作提交
+               8e733c6 + 0caa887（close-out）；
                执行序列下一项 = FIN-006 RC 发布候选态（CHANGELOG
                v1.0 条目 + 版本策略记录 + 验收矩阵终态；tag/push/
                发布维持用户暂缓授权）→ FIN-007 最终验收）。
@@ -911,7 +912,7 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   GETARG_C lvm.c:1053 == golua54 i.C()；散点 ~8——error-hook/
   userdata-__len/clamp 分支族）。门达标 → 按比例闭合：可达未覆盖项
   登记为后续候选。定性记录落 docs/development/acceptance-audit.md
-  §F 闭合注记；工作提交 8e733c6（close-out 哈希回填任务台账）。
+  §F 闭合注记；工作提交 8e733c6 + 0caa887（close-out）。
 - **FIN-005 → DONE（2026-12-20）**：构建验证——(1) 宿主
   CGO_ENABLED=0 构建 cmd/lua + cmd/luac OK + 功能冒烟全过（stdin
   管道 print(1+1)→2 / -e→6 / script 参数→8 / luac -s 产物 / luac
