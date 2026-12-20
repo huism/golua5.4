@@ -1,0 +1,9 @@
+# Byte-exact worktree on every platform. The golden/md5 discipline
+# (testdata batteries, the gofmt gate, differential captures) assumes
+# identical bytes regardless of host; Git for Windows defaults to
+# core.autocrlf=true, which checked out CRLF and failed the gofmt
+# gate on Windows CI (run 50625138111, 2026-12-20). text=auto lets
+# git detect binary files (left untouched); eol=lf pins text-file
+# checkouts to LF everywhere. The index is already LF throughout,
+# so no renormalization is needed for this tree.
+* text=auto eol=lf
