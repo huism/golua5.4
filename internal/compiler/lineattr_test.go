@@ -127,6 +127,14 @@ func TestMultiLineLineAttribution(t *testing.T) {
 		{"K10-following-statement-lines", "local s = [[a\nb]]\nlocal u = s\nprint(u)\n", "1,2,3,4,4,4,4"},
 		{"K11-sugar-fixline-endline", "local function f() end\nf[[a\nb]]\n", "1,1,2,3,3,3"},
 		{"K12-method-sugar-fixline-endline", "local o = {}\nfunction o:m() end\no:m[[a\nb]]\n", "1,1,1,2,2,3,4,4,4"},
+		// Review wave 2 (PRJ-016, 2026-12-20): forlist explist attribution
+		// (F2) + short-string line continuations (L1). K13 sequences from the
+		// official `luac -l -l` of /tmp/fl.lua; K14 from /tmp/cont4.lua; K15
+		// from /tmp/cont6.lua ('\' continuation and '\z' zap both advance
+		// ls->linenumber, llex.c:406-407/415).
+		{"K13-forlist-explist-endline", "for k,v in [[\na]] do break end\n", "1,2,2,2,2,2,2,2,2"},
+		{"K14-continuation-endline", "local s = \"abc\\\ndef\"\n", "1,2,2"},
+		{"K15-zap-continuation-endline", "local s = \"a\\z\n   b\"\n", "1,2,2"},
 		// Regressions pinned alongside the K family: these already matched
 		// before the end-line fix (single-line openers, or no long string
 		// involved) and must stay byte-exact.
