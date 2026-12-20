@@ -884,7 +884,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                checksums 潜在缺陷修复（376e5b2）；fuzz 全扫描发现
                worker 资源放大致死类（FuzzPack/FuzzBudget——语义
                差分一致、保存输入重放干净、静置复现）→ STD-013
-               登记。
+               登记。STD-013 处置（2026-12-20）：pack 'c<N>' pad
+               单步精确扩容（TotalAlloc 6.03×→2.00× field；CLI
+               0.57s/981MB ≈ 官方 0.77s/978MB）+ rep 空串快路径
+               （2.27s→0.00s/3.7MB）（0b08389）；FuzzPack 巨字段
+               输入类守卫（charFieldHuge ≥100MB skip——per-worker
+               最坏 ~200MB，16 workers ~3GB 确定性安全；768ebd2）；
+               全量 10×120s 重扫描 10/10 干净 → DONE。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -916,6 +922,22 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **STD-013 → DONE（2026-12-20）**：stdlib/string 资源放大处置 +
+  fuzz worker 健壮性——① pack 'c<N>' Kchar pad 单步精确扩容+原位
+  填充（镜像 C luaL_Buffer 增长；TotalAlloc 6.03×→2.00× field，
+  CLI 对抗输入 2.06s/4.19GB→0.57s/981MB ≈ 官方 0.77s/978MB）；
+  ② rep 空串快路径（l==0&&lsep==0 → ""，语义恒等——官方 O(n)
+  零长拷贝循环 1.22s、修前 golua54 2.27s 同类 → 修后 O(1)
+  0.00s/3.7MB）；③ 输入类守卫（charFieldHuge 忠实镜像 getnum
+  消费，'c' 字段 ≥100MB skip——per-worker 最坏 ~200MB × 16
+  workers ~3GB 确定性安全；种子 c999999999→c9999999 免除套件
+  ~1GB pack/次；skip 类钉板：golden t03 + alloc 测试 50MB +
+  conformance）。验证：RED 先行 bound 校准（pre 6.03×/post
+  2.00×；rep pre 2.27s）→ GREEN；全套件 28 包 / race 0 报告 /
+  differential / conformance EXIT=0 / string 覆盖 91.9%；
+  GOMAXPROCS=4（4 workers）120s 实测干净；守卫 20s 探针 1.03M
+  execs 干净；全量 10×120s 重扫描 **10/10 干净**。Commits:
+  0b08389 + 768ebd2 + 文档批。
 - **CI-002 → DONE（2026-12-20）**：本地 CI 重放 + 发布/打包验证——
   scripts/ci-local.sh（八 job 逐步等价重放 + runner 环境模拟）+
   make ci-local + runbook docs/development/ci-local.md；ci.yml 五
@@ -2433,6 +2455,41 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（STD-013 资源放大处置，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，AMD Ryzen 7 9800X3D，WSL2，
+  24.6GB RAM）。修前基线 vs 官方实测在案：pack 对抗输入
+  2.06s/4.19GB vs 官方 0.77s/978MB；rep("",10^9) 2.27s vs 官方
+  1.22s（同类 O(n)）。
+- RED→GREEN：TestPackCharFieldAllocBounded（pre 6.03× field，
+  bound 3× → post **2.00×**——1× 精确扩容 + 1× string 转换，
+  理论预测吻合；bound 余量 post 1.5×/pre 2×）；
+  TestRepEmptyHugeCountBounded（pre 2.27s，bound 500ms → post
+  0.00s）。TestRepNative 语义表修前即过（钉板：含非触发边界
+  rep("",5,"-")=="----"）。
+- CLI 实测（重建 bin/lua 后；首次探针未重建命中旧二进制、数字
+  不变——教训在案）：pack 0.57s/981MB ≈ 官方量级；rep("",10^9)
+  0.00s/3.7MB。
+- 验证链：全套件 28 包 ok；race 28 包 0 报告；differential ok
+  7.4s；conformance EXIT=0 unexpected 0（与 FIN-007/CI-002
+  一致）；string 包覆盖 91.9%（≥85% stdlib 门槛——新增分支由
+  新测试覆盖）；gofmt/vet 干净。
+- ③ worker 健壮性评估：修后 16 workers 重扫描 FuzzBudget 干净
+  （② 生效）但 FuzzPack 20s 仍致死——新输入 8ac8865d（'c'+15
+  位数字 → getnum 消费 10 位 size=2e9 ≈ 官方合法上限 ~2.1GB；
+  单独重放 PASS 2.06s/峰值 3.9GB——语义无缺陷，runTwiceEqual
+  双跑 + GC 滞后 → per-hit 最坏 ~2×field）；GOMAXPROCS=4
+  （4 workers）120s 干净 1.1M execs；宿主 RAM 算术：16×~4GB
+  > 24.6GB 致死（修前 16×4.19GB 更甚——与观测一致），runner
+  16GB 同官方暴露面。处置：输入类守卫（768ebd2）——≥100MB
+  skip、per-worker 最坏 ~200MB → 16 workers ~3GB 确定性安全；
+  数字计数守卫会误判（前导零输入），故忠实模拟 getnum 消费
+  （含上限停止语义，TestCharFieldHuge 12 例钉板）。守卫后 20s
+  探针 1.03M execs/50k每秒 干净；**全量 10×120s 重扫描
+  10/10 干净**（768ebd2）。残余：无（守卫类由单元/一致性覆盖
+  钉板）；fuzz.yml 不变（保真）；指引保留（受限宿主可
+  GOMAXPROCS 降低 workers——4 workers 实测干净）。
 
 验收后验证（CI-002 本地 CI 重放 + 发布/打包验证，2026-12-20）：
 

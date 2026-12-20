@@ -2246,6 +2246,22 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- String — STD-013: bounded two resource-amplification paths found
+  by the CI-002 fuzz replay. `string.pack` 'c<N>' padding appended
+  byte-by-byte (geometric realloc chain with GC-kept generations:
+  6.03×-field TotalAlloc; a ~1GB field peaked 4.19GB vs the
+  official 0.98GB); it now grows once to the exact size and fills
+  in place (CLI probe 0.57s / 981MB — official parity, 0.77s /
+  978MB). `string.rep("", n)` ran the full O(n) copy loop for
+  empty inputs (2.27s for n=10^9; the official's zero-length memcpy
+  loop: 1.22s); a semantically exact fast path now returns ""
+  immediately — huge non-empty reps keep the O(n) shape, mirroring
+  the official. Semantics unchanged: differential/conformance
+  green; regression tests pin the resource bounds (0b08389). The
+  FuzzPack corpus also guards 'c' fields ≥ 100MB (resource-bomb
+  class — legitimate official-parity allocation aggregated across
+  fuzz workers; pinned elsewhere by golden t03, the allocation
+  test, and conformance; 768ebd2).
 - CI/release — the publish checksum step enumerated `dist/` with
   `sha256sum *`, which fails on the per-target binary directories
   the merge-multiple download leaves behind ("Is a directory",

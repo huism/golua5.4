@@ -28,13 +28,17 @@ benchmark / release），使 CI 门本地可复现、可检查，并在无远程
   GITHUB_STEP_SUMMARY）。
 - 本地重放工具：`act` 未安装、Docker 在本 WSL2 发行版不可用（integration
   off）——故采用「逐步等价重放」而非容器化 runner 模拟。
-- **fuzz job 重放注意**（CI-002 实测）：FuzzPack/FuzzBudget 在默认
-  16 workers（8 核宿主实测；GOMAXPROCS=2 → 2 workers 干净）下可因
-  聚合资源爆炸 worker 致死（STD-013 登记——pack 'c<N>' 巨字段
-  ~4× 官方峰值放大 + string.rep O(count)；语义与官方差分一致，
-  保存输入单独重放干净）。建议安静宿主执行；失败时先单独重放保存
-  输入分诊（环境致死 vs 真实崩溃）；周 CI fuzz.yml 同险（4 核
-  runner）。
+- **fuzz job 重放注意**（CI-002 实测；STD-013 已处置 2026-12-20）：
+  修前 FuzzPack/FuzzBudget 在默认 16 workers（8 核宿主实测；
+  GOMAXPROCS=4 → 4 workers）下可因聚合资源爆炸 worker 致死。
+  处置（0b08389 + 768ebd2）：pack pad 单步精确扩容（峰值 ≈
+  官方）+ rep 空串快路径 + FuzzPack 'c' 巨字段（≥100MB）输入类
+  守卫——per-worker 最坏 ~200MB、16 workers ~3GB 确定性安全
+  （宿主 24.6GB / runner 16GB 同安全）；全量 10×120s 重扫描
+  10/10 干净。失败时仍先单独重放保存输入分诊（环境致死 vs
+  真实崩溃）；受限宿主可 GOMAXPROCS 降低 workers（4 workers
+  120s 实测干净）；周 CI fuzz.yml 无需改动（守卫后 runner
+  安全）。
 
 ## 用法
 
@@ -91,5 +95,6 @@ CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目
   28 包 0 报告。
 - **fuzz job**：10×120s 保真扫描 8/10 干净；FuzzPack/FuzzBudget
   worker 资源致死（静置复现；保存输入单独重放干净；机制与实测
-  → STD-013 + PROGRESS 记录）。
+  → STD-013 + PROGRESS 记录；已处置 2026-12-20：0b08389 +
+  768ebd2，全量重扫描 10/10 干净——见 PROGRESS 验证记录）。
 - 缺陷修复（376e5b2）：复现 RC=1 → 修正 → 验证 RC=0 在案。
