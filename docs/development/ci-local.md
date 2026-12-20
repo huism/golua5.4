@@ -73,7 +73,7 @@ CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目
 
 | job | 来源 | 镜像步骤 |
 |---|---|---|
-| test | ci.yml test job（ubuntu 格） | gofmt 检查 / vet / CGO=0 构建（bin/lua·bin/luac）/ CGO=0 `test -count=1 ./...` / examples ×5 独立运行 |
+| test | ci.yml test job（ubuntu 格） | gofmt 检查 / vet / CGO=0 构建（bin/lua·bin/luac）/ CGO=0 `test -count=1 ./...` / examples 九族独立运行 |
 | race | ci.yml race job | `go test -race -count=1 ./...`（CGO 默认允许——工具链用途） |
 | cross | ci.yml cross-compile job | 6 目标 CGO=0 GOOS/GOARCH 构建；本地保留 per-cell 产物为证据（与 CI 的 /tmp/lua 路径的偏离——见脚本注记） |
 | coverage | ci.yml coverage job | CGO=0 `-coverprofile -covermode=atomic` + `cover -func \| tail -1`（**self 口径**——§7 门槛判定 = TD-004 union 纪律，另行测量；本 job 是 CI 回归信号） |

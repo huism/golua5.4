@@ -985,6 +985,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                regression 空 .gitkeep 换自说明 README；CLAUDE.md §3 +
                overview.md §2（生产导入图核验 + loader 行 + 依赖记录
                修正）+ workflow.md §4 三处文档同步 → DONE（本批）。
+               PRJ-012/PRJ-013（全量扫描验证 + Makefile 空落位区修复——
+               用户指示 2026-12-20「执行本项目的全部脚本/命令/测试，保证
+               所有功能正常」）：ci-local 全量重放 8 jobs 41 ok/0 FAIL
+               （test 28 包+九族 examples / race 28 包 0 报告 / cross 6 格
+               compile-only / conformance PASS 23·unexpected 0 + differential
+               ok / fuzz 10/10 clean wall 126s / benchmark 16 条 / release 6
+               目标+checksums+宿主 smoke——对外动作续暂缓）；union 口径
+               覆盖率 93.0%（13291/14286）≥85% 达标（§7 分区核对：lexer
+               98.4/parser 97.2/compiler 94.1/vm 90.3/value 97.3/table 98.8/
+               gc 100/stdlib 十库最低 85.9——全达标；platform 26.3% 分母
+               19 句如实记录）；发现并修复 make test-regression 空落位区
+               Error 1（既有，PRJ-013：go list 守卫 + 落位区消息）；CLI
+               冒烟全正常；make clean 末位执行 → DONE（本批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -1017,6 +1030,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **PRJ-013 → DONE（2026-12-20）**：make test-regression 空落位区缺陷
+  修复（PRJ-012 全量扫描发现）：落位区无 Go 包 → 通配零匹配 Error 1
+  （既有缺陷）；go list 守卫——有包正常跑、空则落位区说明 exit 0（不加
+  占位测试）；test 目标 help 注释修正如实（./... 超集口径）→ 本批。
+
+- **PRJ-012 → DONE（2026-12-20）**：全量脚本/命令/测试扫描验证（用户
+  指示：「执行本项目的全部脚本/命令/测试，保证所有功能正常」）——六
+  脚本 + Make 全部目标 + 全部测试模式实跑或 ci-local 镜像覆盖：8 jobs
+  41 ok/0 FAIL；union 口径覆盖率 93.0% ≥85%（§7 分区全达标）；
+  conformance PASS 23·unexpected 0；fuzz 10/10 clean；release 镜像 6
+  目标 + 宿主 smoke（对外动作续暂缓）；CLI 冒烟全正常；发现并修复
+  PRJ-013 → 本批。
 
 - **PRJ-011 → DONE（2026-12-20）**：测试相关代码位置整理与目录结构
   清理（用户指示：「整理分析test的相关代码，分析其位置是否合理，
@@ -2661,6 +2687,50 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-012 全量扫描验证 + PRJ-013 Makefile 修复，2026-12-20）：
+
+- 扫描覆盖面（全部实际执行，零对外动作）：六脚本全数——ci-local.sh
+  （全量重放 8 jobs）、setup-reference.sh / test-conformance.sh /
+  test-differential.sh（reference job --ci 镜像）、release.sh（release
+  job 镜像 ×6 目标）、cover-union.py（union 口径另行实测）；Makefile
+  全部目标直接执行（help/init/build/docs/fmt-check/vet/lint/test/
+  test-integration/test-regression）或由同命令 job 镜像覆盖
+  （test-unit/test-race/fuzz/bench/coverage/release/ci-local——不重复
+  执行）；全部测试模式：套件 28 包 0 FAIL（unit/integration/
+  differential）、race 28 包 0 报告、conformance 官方套件、fuzz 10 靶
+  ×120s、benchmark 16 条、coverage self+union 双口径。
+- ci-local 全量重放（/tmp/ci-local-20261220-133903，summary 41 ok/
+  0 FAIL exit 0）：test 5 步（gofmt/vet/build/test 9s/examples 九族
+  2s；matrix OS 格与第二工具链格如实记录不可重放）；race 22s；cross
+  6 格（compile-only 纪律）；coverage self 口径 80.4%（CI 回归信号——
+  §7 口径 = union 另行测量）；reference：conformance EXIT 0——PASS 23/
+  SKIP 2/known-expected 7/unexpected FAIL 0（与 FIN-007 一致）、
+  differential ok 7.68s；fuzz par=10·GOMAXPROCS=1/target wall 126s
+  10/10 clean（STD-013 守卫生效）；benchmark 16 条；release 6 目标
+  构建 + checksums 镜像 + tar.gz 列表 ×4 + zip fallback 照实（宿主无
+  zip 二进制）+ 宿主 smoke（lua 跑脚本输出=2 / luac -l）；
+  tag/gh-release 未执行（暂缓纪律维持）。
+- union 口径覆盖率（TD-004 纪律：-count=1 + -coverpkg=./internal/...
+  + cover-union.py）：UNION 13291/14286 = 93.0% ≥ 85% 全局门槛达标；
+  §7 分区核对——lexer 98.4%/parser 97.2%（≥95✓）、compiler 94.1%/vm
+  90.3%（≥90✓）、value 97.3%/table 98.8%/gc 100%（≥90✓）、stdlib
+  十库全 ≥85%（最低 package 85.9%、io 87.5%、debug 87.1%、os
+  89.9%）；internal/platform 26.3%（5/19——分母仅 19 句，GOOS 构建
+  标签划分，非 §7 命名区域，如实记录未达门槛不成立）。
+- CLI 冒烟（bin/lua·bin/luac make build 新构建）：lua -v（golua54
+  0.1.0 pure Go implementation of Lua 5.4.9）、-e、脚本执行
+  （math.floor/table.concat）、stdin 模式、luac -o/-l（main 函数头
+  18 instructions）/-p 全正常。
+- PRJ-013 缺陷与修复：make test-regression 空落位区报 Error 1
+  （"no packages to test"——既有：PRJ-011 前该目录亦零 Go 包）；修复
+  = go list 守卫（有包 → 跑测试；空 → 落位区说明 + exit 0，不加占位
+  测试）+ test 目标 help 注释修正如实；验证：make test-regression
+  实跑 exit=0 + 落位区消息、make fmt 零变化、make check exit=0
+  （fmt-check+vet+test 全绿）。
+- 执行后清理：make clean（bin/dist/coverage.out + testcache）；最终
+  git status 仅预期修改（Makefile + ci-local.md 行修正 + 记录文档）；
+  零源码变化（Makefile 目标守卫，无 .go 修改）。
 
 验收后验证（PRJ-011 测试结构整理与目录清理，2026-12-20）：
 
