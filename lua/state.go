@@ -31,6 +31,10 @@ type State struct {
 // restricted-mode entry); SEC-002 extends the Limits family with the
 // resource budgets (memory, string, table, parse depth, pattern, chunk).
 func NewState(opts ...Option) *State {
+	// The recursive VM's guard-first invariant needs the raised goroutine
+	// stack ceiling before any user code runs (stack.go; ADR-0008's
+	// "而非 Go 栈真实溢出" rule).
+	raiseVMGoStackCeiling()
 	c := config{}
 	for _, o := range opts {
 		o(&c)
