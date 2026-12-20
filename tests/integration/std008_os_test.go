@@ -39,9 +39,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/tests/harness"
 )
 
@@ -170,6 +172,38 @@ func pinLocalZone(t *testing.T) {
 	t.Cleanup(func() { time.Local = prev })
 }
 
+// gmtimeGoldensForHost rewrites the gmtime arm's zone tokens in a captured
+// golden to the host platform's convention. The goldens are linux captures
+// (glibc: gmtime %z => "+0000", %Z => "GMT" — platform.DateGmtimeZoneName /
+// DateGmtimeOffsetIsZero); on macOS the official build answers the zone's
+// standard-time offset and "UTC" (the strftime quirk — platform/date_darwin.go,
+// golua54 reproduces it in stdlib/os/date.go renderSpec). Under the battery's
+// pinned Asia/Shanghai zone (no DST, +08:00) the macOS convention is "+0800",
+// verified byte-identical against the official macosx build run with
+// TZ=Asia/Shanghai on 2026-12-20 (o2/o4/o6/o16, all four). The tokens occur
+// only in gmtime %z/%Z contexts inside those four goldens (repo-wide grep), so
+// the rewrite is context-safe; the exact-value parity gate on every host
+// remains the live differential battery (tests/differential o2/o4/o6/o16,
+// official and golua54 under the same host environment).
+func gmtimeGoldensForHost(t *testing.T, golden string) string {
+	t.Helper()
+	if platform.DateGmtimeOffsetIsZero {
+		return golden
+	}
+	// The pinned zone (Asia/Shanghai) has no DST, so any instant yields its
+	// fixed offset; read it from the pinned time.Local, not from the
+	// implementation's rendering path.
+	_, off := time.Date(2023, time.November, 14, 12, 0, 0, 0, time.Local).Zone()
+	sign := "+"
+	if off < 0 {
+		sign = "-"
+		off = -off
+	}
+	wantOff := fmt.Sprintf("%s%02d%02d", sign, off/3600, (off%3600)/60)
+	out := strings.ReplaceAll(golden, "+0000", wantOff)
+	return strings.ReplaceAll(out, "GMT", platform.DateGmtimeZoneName)
+}
+
 func TestStd008GoldenProbes(t *testing.T) {
 	pinLocalZone(t)
 	chdirOSLibFixture(t)
@@ -182,6 +216,7 @@ func TestStd008GoldenProbes(t *testing.T) {
 	for _, name := range probes {
 		t.Run(name, func(t *testing.T) {
 			src, golden := readOSProbe(t, name)
+			golden = gmtimeGoldensForHost(t, golden)
 			var out bytes.Buffer
 			if err := harness.Run(name+".lua", src, &out); err != nil {
 				t.Fatalf("harness error: %v\noutput so far:\n%s", err, out.String())

@@ -12,12 +12,55 @@ package oslib_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/tests/harness"
 )
+
+// darwinGMTimeOffset renders what the official mac build's gmtime arm answers
+// for os.date's "!%z": the process zone's standard-time offset (macOS
+// strftime falls back to the C `timezone` global when tm_gmtoff == 0 — the
+// quirk platform.DateGmtimeOffsetIsZero documents; C probe 2026-12-20). The
+// oracle is deliberately independent of the implementation's two-probe
+// sampling (internal/stdlib/os standardTimeOffsetSeconds): it scans every
+// month of the year at noon and takes the numerically smallest offset — DST
+// advances the clock by exactly one hour, so the smallest is the standard
+// side in either hemisphere, and noon sampling avoids transition instants.
+// The exact value is cross-checked by the differential battery (o2/o4/o6/o16),
+// which runs both binaries on the same host/TZ.
+func darwinGMTimeOffset(t *testing.T) string {
+	t.Helper()
+	year := time.Now().Year()
+	minOff, first := 0, true
+	for m := time.January; m <= time.December; m++ {
+		_, off := time.Date(year, m, 1, 12, 0, 0, 0, time.Local).Zone()
+		if first || off < minOff {
+			minOff, first = off, false
+		}
+	}
+	sign := "+"
+	if minOff < 0 {
+		sign = "-"
+		minOff = -minOff
+	}
+	return fmt.Sprintf("%s%02d%02d", sign, minOff/3600, (minOff%3600)/60)
+}
+
+// gmtimeZoneOffset renders the official's gmtime-arm %z for the current
+// host: "+0000" where DateGmtimeOffsetIsZero holds (glibc); the zone's
+// standard-time offset on the macOS quirk host.
+func gmtimeZoneOffset(t *testing.T) string {
+	t.Helper()
+	if platform.DateGmtimeOffsetIsZero {
+		return "+0000"
+	}
+	return darwinGMTimeOffset(t)
+}
 
 func runOSB(t *testing.T, src string) string {
 	t.Helper()
@@ -195,12 +238,15 @@ io.write(os.date("!%Ec|%EC|%Ex|%EX|%Ey|%EY", t), "\n")
 io.write(os.date("!%Od|%Oe|%OH|%OI|%Om|%OM|%OS", t), "\n")
 io.write(os.date("!%Ou|%OU|%OV|%Ow|%OW|%Oy", t), "\n")
 `)
+	// The gmtime arm's %z/%Z follow the host convention: glibc answers
+	// "+0000"/"GMT"; macOS answers the zone's standard-time offset (the
+	// strftime quirk — gmtimeZoneOffset/darwinGMTimeOffset) and "UTC".
 	want := "Tue|Tuesday|Nov|November|Tue Nov 14 22:13:20 2023\n" +
 		"20|14|11/14/23|14|2023-11-14\n" +
 		"23|2023|22|10|318\n" +
 		"11|13|PM|22:13|20\n" +
 		"22:13:20|2|46|46|2\n" +
-		"46|11/14/23|22:13:20|23|2023|+0000|GMT\n" +
+		"46|11/14/23|22:13:20|23|2023|" + gmtimeZoneOffset(t) + "|" + platform.DateGmtimeZoneName + "\n" +
 		"Tue Nov 14 22:13:20 2023|20|11/14/23|22:13:20|23|2023\n" +
 		"14|14|22|10|11|13|20\n" +
 		"2|46|46|2|46|23\n"

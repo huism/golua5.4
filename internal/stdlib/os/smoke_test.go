@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/tests/harness"
 )
 
@@ -58,10 +59,13 @@ local d = os.date("!*t", 1700000000)
 print(d.year, d.month, d.day, d.hour, d.min, d.sec, d.yday, d.wday, d.isdst)
 print(os.date("!%Z %z", 1700000000))
 `)
+	// The gmtime arm's %z/%Z follow the host convention (glibc "+0000"/
+	// "GMT"; macOS the zone's standard-time offset + "UTC" — the strftime
+	// quirk, see behaviors_test.go gmtimeZoneOffset/darwinGMTimeOffset).
 	want := "2023-11-14 22:13:20\n" +
 		"Tuesday, November 14, 2023\n" +
 		"2023\t11\t14\t22\t13\t20\t318\t3\tfalse\n" +
-		"GMT +0000\n"
+		platform.DateGmtimeZoneName + " " + gmtimeZoneOffset(t) + "\n"
 	if got != want {
 		t.Errorf("date UTC mismatch:\ngot:\n%q\nwant:\n%s", got, want)
 	}

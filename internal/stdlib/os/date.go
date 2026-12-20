@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
@@ -251,16 +252,55 @@ func renderSpec(t time.Time, isUTC bool, spec string) string {
 	case "Y":
 		return strconv.Itoa(year)
 	case "z":
+		if isUTC && !platform.DateGmtimeOffsetIsZero {
+			// macOS strftime quirk: the gmtime arm (tm_gmtoff == 0) falls
+			// back to the C `timezone` global — the zone's STANDARD-time
+			// offset, t-independent (platform.DateGmtimeOffsetIsZero doc;
+			// C probe 2026-12-20). Reproduce it so the differential stays
+			// byte-exact against the official mac build; glibc answers
+			// "+0000" (t is UTC here, so the local arm below renders that).
+			return formatOffset(standardTimeOffsetSeconds())
+		}
 		return t.Format("-0700")
 	case "Z":
 		if isUTC {
-			return "GMT" // the official's gmtime arm; Go would answer "UTC"
+			return platform.DateGmtimeZoneName // the official's gmtime arm
 		}
 		return t.Format("MST")
 	case "%":
 		return "%"
 	}
 	return spec // unreachable: dateCheckOption only admits valid specifiers
+}
+
+// standardTimeOffsetSeconds returns the process zone's standard-time offset
+// (seconds east of UTC) — the value macOS strftime falls back to for the
+// gmtime arm (the C `timezone` global, which stores seconds WEST). DST
+// advances the clock by exactly one hour in every real zone, so the smaller
+// of the January/July noon offsets is the standard side in both hemispheres
+// (a zone without DST answers the same offset twice). Noon sampling avoids
+// the transition instants (00:00-03:00 local); modern zones' rules are
+// stable across the year, so the current year's probes pin the zone.
+func standardTimeOffsetSeconds() int {
+	year := time.Now().Year()
+	_, janOff := time.Date(year, time.January, 1, 12, 0, 0, 0, time.Local).Zone()
+	_, julOff := time.Date(year, time.July, 1, 12, 0, 0, 0, time.Local).Zone()
+	if janOff < julOff {
+		return janOff
+	}
+	return julOff
+}
+
+// formatOffset renders seconds east of UTC as strftime's %z (±HHMM; half-hour
+// and 45-minute zones keep their minutes — historical sub-minute offsets are
+// not a modern-zone concern).
+func formatOffset(sec int) string {
+	sign := "+"
+	if sec < 0 {
+		sign = "-"
+		sec = -sec
+	}
+	return fmt.Sprintf("%s%02d%02d", sign, sec/3600, (sec%3600)/60)
 }
 
 // weekNumberU mirrors glibc's %U: the week number with Sunday as the first day

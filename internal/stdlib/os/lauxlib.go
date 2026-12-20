@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"syscall"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
@@ -227,32 +228,8 @@ func errnoOf(err error) int {
 	return 0
 }
 
-// strerror renders the errno through the glibc C-locale table (strerror(3)).
-// The strings are the host glibc's authoritative rendering (verified against
-// the reference build's toolchain for the errnos a file operation raises);
-// unknown numbers take glibc's "Unknown error %d" fallback.
-func strerror(en int) string {
-	if msg, ok := errnoMessages[en]; ok {
-		return msg
-	}
-	return fmt.Sprintf("Unknown error %d", en)
-}
-
-// errnoMessages is the glibc C-locale strerror table for the errno range a
-// remove/rename operation can raise (errno.h, Linux/glibc — the strings are
-// the host glibc's own, captured authoritatively).
-var errnoMessages = map[int]string{
-	1:  "Operation not permitted",           // EPERM
-	2:  "No such file or directory",         // ENOENT
-	13: "Permission denied",                 // EACCES
-	16: "Device or resource busy",           // EBUSY
-	17: "File exists",                       // EEXIST
-	18: "Invalid cross-device link",         // EXDEV
-	20: "Not a directory",                   // ENOTDIR
-	21: "Is a directory",                    // EISDIR
-	22: "Invalid argument",                  // EINVAL
-	28: "No space left on device",           // ENOSPC
-	30: "Read-only file system",             // EROFS
-	39: "Directory not empty",               // ENOTEMPTY
-	40: "Too many levels of symbolic links", // ELOOP
-}
+// strerror renders the errno through the host C-locale strerror(3) table
+// (platform.StrError — ADR-0009; the errnos a remove/rename operation
+// raises, darwin's numbering and strings included, live in
+// internal/platform).
+func strerror(en int) string { return platform.StrError(en) }
