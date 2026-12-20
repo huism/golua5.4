@@ -1011,6 +1011,25 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                带一致（fib/loop/table/string 全带内）；数字与环境落
                docs/development/benchmarks.md（单次运行快照 ≠ 权威带）
                → DONE（本批）。
+               PRJ-015（项目 review 修复批·波次 1——用户指示 2026-12-20
+               「review项目并修复问题。可多个agent并行。」；四只读 review
+               代理并行分域：前端管线/运行时核心/stdlib·API/基础设施·docs；
+               本条登记基础设施·docs 波）：12 项实证发现全修复——[major]
+               ci.yml reference-tests 不构建 bin/lua → conformance 门恒
+               SKIP 空转（build 步 + ci-local 逐字镜像 + runbook 同步；
+               standalone 重放实证 conformance 27s 实跑 PASS 23/
+               unexpected 0）；benchmark.yml tee 缺 pipefail（本地严于
+               CI 偏差）→ set -o pipefail；benchmarks.md 断言普适声明
+               过度 → 限定 + 三断言补入（SetsGets/gcchurn/gccoll）；
+               release help/header「6 targets」与 sha256sum * 旧形态 →
+               如实改写 + 目录安全形态；profiling.md §8 协程缺口 → 补注；
+               examples/README sandbox 输出形态例外 → 注记；cover-union
+               docstring 包数陈旧 → 计数无关；ci-local ok_count 双零 /
+               Makefile lint 双 vet / zh README 缺回链 → 全修。benchmark
+               断言后复核：冒烟 10x + 全量 81/81 PASS（全量跑于 review
+               代理负载下——计时膨胀环境性、B/op/allocs 与记录跑一致，
+               §3 数字 = 原空闲宿主记录跑不变）。零生产代码变化 → DONE
+               （本批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -1043,6 +1062,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **PRJ-015 → DONE（2026-12-20，波次 1）**：项目 review 修复批·波次 1
+  （用户指示：「review项目并修复问题。可多个agent并行。」——四 review
+  代理并行：前端管线/运行时核心/stdlib·API/基础设施·docs）：基础设施·
+  docs 波 12 项实证发现全修复（ci 一致性门空转[major]/benchmark
+  pipefail/断言声明过度/release 措辞/sha256 旧形态/profiling 补注/
+  examples 例外注记/注释数字/残留注释/计数陈旧/ok_count 双零/lint 双
+  vet/zh 回链）；standalone reference 重放实证 conformance 27s 实跑
+  PASS 23/unexpected 0；benchmark 断言后复核 81/81 PASS。余三波待代理
+  返回后登记 → 波次 1 完成（本批）。
 
 - **PRJ-014 → DONE（2026-12-20）**：benchmark 全功能模块覆盖（用户指示：
   「补充benchmark覆盖到全部功能模块」）——新增 12 benchmark 文件 + 65 项
@@ -2707,6 +2736,26 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-015 review 修复批·波次 1，2026-12-20）：
+
+- review 方法：四只读代理并行（前端管线/运行时核心/stdlib·API/基础
+  设施·docs），findings 全部实证证据（空转 SKIP 复现 / sha256 glob
+  mock / grep 双零 mock / 九族 examples go run / benchmark 双轮重跑）；
+  本批 = 基础设施·docs 波 12 项，余三波待返回登记。
+- 修复验证：standalone `ci-local.sh reference` 重放（bin-less 树）——
+  build 前提步生效、conformance 27s 实跑（非空转 SKIP）、PASS 23 /
+  SKIP 2 / known-expected 7 / unexpected 0 / EXIT 0 + differential 9s
+  ok，整 job exit 0；bash -n ×2 干净；py_compile 干净；make lint（vet
+  单跑）/ help（新措辞）实证；benchmark 断言后：冒烟 10x 81/81 PASS
+  （4.8s）+ 全量跑 exit 0 81/81——全量跑发生于三 review 代理并行负载
+  下，计时膨胀 ~20-36%（fib 10.2ms vs 记录 7.48ms）而 B/op/allocs 与
+  记录跑一致（8253338 vs 8253362）——环境性非回归；benchmarks.md §3
+  数字 = 原空闲宿主记录跑不变（带一致性证据仍有效），§1 复核注记追加。
+- 提交：b039e85（CI 完整性：conformance 门 + pipefail + ok_count +
+  runbook）+ bcd9997（release 措辞/校验和指引）+ ab71c91（docs 注记
+  四件）+ 本批（benchmark polish + 记录）。零生产代码变化；
+  gofmt/vet/build 复核全绿。
 
 验收后验证（PRJ-014 benchmark 全模块覆盖，2026-12-20）：
 
