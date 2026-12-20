@@ -991,10 +991,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - 官方参考实现 Lua 5.4.9 已构建于 `~/code/lua-ref/`（仓库外），
   `lua -v` 输出 `Lua 5.4.9  Copyright (C) 1994-2026 Lua.org, PUC-Rio`。
 - 上游 SHA256 与构建参数：docs/compatibility/upstream.md。
-- 模块路径：`golua54`（本地模块，未配置远程；远程推送须授权）。
+- 模块路径：`github.com/huism/golua54`（用户指示 2026-12-20 由 `golua54`
+  改名，PRJ-009，146bee2；未配置远程仓库——远程推送/tag/release 仍须
+  授权，未执行）。
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **PRJ-009 → DONE（2026-12-20）**：模块路径改名（用户指示：「将go mod
+  的包名修改：github.com/huism/golua54」）——go.mod module 行 + 312 个
+  .go 文件全部导入路径（`golua54/...` → `github.com/huism/golua54/...`）
+  + guide zh/en getting-started 引用四处；机器核验 go build/vet/gofmt
+  全绿、go test ./... 全套 exit=0、`go list -m` = github.com/huism/
+  golua54、旧路径 .go 残留 grep 0；上下文核查排除项（CLI 夹具标签/
+  历史记录/目录树根名/产品名散文均非模块路径）→ 146bee2 + 记录批。
 
 - **DOC-005 → DONE（2026-12-20）**：参考文档英译（用户指示
   「闭合DOC-005」，DOC-004 收尾登记的范围候选同日启动执行）——
@@ -2611,6 +2621,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-009 模块路径改名，2026-12-20）：
+
+- 机器核验：go build ./... 通过；go vet ./... 通过；gofmt -l 空；
+  go test ./... 全套 exit=0（含集成/差分/回归）；go list -m =
+  github.com/huism/golua54；旧导入路径 .go 残留 grep 计数 0（312
+  文件改写后复扫）。
+- 上下文核查（不盲改）：tests/differential/argname_cli_diff_test.go:
+  225 的 "golua54" 为 CLI 差分夹具标签（非导入路径）；PROGRESS 三处
+  与 TASKS 一处旧路径均为历史验证记录（不重写原则）；
+  claude_go_lua5.4.md L37 "golua54/" 为仓库目录树根名；guide 散文
+  产品名 "golua54"（非路径）——均保持原样；仅导入路径与路径引用改写。
+- 零行为变化：纯改名（module 行 + 引号内字符串字面量），go.mod 无
+  外部依赖，go.sum 不涉及；全套测试通过即证。
 
 验收后验证（DOC-005 参考文档英译，2026-12-20）：
 

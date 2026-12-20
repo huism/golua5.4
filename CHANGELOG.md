@@ -2648,6 +2648,14 @@ Project versioning is independent from the Lua language version targeted
 
 ### Changed
 
+- Module path renamed to `github.com/huism/golua54` (PRJ-009, user
+  instruction 2026-12-20): the go.mod module line and all 312 Go
+  files now carry the GitHub-style import path (`golua54/lua` →
+  `github.com/huism/golua54/lua`, likewise every internal package).
+  Embedders must update their import paths; no runtime behavior
+  change. Verified: full build/vet/test green; `go list -m` reports
+  the new path.
+
 - CI — fuzz execution speedup (CI-003, user instruction
   2026-12-20): the weekly fuzz workflow runs its 10 targets as
   parallel matrix cells (`fail-fast: false`) instead of one
