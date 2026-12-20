@@ -28,6 +28,16 @@ package platform
 // dups each Files handle inheritably for the child (DUPLICATE_SAME_ACCESS
 // + the handle-list attribute) and leaves the parent's own handles open.
 //
+// The child inherits the parent's ENVIRONMENT block (the CRT system()/
+// _popen caliber — probe 2026-12-21: the official's system("true")
+// resolves Git's true.exe through the inherited PATH and exits 0, while
+// %PATH% expands inside the child). syscall.StartProcess does NOT do
+// this: an unset ProcAttr.Env reaches createEnvBlock, which hands the
+// child an EMPTY block (exec_windows.go:121-124 — "\x00\x00"), breaking
+// every PATH-resolved command (the child's cmd could not even resolve
+// "true"; probe: os.execute("cmd /c where true") → not-found). The
+// channel therefore passes os.Environ() explicitly.
+//
 // Registered divergence: a non-ASCII command string — the official's
 // CRT system()/_popen interpret the bytes through the current ANSI code
 // page, golua54 passes UTF-16 (Unicode-exact). The official suite issues
@@ -57,11 +67,14 @@ func cmdExe() (string, error) {
 	return exec.LookPath("cmd.exe")
 }
 
-// shellAttr builds the ProcAttr: the verbatim "cmd /c <cmd>" command line
-// and the three inherited stdio ends (the child's descriptor table).
+// shellAttr builds the ProcAttr: the verbatim "cmd /c <cmd>" command line,
+// the three inherited stdio ends (the child's descriptor table), and the
+// inherited environment block (the CRT caliber — see the file comment; an
+// unset Env would hand the child an empty block through StartProcess).
 func shellAttr(cmdline string, stdio [3]uintptr) *syscall.ProcAttr {
 	return &syscall.ProcAttr{
 		Files: stdio[:],
+		Env:   os.Environ(),
 		Sys:   &syscall.SysProcAttr{CmdLine: "cmd /c " + cmdline},
 	}
 }
