@@ -783,8 +783,10 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                GC-011/012、VM-010 已登记 TASKS «Phase 12» 节；
                **GC-011 DONE（2026-12-20）**——Step/Raise 站点矩阵
                全量复核：无缺失站点，三族 pacing 分歧登记
-               TD-005(10)-(12)，矩阵 = gc-memory.md；执行序列下一项
-               = STD-010 io.popen fd 放置进程级差分）。
+               TD-005(10)-(12)，矩阵 = gc-memory.md；
+               **STD-010 DONE（2026-12-20）**——io.popen fd 放置
+               进程级差分电池落地（d2e8938）+ r-mode fd 0 继承修复；
+               执行序列下一项 = STD-011 TypeArgName 收敛）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -815,6 +817,22 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **STD-010 → DONE（2026-12-20）**：io.popen fd 放置进程级差分——
+  CLI 级电池 TestPopenCLIDifferential（d2e8938：五形态两侧皆进程、
+  官方 5.4.9 golden 先捕获、双侧字节级比较 + golden 双向钉；形态 =
+  管道回显（含 print/popen 交错序——官方 l_popen = (fflush(NULL),
+  popen) 前缀 liolib.c:59，golua54 stdout 宿主通道写直通同序）/
+  stderr 继承（1>&2）/stdin 继承/w-mode 子 stdout/exit-signal 状态
+  （luaL_execresult：true 仅 exit 0）。**电池暴露 r-mode 子进程
+  fd 0 继承分歧并同批修复**——golua54 lPopen 未接线 c.Stdin（Go
+  exec 未接线端 → /dev/null；官方 popen 子进程恒继承父 fd 0），
+  p3 golden byte 11 分歧（官方 cat 回显 stdin 内容 / golua54 空回显）；
+  TDD 序：电池先红（其余四形态绿）→ 修复（c.Stdin = os.Stdin +
+  注释口径更正）→ 全绿。io.md 钉#1 闭合、KI-035 原声称「fd 放置
+  与官方一致」更正、io_lib_diff/std007 注释指针更新；回归面：既有
+  进程内 popen 子命令零 stdin 读取（枚举核实），全套件 EXIT 0 +
+  conformance EXIT 0 计数不变。
 
 - **GC-011 → DONE（2026-12-20）**：Step/Raise 站点矩阵全量复核
   （ADR-0012 触发器 4 落实，文档批——零代码改动）——官方 5.4.9 step
@@ -2114,6 +2132,32 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 8（STD-010 io.popen fd 放置差分验证，2026-12-20）：
+
+- golden 捕获（官方 5.4.9 CLI，/tmp/std010-cap，cat -A/md5 字节级，
+  2026-12-20）：五形态脚本两侧执行——p1 管道回显/p2 stderr 继承/
+  p4 w-mode 子 stdout/p5 exit-signal 状态四形态两侧一致（md5 同）；
+  **p3 stdin 继承两侧分歧**（官方 cat 回显 stdin 管道内容
+  'parent-stdin-line\nsecond-line\n'；golua54 子进程读 /dev/null →
+  空回显 "cat-echo:\t\n"，stdout byte 11 分歧）。
+- 根因定位：stream.go lPopen——c.Stderr/c.Stdout 显式接线（注释
+  "Go's exec discards unset ends" + files.lua Hangup 探针史）但
+  r-mode 臂 c.Stdin 未接线 → exec 予子进程 /dev/null；w-mode
+  c.Stdin=r（管道）正确。官方口径 = popen(3) 子进程继承 fd 0/1/2
+  （除管道端）。进程内盲点成因 = 测试二进制 stdin 非受控内容
+  （io.md 钉#1 原登记理由）——STD-010 进程级电池使 stdin 内容成为
+  受控管道，可确定断言。
+- TDD 序：电池先写（golden 先捕获）并 p3 红确认（其余四形态绿 +
+  官方 live vs golden 一致）→ 修复（c.Stdin = os.Stdin + 注释口径
+  更正）→ 电池五形态全绿（双侧）。
+- 回归面：既有进程内 popen 子命令枚举（cat-w / echo err 1>&2 /
+  echo hello / echo x / exit 0 / exit 3 / false / kill -TERM $$ /
+  printf / read-x-w-mode）零 stdin 读取 → 修复不改变其行为
+  （internal/stdlib/io + tests/integration + tests/differential 全绿）；
+  全套件 EXIT 0 + conformance EXIT 0（PASS 23/SKIP 2/known-expected
+  7/unexpected 0/INFRA-ERROR 0——files.lua popen 段不受影响）；
+  go build/vet/gofmt 清洁 + CGO_ENABLED=0 CLI 构建。
 
 Phase 7（GC-011 step 站点矩阵复核验证，2026-12-20）：
 

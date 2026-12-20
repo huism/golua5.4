@@ -36,7 +36,7 @@ buf==NULL 时忽略 size——官方恒用该形，liolib.c:731）；glibc 探�
 | io.lines（默认输入/文件名 + to-be-closed 4 结果协议） | ✅ | i05_lines golden + e2e + 差分；zz9 (g) 4 结果形钉 | 文件名臂 opencheck + toclose=true → (iterator, nil, nil, file) 4 结果（TFORPREP 注册 to-be-closed）；MAXARGLINE 250 → 第 252 参 "too many arguments"（zz9 (h) 钉） |
 | io.read / io.write（默认输入输出） | ✅ | i03_read golden + e2e + TestIOWriteMethodAndDefault | g_read/g_write 经默认句柄；io.write 渲染数字经 NumberToString |
 | io.tmpfile | ✅ | i09_misc golden + e2e + TestIOTmpfile | 失败 fileresult 无文件名臂（官方 fileresult(L,0,NULL)） |
-| io.popen（"sh -c" spawn + execresult close） | ✅ | TestIOPopen/TestIOPopenEdges（zz8 九边捕获先钉）+ A3 交叉编译核实 | l_checkmodep 恰 "r"/"w"（POSIX 臂）；close → (true/nil, "exit"/"signal", stat) 三结果（luaL_execresult 镜像）；signal 15/EBADF×2/ESPIPE/w-mode 文件侧通道全钉；KI-035 登记 |
+| io.popen（"sh -c" spawn + execresult close） | ✅ | TestIOPopen/TestIOPopenEdges（zz8 九边捕获先钉）+ A3 交叉编译核实 + STD-010 CLI 级 fd 放置差分（TestPopenCLIDifferential 五形态进程级 golden） | l_checkmodep 恰 "r"/"w"（POSIX 臂）；close → (true/nil, "exit"/"signal", stat) 三结果（luaL_execresult 镜像）；signal 15/EBADF×2/ESPIPE/w-mode 文件侧通道全钉；fd 0/1/2 继承 = 官方口径（r-mode 子进程 stdin 继承父 fd 0——STD-010 修复钉）；KI-035 登记 |
 | File Handle 方法 7（close/flush/lines/read/seek/setvbuf/write，官方 meth[] 序）+ __index/__gc/__close/__tostring/__name | ✅ | i01/i07 golden + e2e + TestIOMetatable（排序键）+ f_tostring 电池 | __name = "FILE*"（typeError 通道消费）；__gc/__close = f_gc（tofile 校验 + closeKind 分派）；__tostring = f_tostring（"file (0x…)"/"file (closed)"——指针渲染 harness 经 __tostring 分派消费，B） |
 | f:read 格式族（a/n/l/数字 size） | ✅ | i03_read golden + e2e + TestIOReadFormats | LUA_TNUMBER 门：数字串走 FORMAT 路径非 size（"3" → invalid format；zz9 钉）；真数字走 checkinteger（2.5 → "number has no integer representation"）；read(0) 探测臂（test_eof） |
 | readNum 数字文法（十进制/hex/指数/p-P） | ✅ | i04_num golden + e2e + 差分 + stream_test.go 单元 | hex p/P 指数修正（0x1F/1e3/0x1p4 形）；小数点 '.' only（KI-011 增补）；数字强制经 NumberToString |
@@ -60,13 +60,19 @@ buf==NULL 时忽略 size——官方恒用该形，liolib.c:731）；glibc 探�
 
 ## 刻意跳过的钉（登记原因，非掩盖）
 
-1. **i10_popen/zz8 不入 live 差分**：spawn 子进程的 fd 1 骑测试
-   二进制 stdout（官方捕获共享同一描述符——"cat" 将 "piped" 回显
-   进 golden；harness 缓冲捕获不到）。popen 形态由 A3 电池钉
-   （TestIOPopen/TestIOPopenEdges——捕获先于实现，期望值固定）；
-   fd 放置问题需两侧皆进程——Phase 10 CLI 差分（cmd/lua 现为
-   Phase 10 边界占位）。zz8 #9 以文件侧通道等价钉（子进程 echo
-   写入 sink 文件）。
+1. **i10_popen/zz8 不入 live 差分（fd 放置部分已随 STD-010 闭合）**：
+   spawn 子进程的 fd 1 骑测试二进制 stdout（官方捕获共享同一描述符
+   ——"cat" 将 "piped" 回显进 golden；harness 缓冲捕获不到）——
+   进程内跳过理由仍成立；**fd 放置问题已随 STD-010（2026-12-20）
+   闭合**：CLI 级差分电池 TestPopenCLIDifferential（tests/
+   differential/popen_cli_diff_test.go——两侧皆进程、官方 golden 先
+   捕获、五形态：管道回显/stderr 继承/stdin 继承/w-mode 子 stdout/
+   exit-signal 状态）。电池暴露并钉住 r-mode 子进程 fd 0 继承分歧
+   ——golua54 lPopen 曾未接线 c.Stdin（Go exec 未接线端 → 子进程读
+   /dev/null），官方 popen 子进程恒继承父 fd 0；已随电池同批修复
+   （stream.go lPopen + 注释口径更正，KI-035 同批）。popen 形态仍由
+   A3 电池钉（TestIOPopen/TestIOPopenEdges——捕获先于实现，期望值
+   固定）；zz8 #9 以文件侧通道等价钉（子进程 echo 写入 sink 文件）。
 2. **zz5 不入电池/差分**：官方 pairs 序经 FILE* 元表非确定（Lua 5.4
    每状态随机化字符串哈希种子——两次捕获运行分歧）+ huge-n OOM 行
    机器相关（KI-033）。元表形态由 TestIOMetatable（排序键）钉。
