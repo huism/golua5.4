@@ -18,7 +18,13 @@
 #  - reference missing        -> SKIP with reason, exit 0
 set -euo pipefail
 
-REF_LUA="${GOLUA54_REF_LUA:-$HOME/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua}"
+# Platform-aware default: the MSVC Windows reference build produces
+# lua.exe beside the sources (build-reference-msvc.ps1).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) REF_SUFFIX=.exe ;;
+  *)                    REF_SUFFIX= ;;
+esac
+REF_LUA="${GOLUA54_REF_LUA:-$HOME/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua$REF_SUFFIX}"
 
 if [ ! -x "$REF_LUA" ]; then
   echo "SKIP differential: official Lua 5.4.9 reference not found."
