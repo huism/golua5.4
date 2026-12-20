@@ -12,6 +12,14 @@ permissions:
 jobs:
   test:
     name: test (${{ matrix.os }}, go ${{ matrix.go }})
+    defaults:
+      run:
+        # Every step runs under bash on every OS cell. Without this the
+        # windows-latest cell falls back to pwsh, where a multi-line step
+        # reports only the LAST command's exit code — intermediate
+        # failures are silently masked (the examples step hid a failing
+        # sandbox example that way; 2026-12-20 Windows observation round).
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
