@@ -219,7 +219,13 @@ func TestDoFileLongPathTruncation(t *testing.T) {
 	s := newExecState(t)
 	err := s.DoFile(name)
 	le := asLuaError(t, err)
-	want := "...0000001/seg_beta_0000000002/seg_gamma_0000000003/bad.lua:1: boom"
+	// The tail uses the host path separator: the captured official literal
+	// is Linux "/" (probe /tmp/truncprobe, 2026-12-20 — official and
+	// golua54 byte-identical); the segment structure and the 56-character
+	// tail are identical on Windows ("\" separators, each one character).
+	sep := string(filepath.Separator)
+	want := "...0000001" + sep + "seg_beta_0000000002" + sep +
+		"seg_gamma_0000000003" + sep + "bad.lua" + ":1: boom"
 	if le.Value.Str() != want {
 		t.Errorf("DoFile error = %q, want %q", le.Value.Str(), want)
 	}

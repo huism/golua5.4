@@ -49,7 +49,10 @@ func std006Run(t *testing.T, src string) (string, error) {
 
 func TestStd006Smoke(t *testing.T) {
 	dir := t.TempDir()
-	mod := filepath.Join(dir, "mod.lua")
+	// mod is embedded into Lua source strings (the loadfile/dofile cases
+	// below): slash form — a Windows backslash path breaks the Lua
+	// literal (invalid escape `\U`). Go's Windows APIs accept "/" too.
+	mod := filepath.ToSlash(filepath.Join(dir, "mod.lua"))
 	if err := os.WriteFile(mod, []byte("return 40+2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +152,7 @@ print(pcall(require, "nosuchmod_bool"))`)
 	// searchpath found / not found.
 	t.Run("searchpath", func(t *testing.T) {
 		got, err := std006Run(t,
-			`package.path = "`+dir+`/?.lua;" .. package.path; print(package.searchpath("mod", package.path))`)
+			`package.path = "`+filepath.ToSlash(dir)+`/?.lua;" .. package.path; print(package.searchpath("mod", package.path))`)
 		if err != nil {
 			t.Fatalf("run: %v (out=%q)", err, got)
 		}

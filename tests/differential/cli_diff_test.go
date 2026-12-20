@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,17 @@ var (
 	cliBuildEr error
 )
 
+// cliExe is the built-binary file name: go build -o appends .exe on
+// Windows, so the exec target must carry it there (CI windows run
+// 50626493169: every CLI battery failed on ".../lua": executable file
+// not found — the binary lands as lua.exe).
+func cliExe(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
 // cliLuaBin builds cmd/lua (pure Go, CGO_ENABLED=0) once per test-binary
 // run and returns its path.
 func cliLuaBin(t *testing.T) string {
@@ -58,7 +70,7 @@ func cliLuaBin(t *testing.T) string {
 			cliBuildEr = err
 			return
 		}
-		cmd := exec.Command("go", "build", "-o", filepath.Join(cliBinDir, "lua"), "./cmd/lua")
+		cmd := exec.Command("go", "build", "-o", filepath.Join(cliBinDir, cliExe("lua")), "./cmd/lua")
 		cmd.Dir = repoRoot
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -68,7 +80,7 @@ func cliLuaBin(t *testing.T) string {
 	if cliBuildEr != nil {
 		t.Fatalf("cmd/lua build: %v", cliBuildEr)
 	}
-	return filepath.Join(cliBinDir, "lua")
+	return filepath.Join(cliBinDir, cliExe("lua"))
 }
 
 // --- fixture scripts (the sweep.sh set, embedded verbatim) -------------------
