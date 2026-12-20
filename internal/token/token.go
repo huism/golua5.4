@@ -234,14 +234,16 @@ type Token struct {
 	Kind Kind
 	Pos  Position // start position of the token
 	// EndLine is the source line at which the token's lexing COMPLETED —
-	// for a multi-line long string, the line of its closing bracket. The
-	// official lexer advances ls->linenumber per embedded newline
-	// (read_long_string -> inclinenumber, llex.c), and luaX_next captures
-	// that value into ls->lastline when the token is consumed, so the
-	// "line" of a multi-line long string for line-attribution purposes is
-	// its END line (CLI-003 K family, 2026-12-20). Only long strings set
-	// it; every other kind is single-line and leaves it 0, so
-	// EndLineOrStart falls back to Pos.Line.
+	// for a multi-line long string, the line of its closing bracket; for a
+	// short string, the line lexing finished on when a '\' continuation or
+	// '\z' zap crossed lines. The official lexer advances ls->linenumber
+	// per embedded newline (read_long_string / read_string -> inclinenumber,
+	// llex.c), and luaX_next captures that value into ls->lastline when the
+	// token is consumed, so the "line" of a multi-line token for
+	// line-attribution purposes is its END line (CLI-003 K family + review
+	// L1, 2026-12-20). Long strings always set it; short strings set it
+	// only when they crossed lines; every other kind is single-line and
+	// leaves it 0, so EndLineOrStart falls back to Pos.Line.
 	EndLine int
 
 	// Payload (valid per Kind):
@@ -255,11 +257,12 @@ type Token struct {
 }
 
 // EndLineOrStart returns the line the official ls->linenumber rests on
-// once the token has been lexed: EndLine for multi-line long strings,
-// Pos.Line for every other token. This is the value luaX_next records
-// into ls->lastline when the token is consumed (llex.c:566), and the
-// line official Lua reports for errors raised while the token is
-// current (luaX_syntaxerror).
+// once the token has been lexed: EndLine for string tokens that completed
+// on a later line (multi-line long strings; short strings whose '\'
+// continuation or '\z' zap crossed lines), Pos.Line for every other token.
+// This is the value luaX_next records into ls->lastline when the token is
+// consumed (llex.c:566), and the line official Lua reports for errors
+// raised while the token is current (luaX_syntaxerror).
 func (t Token) EndLineOrStart() int {
 	if t.EndLine != 0 {
 		return t.EndLine

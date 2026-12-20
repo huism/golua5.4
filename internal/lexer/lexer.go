@@ -648,11 +648,23 @@ func (l *Lexer) readString(delim byte, pos token.Position) (token.Token, *Error)
 	if l.maxStrLen > 0 && len(l.buff)-2 > l.maxStrLen {
 		return token.Token{}, l.newError("string length budget exhausted", "")
 	}
+	// EndLine: the line lexing completed on. A '\' line continuation or a
+	// '\z' zap advances l.line via inclineNumber (mirroring official
+	// read_string, llex.c:406-407/415), so a multi-line short string
+	// carries its END line into every stamp that follows — the CLI-003
+	// caliber (review L1, 2026-12-20; official probes cont2/cont4/cont6:
+	// LOADK stamped [2], golua54 previously [1]). Single-line short strings
+	// leave it 0 like every other single-line kind.
+	endLine := 0
+	if l.line > pos.Line {
+		endLine = l.line
+	}
 	return token.Token{
-		Kind: token.String,
-		Pos:  pos,
-		Str:  string(l.buff[1 : len(l.buff)-1]),
-		Raw:  string(l.buff),
+		Kind:    token.String,
+		Pos:     pos,
+		EndLine: endLine,
+		Str:     string(l.buff[1 : len(l.buff)-1]),
+		Raw:     string(l.buff),
 	}, nil
 }
 
