@@ -89,6 +89,14 @@ func demo() int {
 		fmt.Fprintln(os.Stderr, "demo harness:", err)
 		return 1
 	}
+	// The Lua-embedded form of the jail path: a Lua string literal cannot
+	// carry the raw Windows path (a backslash starts an escape sequence and
+	// "\U" is invalid), so the probe embeds the slash form. Both consumer
+	// surfaces accept it: the jail gate normalizes through filepath.Abs /
+	// filepath.Clean (runtime CheckPath), and the Windows file APIs accept
+	// "/" (golua54 io.open goes through Go's os package). filepath.ToSlash
+	// is the identity on Unix.
+	insideLua := filepath.ToSlash(inside)
 
 	s := lua.NewState(
 		lua.WithLimits(lua.Limits{
@@ -147,7 +155,7 @@ func demo() int {
 		{"env", "os.getenv (reads off)", blockedSrc(`os.getenv("PATH")`),
 			"capability disabled: os.getenv", ""},
 		{"path", "io.open inside the root", allowedSrc(
-			`local f = io.open("` + inside + `", "r") assert(f, "nil handle") f:close()`),
+			`local f = io.open("` + insideLua + `", "r") assert(f, "nil handle") f:close()`),
 			"ALLOWED", ""},
 		{"path", "io.open outside the root", blockedSrc(`io.open("/etc/hostname")`),
 			"file access outside capability roots", "/etc/hostname"},
