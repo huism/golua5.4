@@ -45,7 +45,7 @@ docs/KNOWN_ISSUES.md（登记唯一权威）；上表阶段行为历史叙事，
 | KI | 域 | 归属（一句话，全文见登记） |
 |---|---|---|
 | KI-007 | Parser 构造器上限 | 官方 "too many items in a constructor"（lparser.c:856/943，记录字段 MAX_INT/总项 INT_MAX/2）golua54 未实现——Go 切片增长先行生效，GB 级源码方可触发，实践不可达；chunk 上限由 MaxChunkSize（SEC-001）承载 |
-| KI-009 | Parser MAXVARS | 官方 fornum/forlist 隐藏 "(for state)" 局部（3/4 个）计入 MAXVARS；golua54 语义分析仅建模可见控制变量——恰 200 局部边界漏报（197 用户局部 + fornum：官方报错/golua54 不报），常见情形无影响 |
+| KI-009 | Parser MAXVARS | 官方 fornum/forlist 隐藏 "(for state)" 局部（3/4 个）计入 MAXVARS；golua54 已对齐官方口径（PRJ-017 闭合，2026-12-20）：语义层 DeclareForHead/ActivateForVar 两阶段计数+激活（lparser.c:1574-1577/1601-1610/311-321），200 边界报告含 near 后缀，27 探针与官方 5.4.9 实测逐字节一致 |
 | KI-010 | math 浮点保真 | internal/value.Pow 用 Go math.Pow，与 glibc pow 罕见输入 1-ulp 残余风险；NaN 符号位已按参考实现实测对齐（p16-p24）；KI-029 同族（已闭合 3e5c968） |
 | KI-012 | Table 死键清理时机 | 官方死 hash 节点（键留值 nil）于 hash 满 rehash 时清除；golua54 于数组扩容（growFor）清除——清除本身不可观测（手册未规定 next(t, 已删除键) 行为），差异仅在手册契约外用法且取决于布局/历史；语料 t3/t22 两侧一致 |
 | KI-013 | Table # 边界选择 | 官方 luaH_getn alimit 提示缓存选边界（ltable.c:633-712 状态机已完整复刻，t4/t25-t28/p28/p29/p33/p34 逐例核实）；残余差异：golua54 数组部分从不收缩（官方 luaH_resize 收缩）——仅收缩历史后可见 |

@@ -211,9 +211,9 @@ func (fs *FuncState) localVar(vidx int) *Vardesc {
 // debug info) starts at adjustLocalVars.
 //
 // The MAXVARS check mirrors the official site. In the full pipeline
-// internal/semantic already reports this error at the same check point
-// (ADR-0011), so this is a defensive backstop — relevant because codegen
-// counts hidden for-state registers the semantic analysis does not (KI-009).
+// internal/semantic already reports this error at the same check point —
+// including the hidden for-state registers since PRJ-017 (KI-009 closed)
+// — so this is a pure defensive backstop.
 func (c *Compiler) newLocalVar(name string) int {
 	if c.err != nil {
 		return -1

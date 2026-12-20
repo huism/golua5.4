@@ -71,6 +71,7 @@ type localVar struct {
 type blockCnt struct {
 	isloop     bool // a loop block: 'break' resolves here on LeaveBlock
 	nactvar    int  // active-local count at block entry
+	ndecl      int  // declared-local count at block entry (MAXVARS basis)
 	firstlabel int  // label-list length at block entry (truncate point)
 	firstgoto  int  // pending-goto count at block entry
 }
@@ -98,6 +99,7 @@ type funcState struct {
 	line    int // definition line; 0 for the main chunk ("main function")
 	locals  []localVar
 	nactvar int
+	ndecl   int // declared-local count — official dyd->actvar.n basis; MAXVARS counts here (for-head hidden registers included)
 	blocks  []blockCnt
 	labels  []labelDesc
 	gotos   []gotoDesc
@@ -159,6 +161,7 @@ func (a *Analyzer) EnterBlock(isloop bool) {
 	f.blocks = append(f.blocks, blockCnt{
 		isloop:     isloop,
 		nactvar:    f.nactvar,
+		ndecl:      f.ndecl,
 		firstlabel: len(f.labels),
 		firstgoto:  len(f.gotos),
 	})
@@ -180,9 +183,14 @@ func (a *Analyzer) LeaveBlock(pos Pos) {
 	bl := f.blocks[len(f.blocks)-1]
 	f.blocks = f.blocks[:len(f.blocks)-1]
 
-	f.nactvar = bl.nactvar // removevars
-	// Official removevars (lparser.c:328-336) decrements dyd->actvar.n;
-	// the entry array keeps its high-water length and a later declaration
+	// removevars: nactvar restores to block entry; declarations pop in
+	// step — official removevars (lparser.c:328-336) decrements
+	// dyd->actvar.n by the popped count, and every declaration inside the
+	// block was activated before exit, so the entry count is the exit
+	// count. The ndecl mirror (MAXVARS basis) follows the same reset.
+	f.nactvar = bl.nactvar
+	f.ndecl = bl.ndecl
+	// The entry array keeps its high-water length and a later declaration
 	// overwrites the slot (newlocal places at actvar[nactvar++],
 	// lparser.c:316). Truncating the mirror here keeps the [0, nactvar)
 	// window authoritative: without it a stale entry of an ended block
@@ -229,7 +237,9 @@ func (a *Analyzer) LeaveBlock(pos Pos) {
 
 // DeclareLocal declares one local variable (official new_localvar). It
 // enforces MAXVARS (errorlimit: "too many local variables (limit is 200)
-// in %s") and registers the variable. pos is the position of the token the
+// in %s") against the DECLARED count (official dyd->actvar.n, which
+// includes the for head's hidden registers — PRJ-017) and registers the
+// variable in the active scope. pos is the position of the token the
 // official check fires with current, and near is that token's rendered
 // "near X" fragment — official errorlimit raises via luaX_syntaxerror, so
 // unlike the luaK_semerror family the MAXVARS message CARRIES a near token.
@@ -239,10 +249,51 @@ func (a *Analyzer) DeclareLocal(name string, kind VarKind, pos Pos, near string)
 		return
 	}
 	f := a.cur()
-	if f.nactvar+1 > maxVars {
+	if f.ndecl+1 > maxVars {
 		a.report(limitMsg("local variables", maxVars, f.line), near, pos)
 		return
 	}
+	f.ndecl++
+	f.locals = append(f.locals, localVar{name: name, kind: kind})
+	f.nactvar++
+}
+
+// DeclareForHead declares the for statement's hidden "(for state)"
+// registers plus any head names the official parser declares before the
+// head's keyword token, counting each toward MAXVARS exactly like
+// DeclareLocal (new_localvar's checklimit, lparser.c:198-199). Official
+// fornum (1574-1577) declares three hidden registers plus the control
+// variable with '=' current; forlist (1601-1610) declares four hidden
+// registers plus the index name and each extra name, each check with the
+// token after the preceding name current. The declarations are NOT
+// activated — the official activates them only in forbody via
+// adjustlocalvars (311-321), after the bounds/explist — so head names stay
+// unresolvable in their own bounds until ActivateForVar runs. pos/near
+// are the official check point for the head's LAST declaration.
+func (a *Analyzer) DeclareForHead(n int, pos Pos, near string) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
+	for range n {
+		if f.ndecl+1 > maxVars {
+			a.report(limitMsg("local variables", maxVars, f.line), near, pos)
+			return
+		}
+		f.ndecl++
+	}
+}
+
+// ActivateForVar activates one already-declared for-head variable in the
+// body scope (official adjustlocalvars, lparser.c:311-321: the declared
+// slot moves to the active count and becomes resolvable). The register
+// was counted toward MAXVARS at its declaration point; activation adds no
+// check.
+func (a *Analyzer) ActivateForVar(name string, kind VarKind) {
+	if a.diag != nil {
+		return
+	}
+	f := a.cur()
 	f.locals = append(f.locals, localVar{name: name, kind: kind})
 	f.nactvar++
 }

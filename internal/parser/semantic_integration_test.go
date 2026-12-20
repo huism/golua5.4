@@ -223,3 +223,165 @@ func TestMaxVarsIntegration(t *testing.T) {
 		t.Errorf("200 locals should be OK, got %v", err)
 	}
 }
+
+// TestMaxVarsForHead pins the PRJ-017 alignment (closes KI-009): the for
+// head's hidden "(for state)" declarations count toward MAXVARS at the
+// official point — fornum (lparser.c:1574-1577) declares three hidden
+// registers plus the control variable, all with '=' current; forlist
+// (1601-1606) declares four hidden registers plus the index name and each
+// extra name, each check with the token after the preceding name current —
+// and the official near token rides on the report (luaX_syntaxerror). The
+// boundary matrix was captured from the reference 5.4.9 binary (probe
+// /tmp/prj017, 2026-12-20): 200 is inclusive; the crossing declaration
+// reports at the for statement's line.
+func TestMaxVarsForHead(t *testing.T) {
+	// forHeadLocals builds n single-line locals so the for statement lands
+	// on line n+1 — the official probe shape.
+	forHeadLocals := func(n int) string {
+		var sb strings.Builder
+		for i := 1; i <= n; i++ {
+			sb.WriteString("local a" + strconv.Itoa(i) + " = " + strconv.Itoa(i) + "\n")
+		}
+		return sb.String()
+	}
+	tests := []struct {
+		name     string
+		src      string
+		wantMsg  string // "" = must parse cleanly
+		wantNear string
+		wantLine int
+	}{
+		{
+			name: "fornum 196 users is exactly 200",
+			src:  forHeadLocals(196) + "for i=1,10 do end\n",
+		},
+		{
+			name:     "fornum 197 crosses at the control declaration",
+			src:      forHeadLocals(197) + "for i=1,10 do end\n",
+			wantMsg:  "too many local variables (limit is 200) in main function",
+			wantNear: "'='",
+			wantLine: 198,
+		},
+		{
+			name:     "fornum 198 crosses at the third hidden register",
+			src:      forHeadLocals(198) + "for i=1,10 do end\n",
+			wantMsg:  "too many local variables (limit is 200) in main function",
+			wantNear: "'='",
+			wantLine: 199,
+		},
+		{
+			name: "forlist1 195 users is exactly 200",
+			src:  forHeadLocals(195) + "for k in pairs({}) do end\n",
+		},
+		{
+			name:     "forlist1 196 crosses at the index name",
+			src:      forHeadLocals(196) + "for k in pairs({}) do end\n",
+			wantMsg:  "too many local variables (limit is 200) in main function",
+			wantNear: "'in'",
+			wantLine: 197,
+		},
+		{
+			name:     "forlist1 197 crosses at the fourth hidden register",
+			src:      forHeadLocals(197) + "for k in pairs({}) do end\n",
+			wantMsg:  "too many local variables (limit is 200) in main function",
+			wantNear: "'in'",
+			wantLine: 198,
+		},
+		{
+			name: "forlist2 194 users is exactly 200",
+			src:  forHeadLocals(194) + "for k,v in pairs({}) do end\n",
+		},
+		{
+			name:     "forlist2 195 crosses at v (token after v = 'in')",
+			src:      forHeadLocals(195) + "for k,v in pairs({}) do end\n",
+			wantMsg:  "too many local variables (limit is 200) in main function",
+			wantNear: "'in'",
+			wantLine: 196,
+		},
+		{
+			name:     "forlist2 196 crosses at k (token after k = ',')",
+			src:      forHeadLocals(196) + "for k,v in pairs({}) do end\n",
+			wantMsg:  "too many local variables (limit is 200) in main function",
+			wantNear: "','",
+			wantLine: 197,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.wantMsg == "" {
+				if _, err := Parse(lexer.NewString(tt.src)); err != nil {
+					t.Errorf("should parse cleanly, got %v", err)
+				}
+				return
+			}
+			msg, near, line := parseErrInfo(t, tt.src)
+			if msg != tt.wantMsg {
+				t.Errorf("Msg = %q, want %q", msg, tt.wantMsg)
+			}
+			if near != tt.wantNear {
+				t.Errorf("Near = %q, want %q", near, tt.wantNear)
+			}
+			if line != tt.wantLine {
+				t.Errorf("Line = %d, want %d", line, tt.wantLine)
+			}
+		})
+	}
+
+	// Nested function: the count is function-relative (official firstlocal,
+	// lparser.c:746). Probe nested196/197: 196 users + fornum compiles; 197
+	// crosses at the control declaration — "in function at line 1" near '='
+	// at line 199.
+	nested := func(n int) string {
+		return "local function f()\n" + forHeadLocals(n) + "for i=1,10 do end\nend\n"
+	}
+	if _, err := Parse(lexer.NewString(nested(196))); err != nil {
+		t.Errorf("nested 196 should parse cleanly, got %v", err)
+	}
+	msg, near, line := parseErrInfo(t, nested(197))
+	if want := "too many local variables (limit is 200) in function at line 1"; msg != want {
+		t.Errorf("nested Msg = %q, want %q", msg, want)
+	}
+	if near != "'='" {
+		t.Errorf("nested Near = %q, want \"'='\"", near)
+	}
+	if line != 199 {
+		t.Errorf("nested Line = %d, want 199", line)
+	}
+
+	// Parameters count toward MAXVARS like any local (official parlist
+	// new_localvar; probe param196/197: 196 params + fornum compiles, 197
+	// crosses at the control declaration near '=' at line 2).
+	paramLocals := func(n int) string {
+		names := make([]string, n)
+		for i := range names {
+			names[i] = "p" + strconv.Itoa(i+1)
+		}
+		return "function f(" + strings.Join(names, ", ") + ")\nfor i=1,10 do end\nend\n"
+	}
+	if _, err := Parse(lexer.NewString(paramLocals(196))); err != nil {
+		t.Errorf("param 196 should parse cleanly, got %v", err)
+	}
+	msg, near, line = parseErrInfo(t, paramLocals(197))
+	if want := "too many local variables (limit is 200) in function at line 1"; msg != want {
+		t.Errorf("param Msg = %q, want %q", msg, want)
+	}
+	if near != "'='" {
+		t.Errorf("param Near = %q, want \"'='\"", near)
+	}
+	if line != 2 {
+		t.Errorf("param Line = %d, want 2", line)
+	}
+
+	// Sequential blocks pop their declarations (official removevars
+	// lparser.c:328-335 — dyd->actvar.n tracks the active count, so the
+	// MAXVARS basis is scope-local, not cumulative). Probe blocks198: 198
+	// do-local blocks + fornum compiles cleanly.
+	var blocks strings.Builder
+	for i := 1; i <= 198; i++ {
+		blocks.WriteString("do local x" + strconv.Itoa(i) + " = " + strconv.Itoa(i) + " end\n")
+	}
+	blocks.WriteString("for i=1,10 do end\n")
+	if _, err := Parse(lexer.NewString(blocks.String())); err != nil {
+		t.Errorf("blocks198 + fornum should parse cleanly, got %v", err)
+	}
+}

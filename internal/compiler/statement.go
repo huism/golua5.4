@@ -684,10 +684,11 @@ func (c *Compiler) exp1(fs *FuncState, e ast.Expr) {
 }
 
 // forNum compiles the numeric-for head "var = start, limit[, step]"
-// (official fornum, lparser.c:1570-1591). The four hidden "(for state)"
-// variables — initial value, limit, step, and the loop variable's index
-// slot — occupy the registers at 'base' (KI-009: the semantic analysis
-// does not model them; codegen counts them).
+// (official fornum, lparser.c:1570-1591). The three hidden "(for state)"
+// registers — initial value, limit, step — plus the loop variable occupy
+// the registers at 'base'. PRJ-017: the semantic analysis now counts the
+// same declarations toward MAXVARS at the official point (KI-009 closed),
+// so the newLocalVar backstop is pure defense in the pipeline.
 func (c *Compiler) forNum(fs *FuncState, n *ast.ForNumStmt) {
 	base := fs.freereg
 	c.newLocalVar("(for state)")

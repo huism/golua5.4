@@ -268,14 +268,19 @@ func (p *Parser) forStat() ast.Stmt {
 // A missing step stays nil: later passes resolve the default of 1 (see
 // ast.ForNumStmt).
 //
-// Official fornum declares three hidden "(for state)" locals plus the
-// visible control variable BEFORE '=', but only activates them in forbody,
-// so the control variable is NOT resolvable in the bound expressions. The
-// analyzer models the visible control variable only (the hidden state
-// registers are a codegen concern); it is declared after the bounds so the
-// body sees it while the bounds do not. The hidden locals' contribution to
-// MAXVARS is a documented deviation (docs/KNOWN_ISSUES.md).
+// Official fornum (lparser.c:1570-1590) declares three hidden
+// "(for state)" locals plus the visible control variable BEFORE the '='
+// check (1574-1577), so the MAXVARS check fires with '=' current; the
+// declarations become visible only via adjustlocalvars in forbody
+// (1588-1589), so the control variable is NOT resolvable in the bound
+// expressions. The analyzer mirrors that two-phase split (PRJ-017):
+// DeclareForHead counts all four at the official point, ActivateForVar
+// makes the control variable visible after the bounds.
 func (p *Parser) forNum(pos ast.Pos, name string) ast.Stmt {
+	// Hidden x3 + the control variable, declared with '=' current
+	// (official lparser.c:1574-1578: the new_localvar* calls all precede
+	// checknext('=')).
+	p.analyzer.DeclareForHead(4, p.spos(), p.tok.Near())
 	p.checkNext(token.Assign)
 	start := p.expr()
 	p.checkNext(token.Comma)
@@ -284,7 +289,10 @@ func (p *Parser) forNum(pos ast.Pos, name string) ast.Stmt {
 	if p.testNext(token.Comma) {
 		step = p.expr()
 	}
-	p.analyzer.DeclareLocal(name, semantic.KindReg, p.spos(), p.tok.Near()) // control var: body scope
+	// Official adjustlocalvars(ls, 3) + forbody's adjustlocalvars(ls, 1)
+	// (lparser.c:1588-1589): the control variable becomes body-visible
+	// here, after the bounds.
+	p.analyzer.ActivateForVar(name, semantic.KindReg)
 	// Official fornum hands 'do' to forbody, which consumes it right before
 	// emitting FORPREP — prep is stamped with the 'do' line (ForNumStmt.DoLine).
 	doLine := p.tok.Pos.Line
@@ -299,17 +307,26 @@ func (p *Parser) forNum(pos ast.Pos, name string) ast.Stmt {
 
 // forList -> {',' NAME} IN explist DO block END (official forlist).
 //
-// Official forlist declares four hidden "(for state)" locals plus the
-// index name and each control variable BEFORE 'in', activating them only in
-// forbody — so the control variables are NOT resolvable in the iterator
-// expressions. The analyzer models the visible control variables only
-// (hidden state registers are a codegen concern; their MAXVARS contribution
-// is a documented deviation), declared after the explist so the body sees
-// them while the iterator expressions do not.
+// Official forlist (lparser.c:1593-1617) declares four hidden
+// "(for state)" locals plus the index name and each extra name BEFORE the
+// 'in' check (1601-1611), each declaration's MAXVARS check firing with
+// the token after the preceding name current; the declarations become
+// visible only via adjustlocalvars in forbody (1614-1617), so the control
+// variables are NOT resolvable in the iterator expressions. The analyzer
+// mirrors that two-phase split (PRJ-017): DeclareForHead counts the
+// registers and names at the official declaration points, ActivateForVar
+// makes them body-visible after the explist.
 func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
+	// Hidden x4 + the index name, declared with the token AFTER firstName
+	// current (official lparser.c:1601-1606: the four new_localvarliteral
+	// calls plus the index name, all before the ','/'in' lookahead).
+	p.analyzer.DeclareForHead(5, p.spos(), p.tok.Near())
 	names := []string{firstName}
 	for p.testNext(token.Comma) {
 		n, _ := p.strCheckname()
+		// Official 1607-1610: each extra name is declared while the token
+		// AFTER it is current (',' for the next name, 'in' for the last).
+		p.analyzer.DeclareForHead(1, p.spos(), p.tok.Near())
 		names = append(names, n)
 	}
 	p.checkNext(token.In)
@@ -323,8 +340,11 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	// official probe /tmp/fl.lua: TFORCALL/TFORLOOP stamped [2], golua54 [1]).
 	explistLine := p.tok.EndLineOrStart()
 	exprs, seps := p.explist()
-	for _, n := range names { // control variables: body scope
-		p.analyzer.DeclareLocal(n, semantic.KindReg, p.spos(), p.tok.Near())
+	// Official adjustlocalvars(ls, 4) + forbody's per-name activation
+	// (lparser.c:1614-1617): the control variables become body-visible
+	// here, after the explist.
+	for _, n := range names {
+		p.analyzer.ActivateForVar(n, semantic.KindReg)
 	}
 	// Official forlist hands 'do' to forbody, which consumes it right before
 	// emitting TFORPREP — prep is stamped with the 'do' line (ForInStmt.DoLine).

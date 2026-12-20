@@ -326,6 +326,22 @@ Current Phase: **review 项目全部完成（2026-12-20）——八波次全 DON
                ".0" 规则、38 = output 指针初始化）；"677-680" 树内无
                引用（官方 677-680 = PrintHeader printf 跨，已核）；
                loader 750-759/811/833 保留（load.go:42 等）。
+               **语义分析 MAXVARS 隐藏计数对齐（PRJ-017）DONE**（2026-12-20，
+               本批，KI-009 闭合）：语义层新增 ndecl（官方 dyd->actvar.n 口径，
+               lparser.c:198-199）与 DeclareForHead/ActivateForVar 两阶段 API——
+               fornum 头 4 声明（隐藏×3+控制变量，near '='）、forlist 头隐藏×4+
+               索引名+附加名逐个声明（near = 前一名字后 token，官方
+               1574-1577/1601-1610），激活推迟至 bounds/explist 之后
+               （adjustlocalvars 311-321 / forbody 1588-1589/1614-1617）；
+               DeclareLocal 检查改按 ndecl 口径，LeaveBlock 随 removevars
+               同步重置（328-335，顺序块非累积）。测试电池：TestMaxVarsForHead
+               （num/list1/list2/nested/param/blocks 边界矩阵，探针
+               /tmp/prj017 实测）+ maxvars_test 双电池（Pipeline 官方全口径
+               断言 + Backstop 直接单元钉住 F1 契约）。差分复测 **27/27
+               官方 == golua 逐字节一致**（rc+输出，含 F1 四臂 line 3/5/2/2
+               near ','/','/'in'/'='）。codegen 后备降为纯防御（statement.go/
+               funcstate.go 注释同步）。KI-009 → 已修复，language.md 索引同步。
+               全门禁：build/vet/gofmt/CGO=0/go test ./... 全绿。
                Next Action: **无——review 项目全部完成**（2026-12-20）。
                八波次全闭合，PRJ-018 ledger DONE（TASKS «验收后验证»
                456 行）。既有诊断登记（非 review 引入）：rangeint
@@ -1421,6 +1437,12 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **PRJ-017 → DONE（2026-12-20）**：语义分析 MAXVARS 隐藏计数对齐（KI-009
+  闭合）——语义层 ndecl 声明计数口径 + DeclareForHead/ActivateForVar 两阶段
+  （官方 lparser.c:1574-1577/1601-1610/311-321），for 头 MAXVARS 报告与官方
+  全口径一致（含 near 后缀）；边界矩阵 27 探针官方 == golua 逐字节一致
+  （rc+输出）；maxvars_test 重构双电池（pipeline 官方口径 + backstop 直接
+  单元，F1 契约保留）；全门禁绿（build/vet/gofmt/CGO=0/go test ./...）。
 - **PRJ-018 → IN_PROGRESS（2026-12-20，波次 3 部分）**：review 波次 3——
   recency 抽查（fd8de55/06b58d9 全引文 + 回归实证）、ast 包（含 L1 后文档
   漂移修正）、vm 余件七文件（引文全实证 + hookerr 探针两侧一致）、两批注释/
