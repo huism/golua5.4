@@ -860,10 +860,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                -race EXIT=0（28 包）+ canonical_test.go 电池 +
                nextvar.lua 差分两侧一致；工作提交
                fb57a14 + 文档批（本状态块所在提交）；
-               执行序列下一项 = FIN-006 RC 发布候选态（CHANGELOG
-               v1.0 条目 + 版本策略记录 + 验收矩阵终态；race 门
-               已随 STD-012 全绿；tag/push/发布维持用户暂缓
-               授权）→ FIN-007 最终验收）。
+               FIN-006 → DONE（2026-12-20）：RC 发布候选态文档
+               批——CHANGELOG 缺口回补（ea90e40，87 提交按族
+               归组）+ 版本策略记录（ROADMAP SemVer 节子节）+
+               验收矩阵终态（验证记录 Phase 12 FIN-006 条目）；
+               tag/push/发布维持暂缓授权；执行序列下一项 =
+               FIN-007 最终验收（全门终态复核 fresh 运行 +
+               v1.0 验收记录）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -895,6 +898,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-006 → DONE（2026-12-20）**：RC 发布候选态文档批——
+  CHANGELOG v1.0 缺口回补（ea90e40）：791f7a6..HEAD 87 提交
+  （权威 git log 面）按任务族归组条目——Added 九族（API-003/
+  CLI-001/CLI-002/SEC-001..003/examples/CI-001/FZ-001）+
+  Fixed 十条目（STD-012 race/VM-010/STD-011/STD-010/
+  GC-008..011 族/CONF-001 harness+修复族/KI-017/值身份族/
+  命名族/小修复）；Known deviations KI-017 stale 条目移除
+  （06b58d9 闭合）+ cmd stub 条注记 superseded；RC 状态块注
+  就位（版本策略指针 + 暂缓授权 + 未验收不得宣称）。版本
+  策略记录 = ROADMAP «里程碑与 SemVer» 子节；验收矩阵终态
+  记录 = 本文件验证记录 Phase 12（FIN-006）条目。内部 ledger
+  提交有意不入（用户可见面为准）。tag/push/发布维持暂缓
+  （用户第 3 项）。工作提交 ea90e40 + 文档批。
 - **STD-012 → DONE（2026-12-20）**：数据竞争缺陷修复——FIN-006
   全量 race 复核发现 base 包级 canonical 值（ipairsAuxValue/
   nextValue，f10b7b0 CONF-001/B6 时代）为跨 State 共享的
@@ -2373,6 +2389,46 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-006 RC 验收矩阵终态记录，2026-12-20）：
+
+- 全阶段签核：Phase 0-11 全 DONE 且已签核（Phase 5/6/7 =
+  2026-12-15；Phase 8/9/10/11 = 2026-12-20 用户授权复核补录
+  822693d——逐行核验 TASKS 零 TODO/IN_PROGRESS/BLOCKED）；
+  Phase 12 = FIN-001..005 DONE + 开发项 STD-010/011/012 +
+  GC-011/012 + VM-010/011 全 DONE + FIN-006 本批；FIN-007 待执行。
+- 全门现态（最新实测证据；FIN-007 做终态复核 fresh 运行）：
+  - build/vet/gofmt/test：STD-012 验证批（2026-12-20）全绿
+    （go build ./... / go vet / gofmt -l 空 / go test ./... 零失败）。
+  - race：全量 `go test -race ./...` EXIT=0（28 包 ok，0 FAIL，
+    0 DATA RACE——/tmp/std012_race_full.log，STD-012 验证批）。
+  - coverage：§7 门全达标（FIN-003 审计 + VM-011 闭合：internal
+    union 93.02% / vm 90.30% / 其余逐项 acceptance-audit.md §A
+    门达标表）。
+  - conformance：官方套件 harness EXIT 0（PASS 23 / SKIP 2 /
+    known-expected 7 / unexpected FAIL 0——STD-011 复核批
+    2026-12-20；STD-012 本批未重跑全套件——nextvar.lua 单例
+    差分两侧一致 rc=0）。
+  - differential/fuzz：各任务电池记录在案（差分五族 + fuzz
+    十目标种子语料常规 job + 每周 cron——FZ-001/CI-001 记录；
+    FIN-006 不重跑）。
+  - 构建验证：FIN-005（宿主 smoke + 6-target cross 矩阵，
+    be9eced 批）。
+- 无意外失败：全套件零失败 + race 0 报告 + conformance
+  unexpected FAIL 0（分类纪律 PASS/FAIL/SKIP/UNSUPPORTED/
+  INFRA-ERROR，已知偏差显式登记）。
+- 登记偏差终态：KI 52 条（登记 ↔ compatibility 归属零悬挂
+  零多余——FIN-003 审计 §B/§C）；TD-001..010（TD-005 含 12
+  口径子项）；VM-011 可达未覆盖 ~26 项（acceptance-audit.md
+  §F 闭合注记——后续候选不强求全覆盖）；SEC-002 cell 常驻
+  优化候选（security.md 登记，FIN-001 观察——实施须 ADR-0010
+  复评）；STD-012 VLCF 表示口径观察（follow-up 候选——验证
+  记录 Phase 12 STD-012 条目）；KI-028 残余（atan2 进程级
+  非确定 + unnamed-register 拓扑——两侧确定）。
+- 结论：FIN-007 前置状态齐备（签核全 + 全门最新证据绿 + 无
+  意外失败 + 登记偏差终态在案）；FIN-007 = 全门终态复核
+  （fresh 运行）+ v1.0 验收记录落 PROGRESS + ROADMAP 里程碑
+  状态更新。零代码变化 ✓。
 
 Phase 12（STD-012 数据竞争修复验证，2026-12-20）：
 

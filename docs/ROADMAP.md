@@ -19,7 +19,7 @@
 | 9 | Bytecode 互操作 | 官方双向执行、反汇编、非法输入验证 | **DONE**（2026-12-18——BC-001..006 全 DONE，待复核签核；详见 TASKS «Phase 9» 节） |
 | 10 | Go API / CLI / REPL | 示例、嵌入、CLI、资源预算测试 | **DONE**（2026-12-19——API-001..004 + CLI-001..002 + SEC-001..003 全 DONE，待复核签核；详见 TASKS «Phase 10» 节） |
 | 11 | 兼容性完善 | 官方套件、差分、Fuzz、跨平台、全部差异记录 | **DONE**（2026-12-19/20——FZ-001/CI-001/DOC-001 全 DONE（2026-12-19）+ CONF-001 DONE（2026-12-20——官方套件 harness EXIT 0 + 九项修复 6b5247f..ab7717a）+ DOC-002 follow-up；详见 PROGRESS «当前状态»） |
-| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | **IN_PROGRESS**（2026-12-20——FIN-001 回归带 + FIN-002 profiling 画像 DONE；FIN-003 审计记录 = docs/development/acceptance-audit.md（VM 覆盖缺口登记 VM-011）；FIN-004..007 进行中；tag/push/发布维持暂缓——用户授权第 3 项明示暂不做） |
+| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | **IN_PROGRESS**（2026-12-20——FIN-001..005 全 DONE（回归带/profiling 画像/审计记录/README·GoDoc 终审/构建验证）；开发项 STD-010/011/012 + GC-011/012 + VM-010/011 全 DONE；FIN-006 RC 状态 = CHANGELOG v1.0 条目（ea90e40）+ 版本策略记录（下节）+ 验收矩阵终态（PROGRESS 验证记录）；FIN-007 最终验收待执行；tag/push/发布维持暂缓——用户授权第 3 项明示暂不做） |
 
 ## 里程碑与 SemVer（项目版本独立于 Lua 版本）
 
@@ -33,6 +33,26 @@
 - **v0.8** — 字节码互操作（Phase 9）
 - **v0.9** — 稳定性与性能（Phase 11）
 - **v1.0** — 最终验收（Phase 12；未验收不得宣称）
+
+### 版本策略记录（FIN-006，2026-12-20）
+
+- **规范**：Semantic Versioning 2.0.0（semver.org）——
+  MAJOR.MINOR.PATCH；项目版本独立于 Lua 语言版本（语言基准
+  固定 5.4.9——«里程碑与 SemVer» 首行与 docs/compatibility/
+  upstream.md）。预发布标识用 -rc.N；v1.0 不带预发布标识。
+- **现态**：v0.0.0-dev（scripts/release.sh 默认
+  VERSION="${VERSION:-v0.0.0-dev}"；代码中无版本常量——发布
+  编号唯一事实源 = tag + 发布流水线）。RC 状态为文档记录
+  （CHANGELOG «RC state» 块注 + PROGRESS 验收矩阵终态），
+  验收前不产生版本号。
+- **发布流水线**（在位未执行）：scripts/release.sh（逐目标
+  调用：CGO_ENABLED=0 + -trimpath + -ldflags "-s -w"，dist/
+  产物）× .github/workflows/release.yml 六平台矩阵（linux/
+  darwin/windows × amd64/arm64——FIN-005 复核 6-target cross
+  = be9eced 批）+ Makefile release 目标。
+- **纪律**：未验收不得宣称——v1.0 宣称动作（tag/push/发布）
+  在 FIN-007 最终验收完成且经用户确认后执行；tag/push/发布
+  当前维持暂缓（2026-12-20 用户授权第 3 项明示暂不做）。
 
 ## 当前计划
 
