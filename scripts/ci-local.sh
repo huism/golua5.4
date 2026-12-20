@@ -127,6 +127,10 @@ job_reference() {
   step reference "build official Lua 5.4.9 reference" ./scripts/setup-reference.sh --ci
   # The runner exports GITHUB_ENV contents to subsequent steps; simulate.
   if [ -s "$envfile" ]; then set -a; . "$envfile"; set +a; fi
+  # Mirror the ci.yml build step verbatim: the conformance gate needs
+  # bin/lua (test-conformance.sh SKIPs exit 0 without it — a fresh tree
+  # would replay a vacuous ok).
+  step reference "build golua54 CLI (conformance gate prerequisite)" env CGO_ENABLED=0 go build -o bin/lua ./cmd/lua
   step reference "conformance" ./scripts/test-conformance.sh
   step reference "differential" ./scripts/test-differential.sh
   rm -f "$envfile" "$summaryfile"
@@ -267,7 +271,11 @@ main() {
     esac
   done
   local ok_count
-  ok_count=$(grep -c '^ok' "$SUMMARY" 2>/dev/null || echo 0)
+  # grep -c prints "0" with rc 1 when the file exists but matches
+  # nothing (the old `|| echo 0` then appended a second 0); the
+  # fallback below covers only the missing-file case (empty output).
+  ok_count=$(grep -c '^ok' "$SUMMARY" 2>/dev/null || true)
+  [ -n "$ok_count" ] || ok_count=0
   log "=== summary: $ok_count ok, ${#FAILED[@]} FAIL ==="
   if [ "${#FAILED[@]}" -gt 0 ]; then
     log "failed steps:"

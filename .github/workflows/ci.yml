@@ -128,6 +128,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y make gcc
           ./scripts/setup-reference.sh --ci
+      # The conformance gate needs the golua54 CLI: test-conformance.sh
+      # SKIPs (exit 0) without bin/lua, so an unbuilt tree would make
+      # this job vacuously green. Build it here so the gate can fail.
+      - name: build golua54 CLI (conformance gate prerequisite)
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o bin/lua ./cmd/lua
       - name: conformance
         run: ./scripts/test-conformance.sh
       - name: differential
