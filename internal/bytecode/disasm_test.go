@@ -499,6 +499,43 @@ func TestConstantFormatting(t *testing.T) {
 	}
 }
 
+// TestPercentConstantComments is the regression test for the CLI-003
+// corpus probe (2026-12-20): the LOADK/LOADKX comment sites passed the
+// rendered constant straight through as the Go format string, so a Lua
+// string constant containing '%' rendered as fmt error text
+// ("%!d(MISSING)"...) instead of the constant verbatim. The official
+// comment path (addcomment, luac.c) appends the quoted text without any
+// formatting, and the corpus programs (p03/p04/p07/p08/p10/p11/p12)
+// carry '%' constants that hit exactly these two sites.
+func TestPercentConstantComments(t *testing.T) {
+	p := &Proto{
+		SourceName: "@pct.lua",
+		K: []value.Value{
+			value.Str("%d|%x|%%"),
+			value.Str("100%s"),
+		},
+		Code: []Instruction{
+			NewABx(OpLoadk, 0, 0),
+			NewABx(OpLoadkx, 1, 0), // reads the EXTRAARG below → K[1]
+			NewAx(OpExtraarg, 1),
+		},
+	}
+	want := "\n" +
+		"main <pct.lua:0,0> (3 instructions)\n" +
+		"0 params, 0 slots, 0 upvalues, 0 locals, 2 constants, 0 functions\n" +
+		"\t1\t[-]\tLOADK    \t0 0\t; \"%d|%x|%%\"\n" +
+		"\t2\t[-]\tLOADKX   \t1\t; \"100%s\"\n" +
+		"\t3\t[-]\tEXTRAARG \t1\n" +
+		"constants (2) for <pct.lua:0,0>:\n" +
+		"\t0\tS\t\"%d|%x|%%\"\n" +
+		"\t1\tS\t\"100%s\"\n" +
+		"locals (0) for <pct.lua:0,0>:\n" +
+		"upvalues (0) for <pct.lua:0,0>:\n"
+	if got := DisassembleString(p); got != want {
+		t.Errorf("percent-constant listing mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestDisplaySource(t *testing.T) {
 	cases := []struct {
 		in    string

@@ -227,10 +227,14 @@ func (d *disassembler) printOperands(p *Proto, pc int, i Instruction) {
 		d.printf("%d %d", a, i.SBx())
 	case OpLoadk:
 		d.printf("%d %d", a, i.Bx())
-		d.comment(constantString(p, i.Bx()))
+		// The rendered constant is DATA, not a format string: the official
+		// addcomment path appends the quoted text verbatim, so a constant
+		// containing '%' must print as-is (CLI-003 probe: a "%d|%x|%%"
+		// constant rendered through fmt produced "%!d(MISSING)" garbage).
+		d.comment("%s", constantString(p, i.Bx()))
 	case OpLoadkx:
 		d.printf("%d", a)
-		d.comment(constantString(p, extraArg(p, pc)))
+		d.comment("%s", constantString(p, extraArg(p, pc)))
 	case OpLoadfalse, OpLfalseSkip, OpLoadtrue:
 		d.printf("%d", a)
 	case OpLoadnil:
