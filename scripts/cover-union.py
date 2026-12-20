@@ -3,7 +3,7 @@
 
 `go test ./... -coverpkg=./internal/... -coverprofile=X` merges one
 profile section per test binary: every instrumented block appears once
-per binary (15x for this repo's 15 test packages), so `go tool cover
+per binary (N sections for N test binaries), so `go tool cover
 -func` double-counts denominators and reports wrong totals. This parser
 unions the sections: a block is covered iff ANY section has count > 0,
 and each unique position contributes its statement count exactly once.

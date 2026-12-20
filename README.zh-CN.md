@@ -140,3 +140,5 @@ make test-conformance test-differential        # 官方套件 + 差分测试
 
 MIT — 见 [LICENSE](LICENSE)。上游 Lua 参考资料 (C) 1994-2026 Lua.org,
 PUC-Rio，Lua 许可证；见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+英文文档见 [README.md](README.md)。

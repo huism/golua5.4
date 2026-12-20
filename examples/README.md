@@ -10,7 +10,9 @@ examples 步逐族独立运行——任何一族非零退出即 CI 失败）。
 - 每个探针（probe）携带**登记的预期结果**——官方口径（Lua 5.4.9 手册/
   上游源码）或本仓库登记口径（ADR、limits/hook/load 等包的注册语义与
   测试基准），不是任意的演示输出；
-- 每探针打印 `[ok]` 或 `[FAIL]`（含失配细节）；
+- 每探针打印 `[ok]` 或 `[FAIL]`（含失配细节；**sandbox 例外**：其
+  harness 打印 ALLOWED/blocked 判定行——退出码契约与
+  `All probes matched` 尾行同共享，仅输出形态不同）；
 - 任一探针失配 → 进程退出码非零（CI 失败），全部匹配 → 打印
   `All probes matched their registered outcomes.` 并以 0 退出。
 

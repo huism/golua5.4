@@ -218,7 +218,9 @@ FIN-002 为测量任务；实施须相应 ADR 复评 + benchmark 全矩阵重验
 ## 8. NOT MEASURED（诚实标注）
 
 - 受限模式（SEC-001/002/003）CPU/alloc profile——本批仅默认模式。
-- 协程密集负载画像（benchmark 套件无代表性协程负载）。
+- 协程密集负载画像（2026-12-20 补注（PRJ-014）：benchmark 套件已补代表性
+  协程负载——tests/benchmark/coroutine_bench_test.go（resume-yield 循环/
+  创建 churn/Go 侧句柄循环）；pprof 画像仍未采集，维持 NOT MEASURED）。
 - GC step 成本专项 profile（gc-memory.md 有 pacing 口径测量，无
   pprof 画像）。
 - stdlib fuzz 负载画像。
