@@ -86,7 +86,7 @@ job_test() {
   # ADR-0006 Validation: every example family runs independently (each is
   # a self-verifying main package — non-zero exit fails CI).
   step test "examples (each independently runnable)" env CGO_ENABLED=0 bash -c \
-    'go run ./examples/embedding && go run ./examples/native_function && go run ./examples/userdata && go run ./examples/coroutine && go run ./examples/sandbox'
+    'go run ./examples/embedding && go run ./examples/native_function && go run ./examples/userdata && go run ./examples/coroutine && go run ./examples/sandbox && go run ./examples/limits && go run ./examples/context && go run ./examples/hook && go run ./examples/loading'
   log "note [test] matrix cells NOT replayable locally: macos/windows OS cells and the go \"stable\" toolchain cell (host: $(go version)) — the cross job covers OS/arch compilation only"
 }
 

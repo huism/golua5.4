@@ -40,4 +40,8 @@ go run ./examples/native_function  # Register/NewFunction/多返回/vararg/错�
 go run ./examples/userdata         # payload 往返/metatable/身份/登记拒绝
 go run ./examples/coroutine        # Lua 侧管线 + Go 句柄/yield 契约/CloseThread
 go run ./examples/sandbox          # 能力裁剪全类探针 + 预算（SEC-003）
+go run ./examples/limits           # 资源预算全类探针 + 持续性/豁免口径（SEC-001/002）
+go run ./examples/context          # WithContext 取消语义/轮询口径/协程挂起（API-003）
+go run ./examples/hook             # SetHook 事件词表/Debug 视图/错误通道/继承
+go run ./examples/loading          # LoadString·LoadFile·LoadReader/PCall/错误对象/dump 往返
 ```

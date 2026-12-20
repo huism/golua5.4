@@ -53,6 +53,10 @@ jobs:
           go run ./examples/userdata
           go run ./examples/coroutine
           go run ./examples/sandbox
+          go run ./examples/limits
+          go run ./examples/context
+          go run ./examples/hook
+          go run ./examples/loading
 
   race:
     name: race (ubuntu, cgo allowed for tooling)
