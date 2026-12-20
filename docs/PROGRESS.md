@@ -5,6 +5,29 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **Windows 平台兼容审查 + 修复完成（2026-12-21，PRJ-024）
+               ——已推送 origin/main（用户指示「所有修改都完成后，再本地运行
+               CI流程，没有问题后推送到远程。」）**。用户指令：「研究和审查
+               windows平台兼容性实现，我发现在一些*_test.go中有代码：
+               stdruntime.GOOS == "windows" 判断跳过测试用例，重点审查是否
+               合理，实施最优化的windows平台兼容解决方案。」→ 审查结论：
+               既有 Windows 跳过三类均合理保留（金板 = POSIX 捕获、sh 形态
+               族、已登记偏差），其余分歧面 = 产品侧缺 Windows 口径通道。
+               本轮以 MSVC 参考构建（260a6da，官方工具链 = 参考层级 #1）实证
+               Windows 官方口径后八 commit + docs 批落地：827d073 io/textio
+               转换 + 3e2710d NaN 词/域口径通道化 + 75b44fa 路径常量转录修复
+               + b1464c4 电池宿主适配（含 exe-dir 折叠序修复）+ aee5738 shell
+               环境继承修复 + 64060aa os date/tmpname/rename 口径镜像 +
+               e798099 vm_exec EOL 补 + 本批 docs。全门禁绿：原生 Windows
+               全套件 29 测试包 0 FAIL + WSL Linux 全套件 0 FAIL（参考 live：
+               os 差分 16 探针 + os.exit 6 形全绿）+ race 5 包 0 DATA RACE
+               （WSL）+ cross×6 + js/wasm + gofmt/vet clean + CLI CRLF 字节级
+               cmp 一致。登记：KI-057（popen 文本模式转换待落地）/ KI-058
+               （Windows os/shell 口径族——六轴修复，!%Z 显示名与 TZ 环境变量
+               两轴登记不镜像）/ KI-059（frexp 指数）/ KI-060（CRT 伪象族）；
+               KI-035/039/054 状态列更新。Next Action: **无——Windows 兼容轮
+               完成**（推送按用户指示执行；tag/release 维持暂缓）。
+
 Current Phase: **平台臂命名统一完成（2026-12-20，PRJ-023）——用户指示
                「平台兼容相关的代码里，平台命名要统一：windows,linux,darwin，
                修复它。暂不用推送远程。」→ 决策「全部拆分规范臂」：nan/date 族
@@ -3393,6 +3416,53 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-024 Windows 平台兼容审查轮，2026-12-21）：
+
+- 环境事实（实测）：Windows 11 Pro 10.0.22631 x86_64、go1.25.5
+  windows/amd64（原生）+ WSL Ubuntu go1.25.6 linux/amd64；MSVC 参考 =
+  C:/Users/hui/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua.exe
+  （scripts/build-reference-msvc.ps1，260a6da）；glibc 参考 = WSL 侧。
+  基线 = cc0e8ce（上轮本地提交未推送），本轮 = 8 commit（7 代码 + docs 批）。
+- 探针实证记录（2026-12-21，MSVC 参考双侧对拍）：strftime 选项集 =
+  C89 时代（loslib.c:33-34 逐字 + '#' 字节 hexdump 核实）；可表示性窗口
+  逐秒二分（UTC [-43200, 32536850399] / 本地 [0, 32536799999]；
+  TZ 无关——unset/UTC/EST5 三时区一致；localtime 拒绝负秒实证：
+  TZ=EST5 t=1 本地日期仍在 1969 而 OK）；!%z quirk（EST5EDT 夏时
+  t=1689379200：!%z="-0500" 标准 vs 本地 %z="-0400" DST 感知——
+  与 macOS quirk 同机制）；tmpnam 13+ 样本（首字符 "s" 全一致 +
+  每进程 counter 从 0 递增 + 文件永不创建——os.remove ENOENT 2）；
+  rename EEXIST 三形（file→file / file→dir / dir→file 均 17 "File
+  exists" 裸消息；源缺失优先 2；同文件 no-op true）；TZ 尊重面
+  （"UTC" 特例 + POSIX "std offset" 形生效；IANA 名回退系统时区）；
+  %Z = 系统时区本地化显示名（探针机 "中国标准时间"；TZ=UTC → "UTC"）；
+  shell 环境继承（官方 system("true") 经继承 PATH 解析 Git true.exe
+  → exit 0 无消息；空环境子进程 cmd 连 "true" 都不解析 → not-found
+  exit 1）；CLI CRLF 字节级（官方 vs golua 重定向输出 cmp 逐字节一致
+  ——textio 通道终端形态）。
+- 全门禁实测：原生 Windows gofmt -l 空 + go build ./... + go vet ./...
+  clean + go test ./... 29 测试包 ok 0 FAIL；WSL Linux 全套件 0 FAIL
+  （参考 live——os 差分 16 探针 + os.exit 6 形全绿、math/value/table/
+  string/utf8/vm/gc010/cli/package/interop 差分全绿、golden 电池全绿）；
+  race（WSL，CGO_ENABLED=1）5 包（platform/os/value/math/io）0 DATA RACE；
+  cross×6（linux/darwin/windows × amd64/arm64 go build ./...）+ GOOS=js/
+  wasm 全过；golden 电池 std008 Windows 臂 PASS 8 / SKIP 8
+  （windowsDateCaliberSkip ×7 + windowsErrnoSkip o9）；behaviors/smoke
+  Windows 口径分支钉（'#' 族渲染 + 拒绝消息 + 窗口 + rename/tmpname
+  宿主形）；platform 新通道单测（date_caliber 两臂 + tmpname 两臂 +
+  shell 环境继承两钉）。
+- 逐 commit 边界复测：827d073 build + value/math/string 包测试绿；
+  3e2710d build + 同三包绿；75b44fa build；b1464c4 build + vet clean；
+  aee5738 platform TestSystem/TestPopen 绿；64060aa platform/os/
+  integration/differential 四包绿；e798099 终树全量复绿。中间树注记：
+  A/B/C 中间树 Windows 金板差分电池有已知登记族红（i06 NaN 词形——
+  host_nan 折叠随 B 批闭合；m08 frexp 指数——skip 随 D 批闭合），
+  Linux 臂全程绿，终树全绿。
+- 已知余留（登记不镜像/待落地）：KI-057（popen 文本模式转换——
+  Windows _popen 管道端现接原始管道）；KI-060（CRT 伪象族：i07_seek
+  文本模式位置追踪损坏 / zz6 管道 seek / tonumber hex 溢出 strtod）；
+  KI-058(4)(7)（!%Z 系统显示名——纯 Go 不可镜像；TZ 环境变量——Go
+  的 Windows time.Local 直读系统 TZI）。
 
 验收后验证（PRJ-023 平台臂命名统一，2026-12-20）：
 

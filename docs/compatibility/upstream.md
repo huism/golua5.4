@@ -49,6 +49,34 @@
   - `./src/luac -v` → 同上。
 - 构建日期：2026-12-12。构建日志：`/tmp/lua-build.log`（临时，不入库）。
 
+## Windows 参考构建（MSVC 工具链，2026-12-21）
+
+- 动因：lua.org 分发页无官方 Windows 二进制（下载页仅指向第三方
+  LuaBinaries）——官方 Windows 分支（LUA_USE_WINDOWS，_WIN32 自动
+  启用，luaconf.h v5.4.9:50-51）此前无实证捕获源（KI-053/KI-054 的
+  「无官方 Windows 二进制」前提）。MSVC 即官方 Windows 工具链——
+  以之构建固定版本官方源码即得权威 Windows 参考（参考层级 #1：
+  官方实现 + 官方工具链）。
+- 构建脚本：`scripts/build-reference-msvc.ps1`（setup-reference.sh
+  在 Windows 宿主上下载/解压后调用；GOLUA54_REF_DIR 环境变量覆盖
+  基目录，默认 `$HOME/code/lua-ref`）。
+- 工具链：MSVC cl.exe（经 vcvars64.bat 环境导入；Visual Studio
+  Build Tools）；镜像官方 src/Makefile 默认 CFLAGS（-O2
+  -DLUA_COMPAT_5_3）；/MT 静态 CRT（参考二进制无 VCRUNTIME DLL
+  依赖，可在任意探针/CI 上下文运行；标准库行为与 /MD 相同）。
+- 源列表：官方 src/Makefile 的 BASE_O（l*.c 除 lua.c/luac.c）+
+  lua.c → lua.exe；+ luac.c → luac.exe。
+- 产物位置：`%REF_DIR%/lua-5.4.9-src/lua-5.4.9/src/lua.exe`
+  （本机实证：`C:/Users/hui/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua.exe`）。
+- 版本验证：构建脚本内置 `lua -v` → `Lua 5.4.9  Copyright (C)
+  1994-2026 Lua.org, PUC-Rio`。
+- 构建日期：2026-12-21（commit 260a6da 落地脚本）。
+- 用途：Windows 差分/金板电池的参考腿（tests/differential hostadapt
+  参考解析的 Windows 臂）；本轮全部 Windows 口径探针（ps1-ps10 /
+  bound* / EST5EDT / tmpnam 采样等，2026-12-21）绑定此构建实证。
+  WSL glibc 参考（上文 linux 构建）仍为 linux 臂参考；macOS 参考
+  构建见 PRJ-021 记录（make macosx）。
+
 ## 用途边界（符合主提示词 §3）
 
 - 官方 Lua/luac **仅用于**：开发测试、差分对比、生成测试数据（如官方

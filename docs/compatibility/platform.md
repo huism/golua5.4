@@ -92,7 +92,35 @@
   平台常量）：lua_paths_windows.go（_WIN32 臂——`\` + `!\` 根 .dll
   模板）/ lua_paths_other.go（POSIX 臂）。package.go 别名至官方常量
   localities（dirSep/pathDefault/cpathDefault——无分支公共路径）。
-  KI-054 族——登记与实证口径见 «已知平台边界»。
+  KI-054 族——登记与实证口径见 «已知平台边界»；Windows 臂 2026-12-21
+  经 MSVC 参考实证核实（转录丢 7 处反斜杠已修复——PRJ-024）。
+- **shell 派生通道**（System / ShellAvail / Popen / PopenModeValid /
+  Proc；cc0e8ce + aee5738）：shell_windows.go——"cmd /c" 逐字命令行
+  （syscall.StartProcess 的 SysProcAttr.CmdLine）+ 显式环境块继承
+  （os.Environ——StartProcess 的 unset Env → 空块）+ COMSPEC NULL 臂
+  + exit-code 直通；shell_other.go——"sh -c" exec 接线 +
+  l_inspectstat wait 映射。KI-035/039 闭合面；popen 文本模式转换
+  待落地 = KI-057。
+- **CRT 文本模式转换通道**（TextReader / TextWriter；827d073）：
+  textio_windows.go——CRT 文本模式口径（读侧 CRLF→LF 折叠、写侧
+  LF→CRLF 渲染；mode 'b' 选二进制臂），io 文件句柄与 CLI stdio /
+  loader stdin 消费；textio_other.go 恒等臂。
+- **os.tmpname 宿主形态**（TempName；64060aa）：tmpname_windows.go
+  （CRT tmpnam 形 "<TEMP>\s<3 随机>.<counter>"，文件不创建）/
+  tmpname_other.go（POSIX mkstemp 形——CreateTemp("lua_")，文件留）。
+  KI-038/KI-058。
+- **CRT open/rename 目标判定**（EmptyNameErrno / DirTargetErrno /
+  ReadOnlyRemoveErrno / RenameExistsErrno）：opentarget_windows.go /
+  opentarget_other.go——官方 CRT open/erase/rename 目标判定 errno
+  （消费者预检模式）；POSIX 臂惰性（0）。KI-053/KI-058。
+- **NaN 词/域口径**（PrintfNaN / NaNPrintfHasSign / DomainNaN /
+  FmodDomainNaN / FrexpNonFiniteExponent）：nan_* 四臂 +
+  nan_domain_windows/other——宿主 NaN 词形与域值口径（3e2710d）。
+  KI-058/KI-059；«宿主行为事实» NaN 条。
+- **os.date 宿主机口径**（StrftimeOpts1 / StrftimeOpts2 /
+  DateWindowOK / DateGmtimeZoneName / DateGmtimeOffsetIsZero）：
+  date_caliber_windows/other + date_<host>.go 四臂——选项集、
+  可表示性窗口与 gmtime 臂口径（64060aa；KI-058）。
 
 ## golden e2e 平台绑定（t03h.out）
 
@@ -152,6 +180,14 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   (long)=4），忠实镜像而非偏差（数据模型矩阵上文）。
 - 32 位 GOARCH / 大端目标：矩阵外 best-effort，分歧注记承载于
   size_other.go / endian_big.go 注释（上文「矩阵外目标」）。
+- popen 文本模式转换（KI-057）：Windows _popen 管道端未接 textio
+  转换（现接原始管道——登记缺口，落地方向 = textio 接 Popen 管道端）。
+- MSVC CRT 行为伪象族（KI-060）：i07_seek 文本模式位置追踪损坏 /
+  zz6 管道 seek 答 success / tonumber hex 溢出 strtod 失 spec——
+  差分电池 Windows 臂跳过或双侧语料排除，登记不镜像。
+- Windows 参考实证通道：scripts/build-reference-msvc.ps1（MSVC
+  工具链构建官方固定版本源码——参考层级 #1）取代 KI-053/KI-054
+  的「无官方 Windows 二进制」前提；upstream.md «Windows 参考构建»。
 - CLI 宿主形态族（KI-044/KI-045 登记，DOC-001 审计归属）：cmd/lua 与
   cmd/luac 各五项宿主形态偏差——横幅身份行（PUC-Rio 版权非我方所印，
   CLAUDE.md §5/§8）、luaL_checkversion 跳过（单版本 5.4.9 实现即该
@@ -210,21 +246,49 @@ internal/platform里」）发现的宿主行为事实，全部经 build-tagged �
 - **NaN printf 约定**（`platform.NaNPrintfHasSign`）：宿主 C printf 对
   符号位 NaN 是否渲染前导 "-"——glibc "-nan"（核实）/ macOS "nan"。
   数值渲染族（value.NumberToString、io.write %.14g、string.format 非
-  穷尽词）须镜像宿主约定，否则 NaN 输出全族分歧。windows/other 臂
-  （nan_windows.go/nan_other.go）继承 glibc 约定（best-effort，宿主
-  printf 未核实；PRJ-023 命名统一：原 `!darwin` 臂拆分为
-  linux/darwin/windows/other 四规范臂，矩阵内行为不变）。
+  穷尽词）须镜像宿主约定，否则 NaN 输出全族分歧。windows 臂
+  **MSVC 已核实（2026-12-21 探针电池 ps10 族）**——PrintfNaN 词通道
+  （硬件不定值与软件域错误渲染 "-nan(ind)"，fmod/log10/asin/acos 域
+  渲染无符号 "nan"，%G/%A 整词含后缀大写）；other 臂继承 glibc 约定
+  （best-effort，宿主 printf 未核实；PRJ-023 命名统一：原 `!darwin`
+  臂拆分为 linux/darwin/windows/other 四规范臂）。域值口径通道化
+  （KI-058/KI-059）：nan_domain_windows/other（DomainNaN /
+  FmodDomainNaN / FrexpNonFiniteExponent）镜像各宿主域分歧；
+  tests/harness/host_nan.go 金板比较折叠 Windows 词形为无符号
+  （符号严格性由 MSVC 活差分承载）。
 - **gmtime 区形态**（`platform.DateGmtimeZoneName` /
   `DateGmtimeOffsetIsZero`）：官方 os.date 的 gmtime 臂（loslib.c）
   区名/偏移随宿主 libc——glibc 答 "GMT"/"+0000"；macOS 区名 "UTC"，
   且 strftime 在 tm_gmtoff==0 时回退 C `timezone` 全局 = **该区标准时
   偏移**（C 探针：TZ=Australia/Sydney "!%z"→"+1000" 而非 DST 活跃
   +1100）。golua54 darwin 臂（date_darwin.go）镜像该 quirk（os/date.go
-  消费），差分对官方 macosx 构建字节精确；windows/other 臂
-  （date_windows.go/date_other.go）继承 glibc 约定（best-effort，宿主
+  消费），差分对官方 macosx 构建字节精确；**windows 臂 MSVC 已核实
+  同机制（2026-12-21 EST5EDT 夏时探针：!%z="-0500" 标准 vs 本地
+  %z="-0400" DST 感知）**——DateGmtimeOffsetIsZero=false 复用
+  标准偏移渲染路径；other 臂继承 glibc 约定（best-effort，宿主
   strftime 未核实；PRJ-023 臂拆分，矩阵内行为不变）；std008 golden（linux 捕获 "GMT +0000"）经
   gmtimeGoldensForHost 宿主变换（tests/integration/std008_os_test.go，
   官方 mac 构建 TZ=Asia/Shanghai 实测字节一致核验 2026-12-20）。
+- **Windows os.date/shell 口径族**（KI-058，2026-12-21 MSVC 参考实证
+  ——scripts/build-reference-msvc.ps1，参考层级 #1）：
+  ① strftime 选项集 = C89 时代 LUA_STRFTIMEOPTIONS（loslib.c:33-34）
+  ——platform.StrftimeOpts1/2 通道（date_caliber_windows/other；C99
+  集在 other 臂）；'#' 双字符族 UCRT 渲染异于基形（数值无零填充；
+  #c/#x 全名长形）→ renderHashSpec 镜像探针捕获。② 可表示性窗口
+  DateWindowOK：UTC [-43200, 32536850399] / 本地 [0, 32536799999]
+  （逐秒二分、TZ 无关；localtime 拒绝一切负 epoch 秒）。③ !%Z =
+  系统时区本地化显示名（"中国标准时间"；纯 Go 不可镜像——保持
+  "GMT" 口径登记，差分不达该行：o2 先死于 %e）。④ os.tmpname =
+  CRT tmpnam 形 "<TEMP>\s<3 随机 [0-9a-z]>.<counter>"（文件永不
+  创建）——platform.TempName。⑤ os.rename 目标存在 = EEXIST 17
+  （源缺失优先 ENOENT；同文件 no-op 成功）——platform.
+  RenameExistsErrno + 预检。⑥ TZ：官方尊重 TZ（"UTC" 特例 + POSIX
+  "std offset" 形；IANA 名回退系统时区），Go 的 time.Local 在
+  Windows 直读系统 TZI 忽略 TZ——登记分歧。⑦ shell 子进程环境
+  继承（CRT system()/_popen 口径）：Go syscall.StartProcess 的
+  unset ProcAttr.Env → 子进程空环境块——shellAttr 显式
+  os.Environ()（aee5738）。frexp 非有限指数口径（KI-059）：
+  glibc 0 / MSVC -1——platform.FrexpNonFiniteExponent。
 - **VM Go 栈上限**（`platform.VMGoStackCeiling`，KI-056）：递归 VM 每
   Lua 层消耗 Go 栈，darwin/arm64 实测每层 ∈ (1.0, 1.25] KB（bail
   二分探针）→ 无参帧 1 slot/层、MaxStack 1M 守卫 ~1M 层触顶时最坏
