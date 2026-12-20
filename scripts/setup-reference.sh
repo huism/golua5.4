@@ -50,11 +50,28 @@ if [ ! -f "$REF_DIR/lua-5.4.9-src/lua-5.4.9.tar.gz" ]; then
 fi
 verify "$REF_DIR/lua-5.4.9-src/lua-5.4.9.tar.gz" "$SRC_SHA256"
 
+# Extract the source tree (tarball root: lua-5.4.9/). Directory guard keeps
+# re-runs no-ops (idempotent discipline). CI failure 2026-12-20: without
+# this step a fresh machine reaches "make -C .../lua-5.4.9" on a directory
+# that never existed — the local runs masked the gap because an already
+# extracted source skips the build guard.
+if [ ! -d "$REF_DIR/lua-5.4.9-src/lua-5.4.9" ]; then
+  echo "extracting lua-5.4.9 source tarball"
+  tar -xzf "$REF_DIR/lua-5.4.9-src/lua-5.4.9.tar.gz" -C "$REF_DIR/lua-5.4.9-src"
+fi
+
 if [ ! -f "$REF_DIR/lua-5.4.9-tests/lua-5.4.9-tests.tar.gz" ]; then
   echo "downloading $TESTS_URL"
   curl -fsSL --max-time 300 -o "$REF_DIR/lua-5.4.9-tests/lua-5.4.9-tests.tar.gz" "$TESTS_URL"
 fi
 verify "$REF_DIR/lua-5.4.9-tests/lua-5.4.9-tests.tar.gz" "$TESTS_SHA256"
+
+# Extract the official test suite (tarball root: lua-5.4.9-tests/) — the
+# conformance gate reads REF_TESTS from here.
+if [ ! -d "$REF_DIR/lua-5.4.9-tests/lua-5.4.9-tests" ]; then
+  echo "extracting official tests tarball"
+  tar -xzf "$REF_DIR/lua-5.4.9-tests/lua-5.4.9-tests.tar.gz" -C "$REF_DIR/lua-5.4.9-tests"
+fi
 
 if [ ! -x "$REF_DIR/lua-5.4.9-src/lua-5.4.9/src/lua" ]; then
   echo "building official Lua 5.4.9 reference (make linux)"
