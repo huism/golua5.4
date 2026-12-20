@@ -823,9 +823,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                声明 → OpError.Error/TypeError.Error 两方法注释
                补齐（复扫 0 缺失）；docs/api 五文档符号/字段/
                签名抽查全可解析；零行为变化（注释 + 文档）；
+               **FIN-005 DONE（2026-12-20）**——构建验证：宿主
+               CGO=0 构建 + 功能冒烟（stdin/-e/script/luac -s/
+               luac -l -l/--xxx 官方拒绝形 + usage）+ 交叉编译
+               矩阵 CI 复现 6/6 全 OK（linux/darwin/windows ×
+               amd64/arm64；格式核验 PE32+/Mach-O/ELF 静态链接）+
+               examples 五族复核全绿；二进制 /tmp 不入库；零代码
+               变化；
                执行序列下一项
-               = FIN-005 构建验证；VM-011 = FIN-007 全门绿前置
-               项（排定 FIN-005 后执行））。
+               = VM-011 internal/vm 覆盖缺口回补（FIN-007 全门绿
+               前置；TD-004 复测纪律）；随后 FIN-006 RC → FIN-007
+               最终验收）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -857,6 +865,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-005 → DONE（2026-12-20）**：构建验证——(1) 宿主
+  CGO_ENABLED=0 构建 cmd/lua + cmd/luac OK + 功能冒烟全过（stdin
+  管道 print(1+1)→2 / -e→6 / script 参数→8 / luac -s 产物 / luac
+  -l -l 全量 listing / --xxx 官方拒绝形 + usage 块——--help =
+  unrecognized option 与官方行为一致，SECURITY.md «其余 --xxx 保留
+  官方拒绝» 复核）；(2) 交叉编译矩阵 CI 复现（ci.yml cross-compile
+  job 同矩阵：linux/darwin/windows × amd64/arm64，CGO_ENABLED=0，
+  每目标 `go build ./...` + 双 CLI）——**6/6 全 OK**；产物格式核验
+  （windows/amd64 = PE32+ console、darwin/arm64 = Mach-O arm64 PIE、
+  linux/arm64 = ELF aarch64 静态链接）；仅构建验证——不声称构建外
+  测试（platform.md «测试与 CI 策略» 纪律）；(3) examples 五族
+  go run 复核全绿（各 EXIT=0）；(4) 二进制全部 /tmp 不入库。零代码
+  变化 ✓。
 - **FIN-004 → DONE（2026-12-20）**：docs/API 终审——examples 五族
   go run 复核全绿（coroutine/embedding/native_function/userdata/
   sandbox 各 EXIT=0）；**根 README 中英双版五簇陈旧声称更新**（Status
@@ -2273,6 +2294,33 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-005 构建验证，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，WSL2）：`CGO_ENABLED=0 go build
+  -o /tmp/fin005_lua_host ./cmd/lua` + cmd/luac 同构 → BUILD-OK；
+  功能冒烟：stdin 管道 `print(1+1)` → 2（EXIT=0）/ `-e 'print(3+3)'`
+  → 6 / script 参数 → 8 / `luac -s -o` 产物 EXIT=0 / `luac -l -l`
+  全量 listing（main 5 指令，VARARGPREP 首条）/ `--help` →
+  "unrecognized option" + usage 块（官方行为一致——官方 lua 无
+  --help；SECURITY.md «任何其它 --xxx 保留官方未识别选项拒绝»
+  声称复核成立）。
+- 交叉编译矩阵（CI 复现——ci.yml cross-compile job :68-89 同矩阵
+  同命令序）：`CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build ./...`
+  + cmd/lua + cmd/luac 双产物，6 目标（linux/darwin/windows ×
+  amd64/arm64）**全部 OK**；产物格式 file 核验：windows/amd64 =
+  PE32+ executable (console) x86-64、darwin/arm64 = Mach-O 64-bit
+  arm64 PIE、linux/arm64 = ELF 64-bit aarch64 **静态链接**
+  （CGO_ENABLED=0 静态一致）。纪律：仅构建验证——不声称交叉编译
+  二进制在构建之外被测试（platform.md «测试与 CI 策略» CI-001
+  复核记录口径；ci.yml job 注释同源）。
+- examples 五族 go run 复核（验收测试项）：coroutine / embedding /
+  native_function / userdata / sandbox **全 EXIT=0**（与 FIN-004
+  终审内首跑互证；两次之间仅注释级代码变化）。
+- 产物纪律：全部二进制存放 /tmp（fin005_* 前缀），不入库
+  （CLAUDE.md §5 构建产物）；仓库工作树零新增文件。
+- 门：go build ./...（宿主）/交叉 6 目标全绿；零代码变化（本任务
+  无源码改动）。
 
 Phase 12（FIN-004 docs/API 终审验证，2026-12-20）：
 
