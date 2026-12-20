@@ -11,7 +11,7 @@ import (
 // The reference battery pins the public Ref/Unref/GetRef surface against
 // the official C probe golden (/tmp/api003/p1_ref.c, Lua 5.4.9 reference
 // build, captured 2026-12-19): the registry free-list arithmetic verbatim
-// (lauxlib.c:663-713) — the predefined slots, the first-access header
+// (lauxlib.c:663-714) — the predefined slots, the first-access header
 // init, the fresh-slot allocation at rawlen+1, the unlink-on-reuse, the
 // stale-value dangling read, and the sentinel no-ops.
 
@@ -200,7 +200,7 @@ func TestRegistryValue(t *testing.T) {
 	if !reg.IsTable() {
 		t.Fatalf("Registry: got %s, want table", reg.TypeName())
 	}
-	// The official lua_registrytable caliber (lapi.c:655-660): the same
+	// The official registry caliber (lua.h:44 + lapi.c:656-661): the same
 	// table the reference surface operates on — the predefined slots are
 	// visible through the raw view (the host may read; the reference API
 	// owns the writes).

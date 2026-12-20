@@ -153,7 +153,7 @@ func TestHookThreadView(t *testing.T) {
 	}
 	// The State parameter is the view of the RUNNING thread: a hook
 	// installed on the main thread fires inside its coroutines too (the
-	// official newthread inheritance, lstate.c:306-310), and each firing
+	// official newthread inheritance, lstate.c:306-309), and each firing
 	// names its own thread — IsYieldable separates main (false) from the
 	// coroutine (true, born yieldable).
 	var sawMain, sawCoroutine bool
@@ -221,7 +221,7 @@ func TestHookSelfOff(t *testing.T) {
 		t.Error("re-armed hook fired no events")
 	}
 	// A nil function turns the hook off (the official "turn off hooks?"
-	// arm, ldebug.c:134).
+	// arm, ldebug.c:135).
 	if err := s.SetHook(nil, 0, 0); err != nil {
 		t.Fatalf("SetHook(nil): %v", err)
 	}

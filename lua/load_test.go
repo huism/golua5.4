@@ -9,7 +9,7 @@ import (
 )
 
 // The load-surface batteries pin the official loadstring/loadfile caliber
-// (lauxlib.c:797-868, lbaselib.c:387-404): chunkname conventions
+// (lauxlib.c:797-867, lbaselib.c:387-404): chunkname conventions
 // ("=name" renders the bare name, "@file" the bare path, plain source the
 // "[string ...]" form), load-phase errors undecorated by the parse
 // machinery's own wording, and execution-phase decoration by the

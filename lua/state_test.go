@@ -147,7 +147,7 @@ func TestStackPushGetSetTop(t *testing.T) {
 		}
 		// Index 1 is the first pushed value at base level (probe 2026-12-18:
 		// the official index2stack addresses ci->func + idx; the base frame's
-		// function slot is the nil placeholder, lstate.c:183-204).
+		// function slot is the nil placeholder, lstate.c:185-205).
 		for i, want := range []int64{1, 2, 3} {
 			if got := s.Get(i + 1).Int(); got != want {
 				t.Errorf("Get(%d) = %d, want %d", i+1, got, want)
@@ -396,7 +396,7 @@ func TestStackIndexCaliberChains(t *testing.T) {
 
 // closableValue builds a table carrying __close = a native function. The
 // registration seam (runtime.NewTbcUpvalue, official luaF_newtbcupval,
-// lfunc.c:169-179) is compiler-owned in normal operation; driving it from
+// lfunc.c:168-179) is compiler-owned in normal operation; driving it from
 // the host is how this layer tests its own truncation routing.
 func closableValue(run func(*runtime.State) (int, error)) Value {
 	mt := table.New()
@@ -413,7 +413,7 @@ func closableValue(run func(*runtime.State) (int, error)) Value {
 // (lapi.c:200-203): truncation runs __close on the popped region's entries
 // BEFORE discarding them, guarded by the tbc list reaching the new top
 // (the official tbclist.p >= newtop arm). Pop routes the same path —
-// lua_pop IS lua_settop(-(n)-1) (lua.h:405).
+// lua_pop IS lua_settop(-(n)-1) (lua.h:376).
 func TestTruncationClosesToBeClosed(t *testing.T) {
 	t.Run("SetTop", func(t *testing.T) {
 		s := NewState()

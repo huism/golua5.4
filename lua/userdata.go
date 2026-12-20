@@ -30,7 +30,7 @@ func (s *State) NewUserdata(payload any) (Value, error) {
 }
 
 // GetMetatable returns v's metatable — the official lua_getmetatable
-// caliber (lapi.c:775-793): tables carry per-object metatables, userdata
+// caliber (lapi.c:775-799): tables carry per-object metatables, userdata
 // the per-object slot, strings the type-global default the string library
 // installs at open. The official reports absence through its return value
 // (0 — nothing pushed); the public form answers Nil() — check IsNil().
@@ -69,15 +69,15 @@ func (s *State) GetMetatable(v Value) Value {
 }
 
 // SetMetatable installs mt as v's metatable — the official lua_setmetatable
-// caliber (lapi.c:933-963): a nil metatable REMOVES v's current one (the
+// caliber (lapi.c:933-970): a nil metatable REMOVES v's current one (the
 // official's ttisnil arm — mt = NULL, no barrier); the table and userdata
 // arms run the GC seams in the official order (the object barrier, then
 // the finalizer registration — luaC_objbarrier / luaC_checkfinalizer,
-// lapi.c:944-947); the string arm writes the type-global slot (the
+// lapi.c:949-950/957-958); the string arm writes the type-global slot (the
 // official default branch: no barrier, no finalizer).
 //
 // A non-nil non-table metatable is a TypeError carrying the official
-// api_check body "table expected" (lauxlib/lapi.c:940 — the debug
+// api_check body "table expected" (lapi.c:942 — the debug
 // assertion the official release builds skip; golua54 validates and
 // reports, with the host-level index prefix per the R1 caliber).
 //
@@ -99,7 +99,7 @@ func (s *State) SetMetatable(v Value, mt Value) error {
 	if !mt.IsNil() {
 		t, ok := table.AsTable(mt.v)
 		if !ok {
-			return &TypeError{Index: 2, Msg: "table expected"} // the api_check body (lapi.c:940)
+			return &TypeError{Index: 2, Msg: "table expected"} // the api_check body (lapi.c:942)
 		}
 		mtTbl = t
 	}
@@ -111,8 +111,8 @@ func (s *State) SetMetatable(v Value, mt Value) error {
 		}
 		tbl.SetMetatable(mtTbl) // raw slot write (the official hvalue(obj)->metatable = mt)
 		if mtTbl != nil {
-			s.L.ObjBarrier(v.v, mt.v)      // luaC_objbarrier (lapi.c:944)
-			s.L.CheckFinalizer(v.v, mtTbl) // luaC_checkfinalizer (lapi.c:947)
+			s.L.ObjBarrier(v.v, mt.v)      // luaC_objbarrier (lapi.c:949)
+			s.L.CheckFinalizer(v.v, mtTbl) // luaC_checkfinalizer (lapi.c:950)
 		}
 	case value.KindUserdata:
 		// The runtime seam carries the official order: nil removes, a table

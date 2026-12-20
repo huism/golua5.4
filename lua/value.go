@@ -136,7 +136,7 @@ func (v Value) IsInteger() bool { return v.v.Kind() == value.KindInt }
 
 // IsNumber reports the official lua_isnumber caliber (lapi.c:309-313):
 // numbers AND strings coercible to numbers — the tonumber macro's
-// l_strton arm (lvm.h:48-50).
+// l_strton arm (lvm.h:51-52).
 func (v Value) IsNumber() bool {
 	switch v.v.Kind() {
 	case value.KindInt, value.KindFloat:
@@ -188,9 +188,9 @@ func (v Value) IsTrue() bool { return v.v.IsTrue() }
 // Accessors — the official lua_to* conversion chains, including the
 // string-coercion arms and the official failure defaults.
 
-// Int converts v as the official lua_tointeger (lapi.c:388-396 → the
+// Int converts v as the official lua_tointeger (lapi.c:389-396 → the
 // tointeger macro, lvm.h:62-64): integers pass; floats convert when
-// exactly integral (F2Ieq — LUA_FLOORN2I's default, lvm.h:31-36); strings
+// exactly integral (F2Ieq — LUA_FLOORN2I's default, lvm.h:35-37); strings
 // coerce via l_strton first; anything else — or a float without an integer
 // representation — is 0. Probe 2026-12-18 pinned the chain.
 func (v Value) Int() int64 {
@@ -208,7 +208,7 @@ func (v Value) Int() int64 {
 }
 
 // Float converts v as the official lua_tonumber (lapi.c → the tonumber
-// macro, lvm.h:48-50 → luaV_tonumber_ with l_strton coercion): integers
+// macro, lvm.h:51-52 → luaV_tonumber_ with l_strton coercion): integers
 // cast to float, floats pass, numeric strings coerce, anything else is 0.
 func (v Value) Float() float64 {
 	switch v.v.Kind() {
@@ -247,7 +247,7 @@ func (v Value) Str() string {
 func (v Value) Bool() bool { return !v.v.IsFalse() }
 
 // Userdata extracts the host payload of a userdata value — the official
-// lua_touserdata/getudatamem caliber (lua.h:415-417: the block cast of a
+// lua_touserdata/getudatamem caliber (lapi.c:456-459 + lobject.h:493: the block cast of a
 // userdata; the public form hands back the Go payload NewUserdata stored).
 // ok is false for any other value — including light userdata (the
 // official light userdata is a raw pointer value with no Go-payload

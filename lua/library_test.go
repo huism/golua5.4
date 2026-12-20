@@ -10,7 +10,7 @@ import (
 )
 
 // The library-surface batteries pin the official luaL_openlibs /
-// luaL_requiref caliber (linit.c:83-107, lauxlib.c:996-1013): every open
+// luaL_requiref caliber (linit.c:57-64, lauxlib.c:996-1013): every open
 // goes through the registry _LOADED probe (short-circuit on truthy
 // entries), the LOADED[modname] write precedes the global write, and both
 // writes take the setfield/setglobal caliber. Official goldens were
@@ -34,7 +34,7 @@ func TestOpenLibsFull(t *testing.T) {
 		}
 	}
 	// requiref's LOADED half: package.loaded aliases the registry _LOADED
-	// (the shared-table caliber — loadlib.c:747-751 mirrors the same
+	// (the shared-table caliber — loadlib.c:747-748 mirrors the same
 	// registry key into package.loaded).
 	pkgVal, err := s.Gets("package")
 	if err != nil {

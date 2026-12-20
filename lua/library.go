@@ -22,10 +22,10 @@ import (
 // tableAccess runs op with tbl pushed on the stack, restoring the stack
 // afterwards — the stack dance every official table accessor performs:
 // lua_getglobal/lua_setglobal/lua_register resolve their table via
-// getGtable (lapi.c:662-664) and operate through the stack, and
+// getGtable (lapi.c:662-663) and operate through the stack, and
 // lua_setfield takes the table at a pseudo-index. The metamethod-aware
 // seams (GetIndexed/SetIndexed — official lua_geti/lua_seti, lapi.c:
-// 695-709/877-893) take 1-based frame-relative pseudo-indices resolved
+// 695-711/877-893) take 1-based frame-relative pseudo-indices resolved
 // against L.Ci().Func (runtime/tableapi.go's index convention), so the
 // pushed table's pseudo-index is oldTop - Func — correct in any frame
 // context, the base sentinel (Func 0) or a native frame alike.
@@ -200,7 +200,7 @@ func (s *State) Register(name string, fn GoFunc) error {
 }
 
 // NewFunction wraps fn as a Lua function value — the official
-// lua_pushcfunction caliber (lua.h:377-379: pushcclosure(L, fn, 0)): the
+// lua_pushcfunction caliber (lua.h:382: pushcclosure(L, fn, 0)): the
 // value can be stored in tables or globals, passed to Lua code, and
 // called like any closure (Register is exactly this wrap plus the
 // setglobal, lua.h:380). The GoFunc contract is identical to the
@@ -264,7 +264,7 @@ var openers = []libOpener{
 }
 
 // OpenLibs opens the standard libraries — the official luaL_openlibs
-// caliber (linit.c:38-46: every loadedlibs entry goes through
+// caliber (linit.c:57-64: every loadedlibs entry goes through
 // luaL_requiref): with no names it opens the complete official set in
 // the official order, registering each as a global; with names it opens
 // exactly those (the selective form, ADR-0006) — an unknown name is a
@@ -281,7 +281,7 @@ var openers = []libOpener{
 // is the state's internal table; the official's metamethod-awareness
 // there only matters for a host that installs __index on
 // package.loaded.) The package library, when opened, aliases the same
-// registry table into package.loaded (loadlib.c:747-751), so a subset
+// registry table into package.loaded (loadlib.c:747-748), so a subset
 // open feeds require and debug.traceback's name scan (pushglobalfuncname
 // reads the same registry key) exactly like the official.
 func (s *State) OpenLibs(names ...string) error {

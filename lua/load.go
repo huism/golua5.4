@@ -9,7 +9,7 @@ import (
 )
 
 // Mode constants for the load family — the official lua_load mode-string
-// caliber (lapi.c:1087-1103): ModeNil is the official NULL (no mode
+// caliber (lapi.c:1087-1108): ModeNil is the official NULL (no mode
 // check; luaL_loadstring and luaL_loadfilex pass it), ModeDefault is the
 // official's "bt" default (text and binary both accepted). An explicit
 // "t"/"b"/"bt" restricts the chunk kind; the loader reports a mismatch as
@@ -20,7 +20,7 @@ const (
 )
 
 // LoadString compiles src as a Lua chunk and returns it unexecuted — the
-// official luaL_loadstring caliber (lauxlib.c:865-868): chunkname is the
+// official luaL_loadstring caliber (lauxlib.c:865-867): chunkname is the
 // source string itself (the runtime renders "[string ...]" in messages,
 // probe 2026-12-18), mode NULL, _ENV bound to the state's globals.
 //
@@ -36,7 +36,7 @@ func (s *State) LoadString(src string) (Value, error) {
 }
 
 // LoadFile compiles a file as a Lua chunk — the official luaL_loadfilex
-// caliber (lauxlib.c:797-863): chunkname "@filename", the leading BOM and
+// caliber (lauxlib.c:797-837): chunkname "@filename", the leading BOM and
 // first-line comment stripped, mode NULL, _ENV bound to the globals. An
 // open/read failure surfaces as *Error with the official errfile wording
 // "cannot open <name>: <reason>" (lauxlib.c:750-759, 811, 833 — the
@@ -50,7 +50,7 @@ func (s *State) LoadFile(filename string) (Value, error) {
 }
 
 // LoadReader compiles from an io.Reader — the official lua_load's
-// reader-protocol role (lapi.c:1087-1103, the streaming form) over
+// reader-protocol role (lapi.c:1087-1108, the streaming form) over
 // internal/loader's reader seam (loader.LoadReader). chunkname follows
 // the official convention ('@file', '=name', or plain); mode takes
 // ModeNil, ModeDefault, or an explicit "t"/"b"/"bt" string.

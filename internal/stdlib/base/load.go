@@ -18,7 +18,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// luaTolstring mirrors lua_tolstring (lapi.c:1350-1360) for the load family's
+// luaTolstring mirrors lua_tolstring (lapi.c:405-423) for the load family's
 // read-only uses: a string is returned verbatim, a number is coerced through
 // value.NumberToString (luaO_tostring), and anything else — including a
 // missing or nil argument — reports failure (the official returns NULL). No
@@ -82,7 +82,7 @@ func loadAux(L *runtime.State, fn, errObj value.Value) (int, error) {
 	return 2, L.PushMany([]value.Value{value.Nil(), errObj})
 }
 
-// ---- luaB_load (lbaselib.c:386-408) ----
+// ---- luaB_load (lbaselib.c:387-404) ----
 
 // LoadNative is the luaB_load mirror. Two paths, selected by the official's
 // `s != NULL` test on lua_tolstring(arg1):
@@ -121,7 +121,7 @@ func LoadNative(L *runtime.State) (int, error) {
 	return loadAux(L, fn, errObj)
 }
 
-// ---- luaB_loadfile (lbaselib.c:410-419) ----
+// ---- luaB_loadfile (lbaselib.c:340-346) ----
 
 // LoadfileNative is the luaB_loadfile mirror: fname = optstring(1, NULL) —
 // a missing, nil, or non-string/number argument takes the official's NULL
@@ -157,7 +157,7 @@ func LoadfileNative(L *runtime.State) (int, error) {
 	return loadAux(L, fn, errObj)
 }
 
-// ---- luaB_dofile (lbaselib.c:409-421) ----
+// ---- luaB_dofile (lbaselib.c:415-422) ----
 
 // DofileNative is the luaB_dofile mirror: fname = optstring(1, NULL) (the
 // same stdin path as loadfile), the official NULL mode (luaL_loadfile =
@@ -174,8 +174,8 @@ func LoadfileNative(L *runtime.State) (int, error) {
 //     the first-argument slot stays below the results), then with the thread
 //     yieldable the continuation dofilecont is saved on THIS C frame
 //     (ci->u.c.k / ci->u.c.ctx, lapi.c:1015-1016) and the call runs through
-//     the yieldable L.Call (luaD_call, lapi.c:1016); otherwise
-//     L.CallNoYield (luaD_callnoyield, lapi.c:1018). The continuation is
+//     the yieldable L.Call (luaD_call, lapi.c:1017); otherwise
+//     L.CallNoYield (luaD_callnoyield, lapi.c:1020). The continuation is
 //     what carries a yield across the frame: the yield resumptions poscall
 //     through the resume worker's common branch (ldo.c:828-835), and the
 //     RETURN resumption unrolls through this frame, where finishCcall
@@ -227,7 +227,7 @@ func DofileNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	// lua_callk(L, 0, LUA_MULTRET, 0, dofilecont) (lbaselib.c:420):
-	// lapi.c:1013-1018 — with a continuation AND the thread yieldable, save
+	// lapi.c:1013-1020 — with a continuation AND the thread yieldable, save
 	// it on the CURRENT C frame (this dofile frame) and run the yieldable
 	// L.Call; otherwise L.CallNoYield. The saved continuation carries a yield
 	// across the frame: the yield resumptions poscall through the resume
@@ -242,7 +242,7 @@ func DofileNative(L *runtime.State) (int, error) {
 			return 0, err
 		}
 	} else {
-		if err := L.CallNoYield(funcIdx, runtime.MultRet); err != nil { // lapi.c:1018
+		if err := L.CallNoYield(funcIdx, runtime.MultRet); err != nil { // lapi.c:1020
 			return 0, err
 		}
 	}

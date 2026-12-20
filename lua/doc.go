@@ -43,7 +43,7 @@
 // # Index caliber
 //
 // Stack indices follow the official C API caliber (index2stack,
-// lapi.c:93-107; pinned by probe 2026-12-18 against the Lua 5.4.9
+// lapi.c:95-108; pinned by probe 2026-12-18 against the Lua 5.4.9
 // reference build): positive indices address the frame's function slot
 // plus the index — at host level (the base frame) index 1 is the first
 // pushed value, inside a native-function frame index 1 is the first
@@ -55,7 +55,7 @@
 // # Stack operations
 //
 // SetTop, Pop, and Remove follow the official caliber exactly: lua_pop IS
-// lua_settop(-(n)-1) (lua.h:405) and lua_remove IS rotate + lua_pop(1)
+// lua_settop(-(n)-1) (lua.h:376) and lua_remove IS rotate + lua_pop(1)
 // (lua.h:403), so all three route through one close-aware settop
 // implementation — truncation runs the popped region's <close> finalizers
 // first (lapi.c:200-203), and a failing finalizer propagates its error
@@ -115,7 +115,7 @@
 // thread is C-API misuse, undefined).
 //
 // The reference surface mirrors luaL_ref/luaL_unref verbatim (the registry
-// free-list caliber, lauxlib.c:663-713): GetRef is RAW — a released
+// free-list caliber, lauxlib.c:663-714): GetRef is RAW — a released
 // reference reads the stale value its Unref left (the official does not
 // nil the slot). The userdata surface mirrors lua_newuserdatauv/
 // lua_getmetatable/lua_setmetatable; SetMetatable rejects kinds other

@@ -97,7 +97,7 @@ func (s *State) CreateThread(body Value) (*State, error) {
 
 // Resume runs the coroutine co with the given arguments — the official
 // lua_resume (ldo.c:861-893) behind the coroutine library's auxresume stack
-// dance (lcorolib.c:36-56): the arguments are placed on the coroutine's
+// dance (lcorolib.c:32-53): the arguments are placed on the coroutine's
 // stack (the xmove-equivalent landing), the body runs under the resume
 // worker, and the outcome is classified:
 //
@@ -120,7 +120,7 @@ func (s *State) CreateThread(body Value) (*State, error) {
 //     channel; a diagnostic must not kill the thread — registered).
 //
 // "too many arguments to resume" is the coroutine library's caliber
-// (auxresume's lua_checkstack, lcorolib.c:38-41): the C API's lua_resume
+// (auxresume's lua_checkstack, lcorolib.c:34-37): the C API's lua_resume
 // has no such check (its api_checknelems presumes the args already sit on
 // the stack), but the public form takes the arguments as values, so the
 // room check lands here and the Lua-level message is the caliber
@@ -144,7 +144,7 @@ func (s *State) Resume(co *State, args ...Value) ([]Value, ThreadStatus, error) 
 		return nil, StatusErrRun, ErrStateClosed
 	}
 	// The argument placement: the official auxresume xmove's the arguments
-	// onto the coroutine's stack (lcorolib.c:44) and lua_resume's worker
+	// onto the coroutine's stack (lcorolib.c:38) and lua_resume's worker
 	// reads them from the top (firstArg = L->top.p - n, ldo.c:813). Pushing
 	// them onto the coroutine's stack directly lands them at the same slots
 	// — for the first Resume above the body, after a yield above the empty
@@ -168,7 +168,7 @@ func (s *State) Resume(co *State, args ...Value) ([]Value, ThreadStatus, error) 
 		var luaErr *runtime.Error
 		if errors.As(rerr, &luaErr) {
 			// The dead marking placed the error object at the coroutine's
-			// top (seterrorobj, ldo.c:885); auxresume's xmove moves it out
+			// top (seterrorobj, ldo.c:886); auxresume's xmove moves it out
 			// (lcorolib.c:50). The public form reads it (the object IS
 			// luaErr.Value — seterrorobj pushes exactly that, resume.go)
 			// and shrinks the stack like the xmove does. The Traceback
@@ -189,7 +189,7 @@ func (s *State) Resume(co *State, args ...Value) ([]Value, ThreadStatus, error) 
 		return nil, statusOf(st), rerr
 	case st == runtime.StatusOK || st == runtime.StatusYield:
 		// The results / yielded values sit at the coroutine's top: collect
-		// them and shrink the stack like auxresume's xmove (lcorolib.c:52)
+		// them and shrink the stack like auxresume's xmove (lcorolib.c:46)
 		// — a raw truncation is correct (call results and yield values are
 		// not <close> entries; their frames closed at teardown).
 		absTop := co.L.Top()
@@ -205,7 +205,7 @@ func (s *State) Resume(co *State, args ...Value) ([]Value, ThreadStatus, error) 
 		}
 		return nil, statusOf(st), nil
 	default:
-		// A pre-check failed (ldo.c:864-871): resumeError popped the
+		// A pre-check failed (ldo.c:865-872): resumeError popped the
 		// arguments and pushed the message on the coroutine's stack; read
 		// it out and shrink like auxresume's one-value xmove
 		// (lcorolib.c:50). Self-resume (s.L == co.L) lands here too — the
@@ -221,13 +221,13 @@ func (s *State) Resume(co *State, args ...Value) ([]Value, ThreadStatus, error) 
 }
 
 // Yield suspends the running coroutine with the given values — the official
-// lua_yield caliber (ldo.c:928: lua_yield(L,n) == lua_yieldk(L,n,0,NULL);
+// lua_yield caliber (lua.h:316: lua_yield(L,n) == lua_yieldk(L,n,0,NULL);
 // the sole Lua-reachable producer, luaB_yield, passes every value on the
 // stack). The values become the Resume results of the resumer; the next
 // Resume's arguments become this yield call's return values.
 //
 // Yield is only legal inside a coroutine (the official yieldable guard,
-// ldo.c:905-913): on the main thread it raises the official "attempt to
+// ldo.c:908-913): on the main thread it raises the official "attempt to
 // yield from outside a coroutine" error, wrapped for the host as *Error
 // with the frame snapshot. Inside a non-yieldable C call the official
 // "attempt to yield across a C-call boundary" error takes the same shape.
@@ -267,7 +267,7 @@ func (s *State) Yield(args ...Value) error {
 	var yieldErr *runtime.YieldError
 	switch {
 	case err == nil:
-		// The hook-yield branch (ldo.c:918-922): a yield inside a hook
+		// The hook-yield branch (ldo.c:916-920): a yield inside a hook
 		// returns without throwing — the status stays LUA_YIELD and the
 		// dispatch resumes (TraceExec throws there instead). The yielded
 		// values stay on the stack for that path.
@@ -296,7 +296,7 @@ func (s *State) Yield(args ...Value) error {
 }
 
 // IsYieldable reports whether the state can yield right now — the official
-// lua_isyieldable (lua.h:457-458: the nCcalls noyield mask is clear). The
+// lua_isyieldable (lua.h:314 + lstate.h:104: the nCcalls noyield mask is clear). The
 // main thread is permanently non-yieldable (created with the mask set,
 // lstate.c:382); a coroutine is yieldable unless it sits inside a
 // non-yieldable C call. A closed state reports false.
@@ -318,7 +318,7 @@ func (s *State) IsYieldable() bool {
 // probe c04).
 //
 // When the close pass itself fails, the official luaB_close reports false
-// plus the error message moved from the coroutine (lcorolib.c:178-181); the
+// plus the error message moved from the coroutine (lcorolib.c:180-183); the
 // public form surfaces that message as an *Error carrying the object the
 // xmove would have moved. A Go-level close failure passes through (the
 // official has no such channel — registered).
@@ -349,10 +349,10 @@ func (s *State) CloseThread(co *State) error {
 			return nil // luaB_close's true arm (lcorolib.c:176-178)
 		}
 		// The close pass failed with a Lua error (the official's false +
-		// xmove arm, lcorolib.c:179-181): a dead coroutine's in-flight
+		// xmove arm, lcorolib.c:180-183): a dead coroutine's in-flight
 		// death error rides ResetThread's classified-error channel, and
 		// the error branch placed the object at the coroutine's top
-		// (stack[1], top=2 — lstate.c:342-343). Surface the object like
+		// (stack[1], top=2 — lstate.c:340-341). Surface the object like
 		// the xmove would have moved it, with the runtime error as the
 		// Go-level cause so errors.Is/As chains reach the original.
 		var inner *runtime.Error
@@ -374,7 +374,7 @@ func (s *State) CloseThread(co *State) error {
 		return nil
 	default:
 		// Running or normal: the official luaL_error caliber
-		// (lcorolib.c:184) — the status vocabulary is the official
+		// (lcorolib.c:187) — the status vocabulary is the official
 		// statname table (lcorolib.c:123-124).
 		return &Error{
 			Value:     Str("cannot close a " + runtime.CoStateName(status) + " coroutine"),

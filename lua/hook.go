@@ -6,7 +6,7 @@ import (
 	"github.com/huism/golua54/internal/runtime"
 )
 
-// Hook event numbers — the official LUA_HOOK* constants (lua.h:441-446).
+// Hook event numbers — the official LUA_HOOK* constants (lua.h:441-445).
 // The public vocabulary is literal (the internal runtime constants carry
 // the same numbers; re-exporting them would name the internal package in
 // the public godoc).
@@ -27,10 +27,10 @@ const (
 )
 
 // HookFn is a host hook function — the official lua_Hook shape
-// (lua.h:456-457: void (*)(lua_State *L, lua_Debug *ar)) on the Go error
+// (lua.h:143: void (*)(lua_State *L, lua_Debug *ar)) on the Go error
 // channel. It receives the State view of the thread being traced (a hook
 // installed on the main thread fires for its coroutines too — the official
-// hook inheritance, lstate.c:306-310 — and each firing names its own
+// hook inheritance, lstate.c:306-309 — and each firing names its own
 // thread) and the event record.
 //
 // The error channel follows the GoFunc contract (library.go): an error
@@ -42,10 +42,10 @@ const (
 // converts it (ADR-0008 (b)).
 type HookFn func(s *State, ar *Debug) error
 
-// Debug is the hook's event record — the official lua_Debug (lua.h:568-590)
+// Debug is the hook's event record — the official lua_Debug (lua.h:475-494)
 // trimmed to what a hook dispatch fills: the official luaD_hook sets
 // exactly Event and Currentline (plus the internal frame fields, ldo.c:
-// 364-366); the richer introspection (source, linedefined, the stack
+// 363-365); the richer introspection (source, linedefined, the stack
 // walk) belongs to the debug library's getinfo surface, which fills the
 // full record for its own consumers.
 type Debug struct {
@@ -58,16 +58,16 @@ type Debug struct {
 }
 
 // SetHook installs fn as the state's hook — the official lua_sethook
-// caliber (ldebug.c:133-144): mask selects the events (the Mask* bits,
+// caliber (ldebug.c:134-145): mask selects the events (the Mask* bits,
 // OR-able), count is the instruction period for MaskCount (0 when the
 // count event is not armed). A nil fn (or mask == 0) turns the hook off —
-// the official's "turn off hooks?" arm (ldebug.c:134).
+// the official's "turn off hooks?" arm (ldebug.c:135).
 //
 // The mask and count are permissive (the official release caliber: no
 // validation beyond the api_checks a debug build runs) — a hook that
 // errors aborts the traced call through its error channel. Coroutines
 // created while the hook is armed inherit it (the official newthread
-// inheritance, lstate.c:306-310 — golua54's runtime mirrors it).
+// inheritance, lstate.c:306-309 — golua54's runtime mirrors it).
 //
 // A closed state reports ErrStateClosed.
 func (s *State) SetHook(fn HookFn, mask, count int) error {
@@ -75,7 +75,7 @@ func (s *State) SetHook(fn HookFn, mask, count int) error {
 		return ErrStateClosed
 	}
 	if fn == nil {
-		s.L.SetHook(nil, 0, 0) // turn off hooks? (ldebug.c:134)
+		s.L.SetHook(nil, 0, 0) // turn off hooks? (ldebug.c:135)
 		return nil
 	}
 	hookFn := fn

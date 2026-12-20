@@ -460,7 +460,7 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 
 // LoadFile reads filename and loads it as "@filename" (the official
 // luaL_loadfilex, lauxlib.c:797-837): the initial portion is resolved exactly
-// as the official does (initialPortion, lauxlib.c:813-828 — skipBOM, an
+// as the official does (initialPortion, lauxlib.c:813-826 — skipBOM, an
 // optional leading '#' comment line, and the binary-signature test on the
 // first VALID character). A missing/unreadable file yields the official
 // errfile shape "cannot open <name>: <reason>" (lauxlib.c:750-759, the open
@@ -580,7 +580,7 @@ func formatError(chunkname string, err error) string {
 }
 
 // initialPortion resolves the source luaL_loadfilex feeds lua_load (the
-// official's initial-portion logic, lauxlib.c:813-828): skip an optional
+// official's initial-portion logic, lauxlib.c:813-826): skip an optional
 // complete UTF-8 BOM (skipBOM, lauxlib.c:768-774), skip a leading '#' comment
 // line (skipcomment, lauxlib.c:784-794), then test the first VALID character:
 //

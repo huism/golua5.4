@@ -7,7 +7,7 @@ import (
 )
 
 // resolve converts a public stack index to an absolute runtime slot. The
-// official caliber (index2stack, lapi.c:93-107; probe 2026-12-18): a
+// official caliber (index2stack, lapi.c:95-108; probe 2026-12-18): a
 // positive index addresses the frame's function slot plus the index —
 // valid for 1..Top() (the official api_check "o < top" arm); a negative
 // index counts from the top — valid for -Top()..-1 (the official
@@ -84,7 +84,7 @@ func (s *State) setTopOfficial(idx int) error {
 }
 
 // Pop discards the top n slots — the official lua_pop, which IS
-// lua_settop(-(n)-1) (lua.h:405): pure truncation (no nil-fill), with the
+// lua_settop(-(n)-1) (lua.h:376): pure truncation (no nil-fill), with the
 // same close path as SetTop (setTopOfficial). n must satisfy
 // 0 <= n <= Top(); outside that range the official is undefined and
 // golua54 reports an OpError.
@@ -281,8 +281,8 @@ func (s *State) CheckInteger(i int) (int64, error) {
 }
 
 // CheckNumber reads stack index i as a float — the official luaL_checknumber
-// chain (lauxlib.c:385-391 → lua_tonumberx → the tonumber macro with
-// l_strton coercion, lvm.h:48-50): integers and floats pass, numeric
+// chain (lauxlib.c:423-429 → lua_tonumberx → the tonumber macro with
+// l_strton coercion, lvm.h:51-52): integers and floats pass, numeric
 // strings coerce, anything else the tag_error body "number expected,
 // got X". Probe 2026-12-18. A closed state returns ErrStateClosed.
 func (s *State) CheckNumber(i int) (float64, error) {
@@ -313,7 +313,7 @@ func (s *State) CheckNumber(i int) (float64, error) {
 }
 
 // CheckString reads stack index i as a string — the official luaL_checkstring
-// chain (lauxlib.c:405-410 → lua_tolstring → cvt2str = ttisnumber with
+// chain (lauxlib.c:405-409 → lua_tolstring → cvt2str = ttisnumber with
 // the tostringbuff formatting, lvm.h:17): strings pass through, numbers
 // format via the official rules (integers decimal, floats "%.14g" with
 // the ".0" suffix), anything else the tag_error body "string expected,

@@ -16,8 +16,8 @@ var ErrStateClosed = errors.New("lua: state is closed")
 
 // OpError reports a stack-operation argument outside the official valid
 // range: the index must lie in [1, Top()] or [-Top(), -1] (the official
-// api_check "invalid index" arms, lapi.c:93-107), and Pop's count in
-// [0, Top()] (the official "invalid 'n'" check, lapi.c:247). The official
+// api_check "invalid index" arms, lapi.c:95-108), and Pop's count in
+// [0, Top()] (the official "invalid 'n'" check, lapi.c:246). The official
 // release builds leave these undefined; golua54 validates and reports.
 type OpError struct {
 	Op   string // the operation name ("pop", "set", "insert", "remove")
@@ -66,7 +66,7 @@ func (e *TypeError) Error() string {
 // keeps {Value, Traceback}; Traceback is "" when no frame chain existed
 // at the capture point (load-phase errors) or when the boundary's
 // <close> pass replaced the error (the official replacement rule,
-// ldo.c:954-972).
+// ldo.c:954-968).
 //
 // Error() renders the safe host-facing message (the runtime.Error
 // caliber: a string object renders verbatim, anything else names its
@@ -115,7 +115,7 @@ func (e *Error) Unwrap() error {
 //     or when it came from the Go-panic conversion path (panicked —
 //     protectedRun creates it after the closure unwound, so the snapshot
 //     always describes it); a replacement by a failing __close
-//     (ldo.c:954-972) no longer matches the captured raise, so its
+//     (ldo.c:954-968) no longer matches the captured raise, so its
 //     Traceback stays "".
 //   - anything else (a Go-level failure, or a coroutine suspension the
 //     host boundary never produces — API-003 owns those) passes through

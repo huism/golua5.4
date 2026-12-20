@@ -218,7 +218,7 @@ func TestCallErrorBoundaryNested(t *testing.T) {
 }
 
 // TestNestedHostPCallErrfuncCaliber pins the official lua_pcall errfunc
-// caliber at the host boundary (lapi.c -> luaD_pcall ldo.c:980/992): the
+// caliber at the host boundary (lapi.c -> luaD_pcall ldo.c:982/991): the
 // host protection region is the ef = 0 form, so a raise inside a nested
 // host PCall does NOT fire an enclosing xpcall handler — the nested
 // boundary catches the raw object (probe nest 2026-12-19: the official

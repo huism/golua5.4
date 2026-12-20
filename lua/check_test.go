@@ -94,7 +94,7 @@ func TestCheckIntegerVocabulary(t *testing.T) {
 }
 
 // TestCheckNumberVocabulary pins the official luaL_checknumber chain
-// (lauxlib.c:385-391 → tonumber with l_strton → tag_error). Probe 2026-12-18.
+// (lauxlib.c:423-429 → tonumber with l_strton → tag_error). Probe 2026-12-18.
 func TestCheckNumberVocabulary(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -147,7 +147,7 @@ func TestCheckNumberVocabulary(t *testing.T) {
 }
 
 // TestCheckStringVocabulary pins the official luaL_checkstring chain
-// (lauxlib.c:405-410 → lua_tolstring → cvt2str = ttisnumber with the
+// (lauxlib.c:405-409 → lua_tolstring → cvt2str = ttisnumber with the
 // tostringbuff formatting → tag_error). Probe 2026-12-18.
 func TestCheckStringVocabulary(t *testing.T) {
 	cases := []struct {

@@ -8,7 +8,7 @@ import (
 )
 
 // The protection boundary (ADR-0008) shared by every host-facing execution
-// entry point. The official's protected call (luaD_pcall, ldo.c:974-990)
+// entry point. The official's protected call (luaD_pcall, ldo.c:976-993)
 // saves top/ci/nCCalls, runs the call, and on error restores the frame
 // state and runs the closeprotected pass; golua54's runtime.Pcall mirrors
 // exactly that contract. What the public layer adds is the ADR-0008
@@ -38,7 +38,7 @@ import (
 // 2026-12-18), delivered as *Error like any Lua error.
 //
 // The call is non-yieldable (the official lua_call caliber — lua_callk's
-// k == NULL path, lapi.c:1004-1010): a yield attempt inside raises the
+// k == NULL path, lapi.c:1014-1020): a yield attempt inside raises the
 // C-call boundary error rather than suspending the host.
 func (s *State) Call(name string, args ...Value) ([]Value, error) {
 	if s.closed {
@@ -125,7 +125,7 @@ func (s *State) DoString(src string) error {
 }
 
 // DoFile loads and executes a file — the official luaL_dofile caliber
-// (lauxlib.c:871-876: loadfilex(filename, NULL) + pcall(0, MULTRET, 0)).
+// (lauxlib.h:144-145: loadfilex(filename, NULL) + pcall(0, MULTRET, 0)).
 // An open/read failure surfaces as *Error with the official errfile
 // wording (the LoadFile caliber — lauxlib.c:750-759). Results are
 // discarded like DoString's.
@@ -152,7 +152,7 @@ func (s *State) DoFile(filename string) error {
 // single-sourced.
 //
 // The errfunc caliber (the official lua_pcall, lapi.c -> luaD_pcall
-// ldo.c:980/992): the host boundary is the ef = 0 form — it installs
+// ldo.c:982/991): the host boundary is the ef = 0 form — it installs
 // "no handler" for the duration of the protected region and restores the
 // previous errfunc afterward (unconditionally, on both the success and
 // error paths). A raise inside the region therefore does NOT fire an

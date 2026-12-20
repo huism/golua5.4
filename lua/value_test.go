@@ -11,7 +11,7 @@ import (
 
 // TestValueTypes pins the Type mapping and the official lua_typename
 // strings (luaT_typenames_, ltm.h:69; TypeNone renders "no value" per
-// luaL_typename, lauxlib.c:203).
+// luaL_typename, lauxlib.c:202).
 func TestValueTypes(t *testing.T) {
 	cases := []struct {
 		v    Value
@@ -136,7 +136,7 @@ func TestValueAccessors(t *testing.T) {
 		}{
 			{Int(42), 42},
 			{Int(-7), -7},
-			{Float(5.0), 5}, // exactly integral converts (F2Ieq, lvm.h:31-36)
+			{Float(5.0), 5}, // exactly integral converts (F2Ieq, lvm.h:35-37)
 			{Float(-3.0), -3},
 			{Float(5.9), 0},   // no integer representation -> 0 (lua_tointeger default)
 			{Str("42"), 42},   // l_strton coercion arm

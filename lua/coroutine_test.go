@@ -294,7 +294,7 @@ func TestCloseThreadCaliber(t *testing.T) {
 	if err := s.CloseThread(co); err != nil {
 		t.Errorf("CloseThread(suspended): %v", err)
 	}
-	// A nil handle reports the getco caliber (lcorolib.c:187-190).
+	// A nil handle reports the getco caliber (lcorolib.c:21-25).
 	err = s.CloseThread(nil)
 	var terr *TypeError
 	if !errors.As(err, &terr) || terr.Msg != "thread expected, got no value" {
@@ -305,7 +305,7 @@ func TestCloseThreadCaliber(t *testing.T) {
 func TestCloseThreadRunningRejected(t *testing.T) {
 	s := NewState()
 	t.Cleanup(s.Close)
-	// The luaB_close guard (lcorolib.c:183-185): a running coroutine is
+	// The luaB_close guard (lcorolib.c:186-187): a running coroutine is
 	// rejected with the official "cannot close a %s coroutine" message —
 	// reachable from inside a coroutine closing its own thread (the
 	// self-observation reports "running", lcorolib.c:128).
@@ -422,7 +422,7 @@ func TestResumeTooManyArguments(t *testing.T) {
 		t.Fatalf("CreateThread: %v", err)
 	}
 	// The coroutine library's caliber (auxresume's lua_checkstack,
-	// lcorolib.c:38-41): "too many arguments to resume" when the
+	// lcorolib.c:34-37): "too many arguments to resume" when the
 	// coroutine's stack cannot hold them. Reaching it from the public form
 	// needs the budget exhausted — the fresh coroutine has MinStack
 	// headroom, so the check passes here (the message shape is pinned by

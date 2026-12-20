@@ -117,7 +117,7 @@ func TestUserdataMetatableTypeChecks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewUserdata: %v", err)
 	}
-	// Golden caliber: the api_check body "table expected" (lapi.c:940) with
+	// Golden caliber: the api_check body "table expected" (lapi.c:942) with
 	// the host-level index prefix (the R1 convention — the metatable is the
 	// second argument).
 	err = s.SetMetatable(ud, Int(5))
@@ -139,7 +139,7 @@ func TestUserdataMetatableTypeChecks(t *testing.T) {
 		}
 	}
 	// A table metatable on a table value: the official table arm
-	// (lapi.c:933-963 — slot write + barrier + finalizer registration).
+	// (lapi.c:946-953 — slot write + barrier + finalizer registration).
 	if err := s.DoString("t = {}\n__mt = {}"); err != nil {
 		t.Fatalf("DoString: %v", err)
 	}

@@ -6,7 +6,7 @@ import (
 )
 
 // RegistryRef is a registry reference — the official int reference of
-// luaL_ref (lauxlib.h:88-91). The two sentinels are the official's
+// luaL_ref (lauxlib.h:89-90). The two sentinels are the official's
 // predefined references verbatim (lauxlib.h:86-87):
 //
 //   - RefNoRef (-2, LUA_NOREF): the host-side "no reference yet"
@@ -14,7 +14,7 @@ import (
 //   - RefNil (-1, LUA_REFNIL): the unique fixed reference nil gets.
 //
 // Released references keep their slot number; the free list hands them out
-// again (the official linked-list caliber, lauxlib.c:663-668).
+// again (the official linked-list caliber, lauxlib.c:672-676).
 type RegistryRef int
 
 const (
@@ -24,14 +24,14 @@ const (
 
 // refFreelist is the registry's free-list header index — the official
 // freelist define verbatim (lauxlib.c:670: LUA_RIDX_LAST + 1, with
-// LUA_RIDX_LAST == LUA_RIDX_GLOBALS == 2, lua.h:84-85). The header sits
+// LUA_RIDX_LAST == LUA_RIDX_GLOBALS == 2, lua.h:85-86). The header sits
 // after the two predefined slots (mainthread, globals): t[freelist] heads
-// the free list of released reference slots (lauxlib.c:663-668).
+// the free list of released reference slots (lauxlib.c:672-676).
 const refFreelist = runtime.RidxGlobals + 1
 
-// Registry returns the registry table — the official lua_registrytable
-// caliber (lapi.c:655-660: the state's internal table at
-// LUA_REGISTRYINDEX, holding the predefined slots, the reference area and
+// Registry returns the registry table — the official registry caliber
+// (LUA_REGISTRYINDEX, lua.h:44; layout comment lapi.c:656-661: the state's
+// internal table holding the predefined slots, the reference area and
 // the loader bookkeeping). Mutating it from the host is possible but
 // unowned territory: the official reserves the table for the C API and the
 // library layer; the public surface hands out References instead of raw
@@ -44,7 +44,7 @@ func (s *State) Registry() Value {
 }
 
 // Ref stores v in the registry and returns its reference — the official
-// luaL_ref(L, LUA_REGISTRYINDEX) caliber (lauxlib.c:675-701) with the
+// luaL_ref(L, LUA_REGISTRYINDEX) caliber (lauxlib.c:677-702) with the
 // stack dance collapsed into locals (the public form takes the value
 // directly instead of reading it from the stack top):
 //
@@ -54,7 +54,7 @@ func (s *State) Registry() Value {
 //   - a nonzero head pops that slot off the free list (t[freelist] =
 //     t[head], the linked-list unlink) and the slot is reused;
 //   - a zero head allocates a fresh slot at rawlen(t)+1 (the official
-//     lua_rawlen — the getn border caliber, lapi.c:176-178);
+//     lua_rawlen — the getn border caliber, lapi.c:426-435);
 //   - the value is written raw into the slot (lua_rawseti — no
 //     metamethods; golua54's table.Set is the raw luaH_finishset/
 //     luaH_newkey mirror, table.go).
@@ -105,7 +105,7 @@ func (s *State) Ref(v Value) (RegistryRef, error) {
 }
 
 // Unref releases a reference — the official luaL_unref caliber
-// (lauxlib.c:704-713): the slot joins the free-list HEAD (t[ref] = the
+// (lauxlib.c:705-714): the slot joins the free-list HEAD (t[ref] = the
 // previous head, then t[freelist] = ref), so the stored value is dropped
 // (the registry root is gone — the object becomes collectable unless
 // another root reaches it) and the slot number is available for reuse.
@@ -121,10 +121,10 @@ func (s *State) Unref(ref RegistryRef) error {
 		return ErrStateClosed
 	}
 	if ref < 0 {
-		return nil // LUA_REFNIL / LUA_NOREF: no-op (lauxlib.c:705)
+		return nil // LUA_REFNIL / LUA_NOREF: no-op (lauxlib.c:706)
 	}
 	reg := s.L.Registry()
-	// The official's rawgeti/rawseti/push/rawseti quartet (lauxlib.c:707-711):
+	// The official's rawgeti/rawseti/push/rawseti quartet (lauxlib.c:708-712):
 	// the slot takes the previous head, then the header points at the slot.
 	head := reg.Get(value.Int(refFreelist))
 	if err := reg.Set(value.Int(int64(ref)), head); err != nil {
