@@ -77,6 +77,19 @@ REPL via `lua -i` (or `lua` alone on a TTY); `luac -l -l script.lua` to
 compile/disassemble. The golua54 extension `--sandbox` installs a
 curated strict posture ([SECURITY.md](SECURITY.md)).
 
+## Documentation
+
+- **User guide** (Go-style, task-oriented): [English](docs/guide/en/) ·
+  [中文](docs/guide/zh-CN/) — getting started, embedding, Go↔Lua interop,
+  coroutines, resource limits & security, tools & debugging.
+- **Implementation manual** (mirrors the official Lua 5.4 documentation
+  structure; Chinese): [docs/manual/](docs/manual/)
+- **Embedding API guides** (Chinese): [docs/api/](docs/api/)
+- **Runnable examples** (nine families, CI-verified): [examples/](examples/)
+- **Compatibility matrices & known issues**:
+  [docs/compatibility/](docs/compatibility/README.md),
+  [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
+
 ## Testing
 
 ```bash

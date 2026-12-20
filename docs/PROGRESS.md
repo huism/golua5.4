@@ -937,6 +937,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                锚点全为代码/测试/探针引用；126 相对链接零悬挂 →
                DONE（736dcf6 + 0c751e5 + 24d91fc + e0af9f6 +
                3f2d525 + 7d74d36 + 文档批）。
+               DOC-004（Go 风格用户指南——参照 go 文档风格整理面向
+               用户的本项目文档并在 Readme 开放，需中英文两个版本，
+               用户指示 2026-12-20）：docs/guide/ 树落地——zh-CN/ +
+               en/ 各六话题（getting-started/embedding/interop/
+               coroutines/safety/tools-debugging）+ 双语索引 README；
+               示例代码全部取自已验证来源（Quick start 片段 /tmp
+               独立实测输出 30、examples 九族 115 探针、Limits 十
+               字段/Capabilities 五字段自 lua 源码注释、API 签名
+               lua/ 包 grep 逐项核验——含口径修正：LoadString/
+               LoadFile 无 chunkname、协程句柄 = *State、
+               OpenBaseLibs = OpenLibs("_G")、Yield 挂起信号原样
+               返回契约）；两版 README «Documentation/文档» 章节
+               开放入口；CLAUDE.md §3 + workflow.md §7 同步 → DONE
+               （ec69442 + 47360ec + 收尾批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -967,6 +981,18 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **DOC-004 → DONE（2026-12-20）**：Go 风格用户指南 docs/guide/
+  （用户指示：「参照go文档风格，整理和完善面向用户的本项目文档，
+  并在Readme里开放，需要有中英文两个版本」）——中英双版各六话题
+  （入门/嵌入解释器/Go ↔ Lua 交互/协程/资源限制与安全/工具与调试）
+  + 双语索引 README；任务导向、示例先行的 Go 文档风格；全部 API
+  名/签名对 lua/ 包导出面逐项 grep 核验（含口径修正：
+  LoadString/LoadFile 无 chunkname 参数、协程句柄 = *State、
+  OpenBaseLibs = OpenLibs("_G")、Yield 挂起信号原样返回契约、
+  ModeNil/ModeDefault 词表）；嵌入片段 /tmp 独立模块实测输出 30；
+  两版 README «文档/Documentation» 章节开放入口 → ec69442 +
+  47360ec + 收尾批。
 
 - **DOC-003 → DONE（2026-12-20）**：官方结构手册 docs/manual/
   （用户指示：「参照lua官方文档结构，整理本项目给出完整的文档」）
@@ -2561,6 +2587,30 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（DOC-004 Go 风格用户指南，2026-12-20）：
+
+- API 口径核验（未凭记忆）：lua/ 包公开导出面 grep 逐项提取——
+  State 方法（Call/PCall/Gets/Sets/Register/NewFunction/
+  LoadString/LoadFile/LoadReader/CreateThread/Resume/Yield/
+  CloseThread/SetHook/NewUserdata/GetMetatable/SetMetatable/
+  Registry/Ref/GetRef/Unref/栈八件套/Is* 族）+ 顶层构造六个
+  （Nil/Bool/Int/Float/Str/NewState）+ 选项六个（WithStdin/
+  WithStdout/WithStderr/WithContext/WithLimits/WithCapabilities）
+  + Value 方法（Is* 十一 + Int/Float/Str/Bool/Userdata/Type/
+  TypeName）+ 模式常量（ModeNil/ModeDefault/"t"/"b"/"bt"）+
+  HookFn 签名与 Event/Mask 常量（hook.go）+ ThreadStatus 词表
+  （coroutine.go）+ Limits 十字段/Capabilities 五字段类型逐一
+  对照。口径修正四处：LoadString/LoadFile 无 chunkname 参数、
+  协程句柄 = *State（CreateThread 返回）、OpenBaseLibs =
+  OpenLibs("_G")（仅 base）、Yield 错误 = 挂起信号须原样返回。
+- 示例实测：指南嵌入片段补全为完整程序，置于 /tmp 独立模块
+  （replace 指令指向本仓库）CGO_ENABLED=0 go run 实测输出 30。
+- 链接遍历：python3 -I 三批（zh-CN 六文件、en 六文件、索引+
+  两版 README 新章节）——A/B 批仅 ../README.md 预期悬挂（索引
+  未建）；收尾批全 0 悬挂。
+- 纯文档零代码变化：go build ./... 通过；gofmt -l 空（无 Go
+  文件变化）。
 
 验收后验证（DOC-003 官方结构手册，2026-12-20）：
 

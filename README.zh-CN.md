@@ -71,6 +71,18 @@ REPL（TTY 下裸 `lua` 同）；`luac -l -l script.lua` 编译并反汇编。
 golua54 扩展 `--sandbox` 安装 curated 严格姿态
 （[SECURITY.md](SECURITY.md)）。
 
+## 文档
+
+- **用户指南**（Go 文档风格，任务导向）：[中文](docs/guide/zh-CN/) ·
+  [English](docs/guide/en/)——入门、嵌入解释器、Go ↔ Lua 交互、协程、
+  资源限制与安全、工具与调试。
+- **实现手册**（参照官方 Lua 5.4 文档结构整理，九章）：
+  [docs/manual/](docs/manual/)
+- **Go 嵌入 API 指南**（五文档）：[docs/api/](docs/api/)
+- **可运行示例**（九族，CI 自验证）：[examples/](examples/)
+- **兼容矩阵与已知问题**：[docs/compatibility/](docs/compatibility/README.md)、
+  [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
+
 ## 测试
 
 ```bash

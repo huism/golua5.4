@@ -19,6 +19,16 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: docs — DOC-004 DONE (ec69442 + 47360ec +
+  close-out batch): docs/guide/ user guide in Go documentation
+  style — Chinese and English trees (zh-CN/ + en/) with six
+  mirrored topics (getting started, embedding, Go↔Lua interop,
+  coroutines, resource limits & security, tools & debugging) plus
+  a bilingual index; both READMEs gain a Documentation section
+  exposing the guide; every API name/signature grep-verified
+  against the lua package, embedded snippet verified runnable
+  standalone.
+
 - Post-acceptance: docs — DOC-003 DONE (736dcf6 + 0c751e5 +
   24d91fc + e0af9f6 + 3f2d525 + 7d74d36 + docs batch): docs/manual/
   implementation manual mirroring the official Lua 5.4 manual's
