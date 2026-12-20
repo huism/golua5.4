@@ -23,7 +23,7 @@ import (
 
 // ---- lauxlib.c mirrors (error construction) ----
 
-// libError mirrors luaL_error (lauxlib.c:139-146): the where(1) "file:line: "
+// libError mirrors luaL_error (lauxlib.c:235-243): the where(1) "file:line: "
 // prefix from the immediate caller frame plus the message, raised as the Lua
 // error value. A C or absent caller frame yields the bare message.
 func libError(L *runtime.State, format string, args ...any) error {
@@ -43,14 +43,14 @@ func funcName(L *runtime.State, registered string) string {
 	return "math." + registered
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the STD-007 seam (L.ArgName) for the method arm (arg-- /
 // "on bad self"), the package.loaded-scan fallback (funcName) for the
 // NULL arm. Raised through libError.
 func argError(L *runtime.State, arg int, fname, extra string) error {
 	name, kind := L.ArgName()
 	if kind == "method" {
-		arg-- // "do not count 'self'" (lauxlib.c:185)
+		arg-- // "do not count 'self'" (lauxlib.c:182)
 		if arg == 0 {
 			return libError(L, "calling '%s' on bad self (%s)", name, extra)
 		}
@@ -164,7 +164,7 @@ func checkNumber(L *runtime.State, arg int, fname string) (float64, error) {
 }
 
 // checkInteger mirrors luaL_checkinteger (lauxlib.c:445): tointeger coercion,
-// else interror (lauxlib.c:436) — lua_isnumber → "number has no integer
+// else interror (lauxlib.c:437) — lua_isnumber → "number has no integer
 // representation", otherwise tag_error "number expected, got X".
 func checkInteger(L *runtime.State, arg int, fname string) (int64, error) {
 	v, ok := stackArg(L, arg)
@@ -201,7 +201,7 @@ func optInteger(L *runtime.State, arg int, def int64, fname string) (int64, erro
 	return checkInteger(L, arg, fname)
 }
 
-// pushNumInt mirrors pushnumint (lmathlib.c:88): lua_numbertointeger — push d
+// pushNumInt mirrors pushnumint (lmathlib.c:86): lua_numbertointeger — push d
 // as an integer when it is exact and in range, else as a float. golua54's
 // value.FltToInt(F2Ieq) is the verified equivalent (floor + range check give the
 // same accept/reject decision as the official's truncate-then-roundtrip).

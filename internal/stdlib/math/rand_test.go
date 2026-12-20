@@ -370,7 +370,8 @@ func rngUpvalCall(t *testing.T, fn runtime.NativeFunc, state *RanState,
 }
 
 // TestRandomUpvalStream pins the wrapper natives' stream invariance: the
-// upvalue-1 read (the official lua_touserdata(L, 1), lmathlib.c:575/639)
+// upvalue-1 read (the official lua_touserdata(L, lua_upvalueindex(1)),
+// lmathlib.c:577/636)
 // drives the SAME engine as the direct-state tests — seed(1,2) then three
 // draws equal m06's golden stream head.
 func TestRandomUpvalStream(t *testing.T) {
@@ -444,7 +445,7 @@ func TestRandomCorruptedUpvalue(t *testing.T) {
 }
 
 // TestRandomUpvalStructure pins the NewLib registration shape against the
-// official setrandfunc (lmathlib.c:653-659): both natives are C closures
+// official setrandfunc (lmathlib.c:659-664): both natives are C closures
 // carrying ONE upvalue — the SAME RanState userdata value — in SEPARATE
 // upvalue arrays (the official allocates one CClosure upvalue[] per
 // closure, so debug.upvalueid tokens are distinct per closure; the m09

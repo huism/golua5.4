@@ -1,7 +1,7 @@
 package mathlib
 
 // The xoshiro256** pseudo-random number generator engine — a verbatim mirror
-// of lmathlib.c:246-672 (Lua 5.4.9). Lua 5.4 replaced the 5.3 rand() with a
+// of lmathlib.c:246-666 (Lua 5.4.9). Lua 5.4 replaced the 5.3 rand() with a
 // 64-bit-state xoshiro256** generator. This port uses Go's uint64 throughout
 // (the official 64-bit path: Rand64 = unsigned long, SRand64 = long, and
 // FIGS = l_floatatt(MANT_DIG) = DBL_MANT_DIG = 53 because 53 <= 64).
@@ -29,8 +29,8 @@ import (
 )
 
 // RanState is the official RanState: four Rand64 words. It lives in the
-// FULL userdata the official setrandfunc allocates (lmathlib.c:653-659 —
-// lua_newuserdatauv(sizeof(RanState), 0)), shared as upvalue 1 by the
+// FULL userdata the official setrandfunc allocates (lmathlib.c:659-664 —
+// lua_newuserdatauv(L, sizeof(RanState), 0)), shared as upvalue 1 by the
 // random/randomseed C closures (KI-030 closure, 2026-12-18): the debug
 // library observes it (m09 battery — type(ud) = "userdata", no metatable,
 // one shared state across the two closures).
@@ -41,7 +41,7 @@ const (
 	shift64Figs = 64 - figs // 11: bits I2d throws away
 )
 
-// scaleFIG = 2^(-FIGS) = 0.5 / 2^(FIGS-1) (lmathlib.c:355), i.e. 2^-53.
+// scaleFIG = 2^(-FIGS) = 0.5 / 2^(FIGS-1) (lmathlib.c:349), i.e. 2^-53.
 var scaleFIG = 0.5 / float64(uint64(1)<<52)
 
 // rotl rotates x left by n bits (lmathlib.c:316-318). trim64 is the identity
@@ -51,7 +51,7 @@ func rotl(x uint64, n int) uint64 {
 }
 
 // nextrand advances the state and returns the next 64-bit output: the
-// xoshiro256** scrambler res = rotl(state[1]*5, 7) * 9 (lmathlib.c:320-333).
+// xoshiro256** scrambler res = rotl(state[1]*5, 7) * 9 (lmathlib.c:320-331).
 func nextrand(state *RanState) uint64 {
 	state0 := state[0]
 	state1 := state[1]
@@ -67,7 +67,7 @@ func nextrand(state *RanState) uint64 {
 
 // i2d converts a 64-bit random value into a float in [0,1): take the top
 // FIGS bits, reinterpret them as a signed 53-bit quantity, scale by 2^-FIGS,
-// and correct the two's-complement sign when negative (lmathlib.c:351-359).
+// and correct the two's-complement sign when negative (lmathlib.c:351-358).
 func i2d(x uint64) float64 {
 	sx := int64(x >> shift64Figs)
 	res := float64(sx) * scaleFIG
@@ -80,7 +80,7 @@ func i2d(x uint64) float64 {
 // project maps the 64-bit random value ran onto [0, n] uniformly. When n+1 is
 // a power of two the mask is exact; otherwise lim is the smallest Mersenne
 // number >= n and the masked draw is retried until it lands in [0, n]
-// (unbiased rejection sampling, lmathlib.c:544-571). The >>32 fold is present
+// (unbiased rejection sampling, lmathlib.c:549-571). The >>32 fold is present
 // because the official integer type is 64 bits.
 func project(ran uint64, n uint64, state *RanState) uint64 {
 	if (n & (n + 1)) == 0 { // is 'n + 1' a power of 2?
@@ -119,7 +119,7 @@ func setseed(state *RanState, n1, n2 uint64) {
 }
 
 // randseed seeds the state from the current time and the address of L
-// (lmathlib.c:625-629): the official combines time(NULL) with (size_t)L so
+// (lmathlib.c:628-632): the official combines time(NULL) with (size_t)L so
 // the default seed is not reproducible (address-space-layout randomization).
 // golua54 mirrors this with time.Now().Unix() and the reflect-derived address
 // of the State — the pure-Go equivalent of the C pointer, no unsafe. The
@@ -177,9 +177,9 @@ func randomInterval(L *runtime.State, state *RanState, rv uint64, low, up int64)
 
 // randStateOf extracts the shared RanState from the CALLING closure's
 // upvalue 1 — the official math_random/math_randomseed read
-// ((RanState*)lua_touserdata(L, 1)) (lmathlib.c:575/639): at the native
+// ((RanState*)lua_touserdata(L, lua_upvalueindex(1))) (lmathlib.c:577/636): at the native
 // boundary the frame's function slot holds the closure, whose upvalue 1 is
-// the RanState userdata (setrandfunc, lmathlib.c:653-659). ok=false is the
+// the RanState userdata (setrandfunc, lmathlib.c:659-664). ok=false is the
 // corrupted-slot arm: debug.setupvalue replaced the slot with anything but
 // the RanState userdata (a number the official dereferences as NULL and a
 // foreign userdata it reinterprets as RanState — both UB). The official
@@ -222,7 +222,7 @@ func mathRandomseedUpval(L *runtime.State) (int, error) {
 	return mathRandomseed(L, state)
 }
 
-// mathRandomseed mirrors math_randomseed (lmathlib.c:638-650): with no
+// mathRandomseed mirrors math_randomseed (lmathlib.c:635-646): with no
 // argument it seeds from time+address; otherwise it seeds from the two integer
 // arguments (the second defaulting to 0 via optinteger). Either way it returns
 // the two seeds actually used.

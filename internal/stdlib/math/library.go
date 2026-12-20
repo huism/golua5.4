@@ -8,7 +8,7 @@
 //
 // The reference 5.4.9 build uses the distribution Makefile default, which
 // defines LUA_COMPAT_5_3, so the compat functions are included for differential
-// parity (lmathlib.c:767-775).
+// parity (lmathlib.c:674-717).
 //
 // # Transcendental equivalence
 //
@@ -97,7 +97,7 @@ const (
 )
 
 // piF is the official PI constant: double(π), the double nearest
-// 3.14159265358979323846... (lmathlib.c:794 lua_pushnumber(L, PI)).
+// 3.14159265358979323846... (lmathlib.c:770 lua_pushnumber(L, PI)).
 var piF = float64(math.Pi)
 
 // degFactor / radFactor are the official degree/radian multipliers. The official
@@ -204,7 +204,7 @@ func atan2Corr(y, x float64) float64 {
 	return math.Atan2(y, x)
 }
 
-// ---- core functions (mathlib[] registration order, lmathlib.c:745) ----
+// ---- core functions (mathlib[] registration order, lmathlib.c:723-743) ----
 
 // MathAbsNative mirrors math_abs (lmathlib.c:29): the integer path uses unsigned
 // negation (so INT_MIN stays INT_MIN); the float path uses fabs.
@@ -228,7 +228,7 @@ func MathAbsNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(f))
 }
 
-// MathSinNative mirrors math_sin (lmathlib.c:41).
+// MathSinNative mirrors math_sin (lmathlib.c:40).
 func MathSinNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "sin")
 	if err != nil {
@@ -237,7 +237,7 @@ func MathSinNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(trigCorr(math.Sin, x)))
 }
 
-// MathCosNative mirrors math_cos (lmathlib.c:47).
+// MathCosNative mirrors math_cos (lmathlib.c:45).
 func MathCosNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "cos")
 	if err != nil {
@@ -246,7 +246,7 @@ func MathCosNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(trigCorr(math.Cos, x)))
 }
 
-// MathTanNative mirrors math_tan (lmathlib.c:53).
+// MathTanNative mirrors math_tan (lmathlib.c:50).
 func MathTanNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "tan")
 	if err != nil {
@@ -255,7 +255,7 @@ func MathTanNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(trigCorr(math.Tan, x)))
 }
 
-// MathAsinNative mirrors math_asin (lmathlib.c:59). No correction: Go's Asin
+// MathAsinNative mirrors math_asin (lmathlib.c:55). No correction: Go's Asin
 // matches glibc for the domain (+nan) and NaN propagation.
 func MathAsinNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "asin")
@@ -265,7 +265,7 @@ func MathAsinNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(math.Asin(x)))
 }
 
-// MathAcosNative mirrors math_acos (lmathlib.c:59 area). No correction.
+// MathAcosNative mirrors math_acos (lmathlib.c:60). No correction.
 func MathAcosNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "acos")
 	if err != nil {
@@ -304,7 +304,7 @@ func MathTointegerNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Nil()) // luaL_pushfail
 }
 
-// MathFloorNative mirrors math_floor (lmathlib.c:97): an integer is its own
+// MathFloorNative mirrors math_floor (lmathlib.c:95): an integer is its own
 // floor (returned unchanged); otherwise floor + pushnumint.
 func MathFloorNative(L *runtime.State) (int, error) {
 	const fname = "floor"
@@ -321,7 +321,7 @@ func MathFloorNative(L *runtime.State) (int, error) {
 	return 1, nil
 }
 
-// MathCeilNative mirrors math_ceil (lmathlib.c:107).
+// MathCeilNative mirrors math_ceil (lmathlib.c:106).
 func MathCeilNative(L *runtime.State) (int, error) {
 	const fname = "ceil"
 	if v, ok := stackArg(L, 1); ok && v.Kind() == value.KindInt {
@@ -397,7 +397,7 @@ func MathModfNative(L *runtime.State) (int, error) {
 	return 2, L.Push(value.Float(frac))
 }
 
-// MathSqrtNative mirrors math_sqrt (lmathlib.c:159). No correction: Go's Sqrt
+// MathSqrtNative mirrors math_sqrt (lmathlib.c:156). No correction: Go's Sqrt
 // matches hardware/glibc (negative → -nan, NaN propagates its sign).
 func MathSqrtNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "sqrt")
@@ -407,7 +407,7 @@ func MathSqrtNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(math.Sqrt(x)))
 }
 
-// MathUltNative mirrors math_ult (lmathlib.c:165): unsigned less-than.
+// MathUltNative mirrors math_ult (lmathlib.c:162): unsigned less-than.
 func MathUltNative(L *runtime.State) (int, error) {
 	const fname = "ult"
 	a, err := checkInteger(L, 1, fname)
@@ -421,7 +421,7 @@ func MathUltNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Bool(uint64(a) < uint64(b)))
 }
 
-// MathLogNative mirrors math_log (lmathlib.c:171): base dispatch — none/nil →
+// MathLogNative mirrors math_log (lmathlib.c:169): base dispatch — none/nil →
 // natural log, base 2 → log2, base 10 → log10, else log(x)/log(base).
 func MathLogNative(L *runtime.State) (int, error) {
 	const fname = "log"
@@ -450,7 +450,7 @@ func MathLogNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(res))
 }
 
-// MathExpNative mirrors math_exp (lmathlib.c:191). No correction (Go's Exp
+// MathExpNative mirrors math_exp (lmathlib.c:190). No correction (Go's Exp
 // propagates NaN; exp(±inf) matches).
 func MathExpNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "exp")
@@ -460,7 +460,7 @@ func MathExpNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(math.Exp(x)))
 }
 
-// MathDegNative mirrors math_deg (lmathlib.c:196).
+// MathDegNative mirrors math_deg (lmathlib.c:195).
 func MathDegNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "deg")
 	if err != nil {
@@ -469,7 +469,7 @@ func MathDegNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(x * degFactor))
 }
 
-// MathRadNative mirrors math_rad (lmathlib.c:201).
+// MathRadNative mirrors math_rad (lmathlib.c:200).
 func MathRadNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "rad")
 	if err != nil {
@@ -501,7 +501,7 @@ func MathMinNative(L *runtime.State) (int, error) {
 	return 1, L.Push(L.Get(L.Ci().Func + imin))
 }
 
-// MathMaxNative mirrors math_max (lmathlib.c:219).
+// MathMaxNative mirrors math_max (lmathlib.c:220).
 func MathMaxNative(L *runtime.State) (int, error) {
 	const fname = "max"
 	n := L.GetTop()
@@ -522,7 +522,7 @@ func MathMaxNative(L *runtime.State) (int, error) {
 	return 1, L.Push(L.Get(L.Ci().Func + imax))
 }
 
-// MathTypeNative mirrors math_type (lmathlib.c:232): "integer"/"float" for
+// MathTypeNative mirrors math_type (lmathlib.c:234): "integer"/"float" for
 // numbers, else checkany + pushfail (nil). Strings are NOT coerced (lua_type is
 // LUA_TSTRING, not LUA_TNUMBER).
 func MathTypeNative(L *runtime.State) (int, error) {
@@ -541,7 +541,7 @@ func MathTypeNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Nil())
 }
 
-// ---- LUA_COMPAT_5_3 functions (lmathlib.c:676-742) ----
+// ---- LUA_COMPAT_5_3 functions (lmathlib.c:676-715) ----
 
 // MathCoshNative mirrors math_cosh (lmathlib.c:676).
 func MathCoshNative(L *runtime.State) (int, error) {
@@ -570,7 +570,7 @@ func MathTanhNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(math.Tanh(x)))
 }
 
-// MathPowNative mirrors math_pow (lmathlib.c:692).
+// MathPowNative mirrors math_pow (lmathlib.c:691).
 func MathPowNative(L *runtime.State) (int, error) {
 	const fname = "pow"
 	x, err := checkNumber(L, 1, fname)
@@ -584,7 +584,7 @@ func MathPowNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(powCorr(x, y)))
 }
 
-// MathFrexpNative mirrors math_frexp (lmathlib.c:699): the mantissa (float) and
+// MathFrexpNative mirrors math_frexp (lmathlib.c:698): the mantissa (float) and
 // the exponent (integer). No correction (Go's Frexp matches: NaN propagates,
 // inf → (inf, 0), 0 → (0, 0)).
 func MathFrexpNative(L *runtime.State) (int, error) {
@@ -597,7 +597,7 @@ func MathFrexpNative(L *runtime.State) (int, error) {
 	return 2, L.PushMany([]value.Value{value.Float(frac), value.Int(int64(exp))})
 }
 
-// MathLdexpNative mirrors math_ldexp (lmathlib.c:706). The exponent is cast to
+// MathLdexpNative mirrors math_ldexp (lmathlib.c:705). The exponent is cast to
 // C int (the official's (int)luaL_checkinteger); on the 64-bit target int is
 // 64 bits, so the cast is value-preserving.
 func MathLdexpNative(L *runtime.State) (int, error) {
@@ -613,7 +613,7 @@ func MathLdexpNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(math.Ldexp(x, int(ep))))
 }
 
-// MathLog10Native mirrors math_log10 (lmathlib.c:713).
+// MathLog10Native mirrors math_log10 (lmathlib.c:712).
 func MathLog10Native(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "log10")
 	if err != nil {
@@ -624,7 +624,7 @@ func MathLog10Native(L *runtime.State) (int, error) {
 
 // ---- registration tables ----
 
-// mathFuncs is the official mathlib[] core registration table (lmathlib.c:745),
+// mathFuncs is the official mathlib[] core registration table (lmathlib.c:723-743),
 // in source order.
 var mathFuncs = []struct {
 	name string
@@ -653,7 +653,7 @@ var mathFuncs = []struct {
 	{"type", MathTypeNative},
 }
 
-// compatFuncs is the LUA_COMPAT_5_3 addition (lmathlib.c:767). The reference
+// compatFuncs is the LUA_COMPAT_5_3 addition (lmathlib.c:744-753). The reference
 // build enables it, so these are present for differential parity. atan2 maps to
 // math_atan (the official {"atan2", math_atan}).
 var compatFuncs = []struct {
@@ -670,7 +670,7 @@ var compatFuncs = []struct {
 	{"log10", MathLog10Native},
 }
 
-// NewLib builds the math library table, mirroring luaopen_math (lmathlib.c:782):
+// NewLib builds the math library table, mirroring luaopen_math (lmathlib.c:768-780):
 // the function tables, then the pi/huge/maxinteger/mininteger constants, then
 // the RNG (setrandfunc: the RanState userdata shared as upvalue 1 by both
 // closures; L seeds it from time + address).
@@ -704,7 +704,7 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	if err := set("mininteger", value.Int(minInteger)); err != nil {
 		return value.Nil(), err
 	}
-	// setrandfunc (lmathlib.c:653-659) verbatim: allocate the RanState
+	// setrandfunc (lmathlib.c:659-664) verbatim: allocate the RanState
 	// FULL userdata (nuvalue=0), seed it, then register both natives with
 	// nupvalues=1 — luaL_setfuncs pushes the SAME userdata value into each
 	// closure's own upvalue array (two separate slices here, mirroring the
