@@ -107,7 +107,7 @@ func (d *disassembler) printFunction(p *Proto) {
 	}
 }
 
-// printHeader mirrors PrintHeader (luac.c:668-687).
+// printHeader mirrors PrintHeader (luac.c:668-686).
 func (d *disassembler) printHeader(p *Proto) {
 	kind := "function"
 	if p.Linedefined == 0 {
@@ -172,7 +172,7 @@ func mnemonic(op OpCode) string {
 	return strings.TrimPrefix(op.Name(), "OP_")
 }
 
-// printCode mirrors PrintCode (luac.c:334-667): one line per
+// printCode mirrors PrintCode (luac.c:334-662): one line per
 // instruction — 1-based pc, [line] (luaG_getfuncline via LineAt;
 // "[-]" when no line), the mnemonic in a 9-column field, operands, and
 // the semantic comment.
@@ -409,7 +409,7 @@ func outCount(n int) string {
 	return strconv.Itoa(n-1) + " out"
 }
 
-// printDebug mirrors PrintDebug (luac.c:688-715): constants, locals and
+// printDebug mirrors PrintDebug (luac.c:688-714): constants, locals and
 // upvalues sections.
 func (d *disassembler) printDebug(p *Proto) {
 	id := protoIdentity(p)
@@ -453,7 +453,7 @@ func constType(k value.Value) string {
 	}
 }
 
-// constantString mirrors PrintConstant (luac.c:294-332): nil/false/
+// constantString mirrors PrintConstant (luac.c:294-327): nil/false/
 // true, numbers via the official %.14g + ".0" rule (value.
 // NumberToString, VAL-002 verified) and plain decimal for integers,
 // strings via the PrintString escape rules.
