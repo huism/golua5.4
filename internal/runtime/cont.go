@@ -180,7 +180,7 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 //	                    the handler-recursion ceiling).
 //
 // Either way the CIST_YPCALL mark clears and the saved errfunc is restored
-// (ldo.c:714-715). The allowhook saved-bit restore (ldo.c:707) has no
+// (ldo.c:713-714). The allowhook saved-bit restore (ldo.c:707) has no
 // golua54 counterpart (no CIST_OAH bit; HookDispatch restores allowhook
 // through a defer on every path — callinfo.go), and the error branch runs
 // luaD_shrinkstack like the official (ldo.c:710 — "restore stack size in
@@ -226,8 +226,8 @@ func (L *State) finishpcallk(ci *CallInfo) (ThreadStatus, error) {
 		// hardcoded LUA_ERRRUN.
 		status = errcode
 	}
-	ci.Status &^= CistYpcall    // ci->callstatus &= ~CIST_YPCALL (ldo.c:714)
-	L.SetErrfunc(ci.OldErrfunc) // L->errfunc = ci->u.c.old_errfunc (ldo.c:715)
+	ci.Status &^= CistYpcall    // ci->callstatus &= ~CIST_YPCALL (ldo.c:713)
+	L.SetErrfunc(ci.OldErrfunc) // L->errfunc = ci->u.c.old_errfunc (ldo.c:714)
 	return status, nil
 }
 

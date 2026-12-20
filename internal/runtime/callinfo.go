@@ -1,6 +1,6 @@
 package runtime
 
-// CallInfo is a call frame (the official struct CallInfo, lstate.h:177-203).
+// CallInfo is a call frame (the official struct CallInfo, lstate.h:177-204).
 // Positions are stack indices (relocation-safe by construction). The Lua-
 // function and C-continuation fields are filled by later phases and stay
 // zero until then; only the fields the Phase 3 call machinery needs are
@@ -21,15 +21,15 @@ type CallInfo struct {
 	// ltm.c:243, VM-003) and read by OP_RETURN's vararg func restore
 	// (lvm.c:1739-1740). Zero for fixed-parameter frames.
 	NextraArgs int
-	// Trap mirrors the official ci->u.l.trap (lstate.h:186, volatile
+	// Trap mirrors the official ci->u.l.trap (lstate.h:184, volatile
 	// l_signalT): the frame is tracing lines/counts, so the VM's fetch
 	// gate runs the hook check (vmfetch, lvm.c:1146-1152). Written by
-	// TraceCall/TraceExec (ldebug.c:905/936), SetTraps (lua_sethook,
-	// ldebug.c:142) and read by the VM's updatetrap sync points
+	// TraceCall/TraceExec (ldebug.c:905/934), SetTraps (lua_sethook,
+	// ldebug.c:144) and read by the VM's updatetrap sync points
 	// (lvm.c:1083). STD-009.
 	Trap bool
 	// FTransfer/NTransfer mirror the official ci->u2.transferinfo
-	// (lstate.h:199-202, both unsigned short): the call/return hook's
+	// (lstate.h:197-200, both unsigned short): the call/return hook's
 	// transfer description, valid while CIST_TRAN is set. Set by
 	// HookDispatch (luaD_hook, ldo.c:367-370) and read by debug.getinfo's
 	// 'r' option inside a hook (auxgetinfo, ldebug.c). The official unions
@@ -40,7 +40,7 @@ type CallInfo struct {
 	// hook dispatch). STD-009.
 	FTransfer int
 	NTransfer int
-	// Nyield is the official ci->u2.nyield (lstate.h:197-199): the number
+	// Nyield is the official ci->u2.nyield (lstate.h:195): the number
 	// of results lua_yieldk saved when this frame's function suspended
 	// (ldo.c:916), read back by lua_resume's *nresults assignment for a
 	// yielded thread (ldo.c:889-890). The official u2 is a UNION — nres
@@ -50,19 +50,19 @@ type CallInfo struct {
 	// equivalent here (a frame is never both yielded and CLSRET/YPCALL at
 	// once) while being safer against aliasing bugs.
 	Nyield int
-	// FuncIdx is the official ci->u2.funcidx (lstate.h:196): the stack index
+	// FuncIdx is the official ci->u2.funcidx (lstate.h:194): the stack index
 	// of a yieldable protected call's function slot (CIST_YPCALL, saved by
 	// lua_pcallk path 2, lapi.c:1072), read back by finishpcallk to close the
 	// region and place the error object (ldo.c:706-709). Zero except on a
 	// YPCALL frame.
 	FuncIdx int
-	// Nres is the official ci->u2.nres (lstate.h:198): the result count a
-	// CIST_CLSRET frame saved for the finishCcall poscall redo (ldo.c:737),
+	// Nres is the official ci->u2.nres (lstate.h:196): the result count a
+	// CIST_CLSRET frame saved for the finishCcall poscall redo (ldo.c:738),
 	// and the count OP_RETURN k=1 saves for the RETURN finishOp arm's top
-	// reposition (lvm.c:1731/877). Zero except on a CLSRET frame or a
+	// reposition (lvm.c:1732/872). Zero except on a CLSRET frame or a
 	// yield-interrupted RETURN.
 	Nres int
-	// RecvErr is the official CIST_RECST storage (lstate.h:200-201,
+	// RecvErr is the official CIST_RECST storage (lstate.h:220-221,
 	// getcistrecst/setcistrecst — a 3-bit error status overlaid in
 	// callstatus): the protected error a yieldable call caught, stored by
 	// precover (setcistrecst, ldo.c:854) and read by finishpcallk
@@ -78,20 +78,20 @@ type CallInfo struct {
 
 	// C-continuation state (Phase 6, official ci->u.c, lstate.h:185-203):
 	//
-	// K/Ctx are ci->u.c.k / ci->u.c.ctx (lstate.h:190-191): the continuation
+	// K/Ctx are ci->u.c.k / ci->u.c.ctx (lstate.h:188/190): the continuation
 	// and its context, saved by lua_pcallk path 2 (lapi.c:1069-1070),
 	// lua_callk (lapi.c:1015-1016) and lua_yieldk (ldo.c:923-925); run by
 	// finishCcall (ldo.c:749) and the resume worker's common shape
 	// (ldo.c:829-833). nil = no continuation.
 	K   KFunction
 	Ctx KContext
-	// OldErrfunc is ci->u.c.old_errfunc (lstate.h:192): the errfunc saved by
+	// OldErrfunc is ci->u.c.old_errfunc (lstate.h:189): the errfunc saved by
 	// lua_pcallk path 2 (lapi.c:1073) and restored by finishpcallk
-	// (ldo.c:715) / the path-2 normal completion (lapi.c:1079).
+	// (ldo.c:714) / the path-2 normal completion (lapi.c:1079).
 	OldErrfunc int
 }
 
-// Callstatus bits (official lstate.h:205-217). Only the bits in use are
+// Callstatus bits (official lstate.h:210-223). Only the bits in use are
 // defined; later phases add the rest as they become real (no dead
 // constants).
 const (
@@ -156,21 +156,21 @@ const (
 	// CistClsret marks a frame whose results carry the lua_toclose "to-be-
 	// closed C-function" encoding (COR-003/Phase 10): set by moveresults
 	// (ldo.c:478) and read by finishCcall's poscall redo (ldo.c:736-738).
-	// The producer (lua_toclose's nresults encoding, lapi.h:30-38) is the
+	// The producer (lua_toclose's nresults encoding, lapi.h:37-50) is the
 	// Phase 10 C API; the bit and the finishCcall arm exist now, the marking
 	// branch is registered unreachable until then.
 	CistClsret uint16 = 1 << 9
 	// CistLeq marks a frame executing a '<=' through the '<' metamethod
 	// fallback (LUA_COMPAT_LT_LE, luaconf.h:371 — defined in the reference
-	// build): set by luaT_callorderTM before the fallback call (ltm.c:210),
-	// cleared on success (ltm.c:212), and read by luaV_finishOp's comparison
+	// build): set by luaT_callorderTM before the fallback call (ltm.c:208),
+	// cleared on success (ltm.c:210), and read by luaV_finishOp's comparison
 	// arm to negate a yield-resumed result (lvm.c:845-848). On error the mark
-	// stays — "error will remove this ci; no need to clear mark" (ltm.c:216).
+	// stays — "error will remove this ci; no need to clear mark" (ltm.c:213).
 	CistLeq uint16 = 1 << 13
 )
 
 // IsLua reports whether the frame runs a Lua function (official isLua,
-// lstate.h:236: the CIST_C bit clear).
+// lstate.h:241: the CIST_C bit clear).
 func (ci *CallInfo) IsLua() bool { return ci.Status&CistC == 0 }
 
 // IsC reports whether the frame runs a native function.
