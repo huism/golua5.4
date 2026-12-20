@@ -2,7 +2,6 @@ package differential
 
 import (
 	"os"
-	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -141,12 +140,7 @@ var popenCLIGoldens = []popenCLICase{
 // an empty result means the reference is absent (the golden side of the
 // battery still pins golua54 against the embedded official captures).
 func refLuaPath() string {
-	path := os.Getenv("GOLUA54_REF_LUA")
-	if path == "" {
-		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, "code", "lua-ref",
-			"lua-5.4.9-src", "lua-5.4.9", "src", "lua")
-	}
+	path := refBin("lua")
 	if st, err := os.Stat(path); err != nil || st.IsDir() {
 		return ""
 	}

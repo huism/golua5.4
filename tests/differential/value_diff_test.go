@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,14 +15,18 @@ import (
 
 // refLua returns the official Lua 5.4.9 interpreter binary, skipping the
 // test when the reference build is absent (same discipline as refLuac).
+// The Windows MSVC reference build exists, but this battery's raw stdout
+// comparison stays POSIX-only until the text-conversion mirror lands
+// (the official Windows stdout converts LF→CRLF at the CRT layer; a raw
+// line comparison diverges on endings alone — KI-057).
 func refLua(t *testing.T) string {
 	t.Helper()
-	path := os.Getenv("GOLUA54_REF_LUA")
-	if path == "" {
-		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, "code", "lua-ref",
-			"lua-5.4.9-src", "lua-5.4.9", "src", "lua")
+	if runtime.GOOS == "windows" {
+		t.Skip("two-sided value comparison predates the Windows text-conversion " +
+			"mirror (KI-057): the official stdout converts LF→CRLF, the battery " +
+			"compares raw lines; re-enable with the conversion program")
 	}
+	path := refBin("lua")
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		t.Skipf("official Lua 5.4.9 reference (lua) not found at %q; "+

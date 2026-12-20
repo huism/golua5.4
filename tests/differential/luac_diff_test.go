@@ -39,6 +39,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	stdruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -140,7 +141,10 @@ func luacFixtureDir(t *testing.T, ref string, extras ...string) string {
 
 // runLuac runs one interpreter binary in dir with argv[0]="luac" (both
 // sides render the same progname) and stdin. A nonzero exit is data
-// (the error cases), not a harness failure.
+// (the error cases), not a harness failure. The captured text folds the
+// host's line endings (hostadapt_test.go — the Windows CRT's text-mode
+// stdio renders CRLF; the normalization keeps the POSIX-caliber
+// goldens and the two-sided comparisons host-independent).
 func runLuac(t *testing.T, bin, dir, stdin string, args ...string) (string, string, int) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
@@ -159,13 +163,15 @@ func runLuac(t *testing.T, bin, dir, stdin string, args ...string) (string, stri
 		}
 		rc = ee.ExitCode()
 	}
-	return outBuf.String(), errBuf.String(), rc
+	return normalizeEOL(outBuf.String()), normalizeEOL(errBuf.String()), rc
 }
 
 // luacListingHdrRe matches an official listing header line:
-// "main <src:l1,l2> (N instructions at 0xADDR)".
+// "main <src:l1,l2> (N instructions at ADDR)" — ADDR in either %p
+// caliber (glibc "0x…" lowercase; the MSVC CRT bare uppercase hex,
+// protoAddrAlt in hostadapt_test.go).
 var luacListingHdrRe = regexp.MustCompile(
-	`^(main|function) <([^>]*):(\d+),(\d+)> \((\d+ instructions?) at (0x[0-9a-f]+)\)$`)
+	`^(main|function) <([^>]*):(\d+),(\d+)> \((\d+ instructions?) at (` + protoAddrAlt + `)\)$`)
 
 // normListing maps the official %p renderings onto the disassembler's
 // deterministic proto identity — the CMP-002 caliber (disasm_diff_test's
@@ -173,9 +179,11 @@ var luacListingHdrRe = regexp.MustCompile(
 // line's "<src:l1,l2>" identity (the debug-section "for ADDR" and the
 // CLOSURE "; ADDR" references follow the same proto), and the header's
 // " at ADDR" suffix drops — the port's header carries no address. An
-// address token can never be a substring of another (the "0x" prefix
-// cannot occur inside a hex body), so the replacement order is free.
+// address token can never be a substring of another (fixed-width per
+// host %p caliber — protoAddrAlt), so the replacement order is free.
+// The host's line endings fold first (hostadapt_test.go).
 func normListing(s string) string {
+	s = normalizeEOL(s)
 	type pair struct{ addr, ident string }
 	pairs := []pair{}
 	lines := strings.Split(s, "\n")
@@ -493,11 +501,12 @@ func TestLuacErrorSurface(t *testing.T) {
 		"  -        stop handling options and process stdin\n"
 
 	cases := []struct {
-		name  string
-		args  []string
-		stdin string
-		skip  func(t *testing.T) // per-case guard (host-state dependent)
-		want  string             // expected stderr ("" = compare officially)
+		name    string
+		args    []string
+		stdin   string
+		skip    func(t *testing.T) // per-case guard (host-state dependent)
+		want    string             // expected stderr on POSIX ("" = compare officially)
+		wantWin string             // expected stderr on Windows ("" = same as want)
 	}{
 		{name: "no-input-files", args: nil, want: usageText},
 		{name: "unrecognized-option", args: []string{"-x"},
@@ -510,12 +519,21 @@ func TestLuacErrorSurface(t *testing.T) {
 			want: "luac: '-o' needs argument\n" + usageText[len("luac: no input files given\n"):]},
 		{name: "missing-file", args: []string{"missing.lua"},
 			want: "luac: cannot open missing.lua: No such file or directory\n"},
+		// The empty-name and directory-target pins are host-conditional:
+		// the official's CRT fails them at open with its own caliber
+		// (empirical captures, the MSVC-built reference 2026-12-21 —
+		// Windows EINVAL 22 "Invalid argument" / EACCES 13 "Permission
+		// denied"; POSIX ENOENT "No such file or directory" / EISDIR "Is
+		// a directory"). golua54 mirrors both through the platform
+		// open-target arms (opentarget_*.go).
 		{name: "empty-name", args: []string{""},
-			want: "luac: cannot open : No such file or directory\n"},
+			want:    "luac: cannot open : No such file or directory\n",
+			wantWin: "luac: cannot open : Invalid argument\n"},
 		{name: "o-missing-dir", args: []string{"-o", "nodir/x", "s.lua"},
 			want: "luac: cannot open nodir/x: No such file or directory\n"},
 		{name: "o-directory", args: []string{"-o", ".", "s.lua"},
-			want: "luac: cannot open .: Is a directory\n"},
+			want:    "luac: cannot open .: Is a directory\n",
+			wantWin: "luac: cannot open .: Permission denied\n"},
 		{name: "syntax-error", args: []string{"syn.lua"},
 			want: "luac: syn.lua:2: unexpected symbol near <eof>\n"},
 		{name: "syntax-error-with-listing", args: []string{"-l", "syn.lua"},
@@ -541,13 +559,17 @@ func TestLuacErrorSurface(t *testing.T) {
 			if c.skip != nil {
 				c.skip(t)
 			}
+			want := c.want
+			if stdruntime.GOOS == "windows" && c.wantWin != "" {
+				want = c.wantWin
+			}
 			dirO := luacFixtureDir(t, "")
 			dirM := luacFixtureDir(t, "")
 			oOut, oErr, oRC := runLuac(t, ref, dirO, c.stdin, c.args...)
 			mOut, mErr, mRC := runLuac(t, bin, dirM, c.stdin, c.args...)
-			if c.want != "" {
-				if mErr != c.want {
-					t.Errorf("stderr = %q, want %q", mErr, c.want)
+			if want != "" {
+				if mErr != want {
+					t.Errorf("stderr = %q, want %q", mErr, want)
 				}
 			}
 			if oErr != mErr {
@@ -559,15 +581,48 @@ func TestLuacErrorSurface(t *testing.T) {
 			if oRC != mRC {
 				t.Errorf("exit code: official %d, golua54 %d", oRC, mRC)
 			}
-			if c.want != "" && mRC == 0 {
+			if want != "" && mRC == 0 {
 				t.Errorf("exit code = 0, want failure")
 			}
 		})
 	}
 
-	// The read-only target: the cannot("open") arm with EACCES. Root
-	// ignores the permission bits — the case skips there.
+	// The read-only target: the cannot("open") arm with EACCES. The two
+	// hosts enforce different attribute calibers (empirical captures, the
+	// MSVC-built reference 2026-12-21): POSIX blocks the create through
+	// the directory's permission bits (root ignores them — the case
+	// skips there); Windows ignores the unix bits and enforces the
+	// read-only ATTRIBUTE instead, so the scenario pins a read-only
+	// file target there (os.Chmod's 0444 sets the attribute on Windows).
 	t.Run("o-permission-denied", func(t *testing.T) {
+		if stdruntime.GOOS == "windows" {
+			dirO := luacFixtureDir(t, "")
+			dirM := luacFixtureDir(t, "")
+			roO := filepath.Join(dirO, "ro")
+			roM := filepath.Join(dirM, "ro")
+			for _, ro := range []string{roO, roM} {
+				if err := os.WriteFile(ro, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(ro, 0o444); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() {
+				os.Chmod(roO, 0o666)
+				os.Chmod(roM, 0o666)
+			})
+			_, oErr, oRC := runLuac(t, ref, dirO, "", "-o", "ro", "s.lua")
+			_, mErr, mRC := runLuac(t, bin, dirM, "", "-o", "ro", "s.lua")
+			want := "luac: cannot open ro: Permission denied\n"
+			if oErr != want || mErr != want {
+				t.Errorf("stderr: official %q, golua54 %q, want %q", oErr, mErr, want)
+			}
+			if oRC != 1 || mRC != 1 {
+				t.Errorf("exit codes: official %d, golua54 %d, want 1/1", oRC, mRC)
+			}
+			return
+		}
 		if os.Geteuid() == 0 {
 			t.Skip("root ignores permission bits")
 		}
@@ -595,8 +650,11 @@ func TestLuacErrorSurface(t *testing.T) {
 		}
 	})
 
-	// The directory-as-input arm: fopen succeeds on a directory for
-	// reading, the first getc fails — the errfile("read") form.
+	// The directory-as-input arm. POSIX: fopen succeeds on a directory
+	// for reading, the first getc fails — the errfile("read") form.
+	// Windows: the official fails at OPEN with the CRT EACCES 13
+	// (empirical 2026-12-21); golua54 mirrors it through the platform
+	// directory arm (opentarget_windows.go) — the errfile("open") form.
 	t.Run("dir-as-input", func(t *testing.T) {
 		dirO := luacFixtureDir(t, "")
 		dirM := luacFixtureDir(t, "")
@@ -612,7 +670,11 @@ func TestLuacErrorSurface(t *testing.T) {
 		if oRC != 1 || mRC != 1 {
 			t.Errorf("exit codes: official %d, golua54 %d", oRC, mRC)
 		}
-		if !strings.Contains(mErr, "cannot read sub: Is a directory") {
+		if stdruntime.GOOS == "windows" {
+			if !strings.Contains(mErr, "cannot open sub: Permission denied") {
+				t.Errorf("stderr = %q, want the open-point EACCES form", mErr)
+			}
+		} else if !strings.Contains(mErr, "cannot read sub: Is a directory") {
 			t.Errorf("stderr = %q, want the errfile read form", mErr)
 		}
 	})

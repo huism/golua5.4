@@ -33,15 +33,13 @@ import (
 	"github.com/huism/golua54/internal/lexer"
 )
 
-// refLuac locates the official luac binary or skips the test.
+// refLuac locates the official luac binary or skips the test. The
+// listing output is platform-neutral (bytecode structure + C printf
+// numeric calibers), so this differential runs two-sided on Windows
+// too against the MSVC reference build (build-reference-msvc.ps1).
 func refLuac(t *testing.T) string {
 	t.Helper()
-	path := os.Getenv("GOLUA54_REF_LUAC")
-	if path == "" {
-		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, "code", "lua-ref",
-			"lua-5.4.9-src", "lua-5.4.9", "src", "luac")
-	}
+	path := refBin("luac")
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		t.Skipf("official Lua 5.4.9 reference (luac) not found at %q; "+

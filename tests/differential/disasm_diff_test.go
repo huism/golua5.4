@@ -96,7 +96,7 @@ func d1Proto() *bytecode.Proto {
 	}
 }
 
-var disasmAddrRe = regexp.MustCompile(`at (0x[0-9a-f]+)`)
+var disasmAddrRe = regexp.MustCompile(`at (` + protoAddrAlt + `)`)
 
 func TestDisasmD1Parity(t *testing.T) {
 	luac := refLuac(t)
@@ -115,7 +115,7 @@ func TestDisasmD1Parity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("official luac -l -l failed: %v", err)
 	}
-	official := string(out)
+	official := normalizeEOL(string(out)) // host line endings (hostadapt_test.go)
 
 	// Normalize the %p deviations: strip both headers' "at <addr>" and
 	// replace each proto's address with its deterministic identity.
@@ -248,10 +248,13 @@ print(x, y)
 }
 
 var (
-	instrLineRe  = regexp.MustCompile(`^\t(\d+)\t(\[\d+\]|\[-\])\t(.*)$`)
-	headerRe     = regexp.MustCompile(`^(main|function) <([^<>]*):(\d+),(\d+)> \((\d+) instructions? at 0x[0-9a-f]+\)`)
+	instrLineRe = regexp.MustCompile(`^\t(\d+)\t(\[\d+\]|\[-\])\t(.*)$`)
+	// headerRe/debugHdrRe accept both %p calibers (protoAddrAlt in
+	// hostadapt_test.go): glibc's "0x…" lowercase and the MSVC CRT's
+	// bare uppercase hex — the official listing renders the host's.
+	headerRe     = regexp.MustCompile(`^(main|function) <([^<>]*):(\d+),(\d+)> \((\d+) instructions? at ` + protoAddrAlt + `\)`)
 	summaryRe    = regexp.MustCompile(`^\d+\+? params?, \d+ slots?, \d+ upvalues?, \d+ locals?, \d+ constants?, \d+ functions?$`)
-	debugHdrRe   = regexp.MustCompile(`^(constants|locals|upvalues) \(\d+\) for 0x[0-9a-f]+:$`)
+	debugHdrRe   = regexp.MustCompile(`^(constants|locals|upvalues) \(\d+\) for ` + protoAddrAlt + `:$`)
 	debugConstRe = regexp.MustCompile(`^\t\d+\t[NBFIS]\t.*$`)
 	debugLineRe  = regexp.MustCompile(`^\t\d+\t[^\t]*\t\d+\t\d+$`)
 )
@@ -291,7 +294,7 @@ func TestDisasmFormatParity(t *testing.T) {
 			if err != nil {
 				t.Fatalf("official luac -l -l failed: %v", err)
 			}
-			lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+			lines := strings.Split(strings.TrimSuffix(normalizeEOL(string(out)), "\n"), "\n")
 
 			eventNames := map[string]bool{}
 			inBlock := false

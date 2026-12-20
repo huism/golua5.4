@@ -41,7 +41,7 @@ import (
 // includes the angle brackets — the section headers and CLOSURE comments
 // print the bare %p, and the deterministic identity replaces it exactly
 // in the <name:l1,l2> form (matching the header and our disassembler).
-var protoHeaderRe = regexp.MustCompile(`\n(main|function) (<[^>]+:\d+,\d+>) \(\d+ instructions? at (0x[0-9a-f]+)\)`)
+var protoHeaderRe = regexp.MustCompile(`\n(main|function) (<[^>]+:\d+,\d+>) \(\d+ instructions? at (` + protoAddrAlt + `)\)`)
 
 // normalizeProtoListings makes an official multi-proto listing comparable
 // with golua54's deterministic output: every proto header carries a raw
@@ -52,6 +52,7 @@ var protoHeaderRe = regexp.MustCompile(`\n(main|function) (<[^>]+:\d+,\d+>) \(\d
 // remaining occurrence of the address (the section headers) replaced.
 // Single-proto listings are the same machinery with one entry.
 func normalizeProtoListings(out string) string {
+	out = normalizeEOL(out) // host line endings fold first (hostadapt_test.go)
 	for _, m := range protoHeaderRe.FindAllStringSubmatch(out, -1) {
 		out = strings.ReplaceAll(out, " at "+m[3], "")
 		out = strings.ReplaceAll(out, m[3], m[2])

@@ -161,6 +161,10 @@ var (
 )
 
 func normCLI(s string) string {
+	// The host's text-mode line endings fold first (hostadapt_test.go:
+	// the Windows CRT renders CRLF where the POSIX captures carry LF —
+	// a host fact, not content).
+	s = normalizeEOL(s)
 	s = cliBannerRe.ReplaceAllString(s, "BANNER")
 	return cliPtrRe.ReplaceAllString(s, "0xPTR")
 }
