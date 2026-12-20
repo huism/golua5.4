@@ -317,8 +317,11 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	// after consuming 'in' — the line the lexer reached reading the NEXT
 	// token, i.e. the first token of the iterator expression list (the head
 	// may span lines; 'for' and the explist need not share one). forbody
-	// attributes TFORCALL/TFORLOOP to it (luaK_fixline).
-	explistLine := p.tok.Pos.Line
+	// attributes TFORCALL/TFORLOOP to it (luaK_fixline). EndLineOrStart is
+	// the CLI-003 caliber: the lexing-COMPLETION line — a multi-line first
+	// token (e.g. a long string) carries its end line (review F2, 2026-12-20;
+	// official probe /tmp/fl.lua: TFORCALL/TFORLOOP stamped [2], golua54 [1]).
+	explistLine := p.tok.EndLineOrStart()
 	exprs, seps := p.explist()
 	for _, n := range names { // control variables: body scope
 		p.analyzer.DeclareLocal(n, semantic.KindReg, p.spos(), p.tok.Near())

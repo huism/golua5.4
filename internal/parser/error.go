@@ -15,11 +15,12 @@ import "fmt"
 //     "remove 'near <token>' from final message"), and for
 //     "C stack overflow", which carries no token at all.
 //   - Line is the line number at detection time: official lexerror uses
-//     ls->linenumber, i.e. the lexer's current line, which for a
-//     single-line current token equals that token's line. (For a current
-//     token spanning several lines — a long string — official reports the
-//     end line while we report the token's start line; no verified
-//     official behavior depends on the difference.)
+//     ls->linenumber, i.e. the lexer's current line — for a token spanning
+//     several lines (a long string, or a short string whose '\'
+//     continuation / '\z' zap crossed lines) that is the token's END line.
+//     golua54 matches on both channels: lexer errors use the live line
+//     counter; parser errors stamp Token.EndLineOrStart (CLI-003 caliber,
+//     review L1/F3, 2026-12-20).
 //     For "C stack overflow" official luaG_runerror adds no position, so
 //     Line is 0 and Error renders the bare message.
 //   - Col is a golua54 extension (1-based byte column at detection).
