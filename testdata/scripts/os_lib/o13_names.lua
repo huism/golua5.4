@@ -11,7 +11,8 @@ print(pcall(os.rename, "a"))          -- missing arg 2
 print(pcall(os.execute, true))
 -- tmpname shape (deterministic): the official's mkstemp suffix is random, so
 -- pin type + "lua" containment instead of the exact name (registered shape
--- deviation); o9 pins the full prefix + removal.
+-- deviation; the Windows tmpnam arm carries no "lua" either way); o9 pins
+-- the prefix shape + the removal result.
 local ok, n = pcall(os.tmpname)
 print(ok, type(n), n:match("lua") ~= nil)
 os.remove(n)

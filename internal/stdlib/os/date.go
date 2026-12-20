@@ -1,10 +1,13 @@
 package oslib
 
 // The date core mirrors loslib.c's struct-tm layer: os_date's strftime loop
-// (loslib.c:323-341), the C99 LUA_STRFTIMEOPTIONS specifier set, checkoption's
-// validation, and the int32 tm_year representability boundary behind the
-// "date result cannot be represented in this installation" error. setAllFields
-// is shared with os_time's write-back (time.go).
+// (loslib.c:323-341), the host LUA_STRFTIMEOPTIONS specifier set
+// (platform.StrftimeOpts1/2 — the Windows C89-era block + '#' family vs the
+// C99 E/O blocks), checkoption's validation, and the representability error
+// behind "date result cannot be represented in this installation" (the host
+// window via platform.DateWindowOK; the glibc int32 tm_year boundary via
+// dateRepresentable below). setAllFields is shared with os_time's
+// write-back (time.go).
 
 import (
 	"fmt"
@@ -29,17 +32,6 @@ var (
 	monthFull = [...]string{"January", "February", "March", "April", "May", "June",
 		"July", "August", "September", "October", "November", "December"}
 )
-
-// strftimeOpts1 is the C99 one-char LUA_STRFTIMEOPTIONS block (loslib.c:39).
-// Note the block carries no 'E' or 'O' — those appear only as the first char of
-// the two-char blocks below, which is why a bare "%E"/"%O" is an invalid
-// specifier (probe o16).
-const strftimeOpts1 = "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%"
-
-// strftimeOpts2 is the two-char E and O blocks (loslib.c:40). The official
-// scans them with oplen=2 once past the '|' separator; in the C locale the
-// modifier is the identity of its base (renderSpec strips the prefix).
-const strftimeOpts2 = "EcECExEXEyEY" + "OdOeOHOIOmOMOSOuOUOVOwOWOy"
 
 // osDateNative mirrors os_date (loslib.c:304-343): optlstring(1, "%c") format,
 // opt(l_checktime, 2, time(NULL)) time, '!' selects UTC (gmtime), else localtime.
@@ -71,8 +63,14 @@ func osDateNative(L *runtime.State) (int, error) {
 
 	// Representability (the official's stm == NULL arm). Go's time.Unix wraps
 	// internally for seconds within unixSepoch of the int64 limits — guard those
-	// explicitly; they are far beyond the int32 tm_year range anyway.
+	// explicitly; they are far beyond the int32 tm_year range anyway. Then the
+	// host window: the MSVC CRT's exact epoch-second bounds (the Windows arm
+	// answers there; see platform.DateWindowOK), always-true on the glibc/BSD
+	// hosts where dateRepresentable below carries the int32 tm_year boundary.
 	if !timeRepresentable(sec) {
+		return 0, raiseError(L, "date result cannot be represented in this installation")
+	}
+	if !platform.DateWindowOK(sec, isUTC) {
 		return 0, raiseError(L, "date result cannot be represented in this installation")
 	}
 	var t time.Time
@@ -145,18 +143,19 @@ func formatStrftime(L *runtime.State, format string, t time.Time, isUTC bool) (s
 
 // dateCheckOption mirrors checkoption (loslib.c:274-290): validate the
 // conversion specifier at format[i:] (i is the index after '%'). The official
-// scans the one-char block first (oplen=1), then the E/O two-char blocks
-// (oplen=2) once past the '|'. Returns the matched specifier and the index
-// after it; ok is false when nothing matches (the caller raises).
+// scans the one-char block first (oplen=1), then the two-char block (oplen=2)
+// once past the '|' separator — the host blocks live in platform
+// (StrftimeOpts1/2). Returns the matched specifier and the index after it;
+// ok is false when nothing matches (the caller raises).
 func dateCheckOption(format string, i int) (string, int, bool) {
 	if i >= len(format) {
 		return "", i, false
 	}
-	if strings.IndexByte(strftimeOpts1, format[i]) >= 0 {
+	if strings.IndexByte(platform.StrftimeOpts1, format[i]) >= 0 {
 		return format[i : i+1], i + 1, true
 	}
 	if i+1 < len(format) {
-		if two := format[i : i+2]; strings.Contains(strftimeOpts2, two) {
+		if two := format[i : i+2]; strings.Contains(platform.StrftimeOpts2, two) {
 			return two, i + 2, true
 		}
 	}
@@ -168,6 +167,12 @@ func dateCheckOption(format string, i int) (string, int, bool) {
 // base). isUTC selects %Z's rendering. The rendering map is pinned by the
 // official captures (o4/o5/o12/o14/o16/o17, UTC t=1700000000 and friends).
 func renderSpec(t time.Time, isUTC bool, spec string) string {
+	if len(spec) == 2 && spec[0] == '#' {
+		// The Windows CRT '#' family (platform.StrftimeOpts2's block — the
+		// only host whose option set admits '#'; UCRT caliber, probe-pinned
+		// by renderHashSpec).
+		return renderHashSpec(t, spec[1])
+	}
 	if len(spec) == 2 {
 		spec = spec[1:] // E/O modifier: identity with the base in the C locale
 	}
@@ -253,12 +258,14 @@ func renderSpec(t time.Time, isUTC bool, spec string) string {
 		return strconv.Itoa(year)
 	case "z":
 		if isUTC && !platform.DateGmtimeOffsetIsZero {
-			// macOS strftime quirk: the gmtime arm (tm_gmtoff == 0) falls
-			// back to the C `timezone` global — the zone's STANDARD-time
-			// offset, t-independent (platform.DateGmtimeOffsetIsZero doc;
-			// C probe 2026-12-20). Reproduce it so the differential stays
-			// byte-exact against the official mac build; glibc answers
-			// "+0000" (t is UTC here, so the local arm below renders that).
+			// Quirk-host strftime caliber: the gmtime arm (tm_gmtoff == 0)
+			// falls back to the C `timezone` global — the zone's STANDARD-
+			// time offset, t-independent (platform.DateGmtimeOffsetIsZero
+			// doc; macOS C probe 2026-12-20, Windows EST5EDT summer probe
+			// 2026-12-21). Reproduce it so the differential stays
+			// byte-exact against the official mac/win builds; glibc
+			// answers "+0000" (t is UTC here, so the local arm below
+			// renders that).
 			return formatOffset(standardTimeOffsetSeconds())
 		}
 		return t.Format("-0700")
@@ -301,6 +308,60 @@ func formatOffset(sec int) string {
 		sec = -sec
 	}
 	return fmt.Sprintf("%s%02d%02d", sign, sec/3600, (sec%3600)/60)
+}
+
+// renderHashSpec renders the Windows CRT's '#'-prefixed conversions (the
+// official WINDOWS two-char block, loslib.c:34) from the MSVC-reference
+// captures (2026-12-21; t=1699142400 = 2023-11-05 00:00:00 UTC, Sunday,
+// day 5): '#c' expands to the full-name long form "%A, %B %d, %Y %H:%M:%S"
+// ("Sunday, November 05, 2023 00:00:00"), '#x' to "%A, %B %d, %Y"
+// ("Sunday, November 05, 2023") — both with the ZERO-PADDED day — while
+// every other admitted member renders its base specifier UNPADDED ("#d" →
+// "5", "#H" → "0", "#I" → "8" at hour 20, "#j" → "1", "#y" → "1" at 2001,
+// "#U" → "1", "#W" → "0", "#Y" → "2023"). The C99 hosts' option set never
+// admits '#', so this rendering is Windows-reachable only.
+func renderHashSpec(t time.Time, base byte) string {
+	year := t.Year()
+	hour := t.Hour()
+	h12 := hour % 12
+	if h12 == 0 {
+		h12 = 12
+	}
+	switch base {
+	case 'c':
+		return fmt.Sprintf("%s, %s %02d, %d %02d:%02d:%02d",
+			weekdayFull[int(t.Weekday())], monthFull[int(t.Month())-1],
+			t.Day(), year, hour, t.Minute(), t.Second())
+	case 'x':
+		return fmt.Sprintf("%s, %s %02d, %d",
+			weekdayFull[int(t.Weekday())], monthFull[int(t.Month())-1],
+			t.Day(), year)
+	case 'd':
+		return strconv.Itoa(t.Day())
+	case 'm':
+		return strconv.Itoa(int(t.Month()))
+	case 'H':
+		return strconv.Itoa(hour)
+	case 'I':
+		return strconv.Itoa(h12)
+	case 'j':
+		return strconv.Itoa(t.YearDay())
+	case 'M':
+		return strconv.Itoa(t.Minute())
+	case 'S':
+		return strconv.Itoa(t.Second())
+	case 'U':
+		return strconv.Itoa(weekNumberU(t))
+	case 'W':
+		return strconv.Itoa(weekNumberW(t))
+	case 'w':
+		return strconv.Itoa(int(t.Weekday()))
+	case 'y':
+		return strconv.Itoa(year % 100)
+	case 'Y':
+		return strconv.Itoa(year)
+	}
+	return "" // unreachable: dateCheckOption admits only the block members
 }
 
 // weekNumberU mirrors glibc's %U: the week number with Sunday as the first day

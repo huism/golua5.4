@@ -13,6 +13,9 @@ package platform
 //     file's permission bits — the directory's write bit governs) and on
 //     empty directories (rmdir semantics), failing with ENOTEMPTY on a
 //     non-empty directory.
+//   - rename() replaces an existing destination on both sides (POSIX
+//     overwrite semantics — a file onto an existing file moves and
+//     overwrites; the source's content lands at the destination).
 //
 // The Windows arms (opentarget_windows.go) capture the DOS-attribute
 // caliber the MSVC CRT enforces instead (empirical, 2026-12-21).
@@ -28,3 +31,7 @@ func DirTargetErrno() int { return 0 }
 // ReadOnlyRemoveErrno is 0 on POSIX hosts (the native surface matches
 // the official — see the file comment).
 func ReadOnlyRemoveErrno() int { return 0 }
+
+// RenameExistsErrno is 0 on POSIX hosts (rename() replaces an existing
+// destination one for one — see the file comment).
+func RenameExistsErrno() int { return 0 }

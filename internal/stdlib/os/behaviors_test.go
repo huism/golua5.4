@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	stdruntime "runtime"
 	"testing"
 	"time"
 
@@ -22,18 +23,19 @@ import (
 	"github.com/huism/golua54/tests/harness"
 )
 
-// darwinGMTimeOffset renders what the official mac build's gmtime arm answers
-// for os.date's "!%z": the process zone's standard-time offset (macOS
-// strftime falls back to the C `timezone` global when tm_gmtoff == 0 — the
-// quirk platform.DateGmtimeOffsetIsZero documents; C probe 2026-12-20). The
-// oracle is deliberately independent of the implementation's two-probe
-// sampling (internal/stdlib/os standardTimeOffsetSeconds): it scans every
-// month of the year at noon and takes the numerically smallest offset — DST
-// advances the clock by exactly one hour, so the smallest is the standard
-// side in either hemisphere, and noon sampling avoids transition instants.
-// The exact value is cross-checked by the differential battery (o2/o4/o6/o16),
+// gmtimeStandardOffset renders what the quirk hosts' gmtime arm answers for
+// os.date's "!%z": the process zone's standard-time offset (macOS AND the
+// Windows MSVC CRT strftime fall back to the C `timezone` global when
+// tm_gmtoff == 0 — the quirk platform.DateGmtimeOffsetIsZero documents;
+// C probe 2026-12-20, EST5EDT summer probe 2026-12-21). The oracle is
+// deliberately independent of the implementation's two-probe sampling
+// (internal/stdlib/os standardTimeOffsetSeconds): it scans every month of
+// the year at noon and takes the numerically smallest offset — DST advances
+// the clock by exactly one hour, so the smallest is the standard side in
+// either hemisphere, and noon sampling avoids transition instants. The
+// exact value is cross-checked by the differential battery (o2/o4/o6/o16),
 // which runs both binaries on the same host/TZ.
-func darwinGMTimeOffset(t *testing.T) string {
+func gmtimeStandardOffset(t *testing.T) string {
 	t.Helper()
 	year := time.Now().Year()
 	minOff, first := 0, true
@@ -53,13 +55,13 @@ func darwinGMTimeOffset(t *testing.T) string {
 
 // gmtimeZoneOffset renders the official's gmtime-arm %z for the current
 // host: "+0000" where DateGmtimeOffsetIsZero holds (glibc); the zone's
-// standard-time offset on the macOS quirk host.
+// standard-time offset on the quirk hosts (macOS, Windows).
 func gmtimeZoneOffset(t *testing.T) string {
 	t.Helper()
 	if platform.DateGmtimeOffsetIsZero {
 		return "+0000"
 	}
-	return darwinGMTimeOffset(t)
+	return gmtimeStandardOffset(t)
 }
 
 func runOSB(t *testing.T, src string) string {
@@ -224,6 +226,10 @@ print(pcall(os.exit, 1.5))
 }
 
 func TestOSStrftimeSpecs(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		testOSWindowsStrftimeCaliber(t)
+		return
+	}
 	// o4/o5 spot-checks: the one-char block + the E/O two-char blocks (identity
 	// with the base in the C locale). 1700000000 = 2023-11-14 22:13:20 UTC.
 	got := runOSB(t, `
@@ -239,8 +245,9 @@ io.write(os.date("!%Od|%Oe|%OH|%OI|%Om|%OM|%OS", t), "\n")
 io.write(os.date("!%Ou|%OU|%OV|%Ow|%OW|%Oy", t), "\n")
 `)
 	// The gmtime arm's %z/%Z follow the host convention: glibc answers
-	// "+0000"/"GMT"; macOS answers the zone's standard-time offset (the
-	// strftime quirk — gmtimeZoneOffset/darwinGMTimeOffset) and "UTC".
+	// "+0000"/"GMT"; the quirk hosts (macOS, Windows) answer the zone's
+	// standard-time offset (the strftime quirk — gmtimeZoneOffset/
+	// gmtimeStandardOffset) and DateGmtimeZoneName ("UTC" on macOS).
 	want := "Tue|Tuesday|Nov|November|Tue Nov 14 22:13:20 2023\n" +
 		"20|14|11/14/23|14|2023-11-14\n" +
 		"23|2023|22|10|318\n" +
@@ -255,10 +262,90 @@ io.write(os.date("!%Ou|%OU|%OV|%Ow|%OW|%Oy", t), "\n")
 	}
 }
 
+// testOSWindowsStrftimeCaliber pins the official Windows strftime caliber
+// (MSVC-reference captures, 2026-12-21): the C89-era option block rejects
+// the C99-only specifiers with checkoption's message, and the '#' two-char
+// family renders in the UCRT caliber (unpadded numerics; full-name c/x
+// long forms). The differential's o4/o5 die at the first C99-only
+// specifier on the official side, so this battery is the only place the
+// Windows renderings are pinned.
+func testOSWindowsStrftimeCaliber(t *testing.T) {
+	got := runOSB(t, `
+local t = 1700000000 -- 2023-11-14 22:13:20 UTC
+io.write(os.date("!%a|%A|%b|%B|%c", t), "\n")
+io.write(os.date("!%d|%H|%I|%j|%m|%M|%p|%S|%U|%w|%W|%x|%X|%y|%Y|%z|%Z", t), "\n")
+print(pcall(os.date, "!%C", t))
+print(pcall(os.date, "!%e", t))
+print(pcall(os.date, "!%V", t))
+print(pcall(os.date, "!%Ec", t))
+`)
+	// The %z cell follows the quirk-host caliber (the zone's standard-time
+	// offset); the %Z cell pins golua54's registered "GMT" caliber — the
+	// official Windows CRT answers the system zone's localized display name,
+	// not mirrorable in pure Go (KI-058; the differential never reaches a
+	// %Z line on Windows: o2 dies at %e first).
+	want := "Tue|Tuesday|Nov|November|Tue Nov 14 22:13:20 2023\n" +
+		"14|22|10|318|11|13|PM|20|46|2|46|11/14/23|22:13:20|23|2023|" +
+		gmtimeZoneOffset(t) + "|" + platform.DateGmtimeZoneName + "\n" +
+		"false\tbad argument #1 to 'os.date' (invalid conversion specifier '%C')\n" +
+		"false\tbad argument #1 to 'os.date' (invalid conversion specifier '%e')\n" +
+		"false\tbad argument #1 to 'os.date' (invalid conversion specifier '%V')\n" +
+		"false\tbad argument #1 to 'os.date' (invalid conversion specifier '%Ec')\n"
+	if got != want {
+		t.Errorf("windows strftime caliber mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+
+	// The '#' family renderings — MSVC captures (t = 1699142400 =
+	// 2023-11-05 00:00:00 UTC, Sunday, day 5; t2 = 1673740800 = 2023-01-15
+	// Sunday, yday 15; t3 = 978307200 = 2001-01-01 Monday).
+	got = runOSB(t, `
+local t = 1699142400
+io.write(os.date("!%#c", t), "\n")
+io.write(os.date("!%#x", t), "\n")
+io.write(os.date("!%#d|%#m|%#H|%#I|%#j|%#M|%#S|%#U|%#w|%#W|%#y|%#Y", t), "\n")
+local t2 = 1673740800
+io.write(os.date("!%#d|%#j|%#U|%#W", t2), "\n")
+local t3 = 978307200
+io.write(os.date("!%#y|%#U|%#W", t3), "\n")
+print(pcall(os.date, "!%#n", t))
+`)
+	want = "Sunday, November 05, 2023 00:00:00\n" +
+		"Sunday, November 05, 2023\n" +
+		"5|11|0|12|309|0|0|45|0|44|23|2023\n" +
+		"15|15|3|2\n" +
+		"1|0|1\n" +
+		"false\tbad argument #1 to 'os.date' (invalid conversion specifier '%#n')\n"
+	if got != want {
+		t.Errorf("windows '#' family mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
 func TestOSRepresentability(t *testing.T) {
-	// o17: the int32 tm_year boundary. 6.5e16 -> year 2059769972 (tm_year
-	// 2059768072 < INT_MAX, OK); 6.8e16 overflows; -6e16 -> -1901322341 (OK);
-	// -7e16 overflows.
+	// o17: the representability boundary. glibc hosts: the int32 tm_year
+	// window — 6.5e16 -> year 2059769972 (tm_year 2059768072 < INT_MAX,
+	// OK); 6.8e16 overflows; -6e16 -> -1901322341 (OK); -7e16 overflows.
+	// Windows hosts: the MSVC CRT window is far narrower (UTC arm
+	// [-43200, 32536850399] — probe-bisected 2026-12-21) — every value
+	// here errors.
+	if stdruntime.GOOS == "windows" {
+		got := runOSB(t, `
+for _, tc in ipairs({
+  {6.5e16, false}, {6.8e16, false}, {-6e16, false}, {-7e16, false},
+}) do
+  local t, okWant = tc[1], tc[2]
+  local ok, r = pcall(os.date, "!%Y", math.floor(t))
+  print(ok == okWant, ok and r or r)
+end
+`)
+		want := "true\tdate result cannot be represented in this installation\n" +
+			"true\tdate result cannot be represented in this installation\n" +
+			"true\tdate result cannot be represented in this installation\n" +
+			"true\tdate result cannot be represented in this installation\n"
+		if got != want {
+			t.Errorf("windows representability mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+		}
+		return
+	}
 	got := runOSB(t, `
 for _, tc in ipairs({
   {6.5e16, true}, {6.8e16, false}, {-6e16, true}, {-7e16, false},

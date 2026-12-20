@@ -105,6 +105,12 @@ func wantMathHash(t *testing.T, what, name string, data []byte, want string) {
 func TestMathLibraryPrograms(t *testing.T) {
 	for _, name := range mathNames {
 		t.Run(name, func(t *testing.T) {
+			if name == "m08.lua" {
+				// frexp(math.huge)'s exponent: glibc 0 (the golden's
+				// caliber) vs the MSVC CRT -1 — the Windows host mirrors
+				// the CRT; the differential covers m08 live (KI-059).
+				windowsMathFrexpSkip(t)
+			}
 			src, err := os.ReadFile(filepath.Join(mathLibDir, name))
 			if err != nil {
 				t.Fatalf("read script: %v", err)

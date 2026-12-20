@@ -19,7 +19,20 @@ package integration
 //   - o13_names: the research capture's last line printed pcall(os.tmpname)
 //     verbatim — the official's mkstemp suffix is random, so the golden could
 //     not be byte-stable. The battery pins the deterministic shape (ok, type,
-//     "lua" containment); o9 pins the full prefix + removal.
+//     "lua" containment); o9 pins the prefix shape + the removal result
+//     (reshaped 2026-12-21: the raw removal form embeds the random name —
+//     the Windows CRT tmpnam arm fails it with the path in the message, so
+//     the battery pins the boolean projection).
+//
+// Windows host caliber: the official Windows build's os.date diverges from
+// the POSIX golden captures (the C89-era strftime option set kills the
+// specifier probes at their first C99-only specifier; the MSVC CRT window
+// is far narrower than the int32 tm_year bound; the CRT tmpnam carries no
+// "lua" prefix and creates no file) — the affected probes skip via
+// windowsDateCaliberSkip / windowsErrnoSkip, and the Windows caliber is
+// pinned by the live differential (tests/differential against the MSVC
+// reference build) + the internal/stdlib/os unit battery. Registered:
+// KI-058.
 //
 // The probes run with cwd = a fresh temp dir: o9 creates its own files
 // (rmtest.txt, rn_a.txt -> rn_b.txt) and os.tmpname writes under /tmp, so the
@@ -72,9 +85,9 @@ var osScriptMD5 = map[string]string{
 	"o6_date_err.lua":   "ec858e110acffc334d7164bd16192c79",
 	"o7_time.lua":       "7a0749c01eca8cbcf060cf1a513cab5f",
 	"o8_difftime.lua":   "966ef03cbe440f836c9f19f643215009",
-	"o9_misc.lua":       "9d459a4ef6c8d55a8782405999e78c9a",
+	"o9_misc.lua":       "8ae2e2881bd32a1cff46caf239796b91",
 	"o12_edges.lua":     "474de8ef80b9a2d9d036e448211a9278",
-	"o13_names.lua":     "ed6a3da6e52b4f2b04e5b93a9b8bc628",
+	"o13_names.lua":     "5b382320ac126dfeeb550e091bb49cf9",
 	"o14_mutate.lua":    "7afbc9354960824c2920c9392f8974a7",
 	"o15_setlocale.lua": "a67372415249d11ac2be062ffee4fef8",
 	"o16_specedge.lua":  "222b132ecf164270c25497d7579f4c2f",
@@ -215,15 +228,23 @@ func TestStd008GoldenProbes(t *testing.T) {
 	}
 	for _, name := range probes {
 		t.Run(name, func(t *testing.T) {
-			if name == "o9_misc" {
+			switch name {
+			case "o9_misc":
 				// Windows divergences (interop ground truth 2026-12-20;
 				// KI-053): the rename-into-missing-directory arm
 				// surfaces win32 3 ("No such process", not ENOENT), and
-				// the os.execute family needs sh (KI-035 — no sh on
-				// Windows hosts). The remove-missing arms coincide with
-				// win32 2, but the golden is one file per probe, so the
-				// probe skips as a whole.
+				// the tmpname lines carry the CRT caliber (no "lua"
+				// prefix, no file created — the removal result flips
+				// against the POSIX golden). The os.execute lines agree
+				// with the golden again since the shell channel's
+				// environment-inheritance fix (the cmd child resolves
+				// the same PATH commands the official's system() does),
+				// but the golden is one file per probe, so the probe
+				// skips as a whole.
 				windowsErrnoSkip(t)
+			case "o2_date_utc", "o4_spec1", "o5_spec2", "o12_edges",
+				"o13_names", "o14_mutate", "o17_range":
+				windowsDateCaliberSkip(t)
 			}
 			src, golden := readOSProbe(t, name)
 			golden = gmtimeGoldensForHost(t, golden)

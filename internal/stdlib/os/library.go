@@ -20,13 +20,19 @@
 //     no-DST/DST in DST zones); golua54's time.Date resolves DST from the
 //     location only. On a no-DST host the two agree; in a DST zone an explicit
 //     isdst can diverge by the DST offset.
-//   - os.tmpname's suffix shape: the official's mkstemp yields "/tmp/lua_" +
-//     exactly 6 random chars; golua54's os.CreateTemp yields "lua_" + a longer
-//     random suffix. The prefix + location + existence are pinned; the exact
-//     suffix is not (shape-class match).
-//   - os.execute spawns "sh -c cmd" with inherited stdio (the official's
-//     system(3) arm); a host without sh fails the spawn through the fileresult
-//     channel rather than mimicking a platform that does not apply.
+//   - os.tmpname's shape (platform.TempName): the official's POSIX mkstemp
+//     yields "/tmp/lua_" + exactly 6 random chars (the file created);
+//     golua54's os.CreateTemp yields "lua_" + a longer random suffix —
+//     prefix + location + existence pinned, the exact suffix not (shape-class
+//     match). The official's Windows CRT tmpnam yields "<TEMP>\s<3 random
+//     [0-9a-z]>.<counter>" and creates NO file; golua54 mirrors that shape
+//     empirically (probe captures 2026-12-21; the o9/o13 probes pin the
+//     "lua" containment + the removal result).
+//   - os.execute runs the host shell channel (platform.System): "sh -c cmd"
+//     on POSIX, the verbatim "cmd /c cmd" command line on Windows — both
+//     inheriting the parent's stdio and environment block (the official's
+//     system(3) caliber); a host shell that cannot run the command fails
+//     through the execresult/fileresult channel exactly like the official.
 //
 // The name channel for argument errors rides the STD-007 A1 seam
 // (runtime.State.ArgName): the os functions are reached as fields of the global

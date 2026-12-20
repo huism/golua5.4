@@ -179,7 +179,12 @@ func osRemoveNative(L *runtime.State) (int, error) {
 
 // osRenameNative mirrors os_rename (loslib.c:163-168): two checkstrings, rename,
 // fileresult with NULL (the failure message is the bare strerror, no prefix —
-// probe o9/o13).
+// probe o9/o13). The Windows CRT caliber fails an existing destination with
+// EEXIST before the move (platform.RenameExistsErrno — the opentarget family's
+// pre-check pattern); a missing source outranks that verdict (the native
+// surface's ENOENT wins), and a same-file rename is a no-op success. The
+// pre-check is not atomic with the move — the observable semantics match the
+// official's internal check (registered edge).
 func osRenameNative(L *runtime.State) (int, error) {
 	from, err := checkString(L, 1, "os.rename")
 	if err != nil {
@@ -197,22 +202,29 @@ func osRenameNative(L *runtime.State) (int, error) {
 	if err := L.CheckPath(to); err != nil {
 		return 0, err
 	}
+	if en := platform.RenameExistsErrno(); en != 0 {
+		fi, serr := os.Lstat(from)
+		ti, derr := os.Lstat(to)
+		if serr == nil && derr == nil && !os.SameFile(fi, ti) {
+			return fileResult(L, false, "", en)
+		}
+	}
 	if err := os.Rename(from, to); err != nil {
 		return fileResult(L, false, "", errnoOf(err))
 	}
 	return fileResult(L, true, "", 0)
 }
 
-// osTmpnameNative mirrors os_tmpname (loslib.c:171-179): the POSIX mkstemp arm
-// creates "/tmp/lua_XXXXXX" and closes the fd (the file remains). golua54's
-// os.CreateTemp yields the same prefix + location with a longer random suffix
-// (a registered shape deviation); a failure raises the official's message.
+// osTmpnameNative mirrors os_tmpname (loslib.c:171-179): the host's tmpname
+// shape via platform.TempName — the POSIX mkstemp arm creates
+// "/tmp/lua_XXXXXX" and closes the fd (the file remains); the Windows CRT
+// tmpnam arm answers "<TEMP>\s<3 random>.<counter>" and creates NO file
+// (each arm's registered deviations documented on the platform side). A
+// failure raises the official's message.
 func osTmpnameNative(L *runtime.State) (int, error) {
-	f, err := os.CreateTemp("", "lua_")
+	name, err := platform.TempName()
 	if err != nil {
 		return 0, raiseError(L, "unable to generate a unique filename")
 	}
-	name := f.Name()
-	_ = f.Close() // the official closes the fd; the file remains
 	return 1, L.Push(L.NewString(name))
 }

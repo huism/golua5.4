@@ -25,7 +25,9 @@
 //   - System / ShellAvail / Popen / PopenModeValid / Proc  the host shell
 //     spawn channel the official's system(3)/_popen(popen)/l_checkmodep
 //     macros mirror (shell_windows — the verbatim "cmd /c <cmd>" command
-//     line through syscall.StartProcess's CmdLine, the COMSPEC NULL arm,
+//     line through syscall.StartProcess's CmdLine, the explicit
+//     environment-block inheritance the CRT caliber demands (StartProcess
+//     hands an unset Env's child an empty block), the COMSPEC NULL arm,
 //     the "[rw][bt]?" grammar, the exit-code passthrough; shell_other —
 //     the "sh -c" exec wiring and the l_inspectstat wait mapping)
 //   - WoReadErrno  the read-on-write-only-stream errno caliber (the
@@ -35,8 +37,15 @@
 //   - NaNPrintfHasSign  the host printf's NaN sign convention (glibc keeps
 //     the signbit's "-"; macOS strips the sign at every conversion)
 //   - DateGmtimeZoneName / DateGmtimeOffsetIsZero  the os.date "!" (gmtime)
-//     arm's %Z name and %z offset behavior (macOS strftime falls back to the
-//     zone's standard-time offset)
+//     arm's %Z name and %z offset behavior (the macOS AND Windows CRT
+//     strftime fall back to the zone's standard-time offset; the Windows
+//     %Z display name is a registered non-mirrorable divergence)
+//   - StrftimeOpts1 / StrftimeOpts2 / DateWindowOK  the os.date host
+//     caliber: the official LUA_STRFTIMEOPTIONS validation blocks (the
+//     Windows C89-era set + '#' family vs the C99 E/O blocks) and the
+//     gmtime/localtime representability window (the MSVC CRT's exact
+//     epoch-second bounds vs the glibc int32 tm_year limit enforced in
+//     stdlib/os/date.go — date_caliber_windows / date_caliber_other)
 //   - VMGoStackCeiling  the goroutine stack ceiling the recursive VM needs
 //     so the slot-budget guard always fires before the Go runtime's ceiling
 //     (ADR-0008: exhaustion surfaces as the catchable "stack overflow", never
@@ -53,7 +62,10 @@
 // processor-time channel — cpu_linux/cpu_darwin/cpu_windows/cpu_other
 // arms), ExpandExecDir
 // and ErrModuleFileName (the loadlib.c setprogdir "!" expansion — Windows
-// arm), and the luaconf.h path constants LuaDirSep / LuaPathDefault /
-// LuaCpathDefault (the package library). Registered in
+// arm), TempName (the os.tmpname host shape — the POSIX mkstemp
+// "/tmp/lua_XXXXXX" with the file created, the Windows CRT tmpnam
+// "<TEMP>\s<3 random>.<counter>" with no file — tmpname_windows /
+// tmpname_other), and the luaconf.h path constants LuaDirSep /
+// LuaPathDefault / LuaCpathDefault (the package library). Registered in
 // docs/compatibility/platform.md «平台通道族».
 package platform

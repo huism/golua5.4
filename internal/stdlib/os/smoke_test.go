@@ -151,7 +151,78 @@ func TestOSRemoveRename(t *testing.T) {
 	}
 }
 
+// TestOSRenameDestExists pins the destination-exists verdict: the Windows
+// CRT fails rename() with EEXIST 17 ("File exists") whenever the
+// destination exists — file onto file, file onto a directory, directory
+// onto a file alike — while a missing source outranks the verdict and a
+// same-file rename is a no-op success (probes 2026-12-21). POSIX rename()
+// overwrites the destination instead. The pre-check lives in
+// osRenameNative (platform.RenameExistsErrno).
+func TestOSRenameDestExists(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.ToSlash(filepath.Join(dir, "a.txt"))
+	b := filepath.ToSlash(filepath.Join(dir, "b.txt"))
+	sub := filepath.ToSlash(filepath.Join(dir, "sub"))
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "local function mk(p, c) local f = io.open(p, \"w\"); f:write(c); f:close() end\n" +
+		"mk('" + a + "', 'x'); mk('" + b + "', 'y')\n" +
+		"-- case 1: file onto an existing file\n" +
+		"print(os.rename('" + a + "', '" + b + "'))\n" +
+		"-- the destination content: unchanged on Windows (verdict), overwritten on POSIX\n" +
+		"print(io.open('" + b + "'):read(\"a\"))\n" +
+		"mk('" + a + "', 'x')\n" +
+		"-- case 2: same-file rename (no-op success on both)\n" +
+		"print(os.rename('" + a + "', '" + a + "'))\n" +
+		"mk('" + a + "', 'x')\n" +
+		"-- case 3: a missing source outranks the destination verdict\n" +
+		"local r1, r2, r3 = os.rename('" + filepath.ToSlash(filepath.Join(dir, "no_such_src")) + "', '" + b + "')\n" +
+		"print(r1, r2, r3)\n"
+	if stdruntime.GOOS == "windows" {
+		src += "mk('" + a + "', 'x')\n" +
+			"-- case 4: file onto an existing directory\n" +
+			"print(os.rename('" + a + "', '" + sub + "'))\n" +
+			"-- case 5: directory onto an existing file\n" +
+			"print(os.rename('" + sub + "', '" + b + "'))\n"
+	}
+	got := runOS(t, src)
+	if stdruntime.GOOS == "windows" {
+		want := "nil\tFile exists\t17\n" +
+			"y\n" +
+			"true\n" +
+			"nil\tNo such file or directory\t2\n" +
+			"nil\tFile exists\t17\n" +
+			"nil\tFile exists\t17\n"
+		if got != want {
+			t.Errorf("windows rename dest-exists mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+		}
+		return
+	}
+	want := "true\nx\ntrue\nnil\tNo such file or directory\t2\n"
+	if got != want {
+		t.Errorf("posix rename overwrite mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
 func TestOSTmpname(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		// The official Windows arm (ISO C tmpnam, loslib.c:120-126): the CRT
+		// shape "<TEMP>\s<3 random>.<counter>" carries no "lua" and creates
+		// NO file — the removal fails. Pin the boolean projection (the raw
+		// failure form embeds the random name in the message) and match the
+		// basename, so a temp path carrying "lua" cannot flip the verdict.
+		got := runOS(t, `
+local n = os.tmpname()
+print(type(n))
+print((n:match("[^\\]+$")):match("lua") ~= nil)
+print(os.remove(n) ~= nil)
+`)
+		if want := "string\nfalse\nfalse\n"; got != want {
+			t.Errorf("windows tmpname mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+		}
+		return
+	}
 	got := runOS(t, `
 local n = os.tmpname()
 print(type(n))
