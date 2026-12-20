@@ -109,12 +109,10 @@ var (
 	radFactor = piF / 180.0
 )
 
-// Signed NaN constants. golua54 renders NaN by Signbit, so these make the
-// correction helpers' intent explicit.
-var (
-	nanPos = math.NaN()  // +nan: C fabs, glibc log10 domain, ...
-	negNaN = -math.NaN() // -nan: C sqrt/fmod(-inf), glibc log domain, ...
-)
+// Signed NaN constant. golua54 renders NaN by Signbit, so negNaN makes the
+// correction helpers' intent explicit; +nan results (C fabs, glibc log10
+// domain, ...) pass through the Go transcendental functions uncorrected.
+var negNaN = -math.NaN() // -nan: C sqrt/fmod(-inf), glibc log domain, ...
 
 // ---- NaN-sign correction helpers (probe-verified; see package doc) ----
 
