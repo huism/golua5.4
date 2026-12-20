@@ -72,6 +72,31 @@ vm 包 union 89.5%（差 9 语句到 90%；self 88.2% 同未达标——缺口�
 协程接线/vararg 等）扩大分母致跌破——CMP-003→004「分母增大」先例同族，
 但本次低于目标线，按 §7「未达标登记任务」纪律登记 **VM-011**。
 
+**VM-011 闭合注记（2026-12-20）**：门达标——定向电池后复测（TD-004
+纪律：-count=1 + cover-union + 位置数 1176=1176）internal/vm union
+1481/1640 = **90.30% ≥ 90%**（self 89.6% 同报；基线 89.45%）。浓度点
+处置：argname.go 51.3%→84.6%（+13 如预测；6 结构死分支逐项登记于
+argname_test.go 注释块——prevIdx 界/AsFunction-Closure nil/Proto 断言/
+pc 界/MMBIN 事件域/default 无名，COR-008 先例）；exec_arith.go 可达
+残余清零（SHLI fallthrough `1 << t` 形覆盖，84.5%→85.0%；余 28 =
+27 破坏/手工字节码守卫（regIdx 族 ×11 + MMBIN 族 ×16）+ 1 文档不可达
+（354））。全量定性（159 语句/19 文件）：死/防御 ~133（含不可达尾
+return 4：exec_compare:157 / exec_load:130 / exec_table:513 /
+exec_arith:354）；可达未覆盖 ~26——exec_for numeric-for 形 10（官方
+forlimit（lvm.c:178-205）/forprep（lvm.c:208-260）/floatforloop
+（lvm.c:268-281）逐行对照 + 字符串限差分探针两侧一致 "4/survived
+nil"——官方 luaV_tointeger l_strton（lvm.c:154-159）== golua54
+toInteger）、exec_call hook×tailcall 簇 4（推理确认：hook armed ×
+尾调用 trap 重武装，未逐一探针）、objname TFORCALL 扫描臂 1（探针
+两侧 "(field 'integer index')" 一致——通用 for + 非局部 blame 形）+
+LOADKX 命名臂 2（MaxArgBx=(1<<17)-1=131071 阈值——技术可达不现实，
+需常量表 >131071）、tmmeta isfloat 臂 1（探针两侧 "b: 2.0 float"
+一致——官方 op_orderI GETARG_C（lvm.c:1053）== golua54 i.C()
+（exec_compare.go:214）；luac 反汇编 A sB k 布局 C 字段不显示）、
+散点 ~8（error-hook/userdata-__len/clamp 分支族）。门达标 → 按比例
+闭合：可达未覆盖项登记为后续候选，不强求全覆盖；死分支全部登记
+结构理由。
+
 ### 观察项（非命名门，不登记）
 
 - platform union 26.3%（5/19——tty_unix.go 0/12 无测试归属；宿主工具

@@ -829,11 +829,27 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                矩阵 CI 复现 6/6 全 OK（linux/darwin/windows ×
                amd64/arm64；格式核验 PE32+/Mach-O/ELF 静态链接）+
                examples 五族复核全绿；二进制 /tmp 不入库；零代码
-               变化；
-               执行序列下一项
-               = VM-011 internal/vm 覆盖缺口回补（FIN-007 全门绿
-               前置；TD-004 复测纪律）；随后 FIN-006 RC → FIN-007
-               最终验收）。
+               变化。
+               **VM-011 DONE（2026-12-20）**——internal/vm 覆盖缺口
+               回补：定向电池（funcnamefromcode 可变方法臂 11 例 +
+               hook/finalizer/unwinding 臂；差分验证 = luaL_argerror
+               消息通道，string.rep 安装为可变方法，10 臂 argument #1
+               形 + shl flip 臂 argument #2 两侧字节级一致）+ TD-004
+               纪律复测（-count=1 + cover-union + 位置数 1176=1176）：
+               internal/vm union 1481/1640 = 90.30% ≥ 90% 门达标
+               （self 89.6% 同报；基线 89.45%（1467/1640），
+               +14 = argname +13 + exec_arith SHLI +1）；全局 internal
+               union 13232/14225 = 93.02%；28 测试包全 ok 无 FAIL。
+               浓度点处置：argname.go 51.3%→84.6%（+13 如预测），6
+               结构死分支逐项登记（测试注释块，COR-008 先例）；
+               exec_arith.go 可达残余清零（SHLI fallthrough `1 << t`
+               形覆盖，85.0%；余 28 = 27 破坏输入守卫 + 1 文档不可达）；
+               缺口定性记录（159 语句/19 文件：死/防御 ~133 /
+               可达未覆盖 ~26，逐形官方源码对照 + 差分探针）落
+               acceptance-audit.md §F 闭合注记。工作提交 8e733c6；
+               执行序列下一项 = FIN-006 RC 发布候选态（CHANGELOG
+               v1.0 条目 + 版本策略记录 + 验收矩阵终态；tag/push/
+               发布维持用户暂缓授权）→ FIN-007 最终验收）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -865,6 +881,37 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **VM-011 → DONE（2026-12-20）**：internal/vm 覆盖缺口回补——定向
+  电池（argname_test.go，真实编译调用形 + 捕获通道断言）：11 可变方法
+  臂例（funcnamefromcode switch ldebug.c:637-652 可达臂全覆盖；eq 形
+  = 两不同表——luaV_equalobj 指针短路 lvm.c:609-610，EQI/EQK 从不咨询
+  __eq lvm.c:1627-1647）+ hook 臂（"?","hook"——CIST_HOOKED
+  ldo.c:377-386）+ finalizer 臂（"__gc","metamethod"——CIST_FIN
+  lgc.c:913-941 == gcfin.go:300+）+ unwinding close NULL 臂
+  （funcnamefromcall 非 Lua 臂）。差分验证 = luaL_argerror 消息通道
+  （string.rep 安装为可变方法，lauxlib.c:189-191）：10 臂 argument #1
+  形 + shl flip 臂 argument #2（"bad argument #2 to 'shl' (number
+  expected, got table)"——flip 序 __shl(1,t) 给 rep (1,t)）两侧字节级
+  一致；`1 << t` luac -l 两侧一致（SHLI 0 0 1 + MMBINI 0 1 16 1
+  k=1 flip）。TD-004 纪律复测：-count=1 + cover-union + 位置数
+  1176=1176——internal/vm union 1481/1640 = 90.30% ≥ 90% 门达标
+  （self 89.6% 同报；基线 89.45%）；全局 internal union
+  13232/14225 = 93.02%；28 测试包全 ok 无 FAIL。argname.go
+  51.3%→84.6%（+13 如预测），6 结构死分支逐项登记（测试注释块，
+  COR-008 先例）；exec_arith.go 可达残余清零（SHLI fallthrough 覆盖，
+  84.5%→85.0%，余 28 = 27 破坏输入守卫 + 1 文档不可达（354））。
+  缺口定性记录（159 语句/19 文件）：死/防御 ~133（含不可达尾 return
+  4：exec_compare:157 / exec_load:130 / exec_table:513 /
+  exec_arith:354）/ 可达未覆盖 ~26（exec_for numeric-for 形 10——
+  官方 forlimit/forprep/floatforloop 逐行对照 + 字符串限差分探针两侧
+  一致 "4/survived nil"；exec_call hook×tailcall 簇 4——推理确认未
+  探针；objname TFORCALL 扫描臂 1——探针两侧 "(field 'integer
+  index')" 一致 + LOADKX 命名臂 2——MaxArgBx=131071 技术可达不现实；
+  tmmeta isfloat 臂 1——探针两侧 "b: 2.0 float" 一致，官方 op_orderI
+  GETARG_C lvm.c:1053 == golua54 i.C()；散点 ~8——error-hook/
+  userdata-__len/clamp 分支族）。门达标 → 按比例闭合：可达未覆盖项
+  登记为后续候选。定性记录落 docs/development/acceptance-audit.md
+  §F 闭合注记；工作提交 8e733c6（close-out 哈希回填任务台账）。
 - **FIN-005 → DONE（2026-12-20）**：构建验证——(1) 宿主
   CGO_ENABLED=0 构建 cmd/lua + cmd/luac OK + 功能冒烟全过（stdin
   管道 print(1+1)→2 / -e→6 / script 参数→8 / luac -s 产物 / luac
@@ -2294,6 +2341,39 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（VM-011 覆盖率缺口回补验证，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，WSL2）：TD-004 纪律复测——
+  `go test -count=1 -coverpkg=./internal/... -coverprofile=/tmp/vm011_cov3.out
+  ./...` 28 测试包全 ok 无 FAIL（CROSS EXIT=0）+ `python3 -I
+  scripts/cover-union.py` 合并：internal/vm union **1481/1640 =
+  90.30% ≥ 90% 门达标**（self `go tool cover -func` 89.6% 同报；基线
+  FIN-003 审计 1467/1640 = 89.45%，+14 = argname +13 + exec_arith
+  SHLI +1）；全局 internal union 13232/14225 = 93.02%；位置数核对
+  cross=self=1176 ✓（测试代码改动不影响非测试文件位置集）。
+- 逐文件：argname.go 84.6%（33/39，基线 51.3%（20/39），+13 如预测）；
+  exec_arith.go 85.0%（159/187，基线 84.5%（158/187），+1 = SHLI
+  fallthrough（171.3,171.13）覆盖，可达残余清零）。
+- 差分探针（官方 5.4.9 参考实现 vs 宿主 golua54 CLI，探针脚本 /tmp）：
+  string.rep 安装为可变方法 → luaL_argerror 消息通道：10 臂
+  argument #1 形 + shl flip 臂 argument #2（"bad argument #2 to 'shl'
+  (number expected, got table)"）两侧字节级一致；`local x = 1 << t`
+  luac -l 两侧一致（SHLI 0 0 1 + MMBINI 0 1 16 1 k=1 flip，
+  __shl(1,t)）；`for i=1,"10"` 两侧一致（"4 / survived nil" EXIT=0——
+  官方 luaV_tointeger l_strton 先转换（lvm.c:154-159）== golua54
+  toInteger（exec_for.go:85-99），字符串限 = 整数 10 而非浮点裁剪）；
+  `for k in pairs({}) do end; local t={5}; print(#t[1])` 两侧一致
+  （"attempt to get length of a number value (field 'integer index')"
+  ——TFORCALL 扫描臂执行，最终描述来自 getObjName GETI 臂）；
+  `t < 2.0` + __lt=math.type 探针两侧一致（"b: 2.0 float / no"——
+  isfloat 经 C 位传递：官方 op_orderI GETARG_C（lvm.c:1053）==
+  golua54 i.C()（exec_compare.go:214）；luac 反汇编 A sB k 布局 C
+  字段不显示，两侧 "LTI 0 2 0" 一致）。
+- 缺口定性（159 语句/19 文件，可达/死分支分类）：死/防御 ~133（含
+  不可达尾 return 4）/ 可达未覆盖 ~26——详见
+  docs/development/acceptance-audit.md §F VM-011 闭合注记与
+  docs/TASKS.md VM-011 执行记录。
 
 Phase 12（FIN-005 构建验证，2026-12-20）：
 
