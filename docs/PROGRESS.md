@@ -786,7 +786,10 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                TD-005(10)-(12)，矩阵 = gc-memory.md；
                **STD-010 DONE（2026-12-20）**——io.popen fd 放置
                进程级差分电池落地（d2e8938）+ r-mode fd 0 继承修复；
-               执行序列下一项 = STD-011 TypeArgName 收敛）。
+               **STD-011 DONE（2026-12-20）**——类型名 helper 收敛：
+               五副本委托 runtime.TypeArgName（1657c98）+ io/os
+               light-userdata 臂缺失分歧随批修复；执行序列下一项
+               = VM-010 funcnamefromcode 调用点命名通道）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -817,6 +820,24 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **STD-011 → DONE（2026-12-20）**：类型名 helper 收敛——五私有副本
+  （base typeArgName / debug typeName / coroutine typeName / io check.go
+  typeName / os lauxlib.go typeName）统一委托 runtime.TypeArgName
+  （单一事实源，官方 luaL_typeerror "got X" 渲染 lauxlib.c:194-205）。
+  命名三包（base/debug/coroutine）等价证明（base 经 metaTableOf 同三
+  kind；debug/coro light-先序不可观测——light userdata 不匹配元表
+  switch），既有钉全绿 = 零行为变化证明（base protect_test
+  error(light) / coro TestTypeNameRendering / debug TestTypeErrorNames）。
+  **扫描发现命名外两同面副本（io/os）**——其副本缺官方 light-userdata
+  臂（io 旧注释 "no golua54 counterpart" 先于 STD-009 upvalueid token）
+  = 可达分歧：debug.upvalueid(math.random,1) 入 io.open/os.date/os.getenv
+  渲染 "userdata" vs 官方 "light userdata"（两侧字节级捕获 2026-12-20）；
+  随委托向官方修复（1657c98）+ 新钉 TestIOLightUserdataArm/
+  TestOSLightUserdataArm（官方 golden 先捕获，修复前红/后绿）。
+  metaTableOf 保留（render.go 第二通道）；孤儿 table import 随 switch
+  移除。门：build/vet/gofmt 清洁 + 全套件 EXIT 0 + conformance EXIT 0
+  （计数不变）+ race 五包清洁。
 
 - **STD-010 → DONE（2026-12-20）**：io.popen fd 放置进程级差分——
   CLI 级电池 TestPopenCLIDifferential（d2e8938：五形态两侧皆进程、
@@ -2132,6 +2153,29 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 8（STD-011 类型名 helper 收敛验证，2026-12-20）：
+
+- 等价证明（委托前）：runtime.TypeArgName（call.go:545-568）vs 五副本
+  逐行对照——base typeArgName 经 metaTableOf（library.go，
+  Table→AsTable+Metatable()/Userdata→UserdataMetatable/String→
+  StringMetatable/else nil）与 TypeArgName 内联 switch 字节级等价；
+  debug/coro light-先序 vs TypeArgName __name-先序的次序差不可观测
+  （light userdata 不匹配 switch 三 kind → mt nil → __name 探针
+  no-op → light 臂命中，两次序同结果）；__name 探针计费同形
+  （L.NewString charge，GC-010 口径）。
+- 分歧捕获（io/os，官方 CLI 2026-12-20 字节级）：pcall(io.open,
+  debug.upvalueid(math.random,1)) → 官方 "string expected, got light
+  userdata" / golua54 "string expected, got userdata"；os.date/os.getenv
+  同形（官方三输出捕获）。根因 = io/os 副本缺 lauxlib.c:199-200
+  light 臂；io 旧注释 "no golua54 counterpart" 先于 STD-009
+  （3e5c968 upvalueid token 落地）。
+- TDD 序：新钉先写（官方 golden）并红确认（io + os 双 FAIL
+  "userdata"）→ 五委托（1657c98）→ 钉绿 + 命名三包既有钉绿
+  （零行为变化证明）。
+- 回归面：全套件 EXIT 0；conformance EXIT 0（PASS 23/SKIP 2/
+  known-expected 7/unexpected 0——计数不变）；race 五包清洁；
+  go build/vet/gofmt 清洁；净减行（7 文件 +90/−107）。
 
 Phase 8（STD-010 io.popen fd 放置差分验证，2026-12-20）：
 
