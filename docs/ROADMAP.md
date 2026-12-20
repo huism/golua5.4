@@ -19,7 +19,7 @@
 | 9 | Bytecode 互操作 | 官方双向执行、反汇编、非法输入验证 | **DONE**（2026-12-18——BC-001..006 全 DONE，待复核签核；详见 TASKS «Phase 9» 节） |
 | 10 | Go API / CLI / REPL | 示例、嵌入、CLI、资源预算测试 | **DONE**（2026-12-19——API-001..004 + CLI-001..002 + SEC-001..003 全 DONE，待复核签核；详见 TASKS «Phase 10» 节） |
 | 11 | 兼容性完善 | 官方套件、差分、Fuzz、跨平台、全部差异记录 | **DONE**（2026-12-19/20——FZ-001/CI-001/DOC-001 全 DONE（2026-12-19）+ CONF-001 DONE（2026-12-20——官方套件 harness EXIT 0 + 九项修复 6b5247f..ab7717a）+ DOC-002 follow-up；详见 PROGRESS «当前状态»） |
-| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | TODO |
+| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | **IN_PROGRESS**（2026-12-20——FIN-001 回归带 + FIN-002 profiling 画像 DONE；FIN-003 审计记录 = docs/development/acceptance-audit.md（VM 覆盖缺口登记 VM-011）；FIN-004..007 进行中；tag/push/发布维持暂缓——用户授权第 3 项明示暂不做） |
 
 ## 里程碑与 SemVer（项目版本独立于 Lua 版本）
 

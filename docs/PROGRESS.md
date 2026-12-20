@@ -805,8 +805,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                文档交付物；profiler 开销带 fib +8.1% / loop +2.0% /
                table −1.4% / strwork +16.6%；CallInfo 144B/帧精确
                闭合；优化候选三项登记 + NOT MEASURED 八项）；
+               **FIN-003 DONE（2026-12-20）**——最终验收审计：五项
+               全闭合（记录 = docs/development/acceptance-audit.md
+               §A-G）——§7 门复核（TD-004 union 口径）全局 92.9% /
+               lexer 98.4 / parser 97.2 / compiler 94.1 / value 97.3 /
+               table 98.8 / gc 100.0 / stdlib 十库全达标，**唯 vm
+               89.5% < 90% → VM-011 登记**（缺口 173 语句/19 文件
+               定性）；矩阵完整性（索引 12 ↔ 磁盘 12 + KI 归属 52
+               双向零悬挂）；KI·TD 零悬挂（52=52 + 归属列全非空）；
+               SECURITY.md 声称十二项全背书无夸大；ROADMAP Phase 12
+               行 TODO 陈旧 → IN_PROGRESS 更新；零代码变化；
                执行序列下一项
-               = FIN-003 最终验收审计）。
+               = FIN-004 文档/API 终审；VM-011 = FIN-007 全门绿前置
+               项（排定 FIN-005 后执行））。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -838,6 +849,23 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-003 → DONE（2026-12-20）**：最终验收审计——五项全闭合，记录
+  = docs/development/acceptance-audit.md。§7 覆盖率门复核（TD-004
+  union 口径：-count=1 + cover-union.py + vm.go 位置数核对 23=23）：
+  全局 internal union **92.9%** ✅、Lexer/Parser（98.4/97.2，token/ast
+  100）✅、Compiler 94.1 ✅、Value/Table/GC（97.3/98.8/100.0）✅、
+  stdlib 十库全 ✅（最低 package 85.9——self 0.0 为跨包归属伪象）——
+  **唯 internal/vm 89.5%（1467/1640）< 90% → VM-011 登记**（缺口 173
+  语句/19 文件：argname.go 51.3% 集中、exec_arith 29 语句……历史对照
+  Phase 4 90.9% 达标 → 功能增长扩大分母）。矩阵完整性：README 索引
+  12 ↔ 磁盘 12 全覆盖 + KI 归属总表 52 ↔ 登记 52 双向零悬挂；KI/TD
+  零悬挂：引用 52 = 登记 52 + 归属列 52/52 非空 + TD-001..010 全登记
+  （«TD-011» = STD-011 子串误配排除）。SECURITY.md 声称逐项核对十二
+  项全背书（资源限制十项 ↔ Limits 十字段 + WithContext；能力三消息形；
+  --sandbox 接线 + 差分电池；C 边界 never-fakes；fuzz 十目标 + 周
+  cron；examples/sandbox 复跑 EXIT=0）无夸大。ROADMAP：Phase 0-11
+  DONE 与签核一致，Phase 12 行 TODO 陈旧 → IN_PROGRESS 更新。零代码
+  变化 ✓。
 - **FIN-002 → DONE（2026-12-20）**：Profiling 性能画像记录——四默认
   模式负载（fib/sumloop/tabloop/strwork）逐一采集 CPU/alloc profile
   （-benchtime=5s -benchmem，串行单跑；profile 文件 /tmp 不入库）+
@@ -2220,6 +2248,64 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-003 最终验收审计验证，2026-12-20）：
+
+- 覆盖率测量（TD-004 纪律全执行）：union = `go test -count=1
+  -coverpkg=./internal/... ./... -coverprofile=...` → cover-union.py
+  （UNION total 13219/14225 = 92.9%；28 包 ok / 0 FAIL；vm.go 唯一
+  位置数 cross 23 = self 23 核对通过——无缓存污染）；self 参考 =
+  `go test -coverprofile ./...`（token/value 缓存命中——源码相同，
+  位置有效）。
+- 门达标：全局 internal union 92.9% ✅（全仓 self 82.4% 口径注 =
+  cmd/lua+cmd/luac（~1585 行 main）/examples 五族/tests/harness 宿主
+  表面无 Go coverage 归属——e2e 差分/smoke/go-run 电池验证面；lua
+  公开 API self 91.8%）；lexer 98.4 / parser 97.2 ✅；compiler 94.1 ✅
+  / **vm 89.5%（1467/1640）差 9 语句 ❌ → VM-011 登记**（self 88.2
+  同未达标——缺口与口径无关）；value 97.3 / table 98.8（union 口径；
+  self 85.3 伪象）/ gc 100.0 ✅；stdlib 十库全 ✅（base 92.5 /
+  coroutine 92.5（COR-008 union 先例——self 78.9 伪象）/ debug 87.1 /
+  io 87.5（self 84.2 伪象）/ math 93.4 / os 89.9 / package 85.9
+  （self 0.0——integration/differential 经 union 归属）/ string 92.1 /
+  table 87.6 / utf8 95.9）。
+- VM 缺口定性（VM-011 登记依据）：173 语句/19 文件——argname.go
+  51.3%（19 语句，VM-010 命名通道相关错误装饰路径）/ exec_arith
+  84.5%（29）/ exec_for 90.0%（16）/ exec_call 84.3%（14）/ objname
+  89.1%（14）/ tmmeta 89.6%（12）/ exec_table 94.3%（13）/
+  exec_vararg 84.6%（8）/ resumeop 85.2%（8）……观察项（非命名门
+  不登记）：platform union 26.3%（tty_unix 0/12 宿主工具代码）/
+  loader 88.0 / semantic 95.3 / pattern 96.5。
+- 矩阵完整性：README «矩阵索引（12 文件）» ↔ 磁盘 12 内容文件 diff
+  逐一对应（额外两 .md 引用 = ADR-0010 路径（正常）+ «不建独立
+  cli.md» 有意决定（:96，非悬挂））；KI 归属总表 + 增补归属（KI-
+  046..052）合计 52 编号 ↔ KNOWN_ISSUES 登记 52 条双向 comm 零悬挂
+  零多余；DOC-001 «45 条» = 2026-12-19 时点历史记录（dated）不判
+  陈旧。
+- KI/TD 零悬挂：全文档（docs/** + SECURITY.md + README）KI 引用 52
+  唯一编号 = 登记 52（comm 悬挂 0）；52 行归属列 awk 核验 0 空；TD
+  引用 TD-001..010 全登记（提取时第 11 个 «TD-011» = STD-011 任务 ID
+  子串误配——正则伪象核实排除）。
+- SECURITY.md 声称核对（DOC-001 方法复用）：十二项全背书——资源
+  限制十项 ↔ Limits 十字段一一对应 + execution time = WithContext
+  （options.go:23，API-003/ADR-0010）；DisabledLibs ∈ {io,os,debug,
+  package}（capabilities.go:36-39）；三消息形（capabilities.go:11/
+  14/18/50/74/84 + runtime/capability.go:74 pathMsg 集中）；进程启动
+  默认 OFF / DisableEnvRead（:74/:84）；FileRoots 覆盖清单 + SEC-003
+  三层电池在案；--sandbox 接线（main.go:144/151/226/252-253）+ usage
+  逐字/拒绝形 ← cli_diff/cli_sandbox 差分电池；C 扩展边界（package.
+  go:6-10 «never fakes success» + checkload 失败臂 :358-364 镜像
+  loadlib.c:531-532）；fuzz 十目标全存在（FuzzUTF8 数字后缀核实——
+  首次提取正则截断修正）+ fuzz.yml cron '23 6 * * 1' 周一定时 +
+  Makefile:56 make fuzz；examples/sandbox `go run` 复跑 **EXIT=0**
+  （边界声明文本输出）。无夸大表述；外观观察：SECURITY.md 末行无
+  trailing newline（句子完整；不修复——审计批 diff 纯净）。
+- ROADMAP 核对：Phase 0-11 行 DONE 与 PROGRESS 签核记录一致
+  （Phase 5/6/7 = 2026-12-15；8/9/10/11 = 2026-12-20 授权复核补录）；
+  **Phase 12 行 TODO 陈旧 → IN_PROGRESS 更新**（含 tag/push/发布暂缓
+  注记——用户授权第 3 项）；版本里程碑 v0.1..v1.0 计划映射在案
+  （v1.0 «未验收不得宣称»）；无 Phase 13/14 行（表止于 12）。
+- 门：零代码变化（build/vet/gofmt 无涉）；记录 =
+  docs/development/acceptance-audit.md §A-G + TASKS VM-011 行登记。
 
 Phase 12（FIN-002 Profiling 性能画像验证，2026-12-20）：
 
