@@ -156,8 +156,9 @@ func runChunk(chunkName, src string, stdin io.Reader, out *bytes.Buffer) error {
 	// The harness plays the host, so it reproduces that structure: a runner
 	// native (the pmain mirror) receives the chunk closure as its single
 	// argument and executes it through the ordinary call path — the official
-	// docall -> lua_pcall -> ccall(inc=1) (ldo.c:654-674), yieldable exactly
-	// like the official main-chunk execution (nCCalls 2 during the chunk, the
+	// docall -> lua_pcall -> f_call -> luaD_callnoyield -> ccall(inc=nyci)
+	// (lapi.c:1036-1039; ldo.c:680-682 -> 654-666), yieldable exactly like
+	// the official main-chunk execution (nCCalls 2 during the chunk, the
 	// same as the official pmain + docall pair).
 	runner := runtime.WrapFunction(&runtime.Function{Native: func(L *runtime.State) (int, error) {
 		return 0, L.Call(L.Ci().Func+1, runtime.MultRet)

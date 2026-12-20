@@ -16,7 +16,7 @@ const MultRet = -1
 // The official call machinery lives in one binary: ldo.c (precall/poscall/
 // ccall) and lvm.c (luaV_execute, luaD_pretailcall's Lua branch) call each
 // other across file boundaries (luaV_execute is LUAI_FUNC, lvm.h; ldo.c's
-// ccall invokes it, ldo.c:666-669). golua54 splits the same logic across
+// ccall invokes it, ldo.c:661-664). golua54 splits the same logic across
 // two packages with the dependency direction vm -> runtime (ADR: the runtime
 // must not know the bytecode type), so the runtime reaches the VM through
 // two registration seams instead of link-time edges:
@@ -89,7 +89,7 @@ func SetLuaFinishOp(fn func(L *State, ci *CallInfo) error) {
 // marks a call as NON-yieldable — (1<<16)|1 adds 1 to the C-call depth
 // (the low half, getCcalls) and 1 to the noyield count (the high half),
 // which is what makes Yieldable false inside the call. luaD_callnoyield
-// (ldo.c:677-679) uses it; luaD_call (ldo.c:672-674) uses the plain 1.
+// (ldo.c:680-682) uses it; luaD_call (ldo.c:672-674) uses the plain 1.
 const nyciInc = (1 << 16) | 1
 
 // Yieldable reports the official yieldable predicate (lstate.h:104): no
@@ -108,7 +108,7 @@ func (L *State) Call(funcIdx, nresults int) error {
 	return L.ccall(funcIdx, nresults, 1)
 }
 
-// CallNoYield mirrors luaD_callnoyield (ldo.c:677-679): a ccall whose
+// CallNoYield mirrors luaD_callnoyield (ldo.c:680-682): a ccall whose
 // increment is nyci — inside the call Yieldable is false, so a yield raises
 // the official boundary error. TD-002 (ADR-0005): native->Lua callbacks
 // default to this path — the official lua_call (lapi.c:1020) is
@@ -119,12 +119,12 @@ func (L *State) CallNoYield(funcIdx, nresults int) error {
 	return L.ccall(funcIdx, nresults, nyciInc)
 }
 
-// ccall is the official ccall (ldo.c:654-671) parameterized by its
+// ccall is the official ccall (ldo.c:654-666) parameterized by its
 // increment: 1 for luaD_call (yieldable), nyciInc for luaD_callnoyield.
 // It raises the C-call depth, enforces the LUAI_MAXCCALLS budget, then
 // dispatches through Precall. Native functions run inline (precallC +
 // poscall); a prepared Lua frame is executed through the registered VM
-// executor (official ccall tail, ldo.c:666-669: CIST_FRESH + luaV_execute —
+// executor (official ccall tail, ldo.c:661-664: CIST_FRESH + luaV_execute —
 // the CIST_FRESH bit marks the frame boundary for the official 'ret:' label,
 // lvm.c:1785; golua54's recursive Execute mirrors that boundary through the
 // Go call stack, so the bit has no Phase 4 consumer and is not set).
@@ -171,7 +171,7 @@ func (L *State) ccall(funcIdx, nresults, inc int) error {
 		return err
 	}
 	if ci != nil {
-		// Official ccall tail (ldo.c:666-669): run the prepared frame;
+		// Official ccall tail (ldo.c:661-664): run the prepared frame;
 		// its errors follow the longjmp leak rule above (a Lua error in
 		// flight — *Error, or *ErrErrHandling wrapping one — leaks the
 		// count to the boundary; Go-level failures restore it here).

@@ -342,7 +342,7 @@ func TestDisassembleAllOpcodesGolden(t *testing.T) {
 		"\t87\t[-]\tTFORPREP \t62 9\t; to 97\n" +
 		"\t88\t[-]\tTFORCALL \t63 2\n" +
 		"\t89\t[-]\tTFORLOOP \t64 11\t; to 79\n" +
-		// SETLIST prints no ISK suffix (luac.c:630-634): operands a b c,
+		// SETLIST prints no ISK suffix (luac.c:634-637): operands a b c,
 		// the extra-arg comment only when k=1.
 		"\t90\t[-]\tSETLIST  \t65 3 1\t; 1025\n" +
 		"\t91\t[-]\tEXTRAARG \t4\n" +

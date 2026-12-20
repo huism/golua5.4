@@ -65,11 +65,11 @@ import (
 )
 
 // Execute runs the Lua frame at ci — the official luaV_execute skeleton
-// (lvm.c:1159-1183: cl = ci_func(ci); k = cl->p->k; pc = ci->u.l.savedpc;
+// (lvm.c:1159-1180: cl = ci_func(ci); k = cl->p->k; pc = ci->u.l.savedpc;
 // base = ci->func.p + 1; fetch/dispatch main loop). ci must be the current
 // frame holding a Lua closure with a *bytecode.Proto (the PrecallLua
 // contract; ccall only calls luaV_execute for prepared Lua frames,
-// ldo.c:666-669); violations panic (ADR-0008 case (a)).
+// ldo.c:661-664); violations panic (ADR-0008 case (a)).
 //
 // The per-frame state lives in execCtx (exec.go): the loop fetches, stamps
 // ci.SavedPc/x.pc with the current instruction, defaults x.next to pc+1 and

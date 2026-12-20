@@ -306,7 +306,7 @@ func stubHooks(t *testing.T, exec func(L *State, ci *CallInfo) error) {
 func TestCallLuaClosureWired(t *testing.T) {
 	// The ccall composition: nCcalls budget, Precall prepares the Lua
 	// frame, the registered executor runs it, results land via poscall,
-	// and the count returns to zero (official ccall, ldo.c:654-671).
+	// and the count returns to zero (official ccall, ldo.c:654-666).
 	stubHooks(t, func(L *State, ci *CallInfo) error {
 		if err := L.Push(value.Int(10)); err != nil {
 			return err

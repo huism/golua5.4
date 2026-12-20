@@ -17,7 +17,7 @@ import (
 //     statname (lcorolib.c:117-146), lua_gettop (lapi.c:176-178),
 //     lua_getstack (ldebug.c:163-177), resume_error (ldo.c:795-801),
 //     lua_resume status checks (ldo.c:861-893), ccall inc semantics (ldo.c:
-//     654-668), nyci/getCcalls/isyieldable (lstate.h:104-117), luaE_checkcstack
+//     654-666), nyci/getCcalls/isyieldable (lstate.h:104-117), luaE_checkcstack
 //     (lstate.c:170-175), status codes (lua.h:48-54, LUA_ERRFILE lauxlib.h:27).
 //   - Probes (/tmp/cor001, official 5.4.9 binaries + liblua.a, 2026-12-14):
 //     C-level geometry (cprobe3): fresh coroutine gettop=1 hasframe=0;
@@ -388,7 +388,7 @@ func TestResetThreadFromOK(t *testing.T) {
 	}
 }
 
-// --- nCcalls noyield marker port (lstate.h:104-117, ldo.c:654-668) ----------
+// --- nCcalls noyield marker port (lstate.h:104-117, ldo.c:654-666) ----------
 
 func TestMainThreadNonYieldable(t *testing.T) {
 	// lstate.c:382: lua_newstate runs incnny(L) — "main thread is always

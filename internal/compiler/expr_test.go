@@ -33,7 +33,7 @@ import (
 // instruction shapes match one-for-one.
 
 // instructionLineRe matches a disassembly instruction line:
-// "\t<pc+1>\t[<line>]\t<operands...>" (printCode, luac.c:334-667 /
+// "\t<pc+1>\t[<line>]\t<operands...>" (printCode, luac.c:334-662 /
 // disasm.go). Header and debug-section lines do not match.
 var instructionLineRe = regexp.MustCompile(`^\t\d+\t\[\d+\]\t(.*)$`)
 
@@ -183,7 +183,7 @@ func TestExprCodegenGolden(t *testing.T) {
 		// materialization when the left operand is falsy.
 		{"x and s", "TESTSET  \t5 0 0\nJMP      \t1\t; to 4\nMOVE     \t5 1"},
 		// Probe [24]: `or` is TESTSET k=1 (third printed field is the k bit,
-		// luac.c:589-594).
+		// luac.c:592-594).
 		{"s or x", "TESTSET  \t5 1 1\nJMP      \t1\t; to 4\nMOVE     \t5 0"},
 		// not (x and s): codenot's removevalues demotes the TESTSET to TEST
 		// (no value needed), then exp2reg materializes the boolean via

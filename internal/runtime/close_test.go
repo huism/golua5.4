@@ -17,7 +17,7 @@ import (
 
 // yieldingClose builds a closable table whose __close attempts a yield —
 // the c06/c07 shape. The yield is rejected when the close runs yy=0 (the
-// protected path) because CallNoYield raises the noyield mark (ldo.c:677-679).
+// protected path) because CallNoYield raises the noyield mark (ldo.c:680-682).
 func yieldingClose(log *[]string) value.Value {
 	tbl := table.New()
 	mt := table.New()

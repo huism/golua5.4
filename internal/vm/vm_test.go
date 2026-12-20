@@ -786,7 +786,7 @@ func TestErrIllegalInstructionMessage(t *testing.T) {
 // --- entry invariants (ADR-0008 case (a): programming errors panic and are
 // converted at protection boundaries; official luaV_execute assumes ci is
 // the current Lua frame — ccall only calls it for prepared Lua closures,
-// ldo.c:666-669.)
+// ldo.c:661-664.)
 
 func TestExecuteEntryInvariants(t *testing.T) {
 	t.Run("frame is not current", func(t *testing.T) {
@@ -829,7 +829,7 @@ func TestExecuteEntryInvariants(t *testing.T) {
 
 // --- native observation (VM-001 acceptance: "经 native 测试函数观测"): a
 // native function drives the official ccall composition — PrecallLua +
-// Execute + poscall (ldo.c:654-671) — from inside its own frame, and the
+// Execute + poscall (ldo.c:654-666) — from inside its own frame, and the
 // Lua frame's result is observed through the runtime state. This is the
 // composition VM-003's runtime wiring will formalize.
 

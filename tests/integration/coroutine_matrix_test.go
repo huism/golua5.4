@@ -28,7 +28,7 @@ package integration
 //   - TestTD002NativeReentersLuaInCoroutineContext: TD-002 (ADR-0005,
 //     KNOWN_ISSUES) — a Go native called from a coroutine body re-enters Lua
 //     through CallNoYield (the official lua_call: lapi.c:1020 ->
-//     luaD_callnoyield, ldo.c:677-679). The re-entered code runs in the
+//     luaD_callnoyield, ldo.c:680-682). The re-entered code runs in the
 //     COROUTINE's context (coroutine.running() reports co), the region is
 //     non-yieldable (a yield raises the official ldo.c:910 boundary error,
 //     recoverable through the body's own pcall), and the failed re-entry
@@ -127,7 +127,7 @@ func TestTD002NativeReentersLuaInCoroutineContext(t *testing.T) {
 		}
 	}
 	// reenter(fn, ...): calls fn with the remaining arguments through
-	// CallNoYield (luaD_callnoyield, ldo.c:677-679 — the official lua_call,
+	// CallNoYield (luaD_callnoyield, ldo.c:680-682 — the official lua_call,
 	// lapi.c:1020). fn sits in the native's first argument slot
 	// (Ci().Func+1, the index2stack convention the harness natives use).
 	// CallNoYield(funcIdx, MultRet) leaves the results at [fnIdx, top)

@@ -15,7 +15,7 @@
 // prepares a Lua frame through the registered seam and returns it for the
 // caller to execute, exactly like the official luaD_precall contract
 // (ldo.c:614); Call (ccall) executes prepared frames through the registered
-// luaV_execute seam (ldo.c:666-669).
+// luaV_execute seam (ldo.c:661-664).
 //
 // Official structure mapping (line numbers against the 5.4.9 reference):
 //
@@ -122,7 +122,7 @@ type State struct {
 	frames []*CallInfo // frames[0] = base sentinel (official L->base_ci, lstate.c:194-205)
 	ci     int         // index of the current frame (official L->ci)
 
-	// nCCalls is the official L->nCcalls (lstate.h:100-117): the LOW 16 bits
+	// nCCalls is the official L->nCcalls (lstate.h:94-117): the LOW 16 bits
 	// count nested C-originated calls (getCcalls), the HIGH 16 bits count
 	// non-yieldable calls in flight (the nyci addend of luaD_callnoyield).
 	// Yieldable reports the high half; see Call/CallNoYield (call.go).

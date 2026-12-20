@@ -32,7 +32,7 @@ import (
 //	lua_setwarnf (lapi.c:1328)          SetWarnFunction      handler installation
 //	checkcontrol (lauxlib.c:1079)       warnCheckControl     "@off"/"@on" protocol
 //	warnfoff/warnfon/warnfcont          warnOffFn/warnOnFn/  display protocol
-//	  (lauxlib.c:1092-1119)             warnContFn          (STD-001)
+//	  (lauxlib.c:1092-1118)             warnContFn          (STD-001)
 //
 // The lifecycle a registered table walks (f01 golden: fires exactly once):
 //
@@ -432,7 +432,7 @@ func (L *State) SetWarnFunction(f func(ud any, msg string, tocont bool), ud any)
 	g.UdWarn = ud
 }
 
-// The warnfoff/warnfon/warnfcont protocol (lauxlib.c:1064-1119, STD-001):
+// The warnfoff/warnfon/warnfcont protocol (lauxlib.c:1064-1118, STD-001):
 // the official handlers the default and the "@on" switch install. The
 // display path writes through lua_writestringerror — the process stderr;
 // golua54 writes the ud State's stderr slot (the harness routes it to the

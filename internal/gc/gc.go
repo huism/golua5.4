@@ -459,7 +459,7 @@ type Group struct {
 	FirstOld1   *Header // first OLD1 object in the list (if any)
 
 	// --- STD-002: the per-type default metatable slot (the official
-	// global_State.mt array, lstate.h:341 "Table *mt[LUA_NUMTAGS]") ---
+	// global_State.mt array, lstate.h:299 "Table *mt[LUA_NUMTYPES]") ---
 	//
 	// StringMeta mirrors G(L)->mt[LUA_TSTRING]: the default metatable for
 	// the string type, installed by the string library's createmetatable

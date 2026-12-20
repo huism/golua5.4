@@ -44,7 +44,7 @@ import (
 //     no freed object — the freestack mirror; physical reclamation stays with
 //     the Go GC (ADR-0004).
 //
-// The official splits close_state on completestate(g) (lstate.h:28264 —
+// The official splits close_state on completestate(g) (lstate.h:341 —
 // ttisnil(&g->nilvalue)): a PARTIALLY built state (one whose f_luaopen hit an
 // allocation error, lstate.c:415-419) only frees its objects, skipping the
 // unwind. golua54's newState never fails partway through construction (Go
