@@ -37,6 +37,15 @@ func GsubNative(L *runtime.State) (int, error) {
 	if hasRepl {
 		repl = L.Get(L.Ci().Func + 3)
 	}
+	// Official str_gsub (lstrlib.c:941-960) declares/initializes in source
+	// order: tr = lua_type(L,3) never raises, luaL_optinteger(L,4,...) CAN
+	// raise, and only then does the luaL_argexpected statement for #3 run —
+	// C declaration initializers execute in order, so an invalid #4 error
+	// precedes an invalid #3 type error (review C2, 2026-12-20).
+	maxS, err := optInteger(L, 4, int64(len(src))+1, fname)
+	if err != nil {
+		return 0, err
+	}
 	// luaL_argexpected (lauxlib.h:136): the replacement must be a
 	// string/function/table (numbers are allowed too — lua_type LUA_TNUMBER
 	// is in the official's accepted set).
@@ -49,10 +58,6 @@ func GsubNative(L *runtime.State) (int, error) {
 			got = repl.TypeName()
 		}
 		return 0, argError(L, 3, fname, "string/function/table expected, got "+got)
-	}
-	maxS, err := optInteger(L, 4, int64(len(src))+1, fname)
-	if err != nil {
-		return 0, err
 	}
 	anchor := len(p) > 0 && p[0] == '^'
 	if anchor {

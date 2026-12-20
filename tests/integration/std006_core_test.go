@@ -107,6 +107,30 @@ func TestStd006Smoke(t *testing.T) {
 		}
 	})
 
+	// Numeric searcher result (review C1, 2026-12-20): official findloader
+	// accepts a number via lua_isstring (cvt2str, lapi.c:316-319) and appends
+	// the converted value as a message line (loadlib.c:636-638). A boolean
+	// result adds no line (prefix-drop arm, loadlib.c:640-642). Probe:
+	// /tmp/lua-review/numsearcher.lua — official carries a trailing "\t42".
+	t.Run("require-numeric-searcher", func(t *testing.T) {
+		got, err := std006Run(t, `package.searchers[#package.searchers+1] = function() return 42 end
+print(pcall(require, "nosuchmod_num"))`)
+		if err != nil {
+			t.Fatalf("run: %v (out=%q)", err, got)
+		}
+		if !strings.Contains(got, "\n\t42\n") {
+			t.Errorf("output = %q, want the numeric searcher result appended as a message line", got)
+		}
+		got2, err2 := std006Run(t, `package.searchers[#package.searchers+1] = function() return true end
+print(pcall(require, "nosuchmod_bool"))`)
+		if err2 != nil {
+			t.Fatalf("run: %v (out=%q)", err2, got2)
+		}
+		if strings.Contains(got2, "\ttrue") {
+			t.Errorf("output = %q, want no line for a boolean searcher result", got2)
+		}
+	})
+
 	// circular require: the official overflows the C-call budget ("C stack
 	// overflow"); golua54 mirrors that (no cycle detection — same as official).
 	t.Run("require-circular", func(t *testing.T) {

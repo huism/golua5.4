@@ -274,6 +274,12 @@ func findLoader(L *runtime.State, pkg *table.Table, name string) (value.Value, v
 		}
 		if r0.IsString() {
 			msg.WriteString(r0.Str()) // luaL_addvalue(&msg)
+		} else if r0.IsNumber() {
+			// lua_isstring accepts numbers via cvt2str (lapi.c:316-319):
+			// the official converts the number in place and appends its
+			// string form (loadlib.c:636-638, luaL_addvalue ->
+			// lua_tolstring). Review C1, 2026-12-20.
+			msg.WriteString(value.NumberToString(r0))
 		} else {
 			// No error message: drop the "\n\t" this iteration added.
 			m := msg.String()

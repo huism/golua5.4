@@ -954,9 +954,13 @@ func TestGsubErrors(t *testing.T) {
 	}
 	// Pattern errors raise bare in the bare state (decorated under a Lua
 	// caller — golden t04 shapes).
-	if got := callBaseErr(t, GsubNative, value.Str("abc"), value.Str("["), value.Str("")); got !=
-		"malformed pattern (missing ']')" {
-		t.Errorf("gsub pattern error = %q", got)
+	if got := callBaseErr(t, GsubNative, value.Str("abc"), value.Str("b"), value.Bool(true), value.Str("x")); got !=
+		"bad argument #4 to 'string.gsub' (number expected, got string)" {
+		t.Errorf("gsub arg-order (bool repl, string maxn) = %q", got)
+	}
+	if got := callBaseErr(t, GsubNative, value.Str("abc"), value.Str("b"), value.Bool(true), value.Float(1.5)); got !=
+		"bad argument #4 to 'string.gsub' (number has no integer representation)" {
+		t.Errorf("gsub arg-order (bool repl, float maxn) = %q", got)
 	}
 }
 
