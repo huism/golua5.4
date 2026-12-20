@@ -45,7 +45,11 @@ type Value struct {
 - 值在寄存器/栈中按值存储（切片元素），避免 interface 装箱分配。
 - Raw Equality / 对象身份：指针比较 + 类型标签；nil/boolean/number/
   string 按值语义（string 内容相同即相等，与官方一致——Lua 字符串
-  是值语义但实现上共享，身份比较用 interned 指针亦可，需测试确认）。
+  是值语义但实现上共享，身份比较用 interned 指针亦可，需测试确认——
+  GC-012 评估（2026-12-20）：内容相等通道已验证忠实
+  （value/compare.go:49 `a.o.s == b.o.s`）；指针身份需值表示变更，
+  **维持暂缓**，理由与复评条件见 docs/compatibility/gc-memory.md
+  «GC-012 Interning 评估» 节）。
 
 ## Alternatives
 
@@ -63,6 +67,12 @@ type Value struct {
   热点路径需 benchmark 验证（TD-001）。
 - 字符串 intern：为比较与 table 键效率，字符串对象携带哈希缓存；
   是否全量 intern 留待实现期按差分结果决定（官方对字符串相等按内容）。
+  **GC-012 评估处置（2026-12-20）：维持暂缓**——身份语义需值表示变更
+  （Go string 内联无稳定地址，与本 ADR tagged struct + 无 unsafe 约束
+  冲突）；收益面限于 %p 身份（KI-050，FAIL(expected) 登记）与 count
+  口径（KI-046/TD-005(3)/(7) 登记）；波及面含 ADR-0012 触发器 3 联动
+  与 golden 全族重验；复评触发条件见
+  docs/compatibility/gc-memory.md «GC-012 Interning 评估» 节。
 
 ## Validation
 

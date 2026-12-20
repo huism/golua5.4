@@ -193,7 +193,7 @@ problems"），:41-42 置 `T=nil`。口径差异由此而来：
   断言等值字符串的地址同一性。golua54 未实现 interning（TD-005(3)，
   ADR-0002 留待决定）：常量仅在单函数常量表内去重、运行期短字符串
   不全局 intern → %p 地址不同。内容相等（==）忠实（值比较按内容，
-  value/compare.go）；唯一偏差面是 %p。登记 KI-050。
+  value/compare.go）；唯一偏差面是 %p。登记 KI-050。GC-012 评估（2026-12-20）：interning 维持暂缓——记录见 gc-memory.md «GC-012 Interning 评估» 节。
 
 ### 5.8 goto.lua — KI-008 修复后 PASS
 

@@ -82,6 +82,9 @@ lvm.c:1120,1127,1887 镜像 + 确定性回归钉）。这证明口径/节奏变�
   TD-005(3) 保守超额——但改变字符串身份语义（%p 地址族 KI-050），与
   ADR-0002 值表示的留待决定冲突，波及面大（常量去重、比较、golden 全
   族）。不在本 ADR 范围；若未来启动 interning 评估，触发器 3 强制复评。
+  （**GC-012，2026-12-20：评估已启动并完成——结论 = 维持暂缓/未采纳，
+  触发器 3 维持不活动；记录见 Consequences «触发器 3 已评估» 注记与
+  gc-memory.md «GC-012 Interning 评估» 节**）
 - **D. 预算侧改用 Go runtime 实测（runtime.MemStats 等）**：物理内存
   口径——脱离官方字节簿记语义（官方无对应可观察量）、跨平台不可移植、
   与 ADR-0010「分配计数（ADR-0004 统计口径）」的决策表行冲突。拒绝。
@@ -109,6 +112,16 @@ lvm.c:1120,1127,1887 镜像 + 确定性回归钉）。这证明口径/节奏变�
   corollary / runerror 非循环路径豁免）；矩阵全表 =
   docs/compatibility/gc-memory.md «Step/Raise 站点矩阵»。复核结论
   维持本 ADR 决定：统一保守口径继续有效，触发器 1-3 仍不活动。
+- **触发器 3 已评估（2026-12-20，GC-012）**：interning 评估启动并完成
+  ——官方 luaS_newlstr/internshrstr/addk 机制逐字核实 × golua54 五轴
+  影响面评估（计费口径 / count 形状 / %p 身份 / 键身份 / 常量去重）→
+  **结论 = interning 维持暂缓（未采纳）**：身份语义需值表示变更
+  （ADR-0002 冲突——Go string 内联无稳定地址），收益面限于 %p 身份与
+  count 口径（均已登记，FAIL(expected) 非阻断），波及面 = 触发器 3
+  联动与 golden 全族重验。触发器 3 的成立条件（interning 落地 ⇒
+  TD-005(3) 口径变化）未成立 → **维持不活动**，统一保守口径决定
+  不变。记录 = docs/compatibility/gc-memory.md «GC-012 Interning 评估»
+  节。
 
 ## Validation
 

@@ -792,8 +792,12 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                **VM-010 DONE（2026-12-20）**——funcnamefromcode 调用点命名
                通道：n01-n10 电池 + err1 (D)/u05 语料（874498c），KI-028
                (1)(2)(4) 闭合 / (3)(6) 残余 + KI-052 登记 + ~20 处注释收敛
-               （Commit B）；执行序列下一项
-               = GC-012 字符串 interning 评估）。
+               （Commit B）；
+               **GC-012 DONE（2026-12-20）**——interning 评估：官方机制
+               逐字核实（luaS_newlstr/internshrstr/addk/lgc close 断言）×
+               五轴影响面 → 结论 = interning 维持暂缓（零代码变化，文档批）；
+               执行序列下一项
+               = FIN-001..007 最终验收批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -825,6 +829,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **GC-012 → DONE（2026-12-20）**：字符串 interning 评估——零代码变化
+  （文档批）。官方机制逐字核实（luaS_newlstr 短/长串分叉
+  LUAI_MAXSHORTLEN=40 / internshrstr 命中臂零计费+复活 / strcache /
+  清扫臂 luaS_remove·nuse-- / checkSizes 收缩 / close 断言 strt.nuse==0
+  lgc.c:1525 / addk 共享 scanner+每函数重验 lcode.c:544-571）× golua54
+  五轴影响面（计费口径 KI-046 / count 形状 / %p 身份 KI-050 / 键身份
+  KI-047 / 常量去重 constpool 已镜像）→ **结论 = interning 维持暂缓**：
+  身份语义需值表示变更（ADR-0002 冲突——Go string 内联无稳定地址），
+  收益面限于 %p 身份 + count 口径（均已登记，FAIL(expected) 非阻断），
+  波及面 = ADR-0012 触发器 3 联动 + golden 全族重验；合成 %p 拒绝
+  （伪造输出）。ADR-0002 留待项处置已记录；触发器 3 维持不活动；
+  KI-050 机制文字修正（addk 范围：长串常量不跨函数共享地址；literals
+  括注：40 字符边界短串）。记录 = gc-memory.md «GC-012 Interning 评估»
+  节 + 验证记录 Phase 12（GC-012）。
 - **VM-010 → DONE（2026-12-20）**：funcnamefromcode 调用点命名通道处置——
   n01-n10 差分电池（10/10 两侧字节级一致，runCLI argv[0]=lua；Commit A
   874498c）+ 语料 err1 (D)/u05 解锁（KI-028(4) 政策作废）+ KI-028 处置
@@ -2167,6 +2185,39 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（GC-012 interning 评估验证，2026-12-20）：
+
+- 官方机制逐字核实（全部本次实读，非凭记忆）：lstring.c 全文
+  （luaS_newlstr:222-233 短/长串分叉 / internshrstr:189-216——命中臂零
+  计费（不经 createstrobj）+ changewhite 复活 + growstrtab:175-183 /
+  luaS_new:242-256 strcache / luaS_remove:165-172 / luaS_resize:85-103 /
+  luaS_eqlngstr:34-40）；lstring.h:26-27 sizelstring；llimits.h:215-216
+  （LUAI_MAXSHORTLEN=40）+ :227（MINSTRTABSIZE=128）；lgc.c:255-268
+  （luaC_newobjdt 急切链入 allgc）+ :804-813（清扫臂 SHRSTR→luaS_remove /
+  LNGSTR 仅 free）+ :875-884（checkSizes nuse<size/4 收缩）+ :1515-1526
+  （freeallobjects 尾部断言 strt.nuse==0）；lcode.c:540-580（addk——
+  "all functions share the same table" 注记 + 共享缓存 + 当前函数重验
+  k < fs->nk / 类型 tag / rawequalobj；stringK 以字符串自身为键）；
+  llex.c:136（lexer 每 occurrence luaS_newlstr）；lapi.c lua_topointer
+  （default 臂 iscollectable → gcvalue——%p 渲染字符串对象地址）。
+- KI-050 机制文字修正核实：addk 去重效果 = 每函数常量表槽位（共享缓存
+  命中但重验失败 → 新槽）；长字符串常量不跨函数共享地址；literals.lua
+  块断言串 = 40 字符边界短串（≤40 → interning；sd 50 字符长串不共享
+  断言 :231 两侧均过）。旧文两处括注均不准确——已修正（KI-050 行）；
+  official-tests.md §5.7 原机制描述准确——仅增补评估记录指针。
+- golua54 侧核实：State.NewString（gc.go:188-203——IsLinked 去重 +
+  SizeObjectBase+len；口径注释 :182-187）；topPointerVal
+  （format.go:907-925——GC 对象地址渲染）；constpool.go 包文档（官方
+  lcode.c:544-654 镜像——共享 scanner + 每函数重验，经 luac -l 对照
+  含跨函数 staleness 场景）；compare.go:49（内容相等 a.o.s == b.o.s）；
+  official-tests.md:69/:76（literals/strings FAIL(expected) 登记）。
+- 结论：interning 维持暂缓（理由 + 复评触发条件见 gc-memory.md
+  «GC-012 Interning 评估» 节）；ADR-0002:48/:64-65 留待项处置已记录；
+  ADR-0012 触发器 3 评估注记（维持不活动——TD-005(3) 口径不变）；
+  TD-005 项 2/3/5/7 与 KI-046/047/050 维持登记。零代码变化。
+- 门：纯文档批（零 Go 代码变化）——go build ./... sanity 复核绿、
+  gofmt -l . 空（仓库级不变量复核）。
 
 Phase 12（VM-010 funcnamefromcode 命名通道验证，2026-12-20）：
 

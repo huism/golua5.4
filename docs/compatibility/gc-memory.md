@@ -42,7 +42,7 @@
 |---|---|---|---|---|
 | 1 | proto 字节不簿记 | proto 经 luaM 分配簿记 | bytecode⊥runtime 导入方向——proto 不链入 allgc；字面量经 lazy net/遍历链入，proto 自身物理回收由 Go GC 兜底 | count 偏低（proto 字节缺席）；语义无差异 |
 | 2 | 未链对象不可见 | 全部 luaM 分配即链入+簿记 | host 纯构造器产物/从未被 Lua 见过的对象不链入 → Lua GC 不可见（语义恒正确：不可达 ⇒ 不可复活） | count 偏低；Go GC 兜底物理回收 |
-| 3 | 字符串键按内容存储 | interned TString——节点键指针保身份，同内容共享一份 | 无 interning——keyStr 规范化按内容比较；**GC-009 更新（502abf0）**：hkeysObj 平行切片保留键值出生对象（append 写入/覆写保留首键 = node-key 语义），四条键读取路径经 iscleared 字符串臂标记（lgc.c:186-193）；IsLinked 门——未链裸常量保持项 2 口径不可见 | 键对象存活与官方一致（gc009 电池 + wk01 golden true×3）；interned 共享节省缺席 → count 偏高（KI-047） |
+| 3 | 字符串键按内容存储 | interned TString——节点键指针保身份，同内容共享一份 | 无 interning——keyStr 规范化按内容比较；**GC-009 更新（502abf0）**：hkeysObj 平行切片保留键值出生对象（append 写入/覆写保留首键 = node-key 语义），四条键读取路径经 iscleared 字符串臂标记（lgc.c:186-193）；IsLinked 门——未链裸常量保持项 2 口径不可见 | 键对象存活与官方一致（gc009 电池 + wk01 golden true×3）；interned 共享节省缺席 → count 偏高（KI-047）；GC-012 评估（2026-12-20）：interning 维持暂缓——见 «GC-012 Interning 评估» 节 |
 | 4 | 栈增长不重簿记 | reallocstack 调整 GCdebt | Go 切片按需增长，无 GCdebt 调整 | 大栈场景 count 偏低 |
 | 5 | 主线程豁免机制 | 恒 root（restartcollection traversepush + atomic markobject + freeallobjects deletelist 显式豁免）；luaC_fix（lgc.c:243-251）= 内部字符串专用（fixedgc 链） | 恒 root 镜像正确；fixedgc 链无对应物（无 interned 永久字符串——字符串是普通 allgc 对象） | 无行为差异；close 后 fixedgc deletelist/strt.nuse==0 断言无对应（等价不变量 = 链上仅余主线程） |
 | 6 | registry/全局元表 root 缺席 | registry + g->mt[] 为 atomic root | registry 属 Phase 8；全局元表（host 持有 Go 对象）root 缺席 | Phase 8 接线后复评 |
@@ -244,6 +244,81 @@ EXTRA_STACK(5)（lstate.c:188/193）；golua54 `top+n > len` 单边界、
 "assumes EXTRA_STACK" → 边界检查模式，同 tryFuncTM 政策）。溢出
 深度分歧 KI-026 另行登记（帧窗口口径，消息/装饰/exit 一致）；容量
 触发边界 = Go 切片几何口径，无独立可观测输出面。
+
+## GC-012 Interning 评估（2026-12-20，零代码变化——文档批）
+
+### 官方机制逐字核实（lstring.c 全文 / lstring.h / llimits.h / lgc.c / lcode.c / llex.c / lapi.c）
+
+- **luaS_newlstr**（lstring.c:222-233）：`l <= LUAI_MAXSHORTLEN`（**40**，
+  llimits.h:215-216）→ internshrstr；否则 luaS_createlngstrobj 每 occurrence
+  新建对象（从不入 stringtable、不去重——相等按 luaS_eqlngstr 内容比较，
+  lstring.c:34-40）。
+- **internshrstr**（lstring.c:189-216）：luaS_hash(str, l, g->seed) 桶链
+  遍历（`l == ts->shrlen && memcmp`）；**命中臂 = 零计费**（直接返回现有
+  TString，不经 createstrobj/luaC_newobj；isdead → changewhite 复活）；
+  未命中 → growstrtab（nuse ≥ size → 倍增、MAXSTRTB 封顶；nuse == MAX_INT
+  → fullgc 后 toobig，lstring.c:175-183）→ createstrobj（sizelstring(l) =
+  offsetof(TString,contents)+l+1，lstring.h:26-27；luaC_newobjdt = GCdebt +=
+  size 且**急切链入 allgc**，lgc.c:255-268）→ 桶头插入 + nuse++。
+- **luaS_new**（lstring.c:242-256）：strcache 快速路（地址 hash，
+  STRCACHE_N×M，strcmp 命中）再落 luaS_newlstr——API 侧零终止串缓存。
+- **清扫臂**（lgc.c:804-813）：LUA_VSHRSTR 回收 → luaS_remove（桶链摘除 +
+  nuse--，lstring.c:165-172）+ free；LUA_VLNGSTR 仅 free（从未入表）。
+- **收缩**（lgc.c:875-884 checkSizes）：!gcemergency 且 nuse < size/4 →
+  luaS_resize(size/2) + GCestimate 校正。
+- **close 断言**（lgc.c:1515-1526 luaC_freeallobjects）：deletelist(allgc) +
+  deletelist(fixedgc) 后 **lua_assert(g->strt.nuse == 0)**——interned 字符串
+  必须全部经清扫臂移出表。golua54 对应物 = TD-005 项 5（fixedgc 链/此断言
+  无对应，等价不变量 = 链上仅余主线程）。
+- **常量表 addk**（lcode.c:544-571）：scanner 级共享缓存表（ls->h）为
+  **chunk 内全部函数共享**（lcode.c:540-542 注记 "all functions share the
+  same table"），但复用须对**当前函数常量表重验**（k < fs->nk && 类型 tag
+  一致 && rawequalobj）——去重效果 = 每函数常量表槽位复用；stringK 以字符串
+  自身为键（lcode.c:576-580）。**长字符串常量不跨函数共享地址**（lexer 每
+  occurrence 新建，llex.c:136 → luaS_newlstr >40 臂；共享缓存命中但重验失败
+  → 新槽）；短字符串跨函数地址共享来自 interning 而非 addk。——
+  **KI-050 旧文修正**（原文「长字符串常量经 addk/stringK 编译期去重（同
+  chunk 内跨函数共享地址）」不准确，修正已落 KI-050 行）。
+
+### golua54 现状 × 影响面评估（五轴）
+
+| 轴 | 官方 | golua54 现状 | interning 采纳影响 |
+|---|---|---|---|
+| 计费口径（KI-046） | 命中 = 零计费；未命中 = sizelstring 计费 + 急切链入 allgc | State.NewString 每创建计 SizeObjectBase+len（IsLinked 去重 = 每对象恰计费一次；口径注释 gc.go:182-187） | 短串命中 → 零计费 → count 收敛；**残余**：size 公式独立偏差（TD-005 项 7——sizelstring vs SizeObjectBase+len，interning 不消除）+ stringtable 容器自身计费面（官方 luaM_reallocvector 簿记） |
+| count 形状 | Total>>10 KB 拆分 + pacing 随计费节奏 | 算术口径一致、绝对值不可移植（cg06/m03 登记）；保守向 | 计费减少 → 步频减少 → pacing 移动：gc.lua:201/487（KI-048/049）+ cg06/m03 goldens + SEC-002 预算**全需重验**；ADR-0012 触发器 3 联动（双口径分离复评） |
+| %p 地址身份（KI-050） | lua_topointer default 臂：字符串 collectable → gcvalue(o) = TString 地址（短串共享/长串独立） | topPointerVal 渲染 GC 对象地址（format.go:907-925） | **根本冲突**：ADR-0002 值表示 = tagged struct + Go string 内联（无 unsafe/无 NaN-boxing）；Go string 为不可变值类型——同内容 ≠ 同地址；身份需引入间接对象（Value 持 *StringObj 或索引）= **值表示变更**：表键/比较/拼接/format 热路径全部付出间接成本 |
+| 键身份（TD-005 项 3/KI-047） | 节点键 = TString 对象身份；iscleared 字符串臂每条键读取路径标记 | hkeysObj 出生对象 + 四路径 iscleared 标记（GC-009，502abf0）；键对象存活已与官方一致 | interning 统一键对象（同内容 = 同对象）→ 共享节省恢复；但 IsLinked 门/裸常量口径（TD-005 项 2）需重构（interned 常量须计费+链入） |
+| 常量去重 | addk 共享 scanner + 每函数重验（lcode.c:544） | constpool.go 全镜像（包文档：经官方 luac -l 对照验证，含跨函数 staleness 场景） | **机制已一致**——分歧仅地址身份（运行时短串 + Go string 地址）；常量表索引语义不受 interning 影响 |
+
+### 结论：维持暂缓（v1.0 拒绝全量 interning 采纳）
+
+理由（按权重排序）：
+
+1. **架构冲突（主因）**：身份语义需值表示变更（即 ADR-0002 留待项本身）
+   ——热路径间接成本 + 无 unsafe 约束（CLAUDE.md §1）+ golden 全族波及。
+2. **收益面有界**：可观测分歧仅 (a) %p 地址身份——literals.lua:226 /
+   strings.lua:189 已登记 FAIL(expected)（official-tests.md §5.7），调试
+   输出面；内容相等已忠实（compare.go:49）；(b) count 偏高——KI-046/
+   TD-005 项 3/7 已登记，且绝对值本不可移植（采纳后收敛 ≠ 相等，size
+   公式残余仍在）。
+3. **波及面**：ADR-0012 触发器 3 联动 + count goldens（cg06/m03）+
+   SEC-002 预算 + gc.lua pacing（KI-048/049）全族重验 + 常量去重路径
+   变化；v1.0 验收标准已将这两文件按已知偏差纳入——**非阻断项**。
+4. **合成 %p 拒绝**：以 interning 索引渲染「地址」为伪造输出（貌似指针
+   而非指针）——违反禁止伪造原则（CLAUDE.md §1/§10）。
+
+**复评触发条件**（任一成立 ⇒ 重开本评估）：
+
+- (a) 嵌入需求要求指针身份语义（注意：C ABI 二进制兼容为声明边界，
+  CLAUDE.md §1——需求面限于纯 Go 嵌入场景）；
+- (b) 性能分析证明表键哈希共享收益超过间接成本（TD-001 / ADR-0002
+  Alternatives 性能修订窗口，与 NaN-boxing 行联动）；
+- (c) 验收标准要求 literals/strings 由 FAIL(expected) 转 PASS。
+
+**归宿**：ADR-0002:64-65 留待项 = 维持暂缓处置已记录（:48 身份注记同步）；
+ADR-0012 触发器 3 = 维持不活动（评估已完成、未采纳——TD-005(3) 口径
+不变）；TD-005 项 2/3/5/7、KI-046/KI-047/KI-050 维持登记（KI-050 机制
+文字同步修正）。零代码变化——与 TASKS GC-012 验收预期一致。
 
 ## 更新规则
 
