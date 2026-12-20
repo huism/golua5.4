@@ -70,6 +70,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -334,8 +335,17 @@ func TestPackageLibraryDifferentialCBoundary(t *testing.T) {
 		if exitCode != 0 {
 			t.Fatalf("official exited %d (stderr: %s), want 0", exitCode, stderr)
 		}
-		if stdout != wantGolden {
-			t.Errorf("official stdout drifted from the stored golden:\n live:    %q\n golden:  %q", stdout, wantGolden)
+		// The goldens are linux captures; the official's dlopen-failure text
+		// is host-bound and non-deterministic elsewhere (macOS dyld verbose
+		// messages carry the TempDir path), so the live drift check cannot
+		// run on those hosts. The golua54-side boundary assertion below —
+		// the registered KI-001 contract — still does.
+		if runtime.GOOS == "linux" {
+			if stdout != wantGolden {
+				t.Errorf("official stdout drifted from the stored golden:\n live:    %q\n golden:  %q", stdout, wantGolden)
+			}
+		} else {
+			t.Logf("official-side golden drift check skipped on %s (host-bound dlopen text)", runtime.GOOS)
 		}
 
 		// golua54 side: the registered boundary in the official's checkload
@@ -360,8 +370,14 @@ func TestPackageLibraryDifferentialCBoundary(t *testing.T) {
 		if exitCode != 0 {
 			t.Fatalf("official exited %d (stderr: %s), want 0", exitCode, stderr)
 		}
-		if stdout != wantGolden {
-			t.Errorf("official stdout drifted from the stored golden:\n live:    %q\n golden:  %q", stdout, wantGolden)
+		// Host-bound dlopen text — the linux-golden drift check runs on
+		// linux only (see p07_csearch above).
+		if runtime.GOOS == "linux" {
+			if stdout != wantGolden {
+				t.Errorf("official stdout drifted from the stored golden:\n live:    %q\n golden:  %q", stdout, wantGolden)
+			}
+		} else {
+			t.Logf("official-side golden drift check skipped on %s (host-bound dlopen text)", runtime.GOOS)
 		}
 
 		// golua54: package.loadlib returns (nil, <boundary>, "absent") — the

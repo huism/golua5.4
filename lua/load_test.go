@@ -170,9 +170,20 @@ func TestDoFileError(t *testing.T) {
 	s := newExecState(t)
 	err = s.DoFile(name)
 	le := asLuaError(t, err)
-	// The "@name" chunkname convention renders the bare path with the
-	// line decoration.
-	if want := name + ":1: boom"; le.Value.Str() != want {
+	// The "@name" chunkname convention renders the bare path with the line
+	// decoration — under the official luaO_chunkid '@' arm (lobject.c:567-600,
+	// LUA_IDSIZE=60): a source over the limit becomes "..." + the last 56
+	// characters of the name. macOS TMPDIR paths routinely exceed the limit,
+	// so the expectation mirrors the rule instead of assuming the bare path
+	// fits (the fits-case is pinned by the runtime ChunkID unit battery and
+	// the official probe mini6: ATRUN "short.lua:1: boom").
+	const luaIDSize = 60
+	src := "@" + name
+	chunk := name
+	if len(src) > luaIDSize {
+		chunk = "..." + name[len(name)-(luaIDSize-3-1):]
+	}
+	if want := chunk + ":1: boom"; le.Value.Str() != want {
 		t.Errorf("DoFile error = %q, want %q", le.Value.Str(), want)
 	}
 	if le.Traceback == "" {
