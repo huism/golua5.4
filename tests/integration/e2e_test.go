@@ -34,8 +34,12 @@ func TestE2EPrograms(t *testing.T) {
 			if err != nil && !harness.IsLuaError(err) {
 				t.Fatalf("harness/compile error: %v", err)
 			}
-			if got := out.String(); got != p.WantStdout {
-				t.Errorf("stdout = %q, want %q", got, p.WantStdout)
+			// The host-NaN sign fold (nanhost_test.go) applies to both sides:
+			// goldens are x86-64 official captures; an ARM host renders the
+			// ARM-native sign (the official on that host does the same).
+			got := adjustNaNForHost(out.String())
+			if want := adjustNaNForHost(p.WantStdout); got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
 			}
 			if p.WantErr == "" {
 				if err != nil {

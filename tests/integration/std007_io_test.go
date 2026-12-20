@@ -190,8 +190,13 @@ func TestStd007GoldenProbes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("harness error: %v", err)
 			}
-			if got := out.String(); got != golden {
-				diffLines(t, got, golden)
+			// The host-NaN sign fold (nanhost_test.go) applies to both sides:
+			// goldens are x86-64 official captures; an ARM host renders the
+			// ARM-native sign (the official on that host does the same).
+			got := adjustNaNForHost(out.String())
+			wantS := adjustNaNForHost(golden)
+			if got != wantS {
+				diffLines(t, got, wantS)
 			}
 		})
 	}

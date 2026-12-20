@@ -31,6 +31,7 @@ package mathlib
 
 import (
 	"math"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
@@ -40,6 +41,21 @@ import (
 	luaTable "github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
 )
+
+// hwNegNaN is the expected rendering sign of a hardware invalid-operation
+// NaN on this host (x86's QNaN indefinite is "-nan"; ARM's default NaN is
+// "nan" — architecture-defined, not language-defined; IEEE 754 leaves the
+// NaN payload implementation-defined). Cases fed vNegNaN (explicit -nan
+// bits) are host-independent; a case that manufactures the NaN from a
+// hardware operation (sqrt(-1)) renders the host sign — an official build
+// on the same host does the same. CI evidence 2026-12-20 (run
+// 50625138111): linux/amd64 "-nan", macos/arm64 "nan".
+func hwNegNaN() string {
+	if stdruntime.GOARCH == "amd64" || stdruntime.GOARCH == "386" {
+		return "-nan"
+	}
+	return "nan"
+}
 
 // ---- harness helpers ----
 
@@ -428,7 +444,7 @@ func TestTrigSqrtLogExpDegRad(t *testing.T) {
 		{"sqrt(2)", MathSqrtNative, []value.Value{value.Int(2)}, "1.4142135623731"},
 		{"sqrt(0)", MathSqrtNative, []value.Value{value.Int(0)}, "0.0"},
 		{"sqrt(-0.0)", MathSqrtNative, []value.Value{vNegZero}, "-0.0"},
-		{"sqrt(-1)", MathSqrtNative, []value.Value{value.Int(-1)}, "-nan"},
+		{"sqrt(-1)", MathSqrtNative, []value.Value{value.Int(-1)}, hwNegNaN()}, // hardware NaN: host sign
 		{"sqrt(huge)", MathSqrtNative, []value.Value{vInf}, "inf"},
 		{"sqrt(0/0)", MathSqrtNative, []value.Value{vNegNaN}, "-nan"},
 		{"exp(0)", MathExpNative, []value.Value{value.Int(0)}, "1.0"},

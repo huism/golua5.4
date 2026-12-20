@@ -16,11 +16,29 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
 	"github.com/huism/golua54/tests/harness"
 )
+
+// hwNegNaN is the expected rendering sign of a hardware invalid-operation
+// NaN on this host: x86/x86-64's QNaN indefinite carries the sign bit
+// (glibc renders "-nan"); ARM's default NaN does not ("nan"). The sign is
+// host architecture, not language semantics (IEEE 754 leaves quiet-NaN
+// payloads implementation-defined; the Lua manual is silent) — golua54
+// mirrors the host bits faithfully, as an official build on the same host
+// does. CI evidence 2026-12-20 (run 50625138111): linux/amd64 "-nan",
+// macos/arm64 "nan". This external test package cannot reference the
+// sibling helper in stream_test.go (package iolib) — the two copies are
+// deliberate and carry the same rationale.
+func hwNegNaN() string {
+	if stdruntime.GOARCH == "amd64" || stdruntime.GOARCH == "386" {
+		return "-nan"
+	}
+	return "nan"
+}
 
 // withFixture writes content to a temp file and returns its absolute path.
 func withFixture(t *testing.T, content string) string {
@@ -153,7 +171,9 @@ func TestIOWriteFormats(t *testing.T) {
 io.write(-0.0, "|", 1/0, "|", 0/0, "|", -1/0, "|", 42, "|", 3.0, "|", 100/3, "|")
 print()
 `)
-	want := "-0|inf|-nan|-inf|42|3|33.333333333333|\n"
+	// 0/0 renders with the host hardware NaN sign (hwNegNaN — see
+	// stream_test.go); every other field of this line is sign-stable.
+	want := "-0|inf|" + hwNegNaN() + "|-inf|42|3|33.333333333333|\n"
 	if got != want {
 		t.Errorf("write formats mismatch:\ngot:\n%q\nwant:\n%q", got, want)
 	}

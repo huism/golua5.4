@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,6 +21,21 @@ import (
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
+
+// hwNegNaN is the expected rendering sign of a hardware invalid-operation
+// NaN on this host: x86/x86-64's QNaN indefinite carries the sign bit
+// (glibc renders "-nan"); ARM's default NaN does not ("nan"). IEEE 754
+// leaves quiet-NaN payloads implementation-defined and the Lua manual is
+// silent — the sign is host architecture, not language semantics. golua54
+// mirrors the host bits faithfully (an official build on the same host
+// does the same); CI evidence 2026-12-20 (run 50625138111): linux/amd64
+// "-nan", macos/arm64 "nan".
+func hwNegNaN() string {
+	if stdruntime.GOARCH == "amd64" || stdruntime.GOARCH == "386" {
+		return "-nan"
+	}
+	return "nan"
+}
 
 // nopWriter is an io.Writer that discards (for host-channel tests).
 type nopWriter struct{}
@@ -86,10 +102,12 @@ func TestFormatFloat(t *testing.T) {
 			t.Errorf("formatFloat(%v) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
-	// -nan: golua54's 0/0 carries Signbit (glibc's "-nan").
+	// 0/0 carries the host hardware NaN sign (hwNegNaN — x86 "-nan",
+	// ARM "nan"; architecture-defined, not language-defined).
 	zz := 0.0
-	if got := formatFloat(zz / zz); got != "-nan" {
-		t.Errorf("formatFloat(0/0) = %q, want %q", got, "-nan")
+	got := formatFloat(zz / zz)
+	if want := hwNegNaN(); got != want {
+		t.Errorf("formatFloat(0/0) = %q, want %q", got, want)
 	}
 	// 2^62 as a float takes %.14g (probe zz5: "4.6116860184274e+18").
 	if got := formatFloat(math.Pow(2, 62)); got != "4.6116860184274e+18" {
