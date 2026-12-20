@@ -101,10 +101,11 @@ func TestVMExecDifferential(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("official run failed (corpus expression errored?): %v\n%s", err, stderr.String())
 	}
-	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+	stdoutStr := normalizeEOL(stdout.String()) // CRT text-mode stdio folds CRLF
+	lines := strings.Split(strings.TrimRight(stdoutStr, "\n"), "\n")
 	if len(lines) != len(exprs) {
 		t.Fatalf("official produced %d lines for %d expressions:\n%s",
-			len(lines), len(exprs), stdout.String())
+			len(lines), len(exprs), stdoutStr)
 	}
 
 	// Pass 2: the same expressions through compile + VM execution.
