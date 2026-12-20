@@ -121,6 +121,59 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   缓解：差分 CDEPTH 采用远离边界阈值（150 成功/300 溢出），不依赖
   精确触发点。
 
+## 宿主行为事实（2026-12-20 macOS 兼容审查）
+
+本地全量运行审查（用户指示「在本地运行所有测试/脚本等，观测是否成功。
+检查mac平台的兼容性」→「全部修复，平台兼容相关代码都归纳到
+internal/platform里」）发现的宿主行为事实，全部经 build-tagged 文件
+集中 internal/platform（ADR-0009；公共路径零平台分支）：
+
+- **strerror 渲染表**（`platform.StrError`）：io/os 文件操作错误消息 =
+  宿主 C-locale strerror(3) 渲染（官方 lauxlib.c errfile → strerror）。
+  每 GOOS 一张表（errno_glibc.go：linux 核实，非 darwin 目标继承为
+  best-effort；errno_darwin.go：darwin 编号与字符串均异——EDEADLK 11/
+  EAGAIN 35/ELOOP 62/ENAMETOOLONG 63/ENOTEMPTY 66/ENOLCK 77/ENOSYS 78，
+  ENXIO/EBUSY/EXDEV/ENODEV/ERANGE 字符串异）；表外编号回退形亦异
+  （`UnknownErrnoFormat`：glibc "Unknown error %d" vs macOS
+  "Unknown error: %d" **带冒号**，C 探针 2026-12-18/20）。
+- **NaN printf 约定**（`platform.NaNPrintfHasSign`）：宿主 C printf 对
+  符号位 NaN 是否渲染前导 "-"——glibc "-nan"（核实）/ macOS "nan"。
+  数值渲染族（value.NumberToString、io.write %.14g、string.format 非
+  穷尽词）须镜像宿主约定，否则 NaN 输出全族分歧。非 linux/darwin
+  继承 glibc 约定（best-effort）。
+- **gmtime 区形态**（`platform.DateGmtimeZoneName` /
+  `DateGmtimeOffsetIsZero`）：官方 os.date 的 gmtime 臂（loslib.c）
+  区名/偏移随宿主 libc——glibc 答 "GMT"/"+0000"；macOS 区名 "UTC"，
+  且 strftime 在 tm_gmtoff==0 时回退 C `timezone` 全局 = **该区标准时
+  偏移**（C 探针：TZ=Australia/Sydney "!%z"→"+1000" 而非 DST 活跃
+  +1100）。golua54 darwin 臂镜像该 quirk（os/date.go），差分对官方
+  macosx 构建字节精确；std008 golden（linux 捕获 "GMT +0000"）经
+  gmtimeGoldensForHost 宿主变换（tests/integration/std008_os_test.go，
+  官方 mac 构建 TZ=Asia/Shanghai 实测字节一致核验 2026-12-20）。
+- **VM Go 栈上限**（`platform.VMGoStackCeiling`，KI-054）：递归 VM 每
+  Lua 层消耗 Go 栈，darwin/arm64 实测每层 ∈ (1.0, 1.25] KB（bail
+  二分探针）→ 无参帧 1 slot/层、MaxStack 1M 守卫 ~1M 层触顶时最坏
+  ~1.25GB **超 Go runtime 默认 1GB 上限** → 不可捕获进程 fatal 先于
+  Lua 守卫（违 ADR-0008）。amd64‖arm64 抬上限至 3GB（2.4× 裕度，
+  SetMaxStack go1.27.4 实测生效），lua.NewState 经 raiseVMGoStackOnce
+  应用（宿主已更高则回护）；其余平台 0 = 维持默认（32 位无法映射，
+  矩阵外）。回归钉 lua/stack_test.go + tests/regression（!race e2e）。
+- **stdin/宿主通道 seek fd 语义**（KI-053）：官方 io.stdin/stdout/
+  stderr 为进程 fd 上 FILE*，seek = fd lseek 语义——管道恒 ESPIPE，
+  但 macOS BSD lseek 对 /dev/null 与普通文件**接受**（官方探针
+  seek("set",1000) 两侧均 1000）→ 可寻址性随调用上下文漂移
+  （files.lua:83-84 宿主绑定）。golua54 seekHostChannel type-assert
+  *os.File 经其 Seek 镜像 fd 语义；非文件通道（嵌入方缓冲/harness
+  替换）保持 ESPIPE 近似。
+- **脚本宿主事实**（scripts/，非库代码）：① timeout/gtimeout macOS
+  常缺 → perl alarm 包装（rc 142→124 归一；test-conformance.sh
+  run_timed）；② /bin/bash 3.2 无关联数组 → 索引数组（KNOWN 表）；
+  ③ /bin/date %N 支持随宿主漂移 → now_ns() 探针（`date +%s%N` 含字面
+  "N" 则 perl Time::HiRes 回退）；④ sha256sum 或 shasum -a 256 任选
+  （实测同输入同摘要；ci-local.sh/setup-reference.sh SHA_BIN 探测）；
+  ⑤ 官方参考构建 make 目标 Linux→linux / Darwin→macosx（uname 判定，
+  其余显式报错；setup-reference.sh）。
+
 ## 变更纪律
 
 - 扩展矩阵（新增 GOOS/GOARCH）必须逐目标重导出 `size_other.go`/

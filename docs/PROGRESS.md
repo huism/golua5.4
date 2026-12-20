@@ -5,6 +5,79 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **macOS 兼容审查 + 全部修复完成（2026-12-20）——本地全量运行
+               审查（用户指示「在本地运行所有测试/脚本等，观测是否成功。检查
+               mac平台的兼容性。」）→「全部修复，平台兼容相关代码都归纳到
+               internal/platform里。若需要的话，对应测试也需要兼容平台。」
+               ——PRJ-019 七 commit 全落地（9144ed7 基线红两处 / c6335fc
+               平台事实归纳 / 39aafff NaN 口径+fd seek / 34fa610 os gmtime
+               quirk / f59599b 栈上限 / fc4c56d 脚本可移植 / 本批 docs），
+               全门禁绿，Next Action = 无（见下 «Next Action»）**。
+               **审查结论（darwin/arm64，go1.27.4，Darwin 25.6.0，
+               bash 3.2.57）**：基线红两处（lua/load_test TMPDIR 长路径
+               chunkname 口径、differential package_lib 官方侧 golden 宿主
+               绑定 dyld 文本）+ 平台分歧四族（strerror 表 / NaN printf
+               约定 / gmtime 区形态 / VM Go 栈上限）+ 真实缺陷两处（io
+               标准句柄 seek 口径过度泛化 zz6 探针管道上下文 →
+               files.lua:83-84 随调用上下文漂移，seekHostChannel 修复；
+               goroutine 默认 1GB 栈上限先于 Lua 1M-slot 守卫触顶 → 深
+               递归进程级 fatal rc=2 违 ADR-0008，KI-054 修复）+ 官方套件
+               files.lua macOS 宿主绑定（两侧同形，KI-053 登记）+ 脚本
+               GNU-only 假设五处（timeout 缺失 / date %N 漂移 / bash 3.2
+               无关联数组 / sha256sum 缺失 / windows zip 静默跳过掩盖真实
+               失败）+ 官方 C helper gcc -shared macOS 链接失败
+               （-undefined dynamic_lookup，makefile CFLAGS 覆盖，源未改）。
+               **修复纪律**：平台事实全部归纳 internal/platform build-tagged
+               文件（ADR-0009，公共路径零平台分支）——errno_glibc/
+               errno_darwin（StrError + UnknownErrnoFormat：darwin 编号
+               EAGAIN 35/ELOOP 62/ENAMETOOLONG 63/ENOTEMPTY 66 等 + 字符串
+               ENXIO/EBUSY/EXDEV/ENODEV/ERANGE 异 + 回退形带冒号；C 探针
+               权威捕获）、nan_glibc/nan_darwin（NaNPrintfHasSign：glibc
+               保留 signbit "-"，macOS 全转换剥号）、date_glibc/date_darwin
+               （DateGmtimeZoneName "GMT"/"UTC" + DateGmtimeOffsetIsZero：
+               macOS strftime tm_gmtoff==0 回退 C timezone 全局 = 区标准时
+               偏移，os/date.go 镜像该 quirk 使差分对官方 macosx 构建字节
+               精确）、stack_64bit/stack_other（VMGoStackCeiling 3GiB
+               amd64||arm64——实测每层 Go 消耗 1.0–1.25KB（bail 二分：
+               800K 存活/1M Go fatal），1M slot 最坏 ~1.25GB 超默认 1GB
+               上限；lua.NewState raiseVMGoStackOnce 应用，宿主已更高则
+               回护；其余平台 0 = 维持默认，32 位矩阵外）。
+               **测试平台兼容**：golden 保持 canonical x86-64+glibc 捕获
+               （md5 守卫不动），比较时映射——harness.HostNaN（"-nan" token，
+               对官方 macosx 构建字节级核验 p02/m01-m08/i06）、std008
+               gmtimeGoldensForHost（"+0000"→pinned 区标准偏移、"GMT"→
+               DateGmtimeZoneName；TZ=Asia/Shanghai 官方 mac 构建四探针
+               o2/o4/o6/o16 实测字节一致）、behaviors/smoke_test 宿门口径
+               门控（darwinGMTimeOffset 十二月正午扫描独立 oracle）、
+               package_lib 官方侧漂移检查 linux 门控（golua54 侧 KI-001
+               边界断言不设门）、load_test chunkid 规则镜像（LUA_IDSIZE=60
+               超限 "…"+尾 56 字符，lobject.c:567-600）。
+               **全门禁实测（2026-12-20，darwin/arm64）**：go build/test/
+               vet/gofmt 全绿；go test -race ./... 28 包 ok rc=0；交叉编译
+               ADR-0009 六目标矩阵 6/6（js/wasm 预存诊断未复核——矩阵外，
+               既有登记不变；基线 aa57ba2 同形核实）；覆盖率自口径总
+               80.3%、§7 门口径（TD-004 union -coverpkg=./internal/...
+               -count=1）**93.0%** ≥85%（前值 92.7%）；官方一致性
+               **EXIT 0**（PASS 22 / SKIP 2 / known-expected 8 /
+               unexpected 0 / INFRA 0——errors.lua 栈上限修复后转 PASS
+               rc=0；files.lua known-expected KI-053）；差分电池复测绿
+               （C1 边界 12.5s，全量重放 16s）；ci-local release job
+               13 ok/0 FAIL（windows zip 产出 lua.exe/luac.exe）、
+               SHA256SUMS.txt 18 行、host smoke cell darwin/arm64 绿；
+               examples 全 rc=0；setup-reference 幂等（SHA256 双工具同摘要
+               核实 + macosx 目标）。逐 commit 边界受影响包复测绿
+               （C1 lua+differential / C2 loader+六目标交叉 / C3 value+
+               string+math+io+integration / C4 os+std008 / C5 lua+
+               regression 1.5s）。
+               Next Action: **无——macOS 兼容审查与全部修复完成**
+               （2026-12-20）。七 commit 落地（9144ed7/c6335fc/39aafff/
+               34fa610/f59599b/fc4c56d/本批 docs），KI-053 登记（宿主绑定
+               两侧同形）/KI-054 已修复（KNOWN_ISSUES + compatibility/
+               platform.md «宿主行为事实» 登记）。持续暂缓（用户明示）：
+               第 3 项远程推送/tag/发布/gh-release——绝不执行对外动作。
+               预存诊断（非本批引入，前快照登记族）不变，含 clock.go:14
+               cpuSeconds [js,wasm]（ADR-0009 目标矩阵外）。
+
 Current Phase: **review 项目全部完成（2026-12-20）——八波次全 DONE
                （runtime bulk + loader/bytecode + pattern core + stdlib 余项 +
                CLI + lua/ 公开 API + objname 深读 + 余留待验证簇；含横断引用族
@@ -1437,6 +1510,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **PRJ-019 → DONE（2026-12-20）**：macOS 兼容审查 + 全部修复（用户指示
+  「在本地运行所有测试/脚本等，观测是否成功。检查mac平台的兼容性。」→
+  「全部修复，平台兼容相关代码都归纳到internal/platform里。若需要的话，
+  对应测试也需要兼容平台。」）：七 commit——9144ed7（test：基线红两处
+  口径修复）、c6335fc（feat(platform)：errno/NaN/gmtime/栈上限四族事实
+  build-tagged 归纳 + loader strerror 首消费方切换）、39aafff（fix：
+  NaN printf 宿主口径全渲染族门控 + pow(-inf) 守卫 + io fd 语义
+  seekHostChannel（KI-053 修复面）+ harness.HostNaN golden 映射）、
+  34fa610（fix(os)：macOS gmtime strftime quirk 镜像 + strerror 归纳 +
+  std008 golden 宿主变换）、f59599b（feat(lua)：VMGoStackCeiling 3GiB
+  应用（KI-054 修复）+ 双回归钉）、fc4c56d（fix(scripts)：四脚本
+  macOS 可移植）、本批 docs（KI-053/KI-054 登记 + platform.md
+  «宿主行为事实» + 本快照）。全门禁绿（race 28 包/六目标交叉/覆盖率
+  union 93.0%/conformance EXIT 0/ci-local release 13 ok）。
 - **PRJ-017 → DONE（2026-12-20）**：语义分析 MAXVARS 隐藏计数对齐（KI-009
   闭合）——语义层 ndecl 声明计数口径 + DeclareForHead/ActivateForVar 两阶段
   （官方 lparser.c:1574-1577/1601-1610/311-321），for 头 MAXVARS 报告与官方
@@ -3131,6 +3218,52 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-019 macOS 兼容审查 + 全部修复，2026-12-20）：
+
+- 环境事实（实测）：darwin/arm64（Darwin 25.6.0）、go1.27.4、
+  CGO_ENABLED=0 纯 Go 构建；/bin/bash 3.2.57（无关联数组）；timeout/
+  gtimeout 缺失；/bin/date %N 本机可用（打印真实纳秒——脚本仍设
+  now_ns() 探针守卫，支持随宿主漂移）；/sbin/sha256sum、
+  /usr/bin/shasum、/usr/bin/zip、/usr/bin/perl 均存在（shasum -a 256
+  与 sha256sum 同输入同摘要——两 tarball 核实）；官方参考
+  ~/code/lua-ref/lua-5.4.9-src/.../lua（make macosx 构建）。
+- 栈上限机制实测（KI-054）：无参 Lua 帧 1 slot/层（被调 R[0] 骑
+  caller 寄存器窗，top += 1）→ MaxStack 1M 守卫 ~1M 层触顶；
+  darwin/arm64 每层 Go 消耗二分探针 ∈ (1.0, 1.25] KB（bail@800K
+  存活、bail@1M Go fatal）→ 最坏 ~1.25GB > 默认 1GB 上限；
+  debug.SetMaxStack(3GB) go1.27.4 darwin/arm64 实测生效；修复后
+  官方 errors.lua conformance PASS（rc=0，修复前 Go fatal rc=2）；
+  tests/regression 深递归 e2e PASS 1.0s（GUARD@ 捕获断言，资源
+  ~1.15GB arm64，!race）。
+- files.lua 宿主绑定对拍（KI-053）：官方 macosx 构建 vs golua54
+  双侧 table 用例 7/7 + 自 spawn 用例 3/3 三结组字节一致
+  （2026-12-20 探针）；stdin seek 官方探针——管道 ESPIPE(29)、
+  /dev/null 与普通文件 seek("set",1000) 两侧均答 1000（BSD lseek
+  接受）；golua54 seekHostChannel 修复后随上下文同形。
+- std008 golden 宿主变换核验：TZ=Asia/Shanghai 下官方 macosx 构建
+  四探针（o2/o4/o6/o16）输出与变换后 golden 字节一致（"+0800"/
+  "UTC"——Asia/Shanghai 无 DST，标准偏移=全年偏移）。
+- 全门禁（本批终态，逐 commit 边界另复测受影响包）：go build ./...、
+  go vet ./...、gofmt -l .（空）、go test ./... 全绿；go test -race
+  ./... 28 包 ok rc=0；交叉编译 ADR-0009 六目标 6/6（linux/
+  darwin/windows × amd64/arm64）；js/wasm 预存 clock.go:14
+  undefined: cpuSeconds——基线 aa57ba2 worktree 同形核实（非本批
+  引入，矩阵外既有登记）。
+- 覆盖率：自口径（go test -coverprofile ./...）总 80.3%；§7 门
+  口径（TD-004 union：-coverpkg=./internal/... -count=1）**93.0%**
+  ≥85% 全局目标（前记录 92.7%）。
+- 官方一致性（scripts/test-conformance.sh，macOS 实跑）：**EXIT 0**
+  ——PASS 22 / SKIP 2 / known-expected 8（含 files.lua KI-053、
+  literals/strings KI-050 等既有登记）/ unexpected 0 / INFRA 0；
+  官方 C helper 五 .so 经 -undefined dynamic_lookup CFLAGS 覆盖构建
+  成功（makefile 源未改）。
+- 脚本重放：ci-local.sh release job 13 ok/0 FAIL（windows zip 现含
+  lua.exe/luac.exe——修复前静默跳过掩盖 zip 缺失）；SHA256SUMS.txt
+  18 行（portable find/sort 循环形态）；host smoke cell
+  darwin/arm64 绿；setup-reference.sh 幂等重跑；examples 十族全
+  rc=0；差分电池（tests/differential）复测绿（C1 边界 12.5s，
+  全量重放 16s）。
 
 验收后验证（PRJ-018 review 波次 3（部分），2026-12-20）：
 
