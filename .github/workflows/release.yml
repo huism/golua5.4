@@ -65,7 +65,13 @@ jobs:
       - name: checksums
         run: |
           cd dist
-          sha256sum * > SHA256SUMS.txt
+          # dist/ holds per-target binary trees plus the archives; a bare
+          # `sha256sum *` fails on the directories ("Is a directory", rc=1
+          # under bash -e — reproduced locally 2026-12-20, CI-002). Enumerate
+          # files only (excluding the output itself), relative names, sorted
+          # for determinism.
+          find . -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort \
+            | xargs -d '\n' sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: create release
         uses: softprops/action-gh-release@v2
