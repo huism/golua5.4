@@ -40,6 +40,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/huism/golua54/tests/harness"
 )
@@ -145,7 +146,32 @@ func readOSProbe(t *testing.T, name string) (src, golden string) {
 	return string(raw), string(gold)
 }
 
+// pinLocalZone pins the process-local zone to Asia/Shanghai (+08:00, no
+// DST) for the battery's duration. The goldens are official-reference
+// captures taken on a CST host, and o3/o7/o14 render local wall-clock and
+// zone output (os.date("*t"/"%c"/"%Z"/"%z"), the os.time table round
+// trips), so capture parity holds only under the capture zone — on a UTC
+// host (CI runners; the package TestMain pins UTC) they would diverge by
+// exactly the zone offset (2026-12-20 CI failure: o3 wday/yday, o7/o14
+// epoch ±28800s). golua54 resolves the zone at call time (time.Date(...,
+// time.Local), os/time.go:70; time.Unix(sec, 0), os/date.go:81), so
+// assigning the package variable covers the in-process harness path.
+// LoadLocation resolves via the system zoneinfo or GOROOT's zoneinfo.zip
+// (present in every Go installation, CI setup-go included). Restored on
+// cleanup; the battery runs sequentially (no t.Parallel).
+func pinLocalZone(t *testing.T) {
+	t.Helper()
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("load Asia/Shanghai: %v — tzdata required (system zoneinfo or GOROOT zoneinfo.zip)", err)
+	}
+	prev := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = prev })
+}
+
 func TestStd008GoldenProbes(t *testing.T) {
+	pinLocalZone(t)
 	chdirOSLibFixture(t)
 	probes := []string{
 		"o1_surface", "o2_date_utc", "o3_date_local", "o4_spec1", "o5_spec2",
