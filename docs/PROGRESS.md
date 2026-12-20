@@ -834,7 +834,7 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   3/3 确定，未修复 = 扫描机制下沉 runtime 层受循环依赖约束）+ KI-052 登记
   （math.fmod/package.searchpath 零参检查序——gcc x86-64 右到左 vs Go
   左到右，register-not-mirror）+ ~20 处注释/文档收敛（KI-026 误归属纠正为
-  KI-028、陈旧政策声明作废）+ TestM02Errors fmod() 钉（Commit B）。
+  KI-028、陈旧政策声明作废）+ TestM02Errors fmod() 钉（Commit B 2bcf4fe）。
 - **STD-011 → DONE（2026-12-20）**：类型名 helper 收敛——五私有副本
   （base typeArgName / debug typeName / coroutine typeName / io check.go
   typeName / os lauxlib.go typeName）统一委托 runtime.TypeArgName
