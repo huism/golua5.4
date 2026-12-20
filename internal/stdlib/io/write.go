@@ -105,10 +105,9 @@ func formatFloat(f float64) string {
 		return "-inf"
 	}
 	if math.IsNaN(f) {
-		if platform.NaNPrintfHasSign && math.Signbit(f) {
-			return "-nan"
-		}
-		return "nan"
+		// The host printf's NaN word (platform.PrintfNaN — see
+		// value.NumberToString's caliber note).
+		return platform.PrintfNaN(f)
 	}
 	if f == 0 && math.Signbit(f) {
 		return "-0"

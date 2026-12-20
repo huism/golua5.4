@@ -80,7 +80,17 @@ var (
 // result back, report, close, and map (result && status == LUA_OK) to
 // the exit code.
 func main() {
-	s := lua.NewState()
+	// The official's stdio are text-mode FILE* on the process fds: the
+	// State's standard channels ride the platform conversion wrappers
+	// (Windows: the CRT folds "\r\n" on input and renders "\n" -> "\r\n"
+	// on output — probes tw1/ps7/ps8 2026-12-21; POSIX identity). The
+	// child spawns (os.execute/io.popen) inherit the raw process handles
+	// and are unaffected.
+	s := lua.NewState(
+		lua.WithStdin(platform.TextReader(os.Stdin)),
+		lua.WithStdout(platform.TextWriter(os.Stdout)),
+		lua.WithStderr(platform.TextWriter(os.Stderr)),
+	)
 	code := runCLI(s)
 	s.Close() // lua_close (lua.c:685) — before the exit
 	os.Exit(code)

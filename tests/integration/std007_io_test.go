@@ -69,14 +69,14 @@ var ioLibDir = func() string {
 // of the official 5.4.9 reference build, re-verified fresh). Drift fails the
 // test — the decorated error messages pin chunk names AND line numbers.
 var ioScriptMD5 = map[string]string{
-	"i01_surface.lua":  "4f92dfcc65ebaad41f6175e87aee48e7",
+	"i01_surface.lua":  "907b2676ac7b83eb4b78a37b3e6ce514",
 	"i02_open.lua":     "5b0cc214bb6dc122de60d02297300bac",
 	"i03_read.lua":     "05d9a828bafd834a3ef0c1ee7879466e",
 	"i04_num.lua":      "ef386391418d2a4131af8d15056ac83f",
 	"i05_lines.lua":    "5af9965a66ce4b4d6b6ef8f5269000d5",
 	"i06_write.lua":    "aca160d4973997ccf152b59236371bdc",
 	"i07_seek.lua":     "9a2fe461d6fd9409ba1e757f5bb5d8bc",
-	"i08_defaults.lua": "c76d910443194e2476593b52713b91b4",
+	"i08_defaults.lua": "70bd4a879943be104a4169aeee6d9616",
 	"i09_misc.lua":     "3bab3aeb5b750aa26e221688798e9572",
 	"i11_modes.lua":    "aeb62d1accaaaf37ffcc7c18939c780c",
 	"i12_stdin.lua":    "9377a7f2f54280b1d3c8fbc0925bf5e8",

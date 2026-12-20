@@ -14,7 +14,6 @@ package iolib_test
 
 import (
 	"bytes"
-	"math"
 	"os"
 	"path/filepath"
 	stdruntime "runtime"
@@ -41,10 +40,13 @@ import (
 // iolib) — the two copies are deliberate and carry the same rationale.
 func hwNegNaN() string {
 	z := 0.0
-	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
-		return "-nan"
-	}
-	return "nan"
+	// The hardware 0/0 NaN (x86: the sign-bit-set indefinite; arm64:
+	// sign-clear) rendered through the host printf word channel —
+	// platform.PrintfNaN (the glibc "-nan"/"nan" sign convention, macOS
+	// stripped, the MSVC CRT "-nan(ind)" for the exact negative-indefinite
+	// bits — the channel itself is pinned by the platform battery's
+	// official captures, 2026-12-21).
+	return platform.PrintfNaN(z / z)
 }
 
 // withFixture writes content to a temp file and returns its absolute path

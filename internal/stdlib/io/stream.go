@@ -47,6 +47,17 @@ type Stream struct {
 	// pipe end — popen handles; nil for standard handles (host channels).
 	file *os.File
 
+	// rd/wr are the handle's channel ends as the host text-mode caliber
+	// sees them: the platform conversion wrappers (TextReader/TextWriter)
+	// for the file/popen handles whose mode grammar selects text, nil when
+	// the mode is binary or the direction is blocked (channels() then falls
+	// back to file). textRead records the read-side conversion — the seek
+	// path's ftell adjustment ("cur") and buffer discard ("set"/"end")
+	// ride it.
+	rd       io.Reader
+	wr       io.Writer
+	textRead bool
+
 	// proc is the popen child process (io.popen, liolib.c:291-300) — the
 	// platform shell channel's Proc (the host spawn arm: the "sh -c" exec
 	// wiring or the verbatim cmd.exe command line). nil for every other
@@ -161,8 +172,10 @@ const glibcBufsiz = 8192
 func (s *Stream) isClosed() bool { return s.closeKind == closeNone }
 
 // channels resolves the read/write ends of the handle: the host resolver for
-// standard handles (access-time State slots), the *os.File for file handles.
-// A nil end means the channel does not carry that direction — the official's
+// standard handles (access-time State slots — the CLI wraps the process
+// channels through the platform conversion), the conversion wrappers (rd/wr)
+// for file/popen handles in a text mode, the raw *os.File otherwise. A nil
+// end means the channel does not carry that direction — the official's
 // stdin is open read-only and stdout/stderr write-only, so the opposite
 // direction fails with EBADF (probe zz7: reading io.stdout latches "Bad file
 // descriptor" 9 through ferror).
@@ -171,7 +184,14 @@ func (s *Stream) channels() (io.Reader, io.Writer) {
 		return s.host()
 	}
 	if s.file != nil {
-		return s.file, s.file
+		rd, wr := s.rd, s.wr
+		if rd == nil {
+			rd = s.file
+		}
+		if wr == nil {
+			wr = s.file
+		}
+		return rd, wr
 	}
 	return nil, nil
 }
@@ -397,6 +417,20 @@ func (s *Stream) seek(offset int64, whence int) (int64, int) {
 	if err != nil {
 		return 0, errnoOf(err)
 	}
+	if s.textRead {
+		if whence == io.SeekCurrent {
+			// The ftell caliber: the fd position minus the unserved raw read
+			// buffer (the official's ftell reports the logical position —
+			// probe ps8 2026-12-21: read(2) consumed the 3 raw bytes of the
+			// "a\r\n" pair and ftell answered 3 = fdPos − buf).
+			pos -= int64(platform.BufferedBytes(s.rd))
+		} else {
+			// fseek discards the read buffer (the C-stdio shape): regenerate
+			// the conversion wrapper so no undecided fold leaks across the
+			// position change.
+			s.rd = platform.TextReader(s.file)
+		}
+	}
 	return pos, 0
 }
 
@@ -428,16 +462,23 @@ func (s *Stream) seekHostChannel(offset int64, whence int) (int64, int) {
 	if err != nil {
 		return 0, errnoOf(err)
 	}
+	if whence == io.SeekCurrent {
+		// The host channel may carry the conversion wrapper (the CLI's
+		// standard slots) — the ftell caliber subtracts its raw depth.
+		pos -= int64(platform.BufferedBytes(r))
+	}
 	return pos, 0
 }
 
 // channelAsFile picks the file-backed side of a host channel pair (the
-// resolver nils the unused direction).
+// resolver nils the unused direction), unwrapping the text-conversion
+// wrappers first (platform.TextioAsFile — the CLI's standard slots ride
+// them; the official's FILE* seeks ride the raw process fds).
 func channelAsFile(r io.Reader, w io.Writer) (*os.File, bool) {
-	if f, ok := r.(*os.File); ok {
+	if f, ok := platform.TextioAsFile(r); ok {
 		return f, true
 	}
-	if f, ok := w.(*os.File); ok {
+	if f, ok := platform.TextioAsFile(w); ok {
 		return f, true
 	}
 	return nil, false

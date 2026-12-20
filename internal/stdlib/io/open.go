@@ -7,6 +7,8 @@ package iolib
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/huism/golua54/internal/platform"
@@ -44,7 +46,8 @@ func ioOpenNative(L *runtime.State) (int, error) {
 		// an empty one still takes the "%s: " prefix (probe 2026-12-21).
 		return fileResultNamed(L, false, fname, en)
 	}
-	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode), wo: !modeReadable(mode)}))
+	rd, wr, textRead := fileChannels(f, mode)
+	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode), wo: !modeReadable(mode), rd: rd, wr: wr, textRead: textRead}))
 }
 
 // ioTmpfileNative mirrors io_tmpfile (liolib.c:303-308): tmpfile(); failure
@@ -109,6 +112,31 @@ func modeReadable(mode string) bool {
 	return base[0] == 'r' || strings.Contains(base, "+")
 }
 
+// fileChannels resolves the handle's channel ends through the host
+// text-mode caliber (the platform channels — the Windows CRT text mode
+// folds "\r\n" -> "\n" on input and renders "\n" -> "\r\n" on output;
+// empirical captures ps7/ps8/tw1/tw2 2026-12-21). The 'b' in the mode
+// grammar (l_checkmode's L_MODEEXT) selects the binary arm — raw both
+// directions; the read-direction modes take the folding reader and the
+// write directions the converting writer (a blocked direction never
+// reaches the channel — ro/wo guard first). POSIX: the channels are the
+// identity. nil ends fall back to the raw file in channels(); textRead
+// reports the read-side conversion (the seek ftell adjustment and buffer
+// discard ride it).
+func fileChannels(f *os.File, mode string) (rd io.Reader, wr io.Writer, textRead bool) {
+	if strings.Contains(mode, "b") {
+		return nil, nil, false
+	}
+	readable := modeReadable(mode)
+	if readable {
+		rd = platform.TextReader(f)
+	}
+	if modeWritable(mode) {
+		wr = platform.TextWriter(f)
+	}
+	return rd, wr, readable
+}
+
 // opencheck mirrors opencheck (liolib.c:261-266): open the file (RAISES
 // "cannot open file '%s' (%s)" on failure — note this is a bare raise, NOT
 // fileresult). Used by g_iofile (io.input/io.output names) and io.lines.
@@ -122,7 +150,8 @@ func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
 	if f == nil {
 		return value.Nil(), raiseIoError(L, fmt.Sprintf("cannot open file '%s' (%s)", fname, strerror(en)))
 	}
-	return newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode), wo: !modeReadable(mode)}), nil
+	rd, wr, textRead := fileChannels(f, mode)
+	return newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode), wo: !modeReadable(mode), rd: rd, wr: wr, textRead: textRead}), nil
 }
 
 // fLinesNative mirrors f_lines (liolib.c:377-381): tofile validates, then
@@ -255,5 +284,18 @@ func ioPopenNative(L *runtime.State) (int, error) {
 		return fileResultNamed(L, false, filename, errnoOf(perr))
 	}
 	s := &Stream{file: f, proc: proc, closeKind: closePopen, ro: mode[0] == 'r', wo: mode[0] == 'w'}
+	// The popen text caliber (the CRT _popen grammar "[rw][bt]?" —
+	// platform.PopenModeValid): the 'b' suffix selects the binary arm;
+	// the text arm folds/converts through the platform channels (POSIX
+	// identity). Empirical: the official's "r" end answers "hi\n" (3
+	// bytes) where the raw pipe carries "hi\r\n" (probe ps6 2026-12-21).
+	if !strings.Contains(mode, "b") {
+		if mode[0] == 'r' {
+			s.rd = platform.TextReader(f)
+			s.textRead = true
+		} else {
+			s.wr = platform.TextWriter(f)
+		}
+	}
 	return 1, L.Push(newFileHandle(L, s))
 }

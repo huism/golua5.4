@@ -57,6 +57,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
@@ -71,14 +72,14 @@ var ioDiffDir = filepath.Join("..", "..", "testdata", "scripts", "io_lib")
 // capture of the official 5.4.9 reference build) — the provenance guard
 // against silent drift between this copy and the integration twin.
 var ioDiffScriptMD5 = map[string]string{
-	"i01_surface.lua":  "4f92dfcc65ebaad41f6175e87aee48e7",
+	"i01_surface.lua":  "907b2676ac7b83eb4b78a37b3e6ce514",
 	"i02_open.lua":     "5b0cc214bb6dc122de60d02297300bac",
 	"i03_read.lua":     "05d9a828bafd834a3ef0c1ee7879466e",
 	"i04_num.lua":      "ef386391418d2a4131af8d15056ac83f",
 	"i05_lines.lua":    "5af9965a66ce4b4d6b6ef8f5269000d5",
 	"i06_write.lua":    "aca160d4973997ccf152b59236371bdc",
 	"i07_seek.lua":     "9a2fe461d6fd9409ba1e757f5bb5d8bc",
-	"i08_defaults.lua": "c76d910443194e2476593b52713b91b4",
+	"i08_defaults.lua": "70bd4a879943be104a4169aeee6d9616",
 	"i09_misc.lua":     "3bab3aeb5b750aa26e221688798e9572",
 	"i11_modes.lua":    "aeb62d1accaaaf37ffcc7c18939c780c",
 	"i12_stdin.lua":    "9377a7f2f54280b1d3c8fbc0925bf5e8",
@@ -140,6 +141,21 @@ func TestIOLibraryDifferential(t *testing.T) {
 	}
 	for _, name := range probes {
 		t.Run(name, func(t *testing.T) {
+			if stdruntime.GOOS == "windows" && (name == "i07_seek" || name == "zz6") {
+				// Registered Windows CRT artifacts (docs/KNOWN_ISSUES.md;
+				// probe 2026-12-21 against the MSVC-built official):
+				//   i07_seek — the CRT's text-mode position tracking
+				//     corrupts on LF-only files (seek("cur") walks the
+				//     position down per call toward EINVAL; CRLF files
+				//     track raw correctly — no consistent model exists
+				//     to mirror);
+				//   zz6 — the CRT's pipe seek answers success/0 where
+				//     glibc answers ESPIPE.
+				// golua54 keeps the POSIX-correct caliber (the goldens
+				// pin the official POSIX value; std007's golden battery
+				// already skips i07_seek on Windows).
+				t.Skip("Windows CRT artifact — registered divergence")
+			}
 			// Two independent fixture dirs — the official run's side-effect
 			// files must not leak into the golua54 run (and vice versa).
 			src, offDir := ioDiffSetup(t, name)

@@ -37,10 +37,13 @@ import (
 // (run 50625138111): linux/amd64 "-nan", macos/arm64 "nan".
 func hwNegNaN() string {
 	z := 0.0
-	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
-		return "-nan"
-	}
-	return "nan"
+	// The hardware 0/0 NaN (x86: the sign-bit-set indefinite; arm64:
+	// sign-clear) rendered through the host printf word channel —
+	// platform.PrintfNaN (the glibc "-nan"/"nan" sign convention, macOS
+	// stripped, the MSVC CRT "-nan(ind)" for the exact negative-indefinite
+	// bits — the channel itself is pinned by the platform battery's
+	// official captures, 2026-12-21).
+	return platform.PrintfNaN(z / z)
 }
 
 // nopWriter is an io.Writer that discards (for host-channel tests).

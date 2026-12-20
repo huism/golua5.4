@@ -532,17 +532,21 @@ func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.V
 func LoadStdin(L *runtime.State, mode string, env value.Value) (value.Value, value.Value, error) {
 	// SEC-002 chunk ceiling: the same capped-read caliber as LoadFile — the
 	// read is bounded before the budget check, not after committing it.
+	// The official's stdin is a text-mode FILE* (the CRT folds "\r\n" on
+	// input — the platform channel; identity on POSIX), so the script
+	// source arrives folded on every host.
 	var (
 		data []byte
 		err  error
 	)
+	src := platform.TextReader(os.Stdin)
 	if lim := L.ChunkSizeLimit(); lim > 0 {
-		data, err = io.ReadAll(io.LimitReader(os.Stdin, lim+1))
+		data, err = io.ReadAll(io.LimitReader(src, lim+1))
 		if err == nil && int64(len(data)) > lim {
 			return value.Nil(), value.Str(runtime.BudgetMessage(runtime.BudgetChunkSize)), nil
 		}
 	} else {
-		data, err = io.ReadAll(os.Stdin)
+		data, err = io.ReadAll(src)
 	}
 	if err != nil {
 		return value.Nil(), value.Nil(), err
