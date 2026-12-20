@@ -6,14 +6,15 @@
 
 ```text
 Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
-               loader/bytecode + pattern core + stdlib 余项四阶段
-               DONE（含横断引用族批 450a365），Next = CLI 波次
-               （见下 «Next Action»）**。
+               loader/bytecode + pattern core + stdlib 余项 + CLI
+               五阶段 DONE（含横断引用族批 450a365 与 CLI 引用批
+               47cd5ca），Next = lua/ 公开 API 波次（见下
+               «Next Action»）**。
                用户指令链："review项目并修复问题" + "继续后续波次，直到
                全部完成" + **独自执行**（用户明示：不要用多 agent，子
                agent 工作交接 main 会话）。风险序：runtime bulk（DONE）→
                loader/bytecode（DONE）→ pattern core（DONE）→ stdlib 余项（DONE）
-               → CLI → lua/ 公开 API → objname 深读 → 波次收尾记录。
+               → CLI（DONE）→ lua/ 公开 API → objname 深读 → 波次收尾记录。
                **runtime bulk 复核+修复完成（本会话 8 commits，全测试绿）**：
                - b09ee08 fix(runtime): errfunc handler 走 CallNoYield
                  （luaD_callnoyield，ldebug.c:843）+ 协程内 handler yield
@@ -148,27 +149,84 @@ Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
                commit message；全仓 stale 值 re-grep 零命中）。wave-2
                领地（base/package/utf8/table/debug/coroutine）自报
                clean，本批仅逐行核实引用族。
+               **CLI 波次 DONE**（2026-12-20，47cd5ca，16 文件 110 处
+               引用更正、纯注释零代码行——diff 过滤器逐行确认；
+               gofmt/build/CGO=0 CLI/vet/全量 go test 绿）：cmd/lua
+               96 处系统 +1/+2 旧图漂移——main.go 64（pmain 臂族
+               632/637-638/639-642/643/645/646/647-650/651-652/
+               653-656/657-658/659-665/664、main 671-687/678/
+               679-682/683/685、collectargs 272-276/286-341/
+               290-291/293-295/302-307/308-309/315-318/328-333/
+               335-336/339-340、dolibrary 217-238/223/226/231/235、
+               createargtable 184-193/190、pushargs 244-254/247/
+               248/249/251/252/264、docall 154-165/158/161 +
+               EXTRA_STACK 引 → lstate.c:188、msghandler 135-147、
+               print_usage 83-103、print_version 169/168-171、
+               dochunk/dofile/dostring 196-199/202-204/207-209、
+               runargs 367、handleLUAInit 375-387/384、lstop 63-67、
+               stdin_is_tty 406-431、pmain 栈参 627-628、
+               getmetafield → lauxlib.c:873-886（ltm.c:71-84 保留）、
+               errormsg → ldebug.c:835-845；repl.go 30（REPL 节
+               390-619、defines 397/398/402/481、doREPL 603-617/
+               605-606/614/615、loadline 570-580/575-576/577/578、
+               pushline 504-522/454-456/456/458/516-517、getPrompt
+               470-478、incomplete 490-498、addreturn 529-541/
+               532/551、multiline 547-561/552-555/556-559、lPrint
+               586-596/589/590-591/592/593-594）；signal.go 2
+               （setsignal 对 160/162、laction SIG_DFL 78）。
+               cmd/luac 1 处（lua_close 209→208——209 = return
+               EXIT_SUCCESS；其余 38 处对 sed 核实正文全数精确）。
+               全仓 stray 扫查 13 处：msghandler 旧跨 161-170→
+               135-147（traceback.go:191、runtime/error.go:37、
+               lua/errors.go:74）；pmain 旧跨 634-676→626-668
+               （harness.go:98/151、std009_debug_test:12）；
+               laction/lstop 对 62-80→63-80（62 = 注释收尾行；
+               cli_sigint_test:16、interrupt.go:93、
+               interrupt_test:12、vm/interrupt_test:13）；tty 探针
+               臂错引邻块——POSIX 424-430→412-415（tty_unix）、
+               WINDOWS 432-436→417-422（tty_windows）、ISO C
+               437-438→424-427（tty_other）。核实保留：645-646
+               （GCRESTART+GCGEN ×12 文件）、135/135-147、682、
+               65/66、659-664、120-129、159-160（globalL+
+               setsignal）、135-165（errfunc 机制 = msghandler+
+               docall ×3）、666-667、37、24-26、257-268、290-292、
+               298-300、349-372、110-113；lauxlib.c 889-896/
+               1079-1089/235-243；ltm.c:71-84；loadlib.c:276-282；
+               luac.c 60-70/61-69/35-38 + disasm Print* 跨度
+               （716-723/668-686/334-662/265-292/294-327/220-263/
+               688-714）。语义保真逐函数确认（pmain 序、
+               collectargs 臂含注册 --sandbox 扩展、docall 信号窗、
+               msghandler 严字符串门、dolibrary 切断编排、REPL
+               join/settop 口径、luac doargs/pmain/combine）——
+               纯引用波次零行为变化。
                既有诊断登记（非本批修复，波次收尾入账）：rangeint
-               library.go:542（惯例拒绝）、unusedfunc package.go:744
+               library.go:542 + main.go:616（惯例拒绝——官方 C 形
+               createargtable 环）、unusedfunc package.go:744
                setFunc、S1017 traceback.go:113、stringsbuilder/
-               stringsseq 测试 nit。
-               Next Action: **CLI 波次**——cmd/lua main.go（754 行）/
-               repl.go（354）/cmd/luac（339）vs lua.c/luac.c 逐函数
-               对照；main.go stray 引用裁决（434 luaL_callmeta
-               889-896、467 880-899 + ltm.c:71-84、729 1079-1089）。
-               其后：lua/ 公开 API（~2000 行 vs lapi.c/lauxlib.c；含
-               setmetatable default 臂 G(L)->mt[ttype]、lua_closeslot
-               对应物、SetTop/Pop/Remove close 路径经 CloseRaw；暂缓
-               stray：requiref 996-1013/998/1000、luaL_ref 663-713 簇、
-               lapi.c:388-396 + lvm.h:31-36（lua/value.go:191/:193））
-               → objname 深读（电池覆盖、0-based namer 接缝契约；
-               暂缓：getinfo "lauxlib.c:181" 族 ×7、vm/argname_test
-               189-191）→ 波次收尾（PRJ-018 ledger + §31 + 最终合并
-               报告；待核 stray 簇：warnfoff/checkcontrol 1064-1128
-               （gcfin/render_test/gc.go:384）、loader 750-794/811/833
-               （含 skipBOM 766-774 vs 768-774 跨文件矛盾）、
-               ltm/lstate（mt 槽行 341 vs 299 矛盾）/lbaselib/ltablib/
-               loadlib/ldo/lgc/ldebug 簇）。
+               stringsseq 测试 nit、clock.go:14 cpuSeconds
+               [js,wasm]（既有——仅 clock_unix/clock_windows 有定义，
+               ADR-0009 目标矩阵 linux/darwin/windows 之外）。
+               Next Action: **lua/ 公开 API 波次**——~2000 行 vs
+               lapi.c/lauxlib.c 逐函数对照（含 setmetatable default
+               臂 G(L)->mt[ttype]、lua_closeslot 对应物 lapi.c:208-217、
+               SetTop/Pop/Remove close 路径经 CloseRaw；暂缓 stray：
+               requiref 996-1013/998/1000、luaL_ref 663-713 簇、
+               lapi.c:388-396 + lvm.h:31-36（lua/value.go:191/:193））。
+               其后：objname 深读（电池覆盖、0-based namer 接缝契约；
+               暂缓：getinfo "lauxlib.c:181" 族 ×7——runtime/
+               argname.go:4/:39、vm/argname.go:6、vm/wire.go:52、
+               runtime/argname_test:5、vm/argname_test:5/:158、
+               vm/argname_test:204 "189-191"）→ 波次收尾（PRJ-018
+               ledger + §31 + 最终合并报告；待核 stray 簇：
+               warnfoff/checkcontrol 1064-1128（gcfin/render_test/
+               gc.go:384——1079-1089/1092-1094 已核）、loader
+               750-794/811/833（含 skipBOM 766-774 vs 768-774
+               跨文件矛盾）、luac.c disasm 子行 216/330/630-634/
+               670-676/677-680/334-662-vs-667/311-313/589-594 +
+               luac.c:35-38 全句语境（47cd5ca 入账）、ldebug.c
+               260-266 + ldo.c 654-674（harness.go:154/:159）、
+               ltm/lstate（mt 槽行 341 vs 299 矛盾）/lbaselib/
+               ltablib/loadlib/ldo/lgc/ldebug 簇）。
                持续暂缓（用户明示）：第 3 项远程推送/tag/发布/gh-release
                ——绝不执行对外动作。
 
