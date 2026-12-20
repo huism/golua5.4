@@ -8,8 +8,58 @@ Project versioning is independent from the Lua language version targeted
 
 ## [Unreleased]
 
+> **RC state (FIN-006, 2026-12-20)**: this Unreleased section carries the
+> v1.0 release-candidate content. Project versioning is independent of the
+> Lua language version (5.4.9 baseline); the version-number policy and the
+> milestone map live in docs/ROADMAP.md «里程碑与 SemVer». Tag/push/release
+> actions remain deferred per user authorization (2026-12-20, item 3) —
+> the RC state is a documentation record, not a published release. No v1.0
+> declaration before FIN-007 final acceptance (ROADMAP rule:
+> 未验收不得宣称).
+
 ### Added
 
+- Phase 11: fuzz — FZ-001 DONE (312cdcb + 44e6a1c): five new fuzz
+  targets (numeric/compiler/pattern/pack/utf8) complete the ten-family
+  fuzz surface declared in SECURITY.md; the seed corpora run in the
+  regular test job.
+- Phase 11: CI — CI-001 DONE (ca5dabb + f01ea86): the weekly fuzz sweep
+  job (cron, `make fuzz`), differential script alignment against the
+  official 5.4.9 build, fuzz target repairs.
+- Phase 10/11: examples — API-004 (cd91182 + e798eba + a0b3768 +
+  db5f646): four runnable walkthroughs (embedding / native_function /
+  userdata / coroutine), the five embedding guides under docs/api/, and
+  a CI job verifying each example runs independently.
+- Phase 10: security — SEC-003 DONE (03d2701 + b864b95 + f8bc383 +
+  05ef6b1): capability-trimming enforcement — DisabledLibs
+  (io/os/debug/package), DisabledFuncs ("<lib>.<function>" qualified
+  names), FileRoots filesystem roots (io.open/lines/input/output,
+  os.remove/rename, dofile, loadfile, require file arms; unresolvable
+  paths fail closed; io.tmpfile/os.tmpname and the loadfile/dofile
+  stdin arms exempted), and the curated `--sandbox` CLI posture.
+  Process spawn is off by default (AllowProcessSpawn opts back in;
+  DisableEnvRead trims os.getenv).
+- Phase 10: security — SEC-002 DONE (767684a + fca05b4 + 037f855 +
+  1fd8c9e + fd5aeaf + 49ddd5c): the public resource-budget surface —
+  group budget machinery with table enforcement, lexical boundary
+  budgets (parser/lexer/loader), runtime resource probes, the `lua`
+  package budget API with a malicious-script battery, and a
+  restricted-mode end-to-end fuzz target.
+- Phase 10: security — SEC-001 DONE (da38b9d + 24775b7 + 958585c +
+  1dd5b8c + efd6344): the restricted-mode option family (`WithLimits`)
+  over the group-shared budget machinery — the ten resource limits
+  declared in SECURITY.md; budget-mode benchmark variants and
+  coroutine budget-exhaustion fixtures.
+- Phase 10: CLI — CLI-002 DONE (4376837 + 7a3f6b5 + f99747c): cmd/luac
+  the official luac.c compiler front-end (full official flag surface;
+  the listing full flag for the plain `-l` form).
+- Phase 10: CLI — CLI-001 DONE (faa46c9 + 43fe8a0 + 71a32a7): cmd/lua
+  the official lua.c command-line interpreter (REPL and script mode,
+  the official flag surface; interrupt decoration-caliber battery).
+- Phase 10: API — API-003 DONE (a16eae6 + bd971ca): the coroutine,
+  registry, userdata and hook API of the public `lua` package
+  (ADR-0006 R3); the multi-state parallel isolation test
+  (lua.TestMultiStateParallel).
 - Phase 10: embedding API — API-002 DONE (3d9cb2b): the execution
   surface of the public `lua` package (ADR-0006's second layer):
   DoString/DoFile (run-and-discard), LoadString/LoadFile/LoadReader
@@ -2187,6 +2237,100 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Stdlib/base — STD-012 data race fixed (fb57a14, discovered by the
+  FIN-006 full-suite race re-verification): the package-level canonical
+  ipairsaux/next values (f10b7b0, CONF-001/B6 era) were GC-tracked ref
+  objects shared across lua_State groups — two gc.Group mark traversals
+  raced on the same Header (8+ DATA RACE reports under -race from
+  lua.TestMultiStateParallel; latent since f10b7b0). Fix: a
+  group-private libValues cache on runtime.State (eager create in the
+  main branch, pointer inheritance in coroutines — the
+  interrupt/budget/caps group-sharing pattern) behind a LibValue
+  get-or-create accessor; the base library's three call sites
+  (PairsNative/IpairsNative/OpenBase) now cache one canonical ref
+  object per group. This mirrors the official VLCF light-C-function
+  caliber (lua.h:382: lua_pushcfunction = lua_pushcclosure(L, f, 0), a
+  bare non-GC pointer compared by fvalue at lvm.c:597) and restores the
+  GC ownership invariant (one object per group). Within-group identity
+  is unchanged (ipairs{} == ipairs{}; select(1, pairs(t)) == next);
+  new battery internal/stdlib/base/canonical_test.go (within-group /
+  cross-group / coroutine arms).
+- VM — VM-010 KI-028 disposition (874498c + 2bcf4fe): the
+  funcnamefromcode naming channel — method-call argument errors (the
+  "calling 'x' on bad self" arm closed), local-alias calls, metamethod
+  and tail-call-site names, the utf8-iterator Lua-frame arm; new KI-052
+  registration (math.fmod/package.searchpath zero-arg check-order
+  artifact); remaining registered residuals: the atan2 process-level
+  nondeterminism (both official outputs legal) and the
+  unnamed-register call-site topology. CLI differential battery
+  (n01-n10) against official 5.4.9 goldens.
+- Stdlib — STD-011 type-name convergence (1657c98): the five
+  per-package type-name helpers delegate to runtime.TypeArgName
+  (single source of truth; zero behavior change for base/debug/
+  coroutine). The scope-extension scan of the io/os copies found the
+  missing official light-userdata arm (upvalueid tokens rendered
+  'userdata' where the official renders 'light userdata',
+  lauxlib.c:199-200) — fixed toward the official; new pins
+  TestIOLightUserdataArm/TestOSLightUserdataArm (official goldens
+  captured first; red before, green after).
+- Io — STD-010 popen fd placement fixed (d2e8938): the r-mode child
+  now inherits the process stdin (fd 0 was unwired — reads landed on
+  /dev/null); the KI-035 "fd placement matches the official" claim
+  corrected; CLI differential battery TestPopenCLIDifferential (five
+  process-level forms).
+- Gc — GC-008..011 string billing and key retention family
+  (2853849 + 502abf0 + c970718 + fd8de55 + 16bed46 + dbf1095 +
+  35c5528 + 8167659): every string creation charged against GC debt
+  (GC-008 — the official luaC_newobj caliber; exactly-once billing
+  behind the IsLinked guard; KI-046 registered); string-key objects
+  retained and marked like the official (GC-009 — node-key semantics
+  via the hkeysObj parallel slice; weak tables never clear string
+  keys; KI-047 registered); the remaining string-creation sites wired
+  through the charged NewString (GC-010 — the wiring diff is the
+  authoritative site list) plus the OP_VARARG top-raise-before-step
+  fix and the ADR-0012 caliber research (unified conservative estimate
+  maintained; four re-evaluation triggers registered); the Step/Raise
+  site matrix full re-walk (GC-011 — ADR-0012 trigger 4; no missing
+  sites; three pacing-level divergence families registered). Related:
+  the GC-012 interning evaluation (13af36b) keeps interning deferred
+  and corrects the KI-050 mechanism text.
+- Conformance — CONF-001 (ab7717a harness + 1ce8bdd record): the
+  official Lua 5.4.9 test-suite harness (scripts/test-conformance.sh —
+  unmodified upstream tests in a scratch copy; PASS/FAIL/SKIP/
+  UNSUPPORTED/INFRA-ERROR classification) surfaced the CONF-era fix
+  family: goto/label scoping and line attribution (6b5247f); the
+  blamed register threaded through table-access varinfo (d1e6b56); an
+  explicit null-source sentinel (260bca0); the glibc stdio buffering
+  model mirrored for file handles (d1fcd4f); the gsub trymt
+  re-dispatch stack geometry (5603cc9); C99 precision-zero and
+  alternate-form rules in string.format (23e6968); the
+  binary-after-comment signature check in the loader (4e73755); the
+  official callk continuation for dofile (45be838); TFORCALL/TFORLOOP
+  line attribution (c4dc7ca).
+- Runtime — KI-017 closed (06b58d9): protection boundaries now shrink
+  the stack after overflow errors (stackInUse/shrinkStack mirror
+  ldo.c:302-314 / luaD_shrinkstack) — "repeated stack overflows"
+  (errors.lua:504-506) reports "stack overflow" on the second overflow
+  instead of "error in error handling". The Known-deviations entry is
+  removed with this fix.
+- Base/string/runtime — value identity and closure shape family
+  (f10b7b0 + 88cedd5 + d639f8b, CONF-001/B6 era): ipairs/next value
+  identity and the pairs lua_callk continuation (the canonical
+  light-C-function values — re-scoped per group by STD-012 above); the
+  gmatch iterator shaped as the official 3-upvalue closure;
+  pcall-boundary upvalues closed at the protected function slot.
+- Naming channels — error-name family (a1df10b + 83945f5 + 0ee02e5 +
+  971b1d5 + 0c4c832 + f7432ec): argument checks routed through the
+  official name channels; the __name arm in ObjTypeName plus the
+  TypeArgName probe; uvIdx threaded through the upvalue-cell naming
+  chain; one-shot interrupt sentinel reset with errfunc suppression;
+  lexer errors decorated with the chunkID composition; coroutine
+  argument errors through the A1 name channel.
+- Smaller fixes: the loadlib boundary error wording "open" →
+  "absent" (57d7138, CONF-001 finding — loadlib.c:531-532 mirror);
+  the bare-return freereg slot escaping the register window check
+  (ba23019).
+
 - Runtime: error decoration gate removed (3d2be75) — raiseRunError
   carried an extra `line > 0` condition where the official
   luaG_runerror (ldebug.c:848-860) has none: a Lua frame's runtime
@@ -2407,9 +2551,8 @@ Project versioning is independent from the Lua language version targeted
   `return f()` tail calls are unbounded (OP_TCALL); stack-overflow probes
   must use non-tail recursion (KI-015). CLI nCcalls base offset observed
   (p41b fires at script n=197 vs static prediction); differential tests
-  use thresholds away from the boundary (KI-016). Protection boundaries
-  never shrink the stack (deviation from luaD_shrinkstack; memory-only
-  effect, KI-017). "then ; break" takes the special break path in
+  use thresholds away from the boundary (KI-016). "then ; break" takes
+  the special break path in
   golua54 (empty statements are AST-invisible) where the official takes
   the regular one — semantically identical, instruction shapes differ
   (KI-018).
@@ -2418,7 +2561,8 @@ Project versioning is independent from the Lua language version targeted
   PROGRESS, KNOWN_ISSUES, 10 architecture ADRs, MIT LICENSE, CI/benchmark/
   release workflows, Makefile, upstream verification record for Lua 5.4.9.
 - `cmd/lua`, `cmd/luac` stub entry points that fail loudly until implemented
-  (tracked in docs/TASKS.md).
+  (tracked in docs/TASKS.md) — superseded by the CLI-001/CLI-002 entries
+  above (2026-12-20).
 
 <!-- No remote repository is configured yet; add the compare link once a
      remote exists (remote pushes require explicit authorization). -->
