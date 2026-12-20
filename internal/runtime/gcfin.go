@@ -70,8 +70,6 @@ import (
 //     LUAI_MAXCCALLS-2): the CI-extension and stack-space arms grow Go
 //     slices on demand (CheckStack -> growStack), so there is no fixed
 //     budget to check.
-//   - allowhook = 0 (GCTM): golua54 has no debug hooks yet; the save/restore
-//     arrives with the hook phase.
 //   - The error object rides the *Error (pcall.go's Go-ization of the
 //     official stack-placed errobj): WarnError reads it from the returned
 //     error instead of s2v(top-1), and GCTM forces top back to T after the
@@ -286,8 +284,9 @@ func (L *State) udata2finalize() *gc.Header {
 // (moveResults, ldo.c:459-470), on error the official places the error
 // object at old_top and GCTM pops it (top--); golua54's Pcall restores the
 // saved top on error instead (the error rides the *Error), so SetTop(T)
-// normalizes both paths here. The allowhook save/restore (lgc.c:924/929) is
-// inert (no debug hooks yet — TD-005).
+// normalizes both paths here. The allowhook save/restore (lgc.c:920/923/929)
+// is live: the hook dispatch gates on the flag (hook.go's ldo.c:357 mirror),
+// so no hook fires inside a __gc finalizer.
 //
 // A push failure folds into the warning channel like a finalizer error: the
 // object is already back on allgc, the finalizer is lost for this cycle, and

@@ -265,11 +265,13 @@ func (L *State) markOld(from, to *gc.Header) {
 
 // reMarkObject is reallymarkobject's dispatch (lgc.c:297-329) WITHOUT the
 // markobject white gate — the visitor markOld's black restart calls. Strings
-// blacken (leaf); upvalues mark their content (a closed upvalue is the only
-// black case here — open upvalues stay gray by design #4, so markOld's
-// isblack filter never admits them); every other carrier relinks to the gray
-// list for re-traversal (the official's linkobjgclist(g->gray) — the object
-// was black, so the relink's set2gray is exactly the re-visit choreography).
+// blacken (leaf); a closed upvalue marks its stored content. An open
+// upvalue can also arrive black (design #4's pop blackens every popped
+// carrier), but its content lives in the owner's live stack slot — re-marked
+// by the thread's grayagain rescan — so the arm is a no-op for it. Every
+// other carrier relinks to the gray list for re-traversal (the official's
+// linkobjgclist(g->gray) — the object was black, so the relink's set2gray is
+// exactly the re-visit choreography).
 func (L *State) reMarkObject(h *gc.Header) {
 	g := L.gc
 	switch c := h.Owner.(type) {
@@ -335,7 +337,7 @@ func (L *State) sweep2Old(pp **gc.Header) {
 	for *pp != nil {
 		curr := *pp
 		if gc.IsWhite(curr) { // is 'curr' dead?
-			sweepOnDead(curr) // freeobj (thread upvalue closing; GC-006 finalizers)
+			sweepOnDead(curr) // freeobj carrier destructor (thread upvalue closing; finalizers ride tobefnz, not run here)
 			g.UnlinkAt(pp, curr)
 		} else { // all surviving objects become old
 			gc.SetAge(curr, gc.GOld)

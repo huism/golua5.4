@@ -464,7 +464,7 @@ func (L *State) atomicPhase() int {
 	// markmt (lgc.c:335-339, called at :1541 — "registry and global
 	// metatables may be changed by API"): the official marks every per-type
 	// default metatable G(L)->mt[]. golua54's populated slot is the string
-	// one (STD-002); markobjectN is the nil-guarded markobject (lgc.h:105),
+	// one (STD-002); markobjectN is the nil-guarded markobject (lgc.c:105),
 	// so the white-gated markObject is the exact mirror. The slot is written
 	// only at library-open time (no barrier needed — the official default
 	// arm of lua_setmetatable has none either).
@@ -863,9 +863,10 @@ func (L *State) traverseUpvalue(uv *Upvalue) int {
 // collected", lgc.c:644-645), and in the atomic state nil-clear the dead
 // stack slice [top, len) so stale slots hold no references (lgc.c:649-650;
 // the official clears to stack_last+EXTRA_STACK — Go slices own the bound).
-// luaD_shrinkstack has no counterpart (KI-017: boundaries never shrink)
-// and the twups relink (lgc.c:651-655) is absorbed by design #4 (no twups
-// registry). Work: official 1+stacksize, golua54 estimate 1+top.
+// luaD_shrinkstack's counterpart runs in the atomic arm below (skipped only
+// in an emergency cycle, lgc.c:647-648), and the twups relink (lgc.c:
+// 651-655) is absorbed by design #4 (no twups registry). Work: official
+// 1+stacksize, golua54 estimate 1+top.
 func (L *State) traverseThread(st *State) int {
 	g := L.gc
 	if gc.IsOld(&st.threadObj.GC) || g.GcState == gc.GCSpropagate {
