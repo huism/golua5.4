@@ -6,6 +6,19 @@
 // near zero when the budget machinery is absent or idle. The limits-on
 // variants measure the budget-mode cost (the gate branches and the
 // shared budget cell) against the same workloads.
+//
+// FIN-001 (2026-12-20) completes the polymorphic matrix promised in
+// docs/compatibility/security.md «双模式声明»: four modes (default /
+// SEC-001 instruction budget / SEC-002 resource limits / SEC-003
+// capability surface) × four workloads (fib, loop, table, and the
+// extended string/pattern workload strwork). Every gate sits at a
+// chokepoint — dispatch-level budgets gate every instruction (the
+// Limited column), the resource gates fire at construction/matching
+// boundaries (the Sec002 column: concat/rep/format builders, table
+// growth projections, matcher steps), and the capability gates fire at
+// stdlib entries (the Sec003 column — the string library is untrimmable,
+// capabilities.go:37-39, so strwork's os.getenv touch is the measurable
+// gate surface).
 package benchmark
 
 import (
@@ -149,6 +162,225 @@ func BenchmarkVMLoopLimited(b *testing.B) {
 // BenchmarkVMTableLimited is BenchmarkVMTable under the instruction budget.
 func BenchmarkVMTableLimited(b *testing.B) {
 	s := newLimitedState(b, tableSrc)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("tabloop", lua.Int(100000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// ---- FIN-001 polymorphic matrix (SEC-002 / SEC-003 columns) ----
+
+// strworkSrc is the extended workload (FIN-001): string construction
+// (the concat builder gate + memory projection), pattern matching (the
+// matcher step charging — "a.c" carries the "." special, so the plain-
+// find fast path does NOT apply and the matcher runs), and a stdlib
+// entry touch (os.getenv — the SEC-003 capability-gate surface; the
+// string library itself stays untrimmable, capabilities.go:37-39).
+const strworkSrc = `
+function strwork(n)
+  local s = string.rep("abcXYZ", 64)
+  local hits = 0
+  for i = 1, n do
+    local t = s .. s
+    local a = string.find(t, "a.c")
+    if a then hits = hits + 1 end
+    local e = os.getenv("GOLUA54_BENCH_PATH")
+    if e then hits = hits + 1 end
+  end
+  return hits
+end
+`
+
+// sec002Limits enables all six SEC-002 resource budgets at generous
+// (never-exhausting) values — the ACTIVE-gate branch cost against the
+// default mode (security.md «SEC-002 上限同纪律»: 零值 = 关, 每门一次
+// 上限字段测试分支). The instruction budget stays OFF to isolate the
+// SEC-002 surface — the Limited column measures the dispatch-level gate.
+//
+// Sizing notes (the whole-run discipline of generousBudget applies):
+//   - MemoryBudget never decreases (cumulative accounting, ADR-0004
+//     caliber), so it must cover the WHOLE run: the table workload bills
+//     ~2MB per iteration (100K-entry array growth) — 8GiB leaves >4000
+//     iterations of headroom, far past any realistic b.N;
+//   - MaxTableNodes 2M > tabloop's 100K entries, and below the 2^24
+//     maxArrayCap ordering edge (security.md SEC-002 登记 9);
+//   - the rest sit far past the workload magnitudes (strwork strings
+//     < 1KB, sources < 1KB, parser depth < 10, matcher steps < 100).
+func sec002Limits() lua.Limits {
+	return lua.Limits{
+		MemoryBudget:  1 << 33,
+		MaxStringLen:  1 << 20,
+		MaxTableNodes: 1 << 21,
+		MaxChunkSize:  1 << 20,
+		MaxParseDepth: 4096,
+		PatternBudget: 1 << 24,
+	}
+}
+
+// newSec002State builds a state with the six resource budgets active
+// (generous values — gates branch, nothing exhausts).
+func newSec002State(b *testing.B, src string) *lua.State {
+	b.Helper()
+	s := lua.NewState(lua.WithLimits(sec002Limits()))
+	b.Cleanup(s.Close)
+	if err := s.DoString(src); err != nil {
+		b.Fatal(err)
+	}
+	return s
+}
+
+// newSec003State builds a state with the capability surface ACTIVE at
+// the zero-value posture (security.md «能力面（SEC-003）»: 进程启动关、
+// 环境变量读取允许、无 jail、无裁剪 — the surface's presence is what
+// activates the default-off posture).
+func newSec003State(b *testing.B, src string) *lua.State {
+	b.Helper()
+	s := lua.NewState(lua.WithCapabilities(lua.Capabilities{}))
+	b.Cleanup(s.Close)
+	if err := s.DoString(src); err != nil {
+		b.Fatal(err)
+	}
+	return s
+}
+
+// newStrworkState builds a strwork state with the standard libraries
+// open (the workload touches string/os; NewState alone leaves the
+// globals nil — the pure-Lua workloads never referenced them) plus the
+// mode's option. OpenLibs consults the trim policy for the stub tables
+// (cmd/lua/main.go wiring) — the zero-value posture trims nothing.
+func newStrworkState(b *testing.B, opts ...lua.Option) *lua.State {
+	b.Helper()
+	s := lua.NewState(opts...)
+	b.Cleanup(s.Close)
+	if err := s.OpenLibs(); err != nil {
+		b.Fatal(err)
+	}
+	if err := s.DoString(strworkSrc); err != nil {
+		b.Fatal(err)
+	}
+	return s
+}
+
+// BenchmarkVMString measures the extended string/pattern workload in
+// default mode (concat builder, matcher steps, stdlib entry).
+func BenchmarkVMString(b *testing.B) {
+	s := newStrworkState(b)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("strwork", lua.Int(5000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMStringLimited is BenchmarkVMString under the instruction budget.
+func BenchmarkVMStringLimited(b *testing.B) {
+	s := newStrworkState(b, lua.WithLimits(lua.Limits{InstructionBudget: generousBudget}))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("strwork", lua.Int(5000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMStringSec002 is BenchmarkVMString with the six resource
+// budgets active: the concat builder gate, the memory projection, the
+// string-length gate and the matcher step charging all branch.
+func BenchmarkVMStringSec002(b *testing.B) {
+	s := newStrworkState(b, lua.WithLimits(sec002Limits()))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("strwork", lua.Int(5000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMStringSec003 is BenchmarkVMString with the capability
+// surface active at the zero-value posture: os.getenv carries the
+// per-call capability check (the string library is untrimmable — no
+// gate on the string paths).
+func BenchmarkVMStringSec003(b *testing.B) {
+	s := newStrworkState(b, lua.WithCapabilities(lua.Capabilities{}))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("strwork", lua.Int(5000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMFibSec002 is BenchmarkVMFib with the six resource budgets
+// active. fib(22) creates no tables or closures inside the recursion —
+// the expectation is parity (the gates sit at chokepoints the pure
+// dispatch loop never crosses).
+func BenchmarkVMFibSec002(b *testing.B) {
+	s := newSec002State(b, fibSrc)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("fib", lua.Int(22)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMLoopSec002 is BenchmarkVMLoop with the six resource budgets
+// active (single frame, no construction — parity expected).
+func BenchmarkVMLoopSec002(b *testing.B) {
+	s := newSec002State(b, loopSrc)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("sumloop", lua.Int(200000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMTableSec002 is BenchmarkVMTable with the six resource budgets
+// active: the table-growth projections (node + memory) branch on every
+// array growth — the measurable SEC-002 cost on this workload.
+func BenchmarkVMTableSec002(b *testing.B) {
+	s := newSec002State(b, tableSrc)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("tabloop", lua.Int(100000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMFibSec003 is BenchmarkVMFib with the capability surface
+// active: no stdlib entry in the workload — parity expected (the gates
+// are stdlib-entry level).
+func BenchmarkVMFibSec003(b *testing.B) {
+	s := newSec003State(b, fibSrc)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("fib", lua.Int(22)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMLoopSec003 is BenchmarkVMLoop with the capability surface
+// active (parity expected — same reasoning).
+func BenchmarkVMLoopSec003(b *testing.B) {
+	s := newSec003State(b, loopSrc)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Call("sumloop", lua.Int(200000)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkVMTableSec003 is BenchmarkVMTable with the capability surface
+// active (parity expected — the table library is untrimmable).
+func BenchmarkVMTableSec003(b *testing.B) {
+	s := newSec003State(b, tableSrc)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := s.Call("tabloop", lua.Int(100000)); err != nil {
