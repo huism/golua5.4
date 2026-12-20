@@ -40,9 +40,15 @@
   MAJOR.MINOR.PATCH；项目版本独立于 Lua 语言版本（语言基准
   固定 5.4.9——«里程碑与 SemVer» 首行与 docs/compatibility/
   upstream.md）。预发布标识用 -rc.N；v1.0 不带预发布标识。
-- **现态**：v0.0.0-dev（scripts/release.sh 默认
-  VERSION="${VERSION:-v0.0.0-dev}"；代码中无版本常量——发布
-  编号唯一事实源 = tag + 发布流水线）。RC 状态为文档记录
+- **现态**：发布编号未定（无 tag；scripts/release.sh 默认
+  VERSION="${VERSION:-v0.0.0-dev}"——发布编号唯一事实源 =
+  tag + 发布流水线）。CLI 横幅为独立产品常量
+  （goluaVersionBanner = "golua54 0.1.0  pure Go implementation
+  of Lua 5.4.9"——cmd/lua + cmd/luac 两处，faa46c9 CLI-001 时代；
+  与官方 -v 输出（LUA_COPYRIGHT）之差为登记偏差 KI-044(1)：
+  PUC-Rio 版权非我方所印，差分/金板电池对横幅行归一 BANNER）。
+  横幅版本串更新策略 = 随发布编号决定（宣称动作同批执行——
+  FIN-007 登记观察，不静默改动）。RC 状态为文档记录
   （CHANGELOG «RC state» 块注 + PROGRESS 验收矩阵终态），
   验收前不产生版本号。
 - **发布流水线**（在位未执行）：scripts/release.sh（逐目标
