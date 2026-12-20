@@ -144,9 +144,10 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
 ### 已知平台边界（登记指向）
 
 - TTY 探针通道（KI-044(3)）：纯 Go ModeCharDevice 探针
-  （internal/platform.IsTTY；Windows 臂 GetConsoleMode）而非
-  isatty(0)/_isatty——管道 stdin 差分场景两侧字节一致，偏差面
-  为探针通道本身。
+  （internal/platform.IsTTY；Windows 臂经 os stat mode bit——
+  GetFileType FILE_TYPE_CHAR 映射 ModeCharDevice，非 GetConsoleMode
+  系统调用）而非 isatty(0)/_isatty——管道 stdin 差分场景两侧字节一致，
+  偏差面为探针通道本身。
 - Windows LLP64（`long`=4）：官方 C 构建同行为（MSVC sizeof
   (long)=4），忠实镜像而非偏差（数据模型矩阵上文）。
 - 32 位 GOARCH / 大端目标：矩阵外 best-effort，分歧注记承载于
