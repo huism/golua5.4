@@ -6,12 +6,12 @@
 
 ```text
 Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
-               loader/bytecode 两阶段 DONE，Next = pattern core 波次
-               （见下 «Next Action»）**。
+               loader/bytecode + pattern core 三阶段 DONE，Next =
+               stdlib 余项波次（见下 «Next Action»）**。
                用户指令链："review项目并修复问题" + "继续后续波次，直到
                全部完成" + **独自执行**（用户明示：不要用多 agent，子
                agent 工作交接 main 会话）。风险序：runtime bulk（DONE）→
-               loader/bytecode（DONE）→ pattern core → stdlib 余项 → CLI →
+               loader/bytecode（DONE）→ pattern core（DONE）→ stdlib 余项 → CLI →
                lua/ 公开 API → objname 深读 → 波次收尾记录。
                **runtime bulk 复核+修复完成（本会话 8 commits，全测试绿）**：
                - b09ee08 fix(runtime): errfunc handler 走 CallNoYield
@@ -108,20 +108,34 @@ Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
                "-l -l" ≡ luaU_print(f, listing>1)）。五文件语义全数
                精确（含 dumpSize 反填编码逐字节、checkHeader 字段序、
                PrintDebug 三节格式、eventname 25 名），偏差全登记。
-               Next Action: **pattern core 波次**——pattern.go（686 行，
-               vs lstrlib.c 模式引擎 match/domatch/singleMatch/
-               matchBalance/classMatch/matchClass/matchBracketClass/
-               maxExpand/checkCapture/grabCapture/skipIf 等 +
-               stdlib/string find/gmatch/gsub driver vs luaB_find/
-               gmatch/gsub/prepline；注意 5.4.9 无 lpm.c——对照仅
-               lstrlib.c）→ stdlib 余项（io/os/math/string pack/
-               metamethods partials）→ CLI（cmd/lua main.go 754/repl.go
-               354、cmd/luac 339）→ lua/ 公开 API（~2000 行 vs lapi.c/
-               lauxlib.c；含 setmetatable default 臂 G(L)->mt[ttype]、
-               lua_closeslot 对应物、SetTop/Pop/Remove close 路径经
-               CloseRaw 覆盖）→ objname 深读（电池覆盖、0-based namer
-               接缝契约）→ 波次收尾（PRJ-018 ledger + §31 + 最终
-               合并报告）。
+               **pattern core 阶段 DONE**（2026-12-20，2 commits：
+               e21300e driver 引用批 16 处（find 5/gmatch 6/gsub 4+2——
+               str_find_aux 772-815、push_captures 735-742、
+               push_onecapture 725-732、GMatchState 829-834、
+               gmatch_aux 837-850、upvalue3 读 838、reprep-in-loop
+               843、add_s 870-897、add_value 905-938、str_gsub
+               941-982——旧文 "941-1000" 越入 FORMAT 节）；**pattern.go
+               686 行零修订 CLEAN**——逐函数 ≡ 官方同名（check_capture
+               386/capture_to_close 395/classend 403/match_class 427/
+               matchbracketclass 447/singlematch 470/matchbalance 486/
+               max_expand 506/min_expand 521/start_capture 534/
+               end_capture 548/match_capture 559/match 570/
+               get_onecapture 702/nospecials 746/prepstate 757/
+               reprepstate 766/lmemfind 673），常量 ≡（MAXCAPTURES 32/
+               CAP_UNFINISHED -1/CAP_POSITION -2/MAXCCALLS 200@377/
+               SPECIALS 逐字@383），8 条错误消息逐字；driver 三文件
+               语义全精确（findAux ≡ 772-815 含 inclusive 遍历、
+               gmatch ≡ 853-867 三 upvalue 闭包形、gsub ≡ 941-982 含
+               C 声明序断言）。closure.lua:262 测试套件引用本地不可
+               核验（参考树仅 src/doc）——保持原登记。
+               Next Action: **stdlib 余项波次**——io/os/math/string
+               pack/metamethods partials → CLI（cmd/lua main.go
+               754/repl.go 354、cmd/luac 339）→ lua/ 公开 API（~2000
+               行 vs lapi.c/lauxlib.c；含 setmetatable default 臂
+               G(L)->mt[ttype]、lua_closeslot 对应物、SetTop/Pop/Remove
+               close 路径经 CloseRaw 覆盖）→ objname 深读（电池覆盖、
+               0-based namer 接缝契约）→ 波次收尾（PRJ-018 ledger +
+               §31 + 最终合并报告）。
                持续暂缓（用户明示）：第 3 项远程推送/tag/发布/gh-release
                ——绝不执行对外动作。
 
