@@ -95,7 +95,7 @@ docs: ## Validate documentation presence
 	  test -f "$$f" || { echo "missing $$f"; exit 1; }; \
 	done; echo "docs present"
 
-ci-local: ## Replay the GitHub CI flows locally (jobs: CI_LOCAL_JOBS="test race ..."; default all; FUZZTIME/RELEASE_VERSION via script env)
+ci-local: ## Replay the GitHub CI flows locally (jobs: CI_LOCAL_JOBS="test race ..."; default all; FUZZTIME/RELEASE_VERSION/CI_LOCAL_FUZZ_PARALLEL via script env)
 	@./scripts/ci-local.sh $(CI_LOCAL_JOBS)
 
 release: ## Build release artifacts for 6 targets into dist/ (see .github/workflows/release.yml)

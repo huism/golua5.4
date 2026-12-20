@@ -30,9 +30,13 @@
 # Usage:
 #   ./scripts/ci-local.sh [job...]
 #     jobs: test race cross coverage reference fuzz benchmark release
-#     (default: all — full fidelity ≈ 45-60 min on this host class,
-#      dominated by the fuzz job's 10×120s)
+#     (default: all — full fidelity; since CI-003 the fuzz job replays
+#      its 10 targets concurrently, so wall ≈ fuzztime + overhead
+#      instead of 10x that — the old sequential estimate was ≈ 45-60 min)
 #   FUZZTIME=10s ./scripts/ci-local.sh fuzz            # shortened sweep
+#   CI_LOCAL_FUZZ_PARALLEL=1 ./scripts/ci-local.sh fuzz   # sequential
+#      (CI-faithful: full workers per target, wall = 10x fuzztime +
+#       overhead; 4 = staged waves; default 10 = all at once)
 #   RELEASE_VERSION=v0.0.0-rc.1 ./scripts/ci-local.sh release   # naming check
 #   CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh test
 #
@@ -129,13 +133,68 @@ job_reference() {
 }
 
 # --- fuzz.yml: weekly sweep (fixed duration each; FUZZTIME override) ---------
+# The workflow runs one matrix cell per target (fuzz.yml, CI-003); this
+# job mirrors that parallelism locally. -fuzztime is WALL-clock per
+# target, so concurrent targets bound the sweep at ~fuzztime + overhead
+# instead of 10x that — trading per-target exec throughput for wall
+# time. CI_LOCAL_FUZZ_PARALLEL: 10 (default) = all at once (fastest
+# behavioral gate); 4 = staged waves; 1 = the old sequential replay
+# (CI-faithful full workers, wall = 10x fuzztime). Coverage depth lives
+# in the weekly CI matrix — full runner throughput per cell there.
+#
+# Worker budget: an explicit GOMAXPROCS=N yields N go-fuzz workers
+# (observed 2026-12-20: 1→1, 2→2, 4→4; the unset default is 2x NumCPU).
+# Total workers are budgeted ≈ cores so concurrent targets do not
+# thrash: par ≥ cores → 1 worker each; par < cores → cores/par each.
+# The first CI-003 prototype left workers unbounded (16 per target x 10
+# concurrent = 20:1 oversubscription) and two targets died with the
+# engine's "context deadline exceeded" shutdown race — environmental,
+# not semantic (no assertion failures, no failing inputs written).
 job_fuzz() {
   local ft="${FUZZTIME:-120s}" t
-  for t in FuzzLexer FuzzParser FuzzNumeric FuzzCompiler FuzzChunkLoad \
-           FuzzPattern FuzzPack FuzzUTF8 FuzzTable FuzzBudget; do
-    step fuzz "$t ($ft)" env CGO_ENABLED=0 \
-      go test -fuzz="$t" -fuzztime="$ft" ./tests/fuzz/
+  local par="${CI_LOCAL_FUZZ_PARALLEL:-10}"
+  local targets="FuzzLexer FuzzParser FuzzNumeric FuzzCompiler FuzzChunkLoad FuzzPattern FuzzPack FuzzUTF8 FuzzTable FuzzBudget"
+  if [ "$par" -le 1 ]; then
+    for t in $targets; do
+      step fuzz "$t ($ft)" env CGO_ENABLED=0 \
+        go test -fuzz="$t" -fuzztime="$ft" ./tests/fuzz/
+    done
+    return
+  fi
+  local launched=0 t0all cores gmp=1
+  t0all=$(date +%s)
+  cores=$(nproc 2>/dev/null || echo 8)
+  if [ "$par" -lt "$cores" ]; then gmp=$((cores / par)); fi
+  for t in $targets; do
+    (
+      tlog="$LOG_DIR/fuzz-$t.log"
+      { printf '\n== [fuzz] %s (%s)\n$ env CGO_ENABLED=0 go test -fuzz=%s -fuzztime=%s ./tests/fuzz/\n' \
+          "$t" "$ft" "$t" "$ft"; } >>"$tlog"
+      tt0=$(date +%s)
+      env CGO_ENABLED=0 GOMAXPROCS="$gmp" go test -fuzz="$t" -fuzztime="$ft" ./tests/fuzz/ >>"$tlog" 2>&1
+      rc=$?
+      tt1=$(date +%s)
+      if [ "$rc" -eq 0 ]; then
+        printf 'ok   [fuzz] %s (%s) (%ss) — see %s\n' "$t" "$ft" "$((tt1 - tt0))" "$tlog" | tee -a "$SUMMARY"
+      else
+        printf 'FAIL [fuzz] %s (%s) (rc=%s, %ss) — see %s\n' "$t" "$ft" "$rc" "$((tt1 - tt0))" "$tlog" | tee -a "$SUMMARY"
+        : >"$LOG_DIR/fuzz-fail-$t"
+      fi
+    ) &
+    launched=$((launched + 1))
+    if [ $((launched % par)) -eq 0 ]; then wait; fi
   done
+  wait
+  # Bridge subshell failures into the parent FAILED array (a subshell
+  # cannot append to it); markers are consumed here so repeated runs of
+  # the same job directory stay clean.
+  local f
+  for f in "$LOG_DIR"/fuzz-fail-*; do
+    [ -e "$f" ] || continue
+    FAILED+=("fuzz/${f##*fuzz-fail-}")
+    rm -f "$f"
+  done
+  log "note [fuzz] parallel replay: par=$par, GOMAXPROCS=$gmp/target (total workers $((par * gmp)) on $cores logical cores), wall $(( $(date +%s) - t0all ))s — per-target execs are reduced vs the sequential replay; the coverage-depth tier is the weekly CI matrix"
 }
 
 # --- benchmark.yml: weekly benchmarks + environment recording ---------------
