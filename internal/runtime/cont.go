@@ -59,8 +59,11 @@ type KFunction func(L *State, status ThreadStatus, ctx KContext) (int, error)
 //   - path 1 (no continuation, or the thread is not yieldable): a conventional
 //     protected call — luaD_pcall over f_call (luaD_callnoyield). The error is
 //     caught here, the error object placed at the function slot by the
-//     luaD_seterrorobj equivalent, and StatusErrRun returned. This is the
-//     main-thread shape (probe p05/p06) and the pcall shape (COR-002's Pcall).
+//     luaD_seterrorobj equivalent, and the caught error's official errcode
+//     returned (errcodeOf: StatusErrRun, or StatusErrErr for the
+//     handler-recursion ceiling — luaD_pcall returns the luaD_closeprotected
+//     status verbatim, ldo.c:987-990). This is the main-thread shape (probe
+//     p05/p06) and the pcall shape (COR-002's Pcall).
 //   - path 2 (a continuation on a yieldable thread): the frame is marked
 //     CIST_YPCALL and k/ctx/funcidx/old_errfunc saved on it; the call runs
 //     yieldable (luaD_call). A suspension or error is NOT cleaned up here —
@@ -71,8 +74,12 @@ type KFunction func(L *State, status ThreadStatus, ctx KContext) (int, error)
 //
 // Error channel (asymmetric by design, mirroring the official):
 //
-//	(path 1, *Error)   (StatusErrRun, nil)  — caught; the object sits at
-//	                   funcIdx for the caller's finishpcall pushvalue(-2)
+//	(path 1, Lua err)  (errcodeOf(err), nil) — caught; StatusErrRun for a
+//	                   run error, StatusErrErr for "error in error
+//	                   handling" (the official luaD_pcall returns the
+//	                   closeprotected status verbatim, ldo.c:987-990); the
+//	                   object sits at funcIdx for the caller's finishpcall
+//	                   pushvalue(-2)
 //	(path 2, any err)  (0, err)             — passed through; status is
 //	                   meaningless when err != nil (the official longjmp
 //	                   leaves it unwritten). err is a *YieldError (suspension)
@@ -109,7 +116,13 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 				return 0, terr
 			}
 			L.adjustresults(nresults) // lapi.c:1081 — runs on the caught path too
-			return StatusErrRun, nil
+			// luaD_pcall returns the status luaD_closeprotected produced
+			// verbatim (ldo.c:987-990): LUA_ERRRUN for a run error,
+			// LUA_ERRERR for the handler-recursion ceiling. errcodeOf
+			// classifies the caught error the way the official longjmp
+			// carries its code (the ErrErrHandling type is the errcode
+			// channel — error.go).
+			return errcodeOf(err), nil
 		}
 		if err != nil {
 			return 0, err // Go-level failure: no official counterpart, propagate
@@ -161,7 +174,10 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 //	                    no stack change (ldo.c:703-704).
 //	RecvErr != nil  ->  a protected error is in flight: close the region with
 //	                    the error (luaF_close, yy=1), place the error object at
-//	                    the function slot (luaD_seterrorobj), status LUA_ERRRUN.
+//	                    the function slot (luaD_seterrorobj), status = the
+//	                    error's errcode (errcodeOf — the official returns
+//	                    getcistrecst verbatim, ldo.c:702/717: LUA_ERRERR for
+//	                    the handler-recursion ceiling).
 //
 // Either way the CIST_YPCALL mark clears and the saved errfunc is restored
 // (ldo.c:714-715). The allowhook saved-bit restore (ldo.c:707) has no
@@ -173,7 +189,13 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 func (L *State) finishpcallk(ci *CallInfo) (ThreadStatus, error) {
 	status := StatusYield
 	if ci.RecvErr != nil {
-		luaErr := ci.RecvErr
+		// Full fidelity: RecvErr carries the in-flight error whole (the
+		// official's recst carries the errcode, ldo.c:702); the object
+		// carrier Close needs is extracted from it, and the errcode is read
+		// HERE — before the clear below (the official reads recst at entry,
+		// ldo.c:702, and clears it only after the close, ldo.c:711).
+		luaErr, _ := asLuaError(ci.RecvErr)
+		errcode := errcodeOf(ci.RecvErr)
 		// luaF_close(L, func, status, 1) (ldo.c:708): close the protected
 		// region's to-be-closed variables with the error in flight — yy=1
 		// (COR-005): the method calls are yieldable, so a __close here may
@@ -199,7 +221,10 @@ func (L *State) finishpcallk(ci *CallInfo) (ThreadStatus, error) {
 		// luaD_shrinkstack (ldo.c:710): restore the stack size in case of
 		// overflow (error arm only — the yield arm above keeps the stack).
 		L.shrinkStack()
-		status = StatusErrRun
+		// The official returns getcistrecst(ci) — the ORIGINAL errcode
+		// (ldo.c:717): LUA_ERRERR for a handler-recursion ceiling, not a
+		// hardcoded LUA_ERRRUN.
+		status = errcode
 	}
 	ci.Status &^= CistYpcall    // ci->callstatus &= ~CIST_YPCALL (ldo.c:714)
 	L.SetErrfunc(ci.OldErrfunc) // L->errfunc = ci->u.c.old_errfunc (ldo.c:715)
@@ -306,8 +331,11 @@ func (L *State) precover(err error) error {
 		if idx < 0 {
 			return err // no yieldable protected call: unrecoverable (COR-004)
 		}
-		L.ci = idx                                                  // ldo.c:853
-		L.frames[idx].RecvErr = luaErr                              // setcistrecst(ci, status) (ldo.c:854)
+		L.ci = idx // ldo.c:853
+		// setcistrecst(ci, status) (ldo.c:854) — full fidelity: the official
+		// stores the true errcode; flattening to the inner *Error would lose
+		// an ErrErrHandling's code for finishpcallk's return (ldo.c:702).
+		L.frames[idx].RecvErr = err
 		err = L.rawRunProtected(func() error { return L.unroll() }) // ldo.c:855
 	}
 }

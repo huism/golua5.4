@@ -126,8 +126,16 @@ func (L *State) PcallAt(oldTop int, f func() error) error {
 	// close pass still runs — the unwound region is dead either way — but a
 	// Lua error raised BY the close pass does not replace the Go diagnostic
 	// (documented divergence: the official has no Go errors to weigh).
-	if luaErr, ok := asLuaError(err); ok {
-		err = L.CloseProtected(oldTop, luaErr)
+	if _, ok := asLuaError(err); ok {
+		// Full fidelity through the close: the official carries the errcode
+		// on the longjmp channel, separate from the object (luaD_pcall's
+		// closeprotected returns pcl.status verbatim, ldo.c:954-972/988) —
+		// and golua54's errcode rides the error TYPE, so the in-flight error
+		// goes in whole: a successful close hands it back untouched (an
+		// ErrErrHandling in flight stays ErrErrHandling for the caller's
+		// errcodeOf), a raising __close replaces it with the full
+		// replacement.
+		err = L.CloseProtected(oldTop, err)
 	} else {
 		_ = L.CloseProtected(oldTop, nil)
 	}

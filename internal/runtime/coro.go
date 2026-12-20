@@ -314,8 +314,11 @@ func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 	L.releaseThreadCount()
 	// The error object for the errobj placement: a dead-from-error thread
 	// carries it at top (COR-004's seterrorobj pushed it there); the
-	// official's seterrorobj copies it from top-1 (probe p4b).
-	var closeErr *Error
+	// official's seterrorobj copies it from top-1 (probe p4b). Declared as
+	// error (not *Error): a nil *Error boxed in the interface would be
+	// NON-nil — CloseProtected's contract asks for an untyped nil (the
+	// typed-nil trap it documents).
+	var closeErr error
 	if status != StatusOK && L.top >= 1 {
 		closeErr = &Error{Value: L.Get(L.top - 1)}
 	}
@@ -334,7 +337,11 @@ func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 			// preserve it (ERRERR stays distinct from ERRRUN).
 			return status, luaErr
 		}
-		return errcodeOf(luaErr), luaErr // replacement: its errcode
+		// Replacement: its errcode — classified on the FULL passed error
+		// (the official carries the replacement's status verbatim, ldo.c:963;
+		// the extracted luaErr would flatten an ErrErrHandling replacement
+		// to ErrRun — the errcode rides the TYPE).
+		return errcodeOf(passed), luaErr
 	}
 	// OK branch (lstate.c:344), or a Go-level failure (complete the unwind,
 	// ride the diagnostic on the error channel — registered divergence).

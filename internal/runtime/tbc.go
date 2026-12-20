@@ -28,7 +28,6 @@ package runtime
 //     the only observable difference.
 
 import (
-	"errors"
 	"strconv"
 
 	"github.com/huism/golua54/internal/value"
@@ -261,18 +260,33 @@ func (L *State) callCloseMethod(level, status int, err *Error, yy bool) error {
 //
 // The return is the official's: the error the last SUCCESSFUL close pass
 // saw — the original when nothing failed, the LAST replacement otherwise.
-// A Go-level (non-*Error) failure has no official counterpart (C has no
-// Go errors): it returns immediately, unrestored-retried, because "retry
-// with a non-Lua error" has no defined meaning.
-func (L *State) CloseProtected(level int, err *Error) error {
+// Full fidelity: the official carries the errcode on the longjmp channel,
+// separate from the object (luaD_closeprotected returns pcl.status
+// verbatim, ldo.c:954-972), and golua54's errcode rides the error TYPE
+// (an ErrErrHandling stays distinct from a plain Error for errcodeOf) —
+// so the error goes in and comes out as the SAME value: neither the
+// original nor the replacement is flattened to its inner *Error on the
+// way through. Callers pass an untyped nil for "nothing in flight" (a
+// nil *Error boxed in the error interface is NON-nil — the typed-nil
+// trap). A Go-level (non-Lua) failure has no official counterpart (C has
+// no Go errors): it returns immediately, unrestored-retried, because
+// "retry with a non-Lua error" has no defined meaning.
+func (L *State) CloseProtected(level int, err error) error {
 	savedFrames := len(L.frames)
 	savedCi := L.ci
 	savedNCCalls := L.nCCalls
 	for {
+		// The object carrier Close needs (errobj for the __close call area,
+		// lfunc.c:149-155) — extracted per iteration from the full-fidelity
+		// error in flight; nil when nothing is in flight.
+		var obj *Error
+		if err != nil {
+			obj, _ = asLuaError(err)
+		}
 		// closepaux (ldo.c:944-947) calls luaF_close with yy=0: the protected
 		// close is NOT yieldable — a __close that yields here raises the
 		// official boundary error (probe c06). COR-005 wires the flag.
-		closeErr := protectedRun(L, func() error { return L.Close(level, CloseOK, err, false) })
+		closeErr := protectedRun(L, func() error { return L.Close(level, CloseOK, obj, false) })
 		if closeErr == nil {
 			if err == nil {
 				// Untyped nil on purpose: a nil *Error sitting in an error
@@ -285,9 +299,9 @@ func (L *State) CloseProtected(level int, err *Error) error {
 		L.frames = L.frames[:savedFrames]
 		L.ci = savedCi
 		L.nCCalls = savedNCCalls
-		var luaErr *Error
-		if errors.As(closeErr, &luaErr) {
-			err = luaErr // replacement: retry the remaining entries with it
+		if _, ok := asLuaError(closeErr); ok {
+			err = closeErr // replacement: retry the remaining entries with it —
+			// full fidelity (the replacement's own type rides through too)
 			continue
 		}
 		return closeErr

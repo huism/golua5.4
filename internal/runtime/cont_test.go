@@ -12,11 +12,13 @@ package runtime
 //	               the Go zero value, so the walk must bound at frame 0 like the
 //	               official's `ci != L->base_ci`, ldo.c:782)
 //	adjustresults  the MULTRET ci->top lift (lapi.h:26-28)
-//	PcallK         path 1 (caught error -> StatusErrRun + seterrorobj at funcIdx;
-//	               success -> StatusOK) and path 2 (yield -> (0, *YieldError) with
-//	               YPCALL+k+ctx saved; success -> YPCALL cleared)
+//	PcallK         path 1 (caught error -> errcodeOf status (ErrRun/ErrErr) +
+//	               seterrorobj at funcIdx; success -> StatusOK) and path 2
+//	               (yield -> (0, *YieldError) with YPCALL+k+ctx saved;
+//	               success -> YPCALL cleared)
 //	finishpcallk   RecvErr==nil -> StatusYield; RecvErr!=nil -> close + error
-//	               object at FuncIdx + StatusErrRun; both clear YPCALL
+//	               object at FuncIdx + errcodeOf status (ErrRun/ErrErr); both
+//	               clear YPCALL
 //	finishCcall    CLSRET arm (redo poscall with Nres), k arm (run k with the
 //	               suspension status), no-k boundary
 
@@ -143,6 +145,43 @@ func TestPcallKPath1CaughtError(t *testing.T) {
 	}
 	if got := L.Top(); got != fnIdx+1 {
 		t.Errorf("top = %d, want %d", got, fnIdx+1)
+	}
+}
+
+func TestPcallKPath1ErrErrStatus(t *testing.T) {
+	// lua_pcallk path 1 returns the status luaD_pcall produced (lapi.c:1058-1060
+	// + ldo.c:976-995): the handler-recursion ceiling raises luaD_errerr
+	// (ldo.c:200-211) with errcode LUA_ERRERR, and luaD_pcall returns it
+	// verbatim — NOT LUA_ERRRUN. Same shape as TestErrfuncRecursionBounded
+	// (probe p43 C), through the PcallK boundary: an always-erroring handler
+	// recurses until MaxCCalls raises "C stack overflow", the overflow
+	// handling leaks past MaxCCalls/10*11, and the ceiling error reaches the
+	// boundary as ErrErrHandling -> StatusErrErr.
+	L := NewState()
+	body := pushNative(L, func(L *State) (int, error) {
+		return 0, L.Raise(value.Str("orig"))
+	})
+	handler := pushNative(L, func(L *State) (int, error) {
+		return 0, L.Raise(value.Str("handler-failed"))
+	})
+	st, err := L.PcallK(body, MultRet, handler, 0, nil) // k == nil -> path 1
+	if err != nil {
+		t.Fatalf("PcallK err = %v, want nil (caught Lua error)", err)
+	}
+	if st != StatusErrErr {
+		t.Errorf("status = %d, want StatusErrErr (LUA_ERRERR, ldo.c:987)", st)
+	}
+	// The error object sits at funcIdx (luaD_seterrorobj, ldo.c:988) — the
+	// bare message luaD_errerr pushed (ldo.c:202), undecorated.
+	if got := L.Get(body); !got.IsString() || got.Str() != "error in error handling" {
+		t.Errorf("object at funcIdx = %v, want \"error in error handling\"", got)
+	}
+	// The boundary unwound every leaked frame and count (ldo.c:145).
+	if got := L.NCCalls(); got != 0 {
+		t.Errorf("nCcalls = %d, want 0", got)
+	}
+	if got := L.FrameCount(); got != 1 {
+		t.Errorf("frames = %d, want 1", got)
 	}
 }
 
@@ -317,6 +356,38 @@ func TestFinishpcallkError(t *testing.T) {
 	}
 	if ci.Status&CistYpcall != 0 {
 		t.Error("CIST_YPCALL not cleared")
+	}
+}
+
+func TestFinishpcallkErrErrStatus(t *testing.T) {
+	// The official finishpcallk returns getcistrecst(ci) — the ORIGINAL
+	// errcode (ldo.c:702/717), not a hardcoded LUA_ERRRUN: a protected error
+	// that hit the handler-recursion ceiling recovers the YPCALL frame with
+	// LUA_ERRERR. RecvErr carries the in-flight error whole (its TYPE is the
+	// errcode channel — full fidelity), so errcodeOf classifies it the way
+	// the official's recst bits carry the code. The xpcall continuation
+	// (finishpcall, lbaselib.c:461-470) treats both codes identically — this
+	// is the status fidelity a host continuation (Phase 10) receives.
+	L := NewThread(NewState())
+	L.Push(value.Nil()) // slot 1 (FuncIdx target)
+	ci := &CallInfo{
+		Func: 1, Top: L.Top() + MinStack, Prev: 0,
+		Status: CistC | CistYpcall, FuncIdx: 1, OldErrfunc: SlotNone,
+		RecvErr: &ErrErrHandling{Err: Error{Value: value.Str("error in error handling")}},
+	}
+	L.PushFrame(ci)
+	st, err := L.finishpcallk(ci)
+	if err != nil {
+		t.Fatalf("finishpcallk err = %v, want nil", err)
+	}
+	if st != StatusErrErr {
+		t.Errorf("status = %d, want StatusErrErr (LUA_ERRERR, ldo.c:702)", st)
+	}
+	if ci.RecvErr != nil {
+		t.Error("RecvErr not cleared (setcistrecst(ci, LUA_OK))")
+	}
+	if got := L.Get(ci.FuncIdx); !got.IsString() || got.Str() != "error in error handling" {
+		t.Errorf("object at FuncIdx = %v, want \"error in error handling\"", got)
 	}
 }
 

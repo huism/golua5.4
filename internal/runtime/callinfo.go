@@ -67,10 +67,14 @@ type CallInfo struct {
 	// callstatus): the protected error a yieldable call caught, stored by
 	// precover (setcistrecst, ldo.c:854) and read by finishpcallk
 	// (getcistrecst, ldo.c:702). nil is equivalent to the official recst
-	// LUA_OK ("no error in flight"); the errcode classification (which of
-	// LUA_ERRRUN/ERRMEM/ERRERR) is COR-004 — golua54 carries the *Error
-	// value itself, which subsumes the status byte for every consumer here.
-	RecvErr *Error
+	// LUA_OK ("no error in flight"). The official stores the errcode byte;
+	// golua54 carries the error value WHOLE (full fidelity — the TYPE is
+	// the errcode channel): finishpcallk classifies it with errcodeOf the
+	// way the official returns getcistrecst verbatim, and the object
+	// carrier Close needs is extracted at the close site. Flattening to
+	// the inner *Error here would lose an ErrErrHandling's errcode — the
+	// same class as luaD_pcall's verbatim status (ldo.c:988).
+	RecvErr error
 
 	// C-continuation state (Phase 6, official ci->u.c, lstate.h:185-203):
 	//
