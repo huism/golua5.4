@@ -13,7 +13,7 @@ package base
 //     the final lua_tolstring formats); a boolean result ->
 //     "'__tostring' must return a string" (lauxlib.c:914-915).
 //   - __metatable protection does NOT shield __tostring (lua_getmetatable is
-//     RAW, lapi.c:903-928): a __metatable-"locked" value still renders
+//     RAW, lapi.c:775-800): a __metatable-"locked" value still renders
 //     through __tostring.
 //   - the string metatable is type-global: debug.setmetatable("",
 //     {__tostring=f}) makes print(tostring("hi")) apply f twice ("S:S:hi"

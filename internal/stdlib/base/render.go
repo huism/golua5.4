@@ -111,11 +111,11 @@ func to_string(L *runtime.State, idx int) error {
 	}
 }
 
-// metaField mirrors luaL_getmetafield (lauxlib.c:880-899): the metatable's
+// metaField mirrors luaL_getmetafield (lauxlib.c:873-886): the metatable's
 // event field when the object has a metatable carrying one, else nil. The
-// resolution is RAW — lua_getmetatable (lapi.c:903-928) has no __metatable
+// resolution is RAW — lua_getmetatable (lapi.c:775-800) has no __metatable
 // protection (the protection lives in luaB_getmetatable's own step,
-// lbaselib.c:126-135); the field read is lua_rawget (no __index chain —
+// lbaselib.c:126-134); the field read is lua_rawget (no __index chain —
 // table.Get is the raw path).
 func metaField(L *runtime.State, v value.Value, event string) value.Value {
 	if mt := metaTableOf(L, v); mt != nil {

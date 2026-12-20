@@ -87,10 +87,14 @@ func (L *State) HasOpenUpvalue(level int) bool {
 // value out of the stack slot into the UpVal (official 'setobj(&uv->u.value,
 // uv->v.p); uv->v.p = &uv->u.value'), so the upvalue becomes "closed" and
 // owns its value. Entries below level stay open (the official loop stops at
-// the first uplevel < level). The to-be-closed method calls of luaF_close
-// (lfunc.c:232-236) are Phase 5; without <close> variables the two are
-// identical, which is why every Phase 4 caller of luaF_close (OP_RETURN k=1,
-// OP_CLOSE, OP_TAILCALL k=1, the Pcall error path) maps onto this function.
+// the first uplevel < level). The to-be-closed walk of luaF_close
+// (lfunc.c:230-235) lives in tbc.go: the Close mirror runs this function
+// FIRST (lfunc.c:229) and then the tbc entries. The direct luaF_closeupval
+// call sites map onto this function: OP_TAILCALL k=1 (lvm.c:1711 — a
+// tailcall closes upvalues and asserts no pending tbc entry, lvm.c:1712)
+// and the state teardown (sweepOnDead, level 0 — gc.go). The luaF_close
+// sites (OP_RETURN k=1, OP_CLOSE, finishpcallk, closepaux, lua_settop)
+// route through Close.
 func (L *State) CloseUpvalues(level int) {
 	n := 0
 	for ; n < len(L.openupvals); n++ {

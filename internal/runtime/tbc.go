@@ -138,7 +138,7 @@ func (L *State) checkCloseMth(level int) error {
 
 // TbcHead returns the list head (the highest registered level — official
 // tbclist.p) and whether the list is non-empty. Exported for the VM's
-// TAILCALL guard (lvm.c:1714 lua_assert(tbclist.p < base)) and tests.
+// TAILCALL guard (lvm.c:1712 lua_assert(tbclist.p < base)) and tests.
 func (L *State) TbcHead() (int, bool) {
 	if len(L.tbcList) == 0 {
 		return 0, false
@@ -178,7 +178,7 @@ func (L *State) TbcHead() (int, bool) {
 // CIST_CLSRET (ldo.c:478-481 — producer lua_toclose, Phase 10 C API), and
 // the VM's normal closes OP_CLOSE / OP_RETURN k=1 yy=1 (lvm.c:1598, 1735).
 func (L *State) Close(level, status int, err *Error, yy bool) error {
-	L.CloseUpvalues(level) // luaF_closeupval FIRST (lfunc.c:228)
+	L.CloseUpvalues(level) // luaF_closeupval FIRST (lfunc.c:229)
 	for {
 		head, ok := L.TbcHead()
 		if !ok || head < level {

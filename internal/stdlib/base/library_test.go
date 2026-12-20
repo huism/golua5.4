@@ -359,7 +359,7 @@ func TestGetmetatableNative(t *testing.T) {
 }
 
 // TestGetmetatableNativeUserdata pins the STD-007 A1 userdata arm (the
-// official Udata.metatable read, lapi.c:903-928): the io library's file
+// official Udata.metatable read, lapi.c:785-787): the io library's file
 // handles surface their metatable through getmetatable, and the
 // __metatable-protection layer applies to userdata exactly as it does to
 // tables (the official luaL_getmetafield path is type-agnostic).

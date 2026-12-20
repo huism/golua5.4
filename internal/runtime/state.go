@@ -263,10 +263,13 @@ type State struct {
 	// (the official lua_newthread inherits the creator's G, lstate.c:
 	// 293-317): the main thread creates its own (newState), coroutines
 	// inherit through newState(parent). The registry root (official
-	// g->l_registry) and the global-metatable array (g->mt[]) have no
-	// golua54 counterparts yet — the registry arrives with Phase 8 and the
-	// stdlib metatables are host-owned Go objects (registered deviation,
-	// docs/TASKS.md GC-001).
+	// g->l_registry) rides the group as Registry (initRegistry, STD-006)
+	// and the string type's default-metatable slot (official
+	// mt[LUA_TSTRING], lstate.h:299) as StringMeta (SetStringMetatable,
+	// STD-002). The remaining g->mt[] slots — lua_setmetatable's default
+	// arm for the other types (lapi.c:962-965) — have no counterpart yet
+	// (the public API round decides their host-side caliber; registered
+	// deviation, docs/TASKS.md GC-001).
 	gc *gc.Group
 
 	// stdin/stdout/stderr are the host I/O channels the io library's
@@ -436,11 +439,16 @@ func newState(parent *State) *State {
 		// parent!=nil branch shares gc and never rebuilds it — lua_newthread
 		// does not re-run init_registry, lstate.c:293-317).
 		initRegistry(L)
-		// f_luaopen mirror (lstate.c:244, GC-002): newstate starts the
-		// collector stopped (GcStp = GCSTPGC, lstate.c:411); construction
-		// completion lifts the stop so the first CheckGC can run steps.
-		// Phase 8 moves this to the end of the stdlib open (the official
-		// clears gcstp inside f_luaopen, after the base library loads).
+		// f_luaopen mirror (lstate.c:236-247, GC-002): lua_newstate starts
+		// the collector stopped (g->gcstp = GCSTPGC, lstate.c:389 — "no GC
+		// while building state"; golua54's NewGroup opens at GcStpGc the
+		// same way); f_luaopen's last steps lift the stop (g->gcstp = 0,
+		// lstate.c:244) at construction completion, so the first CheckGC
+		// can run steps. The official f_luaopen loads no library — the host
+		// opens the libraries after lua_newstate returns (luaL_openlibs),
+		// exactly where golua54's stdlib open sits in the lua/ layer — so
+		// lifting the stop at the end of newState IS the official timing;
+		// no later move is warranted.
 		L.gc.GcStp = 0
 	}
 	return L
@@ -603,11 +611,15 @@ func (L *State) Remove(idx int) {
 	L.Pop(1)
 }
 
-// Pop discards the top n slots (the official lua_pop, lapi.c): pure
-// truncation — no nil-fill (the official leaves the stale values above top;
-// they are outside the root scan, so the collector never sees them and the
-// Go GC owns their reclamation). n must satisfy 0 <= n <= Top(); callers are
-// the debug library and the C-API call machinery.
+// Pop discards the top n slots — pure truncation, no nil-fill (the official
+// leaves the stale values above top; they are outside the root scan, so the
+// collector never sees them and the Go GC owns their reclamation). The
+// official lua_pop is a macro over lua_settop (lua.h:376), whose truncation
+// arm runs the protected close when the new top falls below a registered tbc
+// entry (lapi.c:200-203) — this internal primitive is for callers that never
+// truncate that far (the debug library and the C-API call machinery pop
+// their own call regions); the public API's truncation close routes through
+// CloseRaw (lua/api.go). n must satisfy 0 <= n <= Top().
 func (L *State) Pop(n int) { L.top -= n }
 
 // index2stack converts a C-API stack index to an absolute stack slot — the
@@ -659,8 +671,8 @@ func (L *State) FrameCount() int { return len(L.frames) }
 // --- type-default metatable accessors (the official G(L)->mt[] array) ---
 
 // StringMetatable returns the string type's default metatable — the official
-// G(L)->mt[LUA_TSTRING] slot (lstate.h:341). Readers mirror the official:
-// lua_getmetatable's default arm (lapi.c:903-928), luaT_gettmbyobj's default
+// G(L)->mt[LUA_TSTRING] slot (lstate.h:299). Readers mirror the official:
+// lua_getmetatable's default arm (lapi.c:788-790), luaT_gettmbyobj's default
 // arm (ltm.c:71-84) and luaL_getmetafield (lauxlib.c). nil until a library
 // installs it (the string library's createmetatable, lstrlib.c:1851-1863,
 // STD-002); the gc package is a leaf, so the slot rides the group typed
@@ -672,7 +684,7 @@ func (L *State) StringMetatable() *table.Table {
 
 // SetStringMetatable installs the string type's default metatable — the
 // effect of the official lua_setmetatable default arm on a string object
-// (lapi.c:959-962: G(L)->mt[LUA_TSTRING] = mt). The official createmetatable
+// (lapi.c:962-965: G(L)->mt[LUA_TSTRING] = mt). The official createmetatable
 // reaches the slot by setting a dummy string's metatable; golua54 strings
 // carry no per-object metatable, so the mirror writes the slot directly. No
 // GC barrier: the official default arm has none either (the slot is marked
@@ -775,8 +787,16 @@ func (L *State) SetGlobals(g *table.Table) {
 // CheckStack ensures n free slots above top, growing when needed (the
 // official checkstackp macro, ldo.h:41 — used across files by the call
 // machinery: luaD_precall reserves the Lua frame window with it, ldo.c:629,
-// and precallC the C result margin, ldo.c:545). Exported for the VM (Phase
-// 4), which prepares frames through the same primitive (vm.PrecallLua).
+// and precallC the C result margin, ldo.c:545). Gate caliber (registered
+// nuance): the official macro grows when the free space is <= n
+// (luaD_checkstackaux, ldo.h:26-29 — a conservative C-era gate that keeps
+// headroom for unchecked raw pushes into the EXTRA_STACK margin); golua54
+// grows when the free space is < n (exact fit — every push is bound-checked
+// here, so the strict-headroom guarantee is unnecessary). The difference is
+// inert: both chains double the same sizes, the overflow depth is
+// needed-based (identical), and no API exposes the stack size. Exported for
+// the VM (Phase 4), which prepares frames through the same primitive
+// (vm.PrecallLua).
 func (L *State) CheckStack(n int) error {
 	if L.top+n > len(L.stack) {
 		return L.growStack(n)

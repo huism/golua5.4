@@ -464,9 +464,9 @@ type Group struct {
 	// StringMeta mirrors G(L)->mt[LUA_TSTRING]: the default metatable for
 	// the string type, installed by the string library's createmetatable
 	// (lstrlib.c:1851-1863) at luaopen_string time through lua_setmetatable's
-	// default arm (lapi.c:959-962: G(L)->mt[ttype(obj)] = mt — strings carry
+	// default arm (lapi.c:962-965: G(L)->mt[ttype(obj)] = mt — strings carry
 	// no per-object metatable, the slot is type-global). Readers: lua_getmetatable
-	// (lapi.c:903-928 default arm), luaT_gettmbyobj (ltm.c:71-84 default arm)
+	// (lapi.c:788-790 default arm), luaT_gettmbyobj (ltm.c:71-84 default arm)
 	// and luaL_getmetafield (lauxlib.c). The atomic phase marks it (markmt,
 	// lgc.c:335-339, called at :1541 — "global metatables may be changed by
 	// API"). The gc package is a LEAF (it imports nothing from the project),

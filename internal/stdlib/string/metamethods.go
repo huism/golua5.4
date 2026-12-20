@@ -92,10 +92,10 @@ func trymt(L *runtime.State, mtname string) (int, error) {
 		op1.TypeName(), op2.TypeName())
 }
 
-// getMetaField mirrors luaL_getmetafield (lauxlib.c:246-258): the metatable
+// getMetaField mirrors luaL_getmetafield (lauxlib.c:873-886): the metatable
 // of obj (string -> the type-default slot, table -> per-object; every other
 // type has none in the bare core — lua_getmetatable's dispatch, lapi.c:
-// 903-928), then a RAW get of the event field. The official uses
+// 781-791), then a RAW get of the event field. The official uses
 // lua_rawget, so the metatable's own __index never dispatches. Returns the
 // field's value, or nil when absent (the official pops the metatable and
 // the nil field and returns LUA_TNIL). A non-nil field — including false or
