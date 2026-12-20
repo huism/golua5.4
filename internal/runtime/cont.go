@@ -125,8 +125,10 @@ func (L *State) PcallK(funcIdx, nresults, errfuncSlot int, ctx KContext, k KFunc
 	ci.FuncIdx = funcIdx            // ci->u2.funcidx = savestack(L, c.func) (lapi.c:1072)
 	ci.OldErrfunc = L.ErrfuncSlot() // ci->u.c.old_errfunc (lapi.c:1073)
 	L.SetErrfunc(errfuncSlot)       // L->errfunc = func (lapi.c:1074)
-	// setoah(ci->callstatus, L->allowhook) (lapi.c:1075) is the hook-save;
-	// hooks are Phase 7/8, so there is no allowhook bit to save.
+	// setoah(ci->callstatus, L->allowhook) (lapi.c:1075) is the official's
+	// hook-permission save; golua54 has no CIST_OAH bit — HookDispatch
+	// restores allowHook through a defer on every path (callinfo.go), so
+	// finishpcallk has no saved bit to restore (see its doc).
 	ci.Status |= CistYpcall          // ci->callstatus |= CIST_YPCALL (lapi.c:1076)
 	err := L.Call(funcIdx, nresults) // luaD_call(L, c.func, nresults) (lapi.c:1077)
 	if err != nil {

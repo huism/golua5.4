@@ -467,7 +467,9 @@ func (L *State) Poscall(nres int) error {
 // moveresults is void (no error channel for a failing __close, a Phase 10 design
 // point). Its consumer arm — finishCcall's CIST_CLSRET poscall redo (ldo.c:
 // 736-738) — is implemented (cont.go) and unit-tested through a hand-built
-// frame; the return hook arrives with the hook phase.
+// frame. The return hook fires in Poscall's Retrhook for ordinary frames;
+// the CLSRET branch's after-close rethook (moveresults, ldo.c:477-491) has
+// no producer to reach it.
 func (L *State) moveResults(res, nres, wanted int) {
 	switch wanted {
 	case 0:
