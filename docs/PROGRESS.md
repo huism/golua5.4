@@ -951,6 +951,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                返回契约）；两版 README «Documentation/文档» 章节
                开放入口；CLAUDE.md §3 + workflow.md §7 同步 → DONE
                （ec69442 + 47360ec + 收尾批）。
+               DOC-005（参考文档英译——manual 九章 + api 五文档，
+               DOC-004 收尾登记范围候选，同日用户指示「闭合DOC-005」
+               启动执行）：docs/manual/en/ + docs/api/en/ 十四文件
+               落地——四代理并行翻译批，机器核验逐章结构同构（标题/
+               代码围栏/列表项计数十四对全一致；09 章 EBNF 围栏管
+               线 15/15 逐字、语法↔parser 映射表 19/19 行；表行计数
+               差 1 排查为列表项换行续行以 '|' 起头的伪差异，渲染
+               等价）；锚点/任务 ID/错误消息字符串精确保留（抽读
+               en/values.md 全文 + 08 章 KI 计数 5/H2 计数 5 一致）；
+               两处裸 README.md 链接改指 ../README.md（双语索引承载
+               英文入口：manual 章节表加 English 列、api 列表加译本
+               说明）；guide 六篇「currently Chinese-only」表述修正、
+               顶层两版 README + workflow.md §7 同步 → DONE
+               （ce5345c + 6e9fd1e + 9b95fe7 + 收尾批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -981,6 +995,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **DOC-005 → DONE（2026-12-20）**：参考文档英译（用户指示
+  「闭合DOC-005」，DOC-004 收尾登记的范围候选同日启动执行）——
+  docs/manual/ 九章 + docs/api/ 五文档英文译本十四文件落地
+  （docs/manual/en/ + docs/api/en/）：四代理并行翻译，机器核验逐章
+  结构同构（标题/代码围栏/列表项计数十四对一致；EBNF 逐字；映射表
+  行数一致），抽读达标（en/values.md 全文 + 08 章结构计数）；双语
+  索引承载英文入口（manual 章节表加 English 列、api 列表加译本
+  说明），guide 交叉引用与顶层 README 同步 → ce5345c + 6e9fd1e +
+  9b95fe7 + 收尾批。
 
 - **DOC-004 → DONE（2026-12-20）**：Go 风格用户指南 docs/guide/
   （用户指示：「参照go文档风格，整理和完善面向用户的本项目文档，
@@ -2587,6 +2611,25 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（DOC-005 参考文档英译，2026-12-20）：
+
+- 结构同构机器对照（python3 -I）：十四对文件标题/代码围栏/列表项
+  计数逐对比对——13/14 对完全一致；09 章「表行 +1」差异排查为
+  en 列表项换行续行以 '|' 起头（源 L17-18 同样换行，Markdown
+  渲染等价）伪差异，非缺陷；09 章 EBNF 代码围栏管线 15/15 逐字、
+  语法↔parser 映射表 19/19 行。
+- 翻译忠实度抽查（不只依赖代理自报）：en/values.md 全文抽读
+  （lvm.h:62-65/lapi.c:309-313/ltm.h:69 等锚点、错误消息字符串、
+  R1 条款引用、表结构精确保留）；08 章 KI 唯一引用数 5、H2 数 5
+  与源一致；M2 批自报内联代码跨度逐项 diff（十库函数名列表
+  base 23/coroutine 8/string 17/utf8 6/table 7/math 21+8/io 11/
+  os 11/debug 17 逐字保留）。
+- 链接遍历：docs/manual/en + docs/api/en 十四文件——两处裸
+  README.md 链接改指 ../README.md 后 0 悬挂；收尾批全树复扫
+  （guide/manual/api/README 章节）0 悬挂。
+- 纯文档零代码变化：go build ./... 通过；gofmt -l 空（无 Go
+  文件变化）。
 
 验收后验证（DOC-004 Go 风格用户指南，2026-12-20）：
 

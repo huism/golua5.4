@@ -83,8 +83,10 @@ curated strict posture ([SECURITY.md](SECURITY.md)).
   [中文](docs/guide/zh-CN/) — getting started, embedding, Go↔Lua interop,
   coroutines, resource limits & security, tools & debugging.
 - **Implementation manual** (mirrors the official Lua 5.4 documentation
-  structure; Chinese): [docs/manual/](docs/manual/)
-- **Embedding API guides** (Chinese): [docs/api/](docs/api/)
+  structure; Chinese, English translation under `docs/manual/en/`):
+  [docs/manual/](docs/manual/)
+- **Embedding API guides** (Chinese; English translation under
+  `docs/api/en/`): [docs/api/](docs/api/)
 - **Runnable examples** (nine families, CI-verified): [examples/](examples/)
 - **Compatibility matrices & known issues**:
   [docs/compatibility/](docs/compatibility/README.md),

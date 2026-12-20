@@ -62,4 +62,5 @@ err := L.SetHook(func(s *lua.State, ar *lua.Debug) error {
 - `go run ./examples/loading` — the whole load family / dump round-trip /
   truncation (self-verifying).
 - Manual: docs/manual/06-standard-libraries.md §6.10 (debug library),
-  docs/manual/07-lua-standalone.md (the CLIs).
+  docs/manual/07-lua-standalone.md (the CLIs) — English translations
+  under docs/manual/en/.

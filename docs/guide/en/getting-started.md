@@ -4,8 +4,9 @@
 > example-first, concise. The Chinese and English versions mirror each
 > other file by file; see the [index](../README.md) for the overview.
 > Every example comes from a verified source. For deep reference see the
-> implementation manual ([docs/manual/](../../manual/README.md), Chinese;
-> organized after the official Lua 5.4 documentation structure).
+> implementation manual ([docs/manual/](../../manual/README.md), Chinese
+> with an English translation under `docs/manual/en/`; organized after the
+> official Lua 5.4 documentation structure).
 
 ## What is golua54
 

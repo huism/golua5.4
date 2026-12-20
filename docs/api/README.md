@@ -1,6 +1,7 @@
 # API 文档（Go Embedding SDK）
 
-> 嵌入 API 使用指南（中文，保留英文术语——CLAUDE.md §8）。代码级
+> 嵌入 API 使用指南（中文，保留英文术语——CLAUDE.md §8；英文译本在
+> en/ 目录，文件名一一对应，DOC-005）。代码级
 > GoDoc 在 `lua` 包：`lua/doc.go` 为总览（所有权/生命周期/索引口径/
 > 错误模型/官方对照与登记偏差），各公开符号带口径注释。本目录指南面向
 > 宿主作者，口径以 ADR-0006（含修订记录 R1-R3）与实现为准。
@@ -20,6 +21,9 @@
   CLI --sandbox、边界声明。
 - [errors.md](errors.md)：错误模型——ErrStateClosed/OpError/TypeError/
   *Error、traceback 口径、错误通道映射、取消/预算 cause 链、不变量。
+
+英文译本：en/ 下五文档按文件名一一对应
+（state/values/calling/limits/errors）。
 
 ## 相关文档
 

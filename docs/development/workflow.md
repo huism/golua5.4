@@ -91,3 +91,4 @@ make ci-local             # GitHub CI 流程本地重放（scripts/ci-local.sh�
 | docs/adr/ | 设计决策变化（新增或修订，不改写历史） |
 | docs/manual/*.md | 实现面变化（API/CLI/标准库函数面/语法），或官方 TOC 对应章节需新增时 |
 | docs/guide/** | 用户指南内容变化——中英双版必须同步更新（zh-CN/ 与 en/ 话题结构一致）；API/CLI 签名变化同步实现面 |
+| docs/manual/en/ + docs/api/en/ | 实现面变化时英文译本随中文版同步更新（DOC-005）；结构同构（标题/表格/代码块计数一致） |

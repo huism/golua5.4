@@ -19,9 +19,10 @@
 
 本指南只覆盖任务导向的使用入口；更深入的参考另有去处：
 
-- **实现手册**（参照官方 Lua 5.4 文档结构整理，九章，中文）：
-  [../manual/](../manual/README.md)
-- **Go 嵌入 API 详解**（五文档，中文）：[../api/](../api/README.md)
+- **实现手册**（参照官方 Lua 5.4 文档结构整理，九章；中文 + 英文译本
+  en/）：[../manual/](../manual/README.md)
+- **Go 嵌入 API 详解**（五文档；中文 + 英文译本 en/）：
+  [../api/](../api/README.md)
 - **兼容矩阵与已知问题**：[../compatibility/](../compatibility/README.md)、
   [../KNOWN_ISSUES.md](../KNOWN_ISSUES.md)
 - **GoDoc**：`lua/doc.go` 包总览与 `lua/` 各文件注释
@@ -38,4 +39,6 @@
 ## English
 
 The English tree mirrors the Chinese one file by file — start with
-[en/getting-started.md](en/getting-started.md).
+[en/getting-started.md](en/getting-started.md). The reference manual and
+the API guides also carry English trees under `docs/manual/en/` and
+`docs/api/en/` (indexed from their Chinese READMEs).

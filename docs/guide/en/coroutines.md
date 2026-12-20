@@ -58,5 +58,5 @@ examples/coroutine).
 
 - `go run ./examples/coroutine` — stack anchoring, Reference anchoring,
   StatusYield rules, the GoFunc yield contract (self-verifying).
-- Reference docs (currently Chinese-only): docs/api/calling.md; manual
-  §2.6 and §6.2.
+- Reference docs: docs/api/calling.md; manual §2.6 and §6.2 (English
+  translations: docs/api/en/, docs/manual/en/).

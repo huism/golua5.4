@@ -19,6 +19,15 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: docs — DOC-005 DONE (ce5345c + 6e9fd1e +
+  9b95fe7 + close-out batch): English translations of the reference
+  docs — docs/manual/en/ (chapters 01–09) and docs/api/en/ (the five
+  embedding guides) — machine-verified structurally isomorphic per
+  pair (heading/fence/bullet counts; the EBNF block verbatim;
+  anchors, task IDs and error strings preserved); bilingual indexes
+  now carry the English entries and the guide cross-references /
+  top-level READMEs updated accordingly.
+
 - Post-acceptance: docs — DOC-004 DONE (ec69442 + 47360ec +
   close-out batch): docs/guide/ user guide in Go documentation
   style — Chinese and English trees (zh-CN/ + en/) with six

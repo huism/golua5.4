@@ -77,6 +77,8 @@ chunk, err = L.LoadReader(r, "chunkname", "b") // reader; mode: "b" = bytecode /
   multi-State, post-close contract).
 - GoDoc: `lua/doc.go` (package overview) and the per-file comments in
   `lua/`.
-- Reference docs (currently Chinese-only): the implementation manual
-  (docs/manual/04-api.md — official API chapter ↔ Go mirror) and the API
-  guides (docs/api/: state/values/calling/limits/errors).
+- Reference docs: the implementation manual (docs/manual/04-api.md —
+  official API chapter ↔ Go mirror; English translation:
+  docs/manual/en/04-api.md) and the API guides (docs/api/:
+  state/values/calling/limits/errors; English translation:
+  docs/api/en/).

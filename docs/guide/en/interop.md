@@ -99,5 +99,6 @@ details: docs/compatibility/embedding.md (Chinese).
   returns/varargs/error channel (self-verifying).
 - `go run ./examples/userdata` — payload round-trip/metatable/identity/
   registration rejection (self-verifying).
-- Reference docs (currently Chinese-only): docs/api/values.md,
-  docs/api/calling.md; the manual's basic-concepts chapter.
+- Reference docs: docs/api/values.md, docs/api/calling.md (English
+  translations: docs/api/en/); the manual's basic-concepts chapter
+  (English: docs/manual/en/02-basic-concepts.md).
