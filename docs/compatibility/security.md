@@ -20,16 +20,16 @@ LUAI_MAXCCALLS = 200（llimits.h:255），golua54 将其镜像为默认值。因
   上限字段测试分支。开销记录见
   tests/benchmark/vm_bench_test.go（commit 1dd5b8c）：三个 VM 负载
   与干净 main 基线噪声带内一致（fib 7.41 vs 7.31 ms 均值、loop 3.61 vs
-  3.77、table 8.73 vs 8.70，count=3）；SEC-002 受限开销 Phase 12 复测。
+  3.77、table 8.73 vs 8.70，count=3）；SEC-002/SEC-003 受限开销已复测（FIN-001，2026-12-20）——回归带见 «性能记录» 之 «FIN-001 复测» 小节。
 - **受限模式**：`lua.WithLimits(lua.Limits{...})` 在 NewState 时安装于
   主线程，任何用户代码运行前生效；协程经 newState 继承（组属性：指令
   倒计时与活动协程计数为组共享，栈/C 调用上限逐线程）。开销 = 执行
-  本身：约 1.5-1.8 ns/分派（fib +6.5%、loop +19%、table +12% vs 默认）。
+  本身：约 1.4-2.0 ns/分派（首测 fib +6.5%、loop +19%、table +12%；FIN-001 复测 2026-12-20：fib +6.7% ≈1.6 ns、loop +16.1% ≈1.4 ns、table +13.8% ≈2.0 ns、strwork +2.5% vs 默认——分派计数 = 节首二分探针实测）。
 - **能力面（SEC-003）**：默认兼容模式无能力策略（`L.caps` nil——各门为
   一次 nil 检查，预算同纪律）；`lua.WithCapabilities(...)` 的存在激活
   能力面（零值策略 = ADR 默认姿态：进程启动关、环境变量读取允许、无
   jail、无裁剪）。策略安装于用户代码之前、安装后不可变、协程经 newState
-  继承（组属性）。受限开销复测与 SEC-002 同批（Phase 12）。
+  继承（组属性）。受限开销复测与 SEC-002 同批（FIN-001 完成，2026-12-20）：表面存在开销在负载粒度处于宿主噪声带内（−1.3%..+0.2%，带与默认重叠）；门分支级成本低于本宿主分辨力——NOT MEASURED（分支级），结构声明：默认 = 每门一次 nil 检查，表面存在 = 仅被门控条目（io/os/debug/package + 路径/进程/env）一次策略字段分支，核心库无门。见 «性能记录» FIN-001 复测小节。
 
 ## 预算表面矩阵（SEC-001）
 
@@ -206,7 +206,7 @@ MaxStackSlots < BasicStackSize panic）。
   examples/sandbox 尾注同口径）。
 - 原生 C 动态扩展加载恒返回明确错误（KI-001 边界，不得伪造成功）。
 
-## 性能记录（SEC-001 近零验证）
+## 性能记录（SEC-001 近零验证；FIN-001 回归带 2026-12-20）
 
 负载分派计数（二分探针实测，非假设）：fib(22) = 315,222、
 sumloop(200000) = 400,010、tabloop(100000) = 600,015。
@@ -220,4 +220,49 @@ sumloop(200000) = 400,010、tabloop(100000) = 600,015。
 首版门直接调用不可内联的 CheckBudget（+4-5%，与分派数成比例）；可内联
 HasBudget 测试拆分后默认模式回到基线噪声带——ADR-0010 近零承诺成立。
 条件：AMD Ryzen 7 9800X3D / WSL2 / count=3 / 默认 benchtime（1dd5b8c；
-Phase 12 将复测并记录回归带）。
+FIN-001 已复测——见下 «FIN-001 复测» 小节）。
+
+### FIN-001 复测（2026-12-20）：受限开销回归带
+
+条件：AMD Ryzen 7 9800X3D / WSL2 / count=3 / 默认 benchtime（1s）/
+`go test ./tests/benchmark -run '^$' -bench . -benchmem -count=3`。矩阵 =
+4 模式 × 4 负载；扩展负载 strwork = 字符串构造（concat builder 门 +
+内存投影）+ pattern 匹配（matcher 步计费——"a.c" 含 "." 特殊字符，
+plain-find 快径不适用）+ os.getenv stdlib 入口触碰（SEC-003 门面；
+string 库不可裁剪——capabilities.go:37-39），5000 迭代/调用。均值与带
+（3 跑 min..max）：
+
+| 负载 | 默认模式 | SEC-001 指令预算 | SEC-002 资源预算 | SEC-003 能力面 |
+|---|---|---|---|---|
+| fib(22) | 7.490 ms（7.446..7.531） | 7.989（+6.7%） | 7.743（+3.4%） | 7.503（+0.2%） |
+| sumloop(200000) | 3.380（3.356..3.409） | 3.924（+16.1%） | 3.681（+8.9%） | 3.346（−1.0%） |
+| tabloop(100000) | 8.799（8.755..8.837） | 10.009（+13.8%） | 9.219（+4.8%） | 8.685（−1.3%） |
+| strwork(5000) | 4.662（4.524..4.761） | 4.778（+2.5%） | 4.714（+1.1%） | 4.645（−0.4%） |
+
+- **默认模式回归核对**（vs 1dd5b8c 基线）：fib 7.41→7.490（+1.1%）、
+  loop 3.61→3.380（−6.4%——更快方向，宿主状态漂移，无回归）、table
+  8.73→8.799（+0.8%）——全部噪声带内，ADR-0010 近零承诺复核成立。
+- **SEC-001**：与首测方向/量级一致（fib +6.7% vs 首测 +6.5%、loop
+  +16.1% vs +19%、table +13.8% vs +12%）；strwork +2.5%（新数据点——
+  分派占比低，Go 侧字符串操作主导；strwork 分派数未单独实测，不编造）。
+  ns/分派复核（分派计数 = 节首二分探针）：fib ≈1.6、loop ≈1.4、table
+  ≈2.0——«双模式声明» 的量级声明维持（更新为 1.4-2.0 ns）。
+- **SEC-002 机制观察（新登记）**：资源预算成本不局限于构造/匹配
+  chokepoint——**任一 limit 字段安装即令共享预算 cell 常驻**
+  （budget.go:273-291：八字段任一 >0 → cell 安装）→ 每分派
+  HasBudget() 分支恒真 → CheckBudget() 每分派调用（instrLimit ≤ 0 →
+  两级字段测试后返回 nil——budget.go:409-417；cell 为协程上限/
+  ceiling reader 而常驻）。纯分派循环因此付 cell-常驻成本：fib +3.4% /
+  loop +8.9%（与节首「首版门直接调用不可内联 CheckBudget +4-5%」观察
+  同族——可内联 HasBudget 拆分只救默认模式（cell nil））；构造密集
+  负载摊薄：table +4.8%（增长投影 + cell 常驻）/ strwork +1.1%
+  （concat/pattern/string ceiling 门分支）。B/op 与 allocs/op 四模式
+  全同（门零分配成本）。**优化候选登记**（本批不实施——FIN-001 为
+  测量任务；如实施须 ADR-0010 复评 + benchmark 全矩阵重验）：
+  instrLimit==0 时分派门免 CheckBudget 调用（字段测试前置），或纯资源
+  limit 配置不安装 cell（ceiling reader 改走独立路径）。
+- **SEC-003**：表面存在开销在负载粒度处于宿主噪声带内（−1.3%..+0.2%，
+  带与默认模式重叠）——门分支级成本（每 stdlib 入口调用 ns 级）低于
+  本宿主分辨力：**NOT MEASURED（分支级）**。结构声明：默认模式 = 每门
+  一次 nil 检查（L.caps nil）；表面存在（零值策略）= 被门控条目一次
+  策略字段分支；核心库（string/table/math/coroutine/utf8）无门。

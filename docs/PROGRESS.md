@@ -796,8 +796,11 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                **GC-012 DONE（2026-12-20）**——interning 评估：官方机制
                逐字核实（luaS_newlstr/internshrstr/addk/lgc close 断言）×
                五轴影响面 → 结论 = interning 维持暂缓（零代码变化，文档批）；
+               **FIN-001 DONE（2026-12-20）**——受限开销复测：4 模式 ×
+               4 负载矩阵 + 回归带落 security.md «性能记录»（9be8bbb）；
+               SEC-002 cell 常驻机制观察登记（优化候选，本批不实施）；
                执行序列下一项
-               = FIN-001..007 最终验收批）。
+               = FIN-002 Profiling 性能画像）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -829,6 +832,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-001 → DONE（2026-12-20）**：SEC-002/SEC-003 受限开销复测 +
+  回归带——4 模式 × 4 负载矩阵（新增 strwork 扩展负载：concat 门 +
+  matcher 步计费 + os.getenv 门触碰；9be8bbb）实测：SEC-001 与首测
+  一致（fib +6.7% / loop +16.1% / table +13.8% / strwork +2.5%——
+  ns/分派复核 1.4-2.0）；SEC-002 机制观察新登记 = cell 常驻（任一
+  limit 字段安装 → 每分派 CheckBudget 调用，budget.go:273-291/
+  409-417）→ 纯分派循环 +3.4..+8.9%（优化候选登记 security.md，本批
+  不实施）；SEC-003 负载粒度噪声带内（−1.3%..+0.2%——分支级 NOT
+  MEASURED，结构声明落文档）；默认模式 vs 1dd5b8c 基线回归核对全带内
+  （fib +1.1% / loop −6.4% 更快方向 / table +0.8%）。记录 =
+  security.md «性能记录» FIN-001 小节 + 验证记录 Phase 12（FIN-001）。
 - **GC-012 → DONE（2026-12-20）**：字符串 interning 评估——零代码变化
   （文档批）。官方机制逐字核实（luaS_newlstr 短/长串分叉
   LUAI_MAXSHORTLEN=40 / internshrstr 命中臂零计费+复活 / strcache /
@@ -2185,6 +2199,33 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-001 受限开销复测验证，2026-12-20）：
+
+- 测量环境（诚实标注）：AMD Ryzen 7 9800X3D / WSL2 / count=3 / 默认
+  benchtime（1s）/ -benchmem；命令 = `go test ./tests/benchmark -run
+  '^$' -bench . -benchmem -count=3`（16 benchmark × 3 跑 = 48 数据行
+  全 PASS，总时长 86.7s）；矩阵扩展 = 9be8bbb（SEC-002/SEC-003 列 +
+  strwork 扩展负载——OpenLibs 前置：NewState 不自动开库，纯 Lua 负载
+  从不触库故旧基准未暴露）。
+- 结果表（均值 ms 与 3 跑带）与解读 = security.md «性能记录» §
+  «FIN-001 复测» 小节（回归带权威记录处）。默认模式 vs 1dd5b8c 基线
+  回归核对：fib +1.1% / loop −6.4%（更快方向，宿主状态漂移）/ table
+  +0.8%——噪声带内无回归。
+- SEC-002 机制观察（新登记，非缺陷）：任一 limit 字段安装 → 共享预算
+  cell 常驻（budget.go:273-291 八字段任一 >0）→ 每分派 HasBudget()=
+  true → CheckBudget() 调用（instrLimit≤0 → 字段测试后 nil——
+  budget.go:409-417）→ 纯分派循环 +3.4%（fib）/+8.9%（loop）；构造
+  密集摊薄（table +4.8% / strwork +1.1%）。B/op·allocs 四模式全同
+  （门零分配）。优化候选登记于 security.md（本批不实施——测量任务
+  边界；实施须 ADR-0010 复评 + 全矩阵重验）。
+- SEC-003：负载粒度噪声带内（−1.3%..+0.2%）；门分支级 NOT MEASURED
+  （低于宿主分辨力）——结构声明落 security.md 能力面条目。
+- ns/分派复核：fib ≈1.6 / loop ≈1.4 / table ≈2.0（分派计数 = 二分
+  探针实测 315,222 / 400,010 / 600,015）；strwork 分派数未单独实测
+  （不编造）——SEC-001 列 +2.5% 如实记录。
+- 门：gofmt -l 空（tests/benchmark）、go vet ./tests/benchmark、
+  go build ./... 全绿；trial 100x 全 16 benchmark PASS 后正式测量。
 
 Phase 12（GC-012 interning 评估验证，2026-12-20）：
 
