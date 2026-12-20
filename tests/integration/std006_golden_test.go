@@ -263,6 +263,16 @@ func TestStd006GoldenProbes(t *testing.T) {
 	chdirPkgLib(t) // the file-based probes (p06/p12/p13) need the fixture dir
 	for _, name := range goldenProbes {
 		t.Run(name, func(t *testing.T) {
+			if name == "p35_fserrno" {
+				// Windows divergences (interop ground truth 2026-12-20;
+				// KI-053): the ENAMETOOLONG arm surfaces win32 123 (not
+				// ENAMETOOLONG), the file-component arm 3, and the
+				// directory arm fails at OPEN with win32 1 — the MSVC CRT
+				// caliber has no verifiable official capture. The ENOENT
+				// arm coincides with win32 2, but the golden is one file
+				// per probe, so the probe skips as a whole.
+				windowsErrnoSkip(t)
+			}
 			src, golden := readProbe(t, name)
 			var out bytes.Buffer
 			if err := harness.Run(name+".lua", src, &out); err != nil {

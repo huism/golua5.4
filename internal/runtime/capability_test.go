@@ -13,6 +13,7 @@ package runtime
 import (
 	"errors"
 	"path/filepath"
+	stdruntime "runtime"
 	"testing"
 
 	"github.com/huism/golua54/internal/value"
@@ -172,13 +173,22 @@ func TestCapabilityPathJail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The root literal is POSIX-only: "/srv/app/data" is not absolute on
+	// Windows (no drive letter), so CheckPath's Abs + prefix comparison
+	// would never match it there. Pin the platform-native absolute root;
+	// the outside literals below stay POSIX — they resolve against the
+	// cwd drive and fall outside every root on every host (KI-053).
+	root := "/srv/app/data"
+	if stdruntime.GOOS == "windows" {
+		root = `C:\srv\app\data`
+	}
 	L := NewState()
-	L.ApplyCapabilities(Capabilities{FileRoots: []string{"/srv/app/data", cwd}})
+	L.ApplyCapabilities(Capabilities{FileRoots: []string{root, cwd}})
 
 	inside := []string{
-		"/srv/app/data/x.lua",       // under the root
-		"/srv/app/data",             // the root itself is inside
-		"/srv/app/data/./y",         // Clean folds the self-reference
+		root + "/x.lua",             // under the root
+		root,                        // the root itself is inside
+		root + "/./y",               // Clean folds the self-reference
 		filepath.Join(cwd, "z.lua"), // the resolved relative root covers cwd
 	}
 	for _, p := range inside {
@@ -216,10 +226,18 @@ func TestCapabilityPathJail(t *testing.T) {
 }
 
 func TestCapabilityGroupInheritance(t *testing.T) {
+	// The root literal is POSIX-only (not absolute on Windows — no drive
+	// letter); pin the platform-native absolute form. The "/etc/passwd"
+	// probe below stays POSIX: it resolves against the cwd drive and
+	// falls outside every root on every host (KI-053).
+	root := "/srv"
+	if stdruntime.GOOS == "windows" {
+		root = `C:\srv`
+	}
 	parent := NewState()
 	parent.ApplyCapabilities(Capabilities{
 		DisabledLibs: []string{"io"},
-		FileRoots:    []string{"/srv"},
+		FileRoots:    []string{root},
 	})
 	co := NewThread(parent)
 	// The pointer identity: the group shares one immutable policy.
@@ -232,7 +250,7 @@ func TestCapabilityGroupInheritance(t *testing.T) {
 	if err := co.CheckPath("/etc/passwd"); err == nil {
 		t.Error("the inherited jail does not fire on the coroutine")
 	}
-	if err := co.CheckPath("/srv/x"); err != nil {
+	if err := co.CheckPath(filepath.Join(root, "x")); err != nil {
 		t.Errorf("inherited jail rejected an inside path: %v", err)
 	}
 }

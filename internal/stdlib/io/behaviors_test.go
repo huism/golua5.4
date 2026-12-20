@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"testing"
 
 	"github.com/huism/golua54/tests/harness"
@@ -158,6 +159,12 @@ print(getmetatable(f).__tostring(f))
 }
 
 func TestIOPopenValidation(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		// KI-035 (registered): golua always spawns "sh -c" — Windows
+		// hosts have no sh on PATH (interop ground truth 2026-12-20:
+		// LookPath fails), so the spawn arms cannot run there.
+		t.Skip("KI-035: no sh on Windows hosts (registered popen deviation)")
+	}
 	// io.popen validates arguments (the official l_checkmodep grammar —
 	// exactly "r"/"w", liolib.c:89) before spawning. The invalid-mode case
 	// raises a Lua argerror (catchable under a C-boundary pcall); a valid
@@ -178,6 +185,9 @@ print(h:close())
 }
 
 func TestIOPopen(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		t.Skip("KI-035: no sh on Windows hosts (registered popen deviation)")
+	}
 	// Capture i10 (official 5.4.9): read mode, write mode, the execresult
 	// close results, invalid modes, a failing command and a stderr-only
 	// command. Children's inherited stdout is NOT asserted (it rides the test
@@ -215,6 +225,11 @@ print(s:close())
 }
 
 func TestIOPopenEdges(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		// KI-035 (sh-only spawns) + the POSIX errno caliber family
+		// (win32 codes; KI-053 registered boundary).
+		t.Skip("KI-035/KI-053: sh spawns and POSIX errno caliber are POSIX-host pins")
+	}
 	// Probe zz8 (official 5.4.9): signal termination, the EBADF directions,
 	// seek, tostring, closed-handle reads, lines and a failing command. The
 	// "w"-mode interaction (the child sees what we write) uses a file
@@ -353,6 +368,13 @@ io.output(io.stdout)
 }
 
 func TestIOLibErrorBranches(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		// The directory-read arm pins "Is a directory" (POSIX EISDIR):
+		// Windows fails a directory open at OPEN with win32 1 and the
+		// MSVC CRT caliber has no verifiable official capture
+		// (interop ground truth 2026-12-20; KI-053 registered boundary).
+		t.Skip("POSIX errno caliber pinned on linux/darwin (KI-053)")
+	}
 	// zz9 (official 5.4.9): the error branches the i01-i13 battery does not
 	// reach — the lines-on-directory read error (io_readline's n>1 raise,
 	// liolib.c:650, WITHOUT closing — the handle rides GC), the

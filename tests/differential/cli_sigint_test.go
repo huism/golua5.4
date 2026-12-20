@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -128,6 +129,15 @@ func (s *syncBuf) String() string {
 // until the loop is provably running (marker) or the settle delay elapses,
 // deliver SIGINT, and compare the normalized stdout/stderr/exit code.
 func TestCLISIGINT(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Go's Process.Signal(Interrupt) is not implemented on Windows
+		// (os/exec.go: "Sending Interrupt on Windows is not
+		// implemented"), and the console Ctrl-event model differs from
+		// POSIX SIGINT delivery regardless (the registered SIGINT surface
+		// deviation family: KI-044(5); the Windows caliber boundary:
+		// KI-053). The goldens are POSIX captures and stay pinned there.
+		t.Skip("POSIX SIGINT delivery; Windows console signal model differs (KI-053)")
+	}
 	bin := cliLuaBin(t)
 
 	for _, c := range sigGoldens {

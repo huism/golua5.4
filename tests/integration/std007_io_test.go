@@ -175,6 +175,22 @@ func TestStd007GoldenProbes(t *testing.T) {
 	}
 	for _, name := range probes {
 		t.Run(name, func(t *testing.T) {
+			// Windows divergences (interop ground truth 2026-12-20;
+			// KI-053 registered boundary) — each fixture below pins a
+			// POSIX-only arm:
+			//   i02_open: the directory arm fails at OPEN with win32 1
+			//     (no "Is a directory" read arm) and the write-only-file
+			//     mode arms carry win32 renderings;
+			//   i07_seek: the negative-offset arm surfaces win32 131
+			//     (not EINVAL 22 "Invalid argument");
+			//   i11_modes: the mismatched read/write-handle arms carry
+			//     win32 renderings (not the POSIX EBADF family).
+			// The ENOENT family coincides with win32 2 and stays pinned
+			// in the probes that only touch it.
+			switch name {
+			case "i02_open", "i07_seek", "i11_modes":
+				windowsErrnoSkip(t)
+			}
 			src, golden := readIOProbe(t, name)
 			var out bytes.Buffer
 			var err error

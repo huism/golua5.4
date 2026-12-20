@@ -150,13 +150,15 @@ func TestStrerrorAndErrnoOf(t *testing.T) {
 	if got := errnoOf(nil); got != 0 {
 		t.Errorf("errnoOf(nil) = %d", got)
 	}
-	if got := errnoOf(syscall.ENOENT); got != 2 {
-		t.Errorf("errnoOf(ENOENT) = %d", got)
+	if got := errnoOf(syscall.ENOENT); got != int(syscall.ENOENT) {
+		t.Errorf("errnoOf(ENOENT) = %d, want %d", got, int(syscall.ENOENT))
 	}
-	// A *fs.PathError wrapping an errno unwraps through errors.As.
+	// A *fs.PathError wrapping an errno unwraps through errors.As —
+	// host-constant expectation (Windows EISDIR is a win32 code; the
+	// numeric caliber is a registered boundary, KI-053).
 	pe := &os.PathError{Op: "open", Path: "x", Err: syscall.EISDIR}
-	if got := errnoOf(pe); got != 21 {
-		t.Errorf("errnoOf(PathError EISDIR) = %d", got)
+	if got := errnoOf(pe); got != int(syscall.EISDIR) {
+		t.Errorf("errnoOf(PathError EISDIR) = %d, want %d", got, int(syscall.EISDIR))
 	}
 }
 
@@ -185,6 +187,7 @@ func TestStreamGetcUngetc(t *testing.T) {
 		t.Fatal(en)
 	}
 	s := &Stream{file: f, closeKind: closeFile}
+	defer f.Close() // Windows: TempDir cleanup cannot unlink an open file
 	if b, ok := s.getc(); !ok || b != 'a' {
 		t.Errorf("getc = (%q, %v), want ('a', true)", b, ok)
 	}
@@ -232,8 +235,18 @@ func TestStreamSeekNegativeEINVAL(t *testing.T) {
 		t.Fatal(en)
 	}
 	s := &Stream{file: f, closeKind: closeFile}
-	if _, en := s.seek(-1, 0); en != int(syscall.EINVAL) {
-		t.Errorf("seek(-1) errno = %d, want EINVAL", en)
+	defer f.Close() // Windows: TempDir cleanup cannot unlink an open file
+	if _, en := s.seek(-1, 0); en == 0 {
+		t.Error("seek(-1) returned no errno; want a propagated failure")
+	} else if stdruntime.GOOS != "windows" {
+		// The EINVAL caliber is POSIX-only: Windows surfaces win32 131
+		// ("An attempt was made to move the file pointer before the
+		// beginning" — interop ground truth 2026-12-20; registered
+		// boundary KI-053). The propagation mechanism is pinned on
+		// every host.
+		if en != int(syscall.EINVAL) {
+			t.Errorf("seek(-1) errno = %d, want EINVAL", en)
+		}
 	}
 	// Valid seek + ftell semantics.
 	if pos, en := s.seek(6, 0); en != 0 || pos != 6 {

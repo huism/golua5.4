@@ -40,7 +40,11 @@ func hwNegNaN() string {
 	return "nan"
 }
 
-// withFixture writes content to a temp file and returns its absolute path.
+// withFixture writes content to a temp file and returns its absolute path
+// in slash form: the path is embedded into Lua source strings, and a
+// Windows backslash path breaks the Lua literal (invalid escape `\U` — CI
+// windows run 50626493169). Go's Windows file APIs accept "/" as well, so
+// the slash form is safe on every consumer.
 func withFixture(t *testing.T, content string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -48,7 +52,7 @@ func withFixture(t *testing.T, content string) string {
 	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return filepath.ToSlash(p)
 }
 
 func runIOLib(t *testing.T, src string) string {
@@ -214,6 +218,13 @@ print(pcall(io.type))
 func TestIOSeekErrno(t *testing.T) {
 	// i07/zz5/zz6: negative offset -> EINVAL; a non-seekable (host) channel
 	// -> ESPIPE. Both under a C-boundary pcall (bare 3-result fileresult).
+	if stdruntime.GOOS == "windows" {
+		// Windows surfaces win32 seek codes (interop ground truth
+		// 2026-12-20: negative seek = 131, rendered "Unknown error 131");
+		// the MSVC CRT caliber has no verifiable official capture
+		// (KI-053 registered boundary).
+		t.Skip("POSIX seek errno caliber (KI-053)")
+	}
 	p := withFixture(t, "0123456789")
 	got := runIOLib(t, `
 local f = io.open("`+p+`")
