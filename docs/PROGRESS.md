@@ -17,8 +17,10 @@ Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库�
                轮二 os 适配（c39c4d4）CI windows-only 残余 =
                TestDefaultModeUntrimmed（GH runner sh 在 PATH——interop 宿主
                无——spawn 结果不可钉；用户粘贴 run 50631525508 日志定位）。
-               轮三批次：default-mode 契约降级为不 raised pcall 臂。
-               Next Action = 轮三提交 + 推送 + 观察 CI（见下 «Next Action»）**。
+               轮三批次已推送（d6bc39c）：CI run 50632010360 **全绿闭合**
+               （test 矩阵 6 job + race + cross-compile×6 + coverage +
+               reference-tests 全 success）。Next Action = 无（见下
+               «Next Action»）**。
                用户指令链：\"review项目并修复问题\" → \"完成PRJ17-18\" →
                **当前：\"我已经创建github仓库:https://github.com/huism/golua5.4
                将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁
@@ -351,7 +353,7 @@ Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库�
                near ','/','/'in'/'='）。codegen 后备降为纯防御（statement.go/
                funcstate.go 注释同步）。KI-009 → 已修复，language.md 索引同步。
                全门禁：build/vet/gofmt/CGO=0/go test ./... 全绿。
-               Next Action: **执行轮三提交（default-mode spawn 契约 + docs 同步）+ 单次推送 + 观察 CI run**（2026-12-20——轮二推送 c39c4d4 CI 残余 = lua/TestDefaultModeUntrimmed 单点（用户粘贴日志定位）；GH runner sh 环境差异闭合；遵守「不要频繁推送」：单批单推）。
+               Next Action: **无——CI 修复轮闭合（2026-12-20）**：四轮推送（9ff782c 前五族 → 68e7528 轮一 → c39c4d4 轮二 → d6bc39c 轮三），CI run 50632010360 全绿。余留（非阻塞）：win32→CRT errno 映射评估（KI-053 登记，独立任务候选）；tag/release 未请求不触碰。
                八波次全闭合，PRJ-018 ledger DONE（TASKS «验收后验证»
                456 行）。既有诊断登记（非 review 引入）：rangeint
                main.go:616 + library.go:542（惯例拒绝——官方 C 形
@@ -1458,6 +1460,9 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   "true"))`（default mode 不 gate = 门 idle；spawn 结果不钉——环境相关）；
   POSIX 臂保留。KI-053 sh 可用性登记更正（环境相关双证据）。验证：linux lua
   包 ok + gofmt/vet 净 + windows interop lua 复跑（无 sh 环境 pcall 臂过）。
+  **轮三结果：CI run 50632010360 全绿闭合**（四轮推送链 9ff782c→68e7528→
+  c39c4d4→d6bc39c；test 矩阵 6 job + race + cross-compile×6 + coverage +
+  reference-tests 全 success；本 docs 提交为收尾状态记录）。
 - **GitHub 推送 + CI 修复轮 · 轮二（os 包适配，2026-12-20）**：轮一
   推送（68e7528 四提交）CI run 50628908208 除 windows test ×2（go test
   步骤）全绿——30 包全覆盖 interop 复核（sweep 21 包 + 轮一 8 包 +
