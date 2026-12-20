@@ -998,6 +998,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                19 句如实记录）；发现并修复 make test-regression 空落位区
                Error 1（既有，PRJ-013：go list 守卫 + 落位区消息）；CLI
                冒烟全正常；make clean 末位执行 → DONE（本批）。
+               PRJ-014（benchmark 全功能模块覆盖——用户指示 2026-12-20
+               「补充benchmark覆盖到全部功能模块」）：tests/benchmark/
+               新增 12 文件 + 65 项 benchmark（既有 VM 16 项原样保留）——
+               pipeline/bytecode/loader/value/table/gc/pattern/coroutine/
+               stdlib/io/api/platform 全模块映射；runtime 间接覆盖、
+               ast/token 管线内、cmd CLI 明确排除（进程启动 = OS 域）
+               ——口径见 benchmarks.md §2；补 profiling.md §8 协程负载
+               缺口；权威测量（CI 形态 -benchmem -count=1）exit 0、wall
+               123s、81 项全 PASS（结果断言全中；冒烟 10x 双轮验证；
+               冒烟轮发现并修复五类负载缺陷）；VM 既有四负载与 FIN-001
+               带一致（fib/loop/table/string 全带内）；数字与环境落
+               docs/development/benchmarks.md（单次运行快照 ≠ 权威带）
+               → DONE（本批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -1030,6 +1043,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **PRJ-014 → DONE（2026-12-20）**：benchmark 全功能模块覆盖（用户指示：
+  「补充benchmark覆盖到全部功能模块」）——新增 12 benchmark 文件 + 65 项
+  （既有 VM 16 项原样保留），模块覆盖地图 + 间接/排除口径完整；补
+  profiling.md §8 协程负载缺口；权威测量 81 项全 PASS（exit 0、wall
+  123s、结果断言全中）；数字与环境落 docs/development/benchmarks.md →
+  本批。
 
 - **PRJ-013 → DONE（2026-12-20）**：make test-regression 空落位区缺陷
   修复（PRJ-012 全量扫描发现）：落位区无 Go 包 → 通配零匹配 Error 1
@@ -2687,6 +2707,30 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-014 benchmark 全模块覆盖，2026-12-20）：
+
+- 冒烟验证（go test -benchtime=10x 全套）：首轮暴露五类负载缺陷，逐一
+  修复——生成源超官方 MAXVARS=200 主函数局部上限（do…end 48 行分组
+  块作用域释放）；coroutine/gc 状态缺 OpenLibs（coroutine/collectgarbage
+  全局 nil）；insertwork 公式错（table.remove 每轮清空表——改
+  build+teardown 负载保持 n(n+1)/2 语义）；iowork 期望值含换行
+  （lines() 剥换行——13 字节后缀口径，10892→10392）；Undump 组成缺
+  ESC 分派字节（loader 剥 src[1:]——bench 与 loader/官方语料
+  round-trip 同构）。二轮 81 项全 PASS exit 0。
+- 权威测量（CI 形态 go test -run='^$' -bench=. -benchmem -count=1
+  ./...，默认 benchtime 1s）：exit 0、wall 123s、81/81 PASS、零
+  FAIL/panic；gofmt -l 空；go vet ./tests/benchmark 通过。
+- VM 既有 16 项与 FIN-001 带一致性核对（同宿主复现证据）：fib
+  7.482ms ∈ 7.446..7.531；loop 3.378ms ∈ 3.356..3.409；table
+  8.789ms ∈ 8.755..8.837；string 4.714ms ∈ 4.524..4.761——四项
+  全部带内。
+- 环境落档：go1.25.6 linux/amd64、WSL2、16 逻辑核、基线 005961a
+  工作树；81 项数字表（ns/op、B/op、allocs/op）+ 套件地图 + 诚实
+  注记落 docs/development/benchmarks.md——定位 = 覆盖记录单次运行
+  快照，权威带纪律不变（FIN-001/security.md count=3 清洁均值）。
+- 零生产代码变化：新增 12 个 _test.go 文件（tests/benchmark/）+
+  记录文档；构建/vet/gofmt 复核全绿。
 
 验收后验证（PRJ-012 全量扫描验证 + PRJ-013 Makefile 修复，2026-12-20）：
 
