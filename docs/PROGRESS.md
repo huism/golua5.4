@@ -5,12 +5,13 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: **复核波次进行中（2026-12-20）——runtime bulk 阶段 DONE，
-               Next = loader/bytecode 波次（见下 «Next Action»）**。
+Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
+               loader/bytecode 两阶段 DONE，Next = pattern core 波次
+               （见下 «Next Action»）**。
                用户指令链："review项目并修复问题" + "继续后续波次，直到
                全部完成" + **独自执行**（用户明示：不要用多 agent，子
                agent 工作交接 main 会话）。风险序：runtime bulk（DONE）→
-               loader/bytecode → pattern core → stdlib 余项 → CLI →
+               loader/bytecode（DONE）→ pattern core → stdlib 余项 → CLI →
                lua/ 公开 API → objname 深读 → 波次收尾记录。
                **runtime bulk 复核+修复完成（本会话 8 commits，全测试绿）**：
                - b09ee08 fix(runtime): errfunc handler 走 CallNoYield
@@ -83,12 +84,37 @@ Current Phase: **复核波次进行中（2026-12-20）——runtime bulk 阶段 
                revert 验证法：还原→FAIL→恢复→PASS），引用更正逐行对
                官方 5.4.9 源（~/code/lua-ref 双嵌套路径）核实。
                验证：go build/test/vet/gofmt 全绿；差分探针全 identical。
-               Next Action: **loader/bytecode 波次**——loader.go（706 行，
-               vs lua_load/reader pump/MaxChunkSize 门）、proto.go（197，
-               vs lobject.c Proto/getfuncline）、undump.go（641，vs
-               lundump.c）、dump.go（363，vs ldump.c）、disasm.go（518，
-               vs ldissect.c）；随后 pattern core（pattern.go 686 vs
-               lpm.c/lstrlib.c）→ stdlib 余项（io/os/math/string pack/
+               **loader/bytecode 阶段 DONE**（2026-12-20，本会话 6
+               commits：7a8201c+37f6456 loader.go——引用批 14 处
+               （lua_load 1087-1108/gettable 臂 1100-1103/load_aux
+               323-337/generic_reader 370-384/checkmode 1009-1015 全
+               精确；修正 loadfilex 797-837、lzio EOZ 30-31、lundump
+               313-334、lua_call 374、zgetc 取代 luaZ_lookahead、
+               762-767；gofmt 相邻 ''→U+201D 规则规避——改引格式串
+               '%s'）、993e54f proto.go——7 处（is_vararg lobject.h:553、
+               oldpc 954、ntransfer 402、funcinfo "main" 279、addinfo
+               裸 "?" 828-829、binary-search 注释 lobject.h:537-540、
+               MAXIWTHABS ldebug.h:35）、9ec2e30 undump.go——22 处 +
+               **两处散文事实更正**（loadInt 解码墙：INT_MAX>>7 =
+               2^24-1 墙 → 最大可解码 (2^24-2)<<7|0x7f = 2^31-129
+               而非旧文 2^28-1；INT_MAX 自身被官方 dumper/loader 互斥
+               拒绝——潜在缺陷，官方从不以 int dump INT_MAX；loadSize
+               "ten-group trip" 精确化为九组累计达墙条件）、f8aa355
+               dump.go——2 处（D->status ldump.c:28、dumpString NULL
+               分支 93-94）、3bafcd6 disasm.go——4 处（PrintHeader
+               668-686/PrintCode 334-662/PrintDebug 688-714/
+               PrintConstant 294-327；操作码 switch 逐 case ≡
+               PrintCode 334-662、opnames 裸名 ≡ mnemonic 剥前缀、
+               "-l -l" ≡ luaU_print(f, listing>1)）。五文件语义全数
+               精确（含 dumpSize 反填编码逐字节、checkHeader 字段序、
+               PrintDebug 三节格式、eventname 25 名），偏差全登记。
+               Next Action: **pattern core 波次**——pattern.go（686 行，
+               vs lstrlib.c 模式引擎 match/domatch/singleMatch/
+               matchBalance/classMatch/matchClass/matchBracketClass/
+               maxExpand/checkCapture/grabCapture/skipIf 等 +
+               stdlib/string find/gmatch/gsub driver vs luaB_find/
+               gmatch/gsub/prepline；注意 5.4.9 无 lpm.c——对照仅
+               lstrlib.c）→ stdlib 余项（io/os/math/string pack/
                metamethods partials）→ CLI（cmd/lua main.go 754/repl.go
                354、cmd/luac 339）→ lua/ 公开 API（~2000 行 vs lapi.c/
                lauxlib.c；含 setmetatable default 臂 G(L)->mt[ttype]、
