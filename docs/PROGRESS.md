@@ -965,6 +965,15 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                说明）；guide 六篇「currently Chinese-only」表述修正、
                顶层两版 README + workflow.md §7 同步 → DONE
                （ce5345c + 6e9fd1e + 9b95fe7 + 收尾批）。
+               PRJ-010（无用/冗余文件清理——用户指示 2026-12-20，
+               修改前分析）：866 追踪文件全面分析（md5 重复 8 对 =
+               testdata 有意夹具共享、内部包零死包、六脚本引用全在
+               册、ADR 疑孤儿 = 启发式误报复核、空目录/垃圾文件
+               0）→ git rm prompt.txt（Phase 0 期一次性启动指令，
+               零引用，已被 CLAUDE.md 取代）+ 清理可再生本地产物
+               （bin/dist/coverage.out/benchmark.test/luac.out/
+               bench.txt；fuzz 分类证据按 CI-002 登记保留）→ DONE
+               （本批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -997,6 +1006,15 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- **PRJ-010 → DONE（2026-12-20）**：无用/冗余文件清理（用户指示：
+  「清理本项目里的无用/冗余文件或目录，修改前分析，若有必要增加
+  对应内容」）——分析先行（md5 重复/导入图/引用/反引用/空目录/
+  垃圾文件六路扫描），执行两项：git rm prompt.txt（Phase 0 期
+  一次性启动指令，零引用，已被 CLAUDE.md 取代）+ 清理可再生本地
+  构建产物（bin/dist/coverage.out/benchmark.test/luac.out/
+  bench.txt，均 gitignore 覆盖可复现；tests/fuzz/testdata 分类
+  证据保留）；.gitignore 无需增补；执行后 go build 通过 → 本批。
 
 - **PRJ-009 → DONE（2026-12-20）**：模块路径改名（用户指示：「将go mod
   的包名修改：github.com/huism/golua54」）——go.mod module 行 + 312 个
@@ -2621,6 +2639,24 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-010 无用/冗余文件清理，2026-12-20）：
+
+- 分析工件（全部只读扫描）：866 追踪文件 md5 重复扫描——8 对
+  重复均为 testdata 跨电池有意共享夹具（testdata/lexer/seed_err_*
+  ⇄ testdata/scripts/lexer_diff/err_*、bytecode/official/t4-t6
+  ⇄ package_lib/t*luac.bin），在使用非冗余；go list 全包导入图——
+  内部包零死包；六脚本反向引用——各被 8–19 文件引用；docs 反
+  引用——ADR-0001/0009 basename 启发式误报，复核短 ID 实被
+  PROGRESS/TASKS/manual 03（中英）/KNOWN_ISSUES/architecture/
+  overview 引用；workflows 四文件（ci/benchmark/fuzz/release）
+  均合法；空目录 0；备份/垃圾文件（*.bak/*.orig/*.rej/*~/
+  .DS_Store/.swp）0；docs/reviews 有 README 内容。
+- 执行与复核：prompt.txt 零引用确认后 git rm；产物清理不动
+  tests/fuzz/testdata/（CI-002 分类证据，.gitignore 登记保留）；
+  清理后 go build ./... 通过；git status 仅 prompt.txt 预期删除；
+  全套测试 30 分钟前 PRJ-009 批全绿（本批零代码变化——仅删
+  零引用文本文件与未追踪产物）。
 
 验收后验证（PRJ-009 模块路径改名，2026-12-20）：
 
