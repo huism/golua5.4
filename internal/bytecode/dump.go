@@ -72,7 +72,7 @@ type Writer func(data []byte) error
 type dumpState struct {
 	w      Writer
 	strip  bool
-	status error // latched first writer failure (official D->status, ldump.c:26)
+	status error // latched first writer failure (official D->status, ldump.c:28)
 }
 
 // dumpBlock mirrors dumpBlock (ldump.c:41-47): a zero-size block is never
@@ -210,7 +210,7 @@ func Dump(p *Proto, w Writer, strip bool) error {
 // psource/psourceNil are the enclosing proto's source (the entry call
 // passes the official NULL psource, ldump.c:227: dumpFunction(&D, f,
 // NULL)). The null-marker condition mirrors the official's three arms
-// (ldump.c:184-187 + dumpString's NULL branch, ldump.c:150-153): strip,
+// (ldump.c:184-187 + dumpString's NULL branch, ldump.c:93-94): strip,
 // the proto's own NULL source (dumpString(NULL) writes the marker even
 // when psource differs), or a pointer-equal non-NULL pair — golua54
 // compares source strings; interned short strings are pointer-equal in
