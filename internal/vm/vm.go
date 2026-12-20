@@ -23,7 +23,7 @@
 //	luaV_execute (lvm.c:1159)       Execute                 dispatch loop
 //	luaD_precall LUA_VLCL (ldo.c:623) PrecallLua            frame preparation
 //	ccall (ldo.c:654)               PrecallLua + Execute    composition (VM-003 wires it)
-//	base = ci->func.p + 1 (lvm.c:1174) base                 register-window base
+//	base = ci->func.p + 1 (lvm.c:1176) base                 register-window base
 //	ci->u.l.savedpc                 CallInfo.SavedPc        current instruction index
 //	OP_RETURN (lvm.c:1724)          execReturn (exec.go)    frame restoration
 //	luaD_poscall (ldo.c:511)        runtime.Poscall         results + frame pop
@@ -87,12 +87,12 @@ func Execute(L *runtime.State, ci *runtime.CallInfo) error {
 		ci:    ci,
 		proto: proto,
 		ups:   f.Closure.Upvalues,     // official cl->upvals (lvm.c:1163)
-		base:  ci.Func + 1,            // register-window base (lvm.c:1174)
+		base:  ci.Func + 1,            // register-window base (lvm.c:1176)
 		fsize: ci.Top - (ci.Func + 1), // window: registers are [base, ci.Top)
 		code:  proto.Code,
 	}
 	pc := ci.SavedPc // official: pc = ci->u.l.savedpc (lvm.c:1173)
-	// startfunc trap arming (lvm.c:1177-1183): trap = L->hookmask, then
+	// startfunc trap arming (lvm.c:1168-1176): trap = L->hookmask, then
 	// tracecall for the frame entry (the call hook fires at instruction 0
 	// for non-vararg frames; vararg frames defer to OP_VARARGPREP).
 	x.trap = L.GetHookMask() != 0

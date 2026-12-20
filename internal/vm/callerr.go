@@ -32,9 +32,16 @@ import (
 //     (ldebug.c:676-677), and the official varinfo fallback resolves
 //     nothing without a prototype — the message stays bare (probes p39/
 //     p52k: error() called through pcall's C frame decorates nothing).
-//   - CIST_HOOKED ("hook 'name'", Phase 5/8 hook frames) and CIST_FIN
-//     ("metamethod '__gc'", Phase 7 finalizers) frame kinds do not exist
-//     in golua54's CallInfo yet; they arrive with their phases.
+//   - CIST_HOOKED / CIST_FIN: the bits exist (callinfo.go) and mirror the
+//     official placement — set on the frame executing when the hook/
+//     finalizer fires (hook.go, ldo.c:377/385 set+clear; gcfin.go, lgc.c:
+//     926-928), NOT on the nested hook/finalizer function frame where a
+//     call error raises. funcnamefromcall tests the raising frame
+//     (ldebug.c:775), so its hook/__gc arms are unreachable from this
+//     path; getfuncname's ci->previous walk (ldebug.c:327) reaches them —
+//     mirrored in argNameResolver. Empirical: probe hookerr.lua (a Lua
+//     hook body calling a non-callable) decorates identically on both
+//     sides — "(local 'x')" + traceback "in hook '?'" (2026-12-20).
 func callExtraNamer(L *runtime.State, ci *runtime.CallInfo, v value.Value) string {
 	if !ci.IsLua() {
 		return ""

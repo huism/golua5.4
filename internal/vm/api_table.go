@@ -40,7 +40,7 @@ func apiCtx(L *runtime.State) *execCtx {
 }
 
 // tableGetImpl is lua_geti (lapi.c:695-709): the official checks the raw
-// slot FIRST (luaV_fastgeti, lvm.h:85-90 — "!ttistable(t) ? slot=NULL :
+// slot FIRST (luaV_fastgeti, lvm.h:96 — "!ttistable(t) ? slot=NULL :
 // (slot = get(...), !ttisnil(slot))"): a table whose raw get yields non-nil
 // hands the value over directly and the __index chain is NOT consulted (the
 // same hit-before-metamethod contract the VM GETTABLE opcodes honor,

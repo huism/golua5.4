@@ -33,14 +33,14 @@ import (
 //	                              negate CIST_LEQ (the '<=' via '<' fallback);
 //	                              the next instruction is the JMP — skip it
 //	                              (pc+2) when res != k, run it (pc+1) otherwise.
-//	CONCAT               (859-867)  reposition the __concat result (top) into
+//	CONCAT               (855-863)  reposition the __concat result (top) into
 //	                              top-2 (the first operand slot), shrink top,
 //	                              re-run luaV_concat over the remainder (may
 //	                              yield again).
-//	CLOSE                (869-871)  repeat: SavedPc unchanged (the yielded
+//	CLOSE                (864-867)  repeat: SavedPc unchanged (the yielded
 //	                              __close already popped its tbc entry, so the
 //	                              re-run closes the remaining variables).
-//	RETURN               (873-879)  top = ra + Nres (the count OP_RETURN k=1
+//	RETURN               (868-876)  top = ra + Nres (the count OP_RETURN k=1
 //	                              saved, lvm.c:1731); repeat: SavedPc unchanged.
 //	CALL/TFORCALL and the
 //	TAILCALL/SETTABUP/SETTABLE/SETI/SETFIELD default
@@ -117,7 +117,7 @@ func finishOp(L *runtime.State, ci *runtime.CallInfo) error {
 			ci.Status &^= runtime.CistLeq // clear mark
 			res = !res                    // negate ('<=' via '<')
 		}
-		// lvm.c:851 lua_assert(GET_OPCODE(*savedpc) == OP_JMP): the compiler
+		// lvm.c:850 lua_assert(GET_OPCODE(*savedpc) == OP_JMP): the compiler
 		// always follows a comparison with its jump. golua54 bounds-checks the
 		// structural invariant instead of asserting (vm.go boundary policy).
 		if pc+1 >= len(proto.Code) || proto.Code[pc+1].Opcode() != bytecode.OpJmp {
@@ -134,7 +134,7 @@ func finishOp(L *runtime.State, ci *runtime.CallInfo) error {
 		return nil
 
 	case bytecode.OpConcat:
-		// lvm.c:859-867: top = L->top-1 (the top when tryconcatTM was called);
+		// lvm.c:855-863: top = L->top-1 (the top when tryconcatTM was called);
 		// total = top-1-(base+a); setobjs2s(top-2, top) puts the __concat
 		// result in the first operand's slot; L->top = top-1; luaV_concat(total)
 		// re-joins the remainder (may yield again). (Probe t05.)
@@ -165,7 +165,7 @@ func finishOp(L *runtime.State, ci *runtime.CallInfo) error {
 		return nil
 
 	case bytecode.OpClose:
-		// lvm.c:869-871: savedpc-- (repeat). golua54: SavedPc unchanged — the
+		// lvm.c:864-867: savedpc-- (repeat). golua54: SavedPc unchanged — the
 		// yielded __close already popped its tbc entry (VM-008 pop-before-call),
 		// so re-running OP_CLOSE closes the remaining to-be-closed variables and
 		// falls through. (Probe t07: LIFO close2 then close1 yields; resume
@@ -173,7 +173,7 @@ func finishOp(L *runtime.State, ci *runtime.CallInfo) error {
 		return nil
 
 	case bytecode.OpReturn:
-		// lvm.c:873-879: ra = base+A; L->top = ra + ci->u2.nres (the count
+		// lvm.c:868-876: ra = base+A; L->top = ra + ci->u2.nres (the count
 		// OP_RETURN k=1 saved, lvm.c:1731 — "in case the return is up to top");
 		// savedpc-- (repeat). golua54: top = ra+Nres, SavedPc unchanged — the
 		// re-run closes the remaining variables and completes the return.
