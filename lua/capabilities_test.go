@@ -390,13 +390,18 @@ func TestDefaultModeUntrimmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The os.execute arm asserts the default posture keeps process spawn
-	// functional. On Windows golua's os.execute always spawns "sh -c"
-	// (KI-035/KI-039 family) and no sh exists on the host: the spawn
-	// fails and the call returns the falsy failure shape (interop ground
-	// truth 2026-12-20) — the registered deviation is the pin there.
+	// functional. POSIX pins the spawn outright (sh is present on every
+	// POSIX host). On Windows the spawn outcome is environment-
+	// dependent: the GH runner carries sh on PATH (CI run 50631525508 —
+	// os.execute("true") succeeds and answers true) while the local
+	// interop host has no sh (falsy failure shape, interop ground truth
+	// 2026-12-20). Pin the environment-independent contract instead:
+	// default mode must not GATE the call (a raise would mean the stub
+	// fired); the spawn result itself is not pinned (KI-035/039 family,
+	// KI-053 registered boundary).
 	execArm := `assert(os.execute("true"))`
 	if stdruntime.GOOS == "windows" {
-		execArm = `assert(not os.execute("true"))`
+		execArm = `assert(pcall(os.execute, "true"))`
 	}
 	// The io.open arm closes its handle in-script: the state's Close
 	// cleanup runs after the temp-dir cleanup (registration order), so
