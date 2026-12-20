@@ -19,7 +19,7 @@
 | 9 | Bytecode 互操作 | 官方双向执行、反汇编、非法输入验证 | **DONE**（2026-12-18——BC-001..006 全 DONE，待复核签核；详见 TASKS «Phase 9» 节） |
 | 10 | Go API / CLI / REPL | 示例、嵌入、CLI、资源预算测试 | **DONE**（2026-12-19——API-001..004 + CLI-001..002 + SEC-001..003 全 DONE，待复核签核；详见 TASKS «Phase 10» 节） |
 | 11 | 兼容性完善 | 官方套件、差分、Fuzz、跨平台、全部差异记录 | **DONE**（2026-12-19/20——FZ-001/CI-001/DOC-001 全 DONE（2026-12-19）+ CONF-001 DONE（2026-12-20——官方套件 harness EXIT 0 + 九项修复 6b5247f..ab7717a）+ DOC-002 follow-up；详见 PROGRESS «当前状态»） |
-| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | **IN_PROGRESS**（2026-12-20——FIN-001..005 全 DONE（回归带/profiling 画像/审计记录/README·GoDoc 终审/构建验证）；开发项 STD-010/011/012 + GC-011/012 + VM-010/011 全 DONE；FIN-006 RC 状态 = CHANGELOG v1.0 条目（ea90e40）+ 版本策略记录（下节）+ 验收矩阵终态（PROGRESS 验证记录）；FIN-007 最终验收待执行；tag/push/发布维持暂缓——用户授权第 3 项明示暂不做） |
+| 12 | 性能、安全、发布 | Profiling、审计、文档/API、构建、RC、最终验收 | **DONE**（2026-12-20——FIN-001..007 全 DONE + 开发项 STD-010/011/012 + GC-011/012 + VM-010/011 全 DONE；FIN-006 RC 状态 = CHANGELOG v1.0 条目（ea90e40）+ 版本策略记录（下节）+ 验收矩阵终态；FIN-007 最终验收 = 全门终态复核九门全绿 fresh 批（PROGRESS 验证记录 Phase 12 FIN-007 条目）→ v1.0 验收记录成立（下«v1.0 验收状态»）；宣称动作（tag/push/发布 + banner 版本串更新）待用户确认——维持暂缓（用户授权第 3 项明示暂不做）） |
 
 ## 里程碑与 SemVer（项目版本独立于 Lua 版本）
 
@@ -59,6 +59,19 @@
 - **纪律**：未验收不得宣称——v1.0 宣称动作（tag/push/发布）
   在 FIN-007 最终验收完成且经用户确认后执行；tag/push/发布
   当前维持暂缓（2026-12-20 用户授权第 3 项明示暂不做）。
+
+### v1.0 验收状态（FIN-007，2026-12-20）
+
+- **验收记录成立**：全阶段签核齐（Phase 0-11 签核 + Phase 12
+  FIN-001..007 全 DONE）+ 全门绿（fresh 证据九门——build/vet/
+  gofmt/test/race/coverage/conformance/differential/fuzz，逐项
+  数字 = PROGRESS 验证记录 Phase 12（FIN-007）条目）+ 无意外
+  失败 + 登记偏差终态在案（KI 52 / TD-001..010 / 各 follow-up
+  候选）。
+- **宣称动作未执行**：tag/push/发布 + CLI banner 版本串更新
+  待用户确认后执行——当前维持暂缓（2026-12-20 用户授权第 3 项
+  明示暂不做）。「未验收不得宣称」纪律：验收 = 本记录；宣称 =
+  独立动作，不随验收自动发生。
 
 ## 当前计划
 

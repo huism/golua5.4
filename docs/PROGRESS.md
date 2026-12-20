@@ -864,9 +864,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                批——CHANGELOG 缺口回补（ea90e40，87 提交按族
                归组）+ 版本策略记录（ROADMAP SemVer 节子节）+
                验收矩阵终态（验证记录 Phase 12 FIN-006 条目）；
-               tag/push/发布维持暂缓授权；执行序列下一项 =
-               FIN-007 最终验收（全门终态复核 fresh 运行 +
-               v1.0 验收记录）。
+               tag/push/发布维持暂缓授权；
+               FIN-007 → DONE（2026-12-20）：最终验收全门终态
+               复核——九门全绿 fresh 批（suite/race -count=1
+               EXIT=0 · coverage union 93.02% §7 逐项达标 ·
+               conformance unexpected 0 · differential EXIT=0 ·
+               fuzz 十目标 10s 扫描 0 crashes）+ 无意外失败 +
+               登记偏差终态在案 → v1.0 验收记录成立（验证记录
+               Phase 12 FIN-007 条目 + ROADMAP Phase 12 行 DONE
+               + «v1.0 验收状态»子节）；执行序列穷尽——宣称
+               动作（tag/push/发布 + banner 版本串更新）待用户
+               确认（暂缓维持）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -898,6 +906,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-007 → DONE（2026-12-20）**：最终验收——全门终态复核
+  （fresh 批）九门全绿：build（含 CGO=0 CLI 双构建）/ vet /
+  gofmt / test（-count=1 SUITE EXIT=0 28 包）/ race（-count=1
+  RACE2 EXIT=0 28 包 0 缓存 0 报告）/ coverage（union 93.02%
+  §7 逐项达标：vm 90.30 / lexer 98.40 / parser 97.17 / compiler
+  94.14 / value 97.34 / table 98.83 / gc 100 / stdlib 最低
+  85.94）/ conformance（EXIT=0：PASS 23 / SKIP 2 / known-expected
+  7 / unexpected 0）/ differential（EXIT=0）/ fuzz（十目标 ×10s
+  全 PASS ~10.4M execs 0 crashes + 种子语料常规 job）+ 无意外
+  失败 + 登记偏差终态在案 → **v1.0 验收记录成立**（PROGRESS
+  验证记录 + ROADMAP Phase 12 行 DONE + «v1.0 验收状态»子节）。
+  宣称动作（tag/push/发布 + banner 版本串更新）待用户确认——
+  暂缓维持（第 3 项）。零代码变化；工作提交 = 文档批。
 - **FIN-006 → DONE（2026-12-20）**：RC 发布候选态文档批——
   CHANGELOG v1.0 缺口回补（ea90e40）：791f7a6..HEAD 87 提交
   （权威 git log 面）按任务族归组条目——Added 九族（API-003/
@@ -2389,6 +2410,58 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-007 最终验收全门终态复核，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，AMD Ryzen 7 9800X3D，WSL2）；
+  全部命令实际执行（fresh 批——非历史数字转抄；race 双批证据
+  并记）。
+- 全门终态（九门全绿）：
+  - build：go build ./... 绿 + CGO_ENABLED=0 纯 Go CLI 双构建
+    （cmd/lua / cmd/luac 独立 -o 产物）✓
+  - vet：go vet ./... 绿 ✓
+  - gofmt：gofmt -l . 空 ✓
+  - test：go test -count=1 ./... SUITE EXIT=0（28 包 ok，0 FAIL）✓
+  - race：go test -race -count=1 ./... RACE2 EXIT=0（28 包 ok，
+    0 缓存命中，0 DATA RACE）✓（STD-012 验证批同结论：RACE
+    EXIT=0——修复后双 fresh 证据）
+  - coverage：TD-004 纪律（-count=1 + -coverpkg + cover-union.py
+    union 去重）——UNION total 13241/14234 = **93.02%**（≥85% 门；
+    基线 13232/14225 + STD-012 新增 9/9 一致）。包级 §7 逐项：
+    lexer 493/501=98.40% / parser 584/601=97.17%（≥95 门）；
+    compiler 1447/1537=94.14% / vm 1481/1640=90.30%（≥90 门——
+    VM-011 闭合值一致）；value 403/414=97.34% / table 337/341=
+    98.83% / gc 138/138=100%（≥90 门）；stdlib 九库 85.94-95.88%
+    （≥85 门，最低 = package 85.94%）。观察项（非命名门）：
+    platform 5/19=26.32%（FIN-003 审计一致——tty_unix 0/12 无测试
+    归属）/ loader 87.96% / semantic 95.33% / pattern 96.47% /
+    runtime 93.78%。
+  - conformance：scripts/test-conformance.sh CONF EXIT=0——PASS 23 /
+    SKIP 2（heavy.lua OOM 风险 KI-051 + testC 面）/ known-expected
+    7（FAIL-expected ×5：KI-042/048/049/050×2 显式登记 +
+    UNSUPPORTED-expected ×2：KI-001 native 扩展边界 main.lua:67）/
+    **unexpected FAIL 0** / INFRA-ERROR 0（计数与 STD-011 复核批
+    一致）。
+  - differential：scripts/test-differential.sh DIFF EXIT=0（15.3s
+    ——harness = tests/differential Go 电池，CI-001 2026-12-19 评估
+    废除 cases/ shell runner；CGO_ENABLED=0 -count=1）。
+  - fuzz：十目标种子语料常规套件 job 运行（含于 SUITE）+ fresh
+    有界扫描 10 目标 ×10s **全 PASS**（逐目标终进飞行，总 execs
+    ≈10.4M，crashes 0——新 interesting 输入留本地 fuzz cache，
+    仓库种子语料零变化：git status 清洁）。
+- 无意外失败：suite/race 零失败 + conformance unexpected FAIL 0 +
+  fuzz 扫描 0 crashes + differential 零失败。
+- 登记偏差终态（引 FIN-006 矩阵记录）：KI 52 条 / TD-001..010 /
+  VM-011 可达未覆盖 ~26 项（后续候选）/ SEC-002 cell 常驻优化候选 /
+  STD-012 VLCF 表示口径观察（follow-up 候选）/ KI-028 残余
+  （atan2 非确定 + unnamed-register 拓扑）/ KI-044(1) banner 偏差
+  （0.1.0 产品常量——版本串更新随发布编号决定）。
+- **v1.0 验收结论**：验收矩阵 = 全阶段签核齐（Phase 0-11 签核 +
+  Phase 12 FIN-001..007 全 DONE）+ 全门绿（本批 fresh 证据九门）+
+  无意外失败 + 登记偏差终态在案 → **v1.0 验收记录成立**
+  （ROADMAP Phase 12 行 → DONE + «v1.0 验收状态»子节同步）。
+  宣称动作（tag/push/发布 + banner 版本串更新）待用户确认后执行
+  ——当前维持暂缓（用户授权第 3 项，2026-12-20）。零代码变化 ✓。
 
 Phase 12（FIN-006 RC 验收矩阵终态记录，2026-12-20）：
 
