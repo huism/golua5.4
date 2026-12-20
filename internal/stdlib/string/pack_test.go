@@ -923,3 +923,36 @@ func TestUnpackErrors(t *testing.T) {
 		}
 	}
 }
+
+// ---- STD-013: 'c<N>' field padding resource bound (CI-002 discovery) ----
+
+// TestPackCharFieldAllocBounded exposes the pre-fix amplification found by
+// the CI-002 fuzz replay: the per-byte append pad chain (Kchar) reallocates
+// geometrically and keeps generations GC-alive — measured 2.06s / 4.19GB
+// peak for a ~1GB field vs the official 0.77s / 978MB (its buffer grows to
+// the total via luaL_Buffer; lstrlib.c str_pack Kchar). The bound sits on
+// the TotalAlloc delta: calibrated 2026-12-20 (go1.25.6, linux/amd64) from
+// the pre/post-fix measurements — re-calibrate if Go's growslice policy
+// changes. Semantics are pinned by golden 15 (c4 → "ab" + 00 pad) and the
+// length check below; the official pads with LUAL_PACKPADBYTE (0x00) too.
+func TestPackCharFieldAllocBounded(t *testing.T) {
+	const field = 50_000_000 // 50MB: CI-friendly, far above the small-object noise floor
+	const bound = 3 * field  // calibrated below from measured pre/post ratios
+
+	var m0, m1 stdruntime.MemStats
+	stdruntime.ReadMemStats(&m0)
+	got := callStr(t, PackNative, value.Str("c50000000"), value.Str("x"))
+	stdruntime.ReadMemStats(&m1)
+
+	if len(got) != field {
+		t.Fatalf("pack 'c%d' result length = %d, want %d", field, len(got), field)
+	}
+	delta := int64(m1.TotalAlloc) - int64(m0.TotalAlloc)
+	t.Logf("STD-013 probe: TotalAlloc delta = %d bytes (%.2fx field)", delta,
+		float64(delta)/float64(field))
+	if delta > bound {
+		t.Errorf("pack 'c<N>' padding allocated %d bytes (%.2fx field, bound %d) — "+
+			"per-byte append chain? (single exact grow + fill expected)",
+			delta, float64(delta)/float64(field), bound)
+	}
+}

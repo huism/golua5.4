@@ -138,6 +138,17 @@ func RepNative(L *runtime.State) (int, error) {
 	if l+lsep < l || int64(l+lsep) > int64(maxSize)/n {
 		return 0, libError(L, "resulting string too large")
 	}
+	if l == 0 && lsep == 0 {
+		// STD-013 fast path: rep("", n) with no separator is "" for every
+		// n ≥ 1 — the official loop (lstrlib.c str_rep) runs n-1
+		// zero-length memcpys plus the final copy (measured 1.22s for
+		// n = 10^9; the pre-fix Builder loop measured 2.27s — same O(n)
+		// class, Go constant). Skipping identical no-op copies is
+		// semantically exact; huge NON-empty reps keep the O(n) shape (the
+		// official's too — the MAXSIZE ceiling above and the SEC-002
+		// budget gate below bound them).
+		return 1, L.Push(L.NewString(""))
+	}
 	totallen := int(n*int64(l) + (n-1)*int64(lsep))
 	// SEC-002: the single-string ceiling + memory probe before the
 	// allocation — CheckStringBuild projects the result length against the

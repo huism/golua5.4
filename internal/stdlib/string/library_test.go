@@ -17,6 +17,7 @@ package string
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"golua54/internal/runtime"
 	"golua54/internal/table"
@@ -321,6 +322,12 @@ func TestRepNative(t *testing.T) {
 		{"empty-sep", []value.Value{value.Str("x"), value.Int(2), value.Str("")}, "xx"},
 		{"string-n", []value.Value{value.Str("ab"), value.Str("3")}, "ababab"}, // coerced
 		{"float-n", []value.Value{value.Str("ab"), value.Float(2)}, "abab"},    // exact float
+		// STD-013 (CI-002 discovery): the empty-string fast path and its
+		// non-trigger boundary — rep("", n) is "" for every n ≥ 1; a
+		// separator keeps the loop path (n-1 copies of it).
+		{"empty-big-n", []value.Value{value.Str(""), value.Int(1_000_000)}, ""},
+		{"empty-n", []value.Value{value.Str(""), value.Int(7)}, ""},
+		{"empty-sep-n", []value.Value{value.Str(""), value.Int(5), value.Str("-")}, "----"},
 	}
 	for _, c := range cases {
 		if got := callStr(t, RepNative, c.args...); got != c.want {
@@ -330,6 +337,27 @@ func TestRepNative(t *testing.T) {
 	if got := callBaseErr(t, RepNative, value.Str("a"), value.Str("x")); got !=
 		"bad argument #2 to 'string.rep' (number expected, got string)" {
 		t.Errorf(`rep("a", "x") error = %q`, got)
+	}
+}
+
+// ---- STD-013: rep("", huge) resource bound (CI-002 discovery) ----
+
+// TestRepEmptyHugeCountBounded: rep("", n) is "" for every n ≥ 1 — the
+// pre-fix Builder loop ran 2×(n-1) WriteString calls (measured 2.27s for
+// n = 10^9; the official's zero-length memcpy loop measured 1.22s — same
+// O(n) class, C constant). The fast path (l==0 && lsep==0) makes it O(1).
+// Bound 500ms: ~4.5× under the pre-fix measurement (exposes the burn) and
+// far over the post-fix one (<10ms) — generous against CI jitter on both
+// sides. The 10^9-scale semantics are pinned by the table case above.
+func TestRepEmptyHugeCountBounded(t *testing.T) {
+	start := time.Now()
+	got := callStr(t, RepNative, value.Str(""), value.Int(1_000_000_000))
+	elapsed := time.Since(start)
+	if got != "" {
+		t.Errorf(`rep("", 1e9) = %q, want ""`, got)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Errorf(`rep("", 1e9) took %v (bound 500ms) — empty-count fast path missing?`, elapsed)
 	}
 }
 

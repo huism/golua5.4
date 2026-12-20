@@ -505,8 +505,24 @@ func PackNative(L *runtime.State) (int, error) {
 				return 0, argError(L, arg, fname, "string longer than given size")
 			}
 			out = append(out, s...)
-			for i := len(s); i < size; i++ { // pad extra space
-				out = append(out, packPadByte)
+			// STD-013: pad via ONE exact-size grow + in-place fill (C
+			// mirror: the official buffer grows to the total via
+			// luaL_Buffer — lstrlib.c str_pack Kchar). The per-byte append
+			// chain reallocated geometrically and kept generations
+			// GC-alive: measured 6.03×-field TotalAlloc / 2.06s / 4.19GB
+			// peak for a ~1GB field vs official 0.77s / 978MB (CI-002 fuzz
+			// replay finding).
+			if pad := size - len(s); pad > 0 {
+				need := len(out) + pad
+				if cap(out) < need {
+					grown := make([]byte, need)
+					copy(grown, out)
+					out = grown
+				}
+				out = out[:need]
+				for i := len(out) - pad; i < len(out); i++ {
+					out[i] = packPadByte
+				}
 			}
 		case kString: // strings with length count
 			s, err := checkString(L, arg, fname)
