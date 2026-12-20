@@ -491,28 +491,29 @@ func renderFloat(f float64, sp spec, conv byte) string {
 	return field(sp, sign, "", body, sp.zero)
 }
 
-// renderNonFinite renders inf/nan for the float conversions: the sign from
-// the signbit (which beats the + flag — probed: %+f (0/0) -> "-nan"), then
-// the word, uppercased for A/E/G. Width pads with spaces only (the zero flag
-// is ignored — probed f01-f03).
+// renderNonFinite renders inf/nan for the float conversions: the word, then
+// the flag sign, uppercased for A/E/G (the whole word including any suffix —
+// probe ps10: %G(-nan-ind) -> "-NAN(IND)"). Width pads with spaces only (the
+// zero flag is ignored — probed f01-f03).
 //
-// The NaN sign handling follows the host printf convention
-// (platform.NaNPrintfHasSign): glibc renders the signbit's "-" and applies
-// the +/- flags to +nan; macOS strips the sign handling for NaN entirely
-// (C probe 2026-12-20: "%+f"(±nan) -> "nan"). Infinities keep their sign and
-// flags on every host ("%+f"(+inf) -> "+inf", probed).
+// The NaN word and sign ride platform.PrintfNaN (the host printf's
+// special-value channel — glibc "-nan"/"nan", macOS strips the sign
+// entirely, the MSVC CRT adds the "(ind)"/"(snan)" word forms and carries
+// the signbit's "-", probe battery 2026-12-21). The +/-/space flags apply
+// to the sign-clear NaN only — the signbit suppresses them (glibc probe:
+// %+f(0/0) -> "-nan"; MSVC probe ps10: %+f(-nan-ind) -> "-nan(ind)",
+// %+f(+nan) -> "+nan"; macOS: "%+f"(±nan) -> "nan"). Infinities keep their
+// sign and flags on every host ("%+f"(+inf) -> "+inf", probed).
 func renderNonFinite(f float64, sp spec, upper bool) string {
-	word := "nan"
-	if !math.IsNaN(f) {
-		word = "inf"
+	word := "inf"
+	if math.IsNaN(f) {
+		word = platform.PrintfNaN(f)
 	}
 	var sign string
 	switch {
 	case math.IsNaN(f):
-		if platform.NaNPrintfHasSign {
+		if platform.NaNPrintfHasSign && !math.Signbit(f) {
 			switch {
-			case math.Signbit(f):
-				sign = "-"
 			case sp.plus:
 				sign = "+"
 			case sp.space:

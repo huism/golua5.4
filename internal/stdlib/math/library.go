@@ -26,26 +26,36 @@
 // # NaN-sign corrections (probe-verified against the official 5.4.9 binary)
 //
 // golua54's value.NumberToString renders NaN by Signbit, so the helpers return
-// explicitly signed NaNs. The corrections are exactly the probe-measured gaps:
+// explicitly signed NaNs. The corrections are exactly the probe-measured gaps;
+// the domain-error words carry the host caliber through platform.DomainNaN /
+// platform.FmodDomainNaN (the MSVC CRT arm probed 2026-12-21, the glibc arm
+// the reference host — ADR-0009):
 //
-//   - sin/cos/tan: ±inf → -nan (Go gives +nan); NaN → propagate the input sign
-//     (Go's Cos normalizes -nan to +nan).
-//   - log (natural) and log2: NaN → propagate; x < 0 (including -inf) → -nan
-//     (Go normalizes the domain error to +nan).
-//   - log10: only NaN propagation differs (Go's Log10 normalizes -nan to +nan);
-//     the domain (-2, -inf) already yields +nan in both.
-//   - fmod (float path): y == 0 → -nan (wins over NaN propagation); a NaN
-//     operand → propagate (x first); x ±inf → -nan; otherwise Go's Mod (which
-//     preserves the dividend sign and handles finite/inf y exactly).
-//   - pow: NaN operands → propagate (x first); negative base with a non-integer
-//     exponent → -nan (Go's Pow is inconsistent here: +nan for some, -nan for
-//     others).
+//   - sin/cos/tan: ±inf → the host-caliber domain NaN (Go gives +nan); NaN →
+//     propagate the input sign (Go's Cos normalizes -nan to +nan).
+//   - log (natural) and log2: NaN → propagate; x < 0 (including -inf) → the
+//     host-caliber domain NaN (Go normalizes the domain error to +nan).
+//   - log10: NaN → propagate (Go's Log10 normalizes -nan to +nan); the domain
+//     (-2, -inf) → the host-caliber word (Go and glibc the unsigned "nan",
+//     the MSVC CRT the negative indefinite).
+//   - asin/acos: the domain (|x| > 1) → the host-caliber word (the same
+//     unsigned/indefinite split as log10); NaN inputs propagate (Go's Asin).
+//   - fmod (float path): y == 0 → the host-caliber domain NaN (wins over NaN
+//     propagation); a NaN operand → propagate (x first); x ±inf → the
+//     host-caliber domain NaN (the MSVC CRT splits it by the dividend's sign);
+//     otherwise Go's Mod (which preserves the dividend sign and handles
+//     finite/inf y exactly).
+//   - pow: a NaN base with an odd integral exponent → unsigned (both hosts);
+//     other NaN operands → propagate (x first); negative base with a
+//     non-integer exponent → the host-caliber domain NaN (Go's Pow is
+//     inconsistent here: +nan for some, -nan for others). Mirrors value.Pow —
+//     keep in sync.
 //   - cosh: NaN → propagate (Go's Cosh normalizes -nan to +nan).
 //   - atan2 (shared by atan and atan2): NaN → propagate (y first, then x; Go's
 //     Atan2 normalizes).
 //
 // Verified to need NO correction (Go already matches glibc/hardware): abs
-// (fabs — including -0.0 → +0.0 and -nan → +nan), sqrt, exp, asin, acos, sinh,
+// (fabs — including -0.0 → +0.0 and -nan → +nan), sqrt, exp, sinh,
 // tanh, frexp, ldexp, deg, rad.
 //
 // # Error decoration
@@ -84,6 +94,7 @@ package mathlib
 import (
 	"math"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	luaTable "github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
@@ -109,51 +120,60 @@ var (
 	radFactor = piF / 180.0
 )
 
-// Signed NaN constant. golua54 renders NaN by Signbit, so negNaN makes the
-// correction helpers' intent explicit; +nan results (C fabs, glibc log10
-// domain, ...) pass through the Go transcendental functions uncorrected.
-var negNaN = -math.NaN() // -nan: C sqrt/fmod(-inf), glibc log domain, ...
+// Signed NaN constant — the glibc-caliber domain value the correction
+// helpers compute; golua54 renders NaN by Signbit, so negNaN makes their
+// intent explicit. The Windows arm swaps a domain NaN for the MSVC CRT's
+// negative indefinite through platform.DomainNaN (probe 2026-12-21); +nan
+// results (C fabs, the glibc log10/asin/acos domains, ...) pass through
+// the Go transcendental functions uncorrected.
+var negNaN = -math.NaN() // -nan: glibc log/trig domain, C fmod(-inf), ...
 
 // ---- NaN-sign correction helpers (probe-verified; see package doc) ----
 
-// trigCorr handles sin/cos/tan: ±inf → -nan, NaN → propagate the input sign.
+// trigCorr handles sin/cos/tan: ±inf → the host-caliber domain NaN
+// (platform.DomainNaN — the MSVC CRT negative indefinite, glibc the
+// sign-bit-set negNaN), NaN → propagate the input sign.
 func trigCorr(f func(float64) float64, x float64) float64 {
 	if math.IsNaN(x) {
 		return x
 	}
 	if math.IsInf(x, 0) {
-		return negNaN
+		return platform.DomainNaN(negNaN)
 	}
 	return f(x)
 }
 
-// logCorr handles the natural log and log2: NaN → propagate; x < 0 (including
-// -inf) → -nan (glibc's domain error). Go normalizes all of these to +nan.
+// logCorr handles the natural log and log2: NaN → propagate; x < 0
+// (including -inf) → the host-caliber domain NaN (platform.DomainNaN —
+// glibc's domain error caliber). Go normalizes all of these to +nan.
 func logCorr(f func(float64) float64, x float64) float64 {
 	if math.IsNaN(x) {
 		return x
 	}
 	if x < 0 {
-		return negNaN
+		return platform.DomainNaN(negNaN)
 	}
 	return f(x)
 }
 
-// log10Corr: only NaN propagation differs (the domain already yields +nan in
-// both Go and glibc).
+// log10Corr: NaN → propagate (Go's Log10 normalizes -nan to +nan); the
+// domain (x < 0) → the host-caliber word (platform.DomainNaN: Go and glibc
+// the unsigned "nan", the MSVC CRT the negative indefinite).
 func log10Corr(x float64) float64 {
 	if math.IsNaN(x) {
 		return x
 	}
-	return math.Log10(x)
+	return platform.DomainNaN(math.Log10(x))
 }
 
 // fmodCorr handles the float fmod path. Order matters (probe-verified):
-// y == 0 → -nan (wins over NaN propagation); a NaN operand → propagate (x
-// first); x ±inf → -nan; otherwise Go's Mod.
+// y == 0 → the host-caliber domain NaN (wins over NaN propagation); a NaN
+// operand → propagate (x first); x ±inf → the host-caliber domain NaN (the
+// MSVC CRT splits it by the dividend's sign — platform.FmodDomainNaN);
+// otherwise Go's Mod.
 func fmodCorr(x, y float64) float64 {
 	if y == 0 {
-		return negNaN
+		return platform.FmodDomainNaN(x, y)
 	}
 	if math.IsNaN(x) {
 		return x
@@ -162,27 +182,45 @@ func fmodCorr(x, y float64) float64 {
 		return y
 	}
 	if math.IsInf(x, 0) {
-		return negNaN
+		return platform.FmodDomainNaN(x, y)
 	}
 	return math.Mod(x, y)
 }
 
-// powCorr: NaN operands propagate (x first); negative base with a non-integer
-// exponent → -nan (glibc's domain error). Infinite bases carry the same
-// guard value.Pow uses: C99 pow(-inf, y) answers ±inf/±0 for non-odd y, not
-// the domain-error NaN — without it pow(-inf, 0.5) diverged from the
-// official on BOTH hosts (-nan vs +inf; registered fix, 2026-12-20).
+// powCorr mirrors value.Pow's NaN rules (both official paths answer C's
+// pow — keep in sync): C99's pow(x, ±0) = 1 wins over the NaN-base rules;
+// a NaN base with an odd integral exponent → unsigned (both reference
+// hosts render "nan"); other NaN operands propagate (x first); the C99
+// domain error → the host-caliber NaN (platform.DomainNaN).
+// Infinite bases carry the same guard value.Pow uses: C99 pow(-inf, y)
+// answers ±inf/±0 for non-odd y, not the domain-error NaN — without it
+// pow(-inf, 0.5) diverged from the official on BOTH hosts (-nan vs +inf;
+// registered fix, 2026-12-20).
 func powCorr(x, y float64) float64 {
 	if math.IsNaN(x) {
-		return x
+		if y == 0 {
+			return math.Pow(x, y) // C99: pow(x, ±0) = 1 for any base
+		}
+		if oddIntegralExponent(y) {
+			return math.NaN() // odd integral exponent: unsigned on both hosts
+		}
+		return x // propagate the base operand's bits
 	}
 	if math.IsNaN(y) {
-		return y
+		return y // propagate the exponent operand's bits
 	}
 	if x < 0 && !math.IsInf(x, 0) && !math.IsInf(y, 0) && y != math.Trunc(y) {
-		return negNaN
+		return platform.DomainNaN(negNaN)
 	}
 	return math.Pow(x, y)
+}
+
+// oddIntegralExponent reports whether y is a finite odd integral value — the
+// exponent set for which both reference hosts render a NaN-base pow result
+// unsigned ("nan"; glibc probes p16-p24 2026-12-12, the MSVC CRT probe
+// 2026-12-21). Mirrors value.oddIntegral — keep in sync.
+func oddIntegralExponent(y float64) bool {
+	return !math.IsInf(y, 0) && y == math.Floor(y) && math.Mod(y, 2) != 0
 }
 
 // coshCorr: NaN propagates (Go's Cosh normalizes -nan to +nan).
@@ -256,23 +294,25 @@ func MathTanNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(trigCorr(math.Tan, x)))
 }
 
-// MathAsinNative mirrors math_asin (lmathlib.c:55). No correction: Go's Asin
-// matches glibc for the domain (+nan) and NaN propagation.
+// MathAsinNative mirrors math_asin (lmathlib.c:55). The domain (|x| > 1)
+// rides platform.DomainNaN: the MSVC CRT negative indefinite ("-nan(ind)"),
+// glibc/Go the unsigned default ("nan"); NaN inputs propagate (Go's Asin).
 func MathAsinNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "asin")
 	if err != nil {
 		return 0, err
 	}
-	return 1, L.Push(value.Float(math.Asin(x)))
+	return 1, L.Push(value.Float(platform.DomainNaN(math.Asin(x))))
 }
 
-// MathAcosNative mirrors math_acos (lmathlib.c:60). No correction.
+// MathAcosNative mirrors math_acos (lmathlib.c:60). The domain rides
+// platform.DomainNaN (the asin split); NaN inputs propagate (Go's Acos).
 func MathAcosNative(L *runtime.State) (int, error) {
 	x, err := checkNumber(L, 1, "acos")
 	if err != nil {
 		return 0, err
 	}
-	return 1, L.Push(value.Float(math.Acos(x)))
+	return 1, L.Push(value.Float(platform.DomainNaN(math.Acos(x))))
 }
 
 // MathAtanNative mirrors math_atan (lmathlib.c:65): atan2(y, optnumber(2,1)).
@@ -585,9 +625,11 @@ func MathPowNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(powCorr(x, y)))
 }
 
-// MathFrexpNative mirrors math_frexp (lmathlib.c:698): the mantissa (float) and
-// the exponent (integer). No correction (Go's Frexp matches: NaN propagates,
-// inf → (inf, 0), 0 → (0, 0)).
+// MathFrexpNative mirrors math_frexp (lmathlib.c:698): the mantissa (float)
+// and the exponent (integer). The mantissa passes through (Go's Frexp
+// matches: NaN propagates, inf → inf, 0 → 0); the non-finite exponent rides
+// platform.FrexpNonFiniteExponent — the MSVC CRT answers -1 for the whole
+// non-finite family, glibc/Go 0 (probe 2026-12-21).
 func MathFrexpNative(L *runtime.State) (int, error) {
 	const fname = "frexp"
 	x, err := checkNumber(L, 1, fname)
@@ -595,6 +637,9 @@ func MathFrexpNative(L *runtime.State) (int, error) {
 		return 0, err
 	}
 	frac, exp := math.Frexp(x)
+	if math.IsInf(x, 0) || math.IsNaN(x) {
+		exp = platform.FrexpNonFiniteExponent()
+	}
 	return 2, L.PushMany([]value.Value{value.Float(frac), value.Int(int64(exp))})
 }
 

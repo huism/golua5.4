@@ -15,17 +15,14 @@ import (
 
 // refLua returns the official Lua 5.4.9 interpreter binary, skipping the
 // test when the reference build is absent (same discipline as refLuac).
-// The Windows MSVC reference build exists, but this battery's raw stdout
-// comparison stays POSIX-only until the text-conversion mirror lands
-// (the official Windows stdout converts LF→CRLF at the CRT layer; a raw
-// line comparison diverges on endings alone — KI-057).
+// The Windows arm runs since the conversion mirror landed (2026-12-21):
+// the battery folds the official's CRT text-mode CRLF stdio through
+// normalizeEOL (hostadapt_test.go) before the line comparison, and the
+// tonumber hex-overflow family's Windows value-caliber divergence is
+// excluded from BOTH sides' corpus (windowsHostDivergence's registered
+// note).
 func refLua(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("two-sided value comparison predates the Windows text-conversion " +
-			"mirror (KI-057): the official stdout converts LF→CRLF, the battery " +
-			"compares raw lines; re-enable with the conversion program")
-	}
 	path := refBin("lua")
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
@@ -36,6 +33,27 @@ func refLua(t *testing.T) string {
 		t.Skipf("reference lua at %q not executable: %v", path, err)
 	}
 	return path
+}
+
+// windowsHostDivergence lists the corpus expressions whose Windows
+// rendering diverges at the value level between the reference hosts —
+// registered deviations (docs/KNOWN_ISSUES.md). The Windows battery
+// excludes these lines from BOTH sides' corpus (the official script and
+// the golua54 evaluator alike — the line-index alignment holds):
+//
+//   - the tonumber hex-float overflow family: the MSVC CRT's strtod
+//     overflows the hex exponent accumulator off-spec — "0x1p2147483648"
+//     answers 0.0 and "0x1p9223372036854775808" 1.0 (probe 2026-12-21),
+//     while glibc and golua54's Go strconv follow C99 (±inf — the
+//     official POSIX prints inf). The CRT artifact is not mirrored.
+//
+// The fmod/mod and pow domain families are NOT listed: the host-caliber
+// channels (platform.FmodDomainNaN / DomainNaN) make golua54 answer the
+// MSVC official exactly (probe 2026-12-21).
+var windowsHostDivergence = map[string]bool{
+	`tonumber("0x1p2147483648")`:           true,
+	`tonumber("0x1p9223372036854775808")`:  true,
+	`tonumber("-0x1p9223372036854775808")`: true,
 }
 
 // TestValueDifferential compares golua54's value primitives (internal/value)
@@ -73,6 +91,9 @@ func TestValueDifferential(t *testing.T) {
 			errExprs = append(errExprs, strings.TrimSpace(line[1:]))
 			continue
 		}
+		if runtime.GOOS == "windows" && windowsHostDivergence[line] {
+			continue // the registered Windows value-caliber divergence — see the map's note
+		}
 		exprs = append(exprs, line)
 	}
 	if len(exprs) == 0 {
@@ -96,7 +117,10 @@ func TestValueDifferential(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("official run failed (corpus expression errored?): %v\n%s", err, stderr.String())
 	}
-	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+	// The official's stdout rides the CRT text-mode stream (CRLF on
+	// Windows — hostadapt_test.go); fold the endings before the line
+	// comparison so both hosts' goldens stay comparable.
+	lines := strings.Split(strings.TrimRight(normalizeEOL(stdout.String()), "\n"), "\n")
 	if len(lines) != len(exprs) {
 		t.Fatalf("official produced %d lines for %d expressions:\n%s",
 			len(lines), len(exprs), stdout.String())
@@ -143,9 +167,11 @@ func TestValueDifferential(t *testing.T) {
 }
 
 // extractLuaErrMsg pulls the message out of the official interpreter's
-// error output: "<prog>:<line>: <message>\nstack traceback: ...".
+// error output: "<prog>:<line>: <message>\nstack traceback: ...". The
+// Windows stderr rides the CRT text-mode stream (CRLF — hostadapt_test.go);
+// fold the endings so the extracted message stays host-caliber-neutral.
 func extractLuaErrMsg(stderr string) string {
-	first, _, _ := strings.Cut(stderr, "\n")
+	first, _, _ := strings.Cut(normalizeEOL(stderr), "\n")
 	// The chunk name is a path; find the ":<line>: " separator after it.
 	for i := 0; i < len(first); i++ {
 		if first[i] == ':' {

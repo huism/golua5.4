@@ -1,6 +1,10 @@
 package value
 
-import "math"
+import (
+	"math"
+
+	"github.com/huism/golua54/internal/platform"
+)
 
 // OpErrorKind classifies primitive-operation failures. The runtime layer
 // turns these into official Lua errors (with position info); the Error
@@ -151,16 +155,32 @@ func Mod(a, b Value) (Value, error) {
 // numMod mirrors luai_nummod: fmod, then adjust when the remainder's sign
 // differs from the divisor's sign.
 //
-// glibc fmod returns a sign-bit-set NaN for domain errors (divisor zero,
-// infinite dividend) and for NaN propagation; the official reference prints
-// "-nan" for all of these (verified: 1.0%0, -1.0%0, (0/0)%2, 2%(0/0),
-// (1/0)%2). Go's software math.Mod returns a positive NaN instead, so the
-// special cases below reproduce the glibc rendering the differential tests
-// compare against. (Plain division needs no such case: Go's hardware
-// 0.0/0.0 already yields -nan like glibc.)
+// A NaN input propagates: C fmod returns the NaN operand's bits verbatim
+// (glibc and MSVC alike — the official Windows build answers (0/0)%2 with
+// "-nan(ind)", the propagated hardware indefinite, probe ps11 2026-12-21;
+// the official POSIX prints the same bits "-nan", verified 2026-12-18).
+// Go's software math.Mod normalizes the result instead, so the propagation
+// precedes it.
+//
+// The DOMAIN family (divisor zero, infinite dividend) diverges at the
+// value level between the reference hosts: glibc returns a sign-bit-set
+// NaN (the official POSIX prints "-nan" for 1.0%0, -1.0%0, (1/0)%2 —
+// verified 2026-12-18) while the MSVC CRT splits it — a zero divisor and
+// a positive-infinite dividend answer the unsigned default NaN ("nan"),
+// a negative-infinite dividend the negative indefinite ("-nan(ind)" —
+// probe 2026-12-21). The host-caliber channel platform.FmodDomainNaN
+// carries both arms (ADR-0009; the shared path stays branch-free).
+// (Plain division needs no such case: Go's hardware 0.0/0.0 already yields
+// the sign-bit-set indefinite like glibc.)
 func numMod(m, n float64) float64 {
-	if math.IsNaN(m) || math.IsNaN(n) || n == 0 || math.IsInf(m, 0) {
-		return math.Copysign(math.NaN(), -1)
+	if math.IsNaN(m) {
+		return m // fmod propagates the NaN operand's bits
+	}
+	if math.IsNaN(n) {
+		return n
+	}
+	if n == 0 || math.IsInf(m, 0) {
+		return platform.FmodDomainNaN(m, n) // the host-caliber domain NaN
 	}
 	r := math.Mod(m, n) // C fmod: result takes the sign of m
 	if (r > 0 && n < 0) || (r < 0 && n > 0) {
@@ -173,44 +193,58 @@ func numMod(m, n float64) float64 {
 // luai_numpow). The official fast path computes b == 2 as a*a; kept for
 // fidelity.
 //
-// glibc pow sets the sign bit of every NaN it returns (domain errors and
-// NaN propagation alike), while Go's math.Pow normalizes NaN results to
-// +nan. The rules below reproduce the glibc rendering verified against the
-// reference build (probes p16-p24, 2026-12-12):
+// Go's math.Pow normalizes every NaN result to +nan, while the reference
+// hosts keep sign structure (glibc probes p16-p24, 2026-12-12; the MSVC
+// CRT probe battery 2026-12-21). The rules below reproduce both hosts'
+// official renderings — the NaN operands propagate their bits verbatim
+// (glibc keeps the signbit set "-nan", the MSVC CRT answers its negative
+// indefinite "-nan(ind)" for the hardware indefinite a Lua program can
+// construct), which also fixes the y == 1 leak (Go's Pow answers the NaN
+// base verbatim, bypassing the old sign correction):
 //
-//   - NaN exponent -> -nan (0^nan, inf^nan, 2^nan, (-8)^nan, nan^nan);
-//   - finite negative base with a non-integral, finite exponent -> -nan
-//     (the C99 domain error: (-8)^(1/3), (-2)^0.5, (-8)^2.5);
-//   - NaN base -> -nan except for odd integral exponents, which render
-//     +nan (nan^1, nan^3, nan^-1, nan^5, nan^7 -> nan; nan^4, nan^6,
-//     nan^2.5, nan^(1/0) -> -nan).
+//   - NaN base: an odd integral exponent renders unsigned on both hosts
+//     (glibc's pow returns +nan — nan^1/3/-1/5/7; the MSVC CRT likewise —
+//     pow(0/0, 1/3/-1) all "nan"); every other exponent propagates the
+//     base operand's bits (nan^4, nan^0.5, nan^(1/0));
+//   - NaN exponent: propagates (0^nan, inf^nan, 2^nan, (-8)^nan, nan^nan);
+//   - finite negative base with a non-integral exponent (the C99 domain
+//     error: (-8)^(1/3), (-2)^0.5, (-8)^2.5): the host-caliber NaN via
+//     platform.DomainNaN — the MSVC CRT's negative indefinite, glibc the
+//     sign-bit-set negNaN.
 //
-// Infinite bases need no special case: Go's math.Pow already matches glibc
-// ((-inf)^0.5 = +inf, (-inf)^3 = -inf, (-inf)^-3 = -0, ...). Go's math.Pow
-// and glibc pow can still differ by an ulp on rare inputs (registered in
-// docs/KNOWN_ISSUES.md).
+// Infinite bases need no special case: Go's math.Pow already matches both
+// hosts ((-inf)^0.5 = +inf, (-inf)^3 = -inf, (-inf)^-3 = -0, ...). Go's
+// math.Pow and glibc pow can still differ by an ulp on rare inputs
+// (registered in docs/KNOWN_ISSUES.md).
 func Pow(a, b Value) Value {
 	requireNumber(a, b, "Pow")
 	x, y := numFloat(a), numFloat(b)
 	if y == 2 {
 		return Float(x * x) // official fast path; hardware NaN propagation
 	}
+	if math.IsNaN(x) {
+		if y == 0 {
+			return Float(math.Pow(x, y)) // C99: pow(x, ±0) = 1 for any base
+		}
+		if oddIntegral(y) {
+			return Float(math.NaN()) // odd integral exponent: unsigned on both hosts
+		}
+		return Float(x) // propagate the base operand's bits
+	}
 	if math.IsNaN(y) {
-		return Float(math.Copysign(math.NaN(), -1))
+		return Float(y) // propagate the exponent operand's bits
 	}
 	if x < 0 && !math.IsInf(x, 0) && !math.IsInf(y, 0) && y != math.Floor(y) {
-		return Float(math.Copysign(math.NaN(), -1))
+		// C99 domain error: the host-caliber NaN (platform.DomainNaN).
+		return Float(platform.DomainNaN(math.Copysign(math.NaN(), -1)))
 	}
-	r := math.Pow(x, y)
-	if math.IsNaN(r) && !oddIntegral(y) {
-		r = math.Copysign(math.NaN(), -1)
-	}
-	return Float(r)
+	return Float(math.Pow(x, y))
 }
 
-// oddIntegral reports whether y is a finite odd integral value — the only
-// exponent set for which glibc pow returns +nan (rather than -nan) with a
-// NaN base.
+// oddIntegral reports whether y is a finite odd integral value — the
+// exponent set for which both reference hosts render a NaN-base pow result
+// unsigned ("nan"; glibc probes p16-p24 2026-12-12, the MSVC CRT probe
+// 2026-12-21).
 func oddIntegral(y float64) bool {
 	return !math.IsInf(y, 0) && y == math.Floor(y) && math.Mod(y, 2) != 0
 }

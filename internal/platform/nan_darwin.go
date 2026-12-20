@@ -2,6 +2,12 @@
 
 package platform
 
+// PrintfNaN renders f (a NaN — callers check IsNaN) the way macOS libc
+// does: "nan" for every NaN regardless of the sign bit (the sign is
+// stripped at every conversion — the C probe 2026-12-20 that
+// NaNPrintfHasSign documents; no word suffixes either).
+func PrintfNaN(float64) string { return "nan" }
+
 // NaNPrintfHasSign reports whether the host C printf renders a sign-bit-set
 // NaN with a leading "-". macOS libc strips the NaN sign at EVERY conversion
 // and suppresses the NaN sign flags too (C probe 2026-12-20:

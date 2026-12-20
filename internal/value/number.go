@@ -106,14 +106,12 @@ func NumberToString(v Value) string {
 
 func numberToString(f float64) string {
 	if math.IsNaN(f) {
-		// Host printf convention (platform.NaNPrintfHasSign): glibc prints a
-		// sign-bit-set NaN "-nan"; macOS strips the sign at every conversion
-		// ("nan"). The official's tostringbuff goes through the host printf,
-		// so the renderer must mirror it.
-		if platform.NaNPrintfHasSign && math.Signbit(f) {
-			return "-nan"
-		}
-		return "nan"
+		// The host printf's NaN word (platform.PrintfNaN — glibc
+		// "-nan"/"nan", macOS strips the sign, the MSVC CRT adds the
+		// "(ind)"/"(snan)" word forms — probe battery 2026-12-21). The
+		// official's tostringbuff goes through the host printf, so the
+		// renderer must mirror it.
+		return platform.PrintfNaN(f)
 	}
 	if math.IsInf(f, 1) {
 		return "inf"

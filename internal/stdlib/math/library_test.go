@@ -31,6 +31,7 @@ package mathlib
 
 import (
 	"math"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
@@ -56,10 +57,13 @@ import (
 // (run 50625138111): linux/amd64 "-nan", macos/arm64 "nan".
 func hwNegNaN() string {
 	z := 0.0
-	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
-		return "-nan"
-	}
-	return "nan"
+	// The hardware 0/0 NaN (x86: the sign-bit-set indefinite; arm64:
+	// sign-clear) rendered through the host printf word channel —
+	// platform.PrintfNaN (the glibc "-nan"/"nan" sign convention, macOS
+	// stripped, the MSVC CRT "-nan(ind)" for the exact negative-indefinite
+	// bits — the channel itself is pinned by the platform battery's
+	// official captures, 2026-12-21).
+	return platform.PrintfNaN(z / z)
 }
 
 // ---- harness helpers ----
@@ -143,6 +147,45 @@ func hostNaN(s string) string {
 		return s
 	}
 	return strings.ReplaceAll(s, "-nan", "nan")
+}
+
+// Domain-error word expectations (host caliber — the MSVC CRT probe battery
+// 2026-12-21, glibc 2026-12-18, the macOS strip 2026-12-20): the pow/log/
+// trig families carry the glibc-caliber sign-bit-set base (rendered
+// "-nan"); log10/asin/acos carry Go's unsigned native (rendered "nan");
+// the Windows arm replaces every domain NaN with the MSVC negative
+// indefinite (rendered "-nan(ind)"), and the fmod family splits (zero
+// divisor / positive-infinite dividend unsigned "nan", negative-infinite
+// dividend the indefinite).
+func domainWord() string {
+	if stdruntime.GOOS == "windows" {
+		return "-nan(ind)"
+	}
+	return hostNaN("-nan")
+}
+
+func unsignedDomainWord() string {
+	if stdruntime.GOOS == "windows" {
+		return "-nan(ind)"
+	}
+	return "nan"
+}
+
+func fmodZeroWord() string {
+	if stdruntime.GOOS == "windows" {
+		return "nan"
+	}
+	return hostNaN("-nan")
+}
+
+// frexpInfExp is the frexp(±inf) golden: the mantissa "inf" everywhere, the
+// non-finite exponent per platform.FrexpNonFiniteExponent (the MSVC CRT -1,
+// glibc/Go 0 — probe 2026-12-21).
+func frexpInfExp() string {
+	if stdruntime.GOOS == "windows" {
+		return "inf\t-1"
+	}
+	return "inf\t0"
 }
 
 // mathCase is a single native call with its golden rendered output.
@@ -338,8 +381,8 @@ func TestFmodModf(t *testing.T) {
 		// fmod float path (m02 lines 2, 4-10)
 		{"type(fmod(7,3))", MathTypeNative, []value.Value{value.Int(1)}, "integer"},
 		{"fmod(7.0,3)", MathFmodNative, []value.Value{value.Float(7.0), value.Int(3)}, "1.0"},
-		{"fmod(5,0.0)", MathFmodNative, []value.Value{value.Int(5), value.Float(0)}, "-nan"},
-		{"fmod(huge,2)", MathFmodNative, []value.Value{vInf, value.Int(2)}, "-nan"},
+		{"fmod(5,0.0)", MathFmodNative, []value.Value{value.Int(5), value.Float(0)}, fmodZeroWord()},
+		{"fmod(huge,2)", MathFmodNative, []value.Value{vInf, value.Int(2)}, fmodZeroWord()},
 		{"fmod(2,huge)", MathFmodNative, []value.Value{value.Int(2), vInf}, "2.0"},
 		{"fmod(0/0,2)", MathFmodNative, []value.Value{vNegNaN, value.Int(2)}, "-nan"},
 		{"fmod(2,0/0)", MathFmodNative, []value.Value{value.Int(2), vNegNaN}, "-nan"},
@@ -473,7 +516,7 @@ func TestTrigSqrtLogExpDegRad(t *testing.T) {
 		{"log(1)", MathLogNative, []value.Value{value.Int(1)}, "0.0"},
 		{"log(exp(1))", MathLogNative, []value.Value{value.Float(math.Exp(1))}, "1.0"},
 		{"log(0)", MathLogNative, []value.Value{value.Int(0)}, "-inf"},
-		{"log(-1)", MathLogNative, []value.Value{value.Int(-1)}, "-nan"},
+		{"log(-1)", MathLogNative, []value.Value{value.Int(-1)}, domainWord()},
 		{"log(huge)", MathLogNative, []value.Value{vInf}, "inf"},
 		{"log(0/0)", MathLogNative, []value.Value{vNegNaN}, "-nan"},
 		{"log(1024,2)", MathLogNative, []value.Value{value.Int(1024), value.Int(2)}, "10.0"},
@@ -488,12 +531,12 @@ func TestTrigSqrtLogExpDegRad(t *testing.T) {
 		{"rad(1)", MathRadNative, []value.Value{value.Int(1)}, "0.017453292519943"},
 		{"deg(0/0)", MathDegNative, []value.Value{vNegNaN}, "-nan"}, // hardware mul propagates -nan
 		{"rad(huge)", MathRadNative, []value.Value{vInf}, "inf"},
-		{"sin(huge)", MathSinNative, []value.Value{vInf}, "-nan"},
-		{"cos(huge)", MathCosNative, []value.Value{vInf}, "-nan"},
-		{"tan(huge)", MathTanNative, []value.Value{vInf}, "-nan"},
+		{"sin(huge)", MathSinNative, []value.Value{vInf}, domainWord()},
+		{"cos(huge)", MathCosNative, []value.Value{vInf}, domainWord()},
+		{"tan(huge)", MathTanNative, []value.Value{vInf}, domainWord()},
 		{"sin(0/0)", MathSinNative, []value.Value{vNegNaN}, "-nan"},
-		{"asin(2)", MathAsinNative, []value.Value{value.Int(2)}, "nan"},
-		{"acos(-2)", MathAcosNative, []value.Value{value.Int(-2)}, "nan"},
+		{"asin(2)", MathAsinNative, []value.Value{value.Int(2)}, unsignedDomainWord()},
+		{"acos(-2)", MathAcosNative, []value.Value{value.Int(-2)}, unsignedDomainWord()},
 		{`sin("1")`, MathSinNative, []value.Value{value.Str("1")}, "0.8414709848079"},
 		{`cos("0")`, MathCosNative, []value.Value{value.Str("0")}, "1.0"},
 		{"deg(maxinteger)", MathDegNative, []value.Value{vMaxInt}, "5.2846029059076e+20"},
@@ -548,9 +591,9 @@ func TestCompat(t *testing.T) {
 	runCases(t, []mathCase{
 		{"pow(2,10)", MathPowNative, []value.Value{value.Int(2), value.Int(10)}, "1024.0"},
 		{"pow(2,0.5)", MathPowNative, []value.Value{value.Int(2), value.Float(0.5)}, "1.4142135623731"},
-		{"pow(-8,1/3)", MathPowNative, []value.Value{value.Int(-8), value.Float(1.0 / 3.0)}, "-nan"},
+		{"pow(-8,1/3)", MathPowNative, []value.Value{value.Int(-8), value.Float(1.0 / 3.0)}, domainWord()},
 		{"pow(2,-1)", MathPowNative, []value.Value{value.Int(2), value.Int(-1)}, "0.5"},
-		{"pow(-2,0.5)", MathPowNative, []value.Value{value.Int(-2), value.Float(0.5)}, "-nan"},
+		{"pow(-2,0.5)", MathPowNative, []value.Value{value.Int(-2), value.Float(0.5)}, domainWord()},
 		{"pow(huge,2)", MathPowNative, []value.Value{vInf, value.Int(2)}, "inf"},
 		{"pow(2,huge)", MathPowNative, []value.Value{value.Int(2), vInf}, "inf"},
 		{"pow(0/0,2)", MathPowNative, []value.Value{vNegNaN, value.Int(2)}, "-nan"},
@@ -564,13 +607,13 @@ func TestCompat(t *testing.T) {
 		{"frexp(8)", MathFrexpNative, []value.Value{value.Int(8)}, "0.5\t4"},
 		{"frexp(0.5)", MathFrexpNative, []value.Value{value.Float(0.5)}, "0.5\t0"},
 		{"frexp(0)", MathFrexpNative, []value.Value{value.Int(0)}, "0.0\t0"},
-		{"frexp(huge)", MathFrexpNative, []value.Value{vInf}, "inf\t0"},
+		{"frexp(huge)", MathFrexpNative, []value.Value{vInf}, frexpInfExp()},
 		{"ldexp(1,3)", MathLdexpNative, []value.Value{value.Int(1), value.Int(3)}, "8.0"},
 		{"ldexp(1,-3)", MathLdexpNative, []value.Value{value.Int(1), value.Int(-3)}, "0.125"},
 		{"ldexp(huge,1024)", MathLdexpNative, []value.Value{vInf, value.Int(1024)}, "inf"},
 		{"log10(1000)", MathLog10Native, []value.Value{value.Int(1000)}, "3.0"},
 		{"log10(0)", MathLog10Native, []value.Value{value.Int(0)}, "-inf"},
-		{"log10(-1)", MathLog10Native, []value.Value{value.Int(-1)}, "nan"},
+		{"log10(-1)", MathLog10Native, []value.Value{value.Int(-1)}, unsignedDomainWord()},
 		{"log10(huge)", MathLog10Native, []value.Value{vInf}, "inf"},
 		{"log10(0/0)", MathLog10Native, []value.Value{vNegNaN}, "-nan"},
 		{"atan2(1,1)", MathAtanNative, []value.Value{value.Int(1), value.Int(1)}, "0.78539816339745"},

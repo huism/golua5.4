@@ -112,7 +112,7 @@ func TestMathLibraryDifferential(t *testing.T) {
 				if gotErr != nil {
 					t.Fatalf("golua54 errored, official did not: %v", gotErr)
 				}
-				got, want := out.String(), stdout.String()
+				got, want := out.String(), normalizeEOL(stdout.String()) // CRT text-mode stdio
 				if got != want {
 					t.Errorf("stdout differs from the official output (%d vs %d bytes)",
 						len(got), len(want))

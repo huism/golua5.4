@@ -3,6 +3,7 @@ package value
 import (
 	"errors"
 	"math"
+	stdruntime "runtime"
 	"testing"
 
 	"github.com/huism/golua54/internal/platform"
@@ -40,6 +41,16 @@ func TestArithIntWrap(t *testing.T) {
 }
 
 func TestArithMixedAndFloat(t *testing.T) {
+	// Domain-caliber NaN values (host-conditional — probe 2026-12-21): the
+	// MSVC CRT renders the pow/log/trig domain NaN as its negative
+	// indefinite and the fmod domain NaN unsigned; glibc the sign-bit-set
+	// "-nan" for both (platform.DomainNaN / FmodDomainNaN carry the arms).
+	powDomainNaN := math.Copysign(math.NaN(), -1)
+	fmodDomainNaN := math.Copysign(math.NaN(), -1)
+	if stdruntime.GOOS == "windows" {
+		powDomainNaN = math.Float64frombits(0xFFF8000000000000)
+		fmodDomainNaN = math.NaN()
+	}
 	cases := []struct {
 		name string
 		got  Value
@@ -53,14 +64,14 @@ func TestArithMixedAndFloat(t *testing.T) {
 		{"2^10 float", Pow(Int(2), Int(10)), Float(1024)},
 		{"2^0.5", Pow(Int(2), Float(0.5)), Float(math.Sqrt2)},
 		{"2^-1", Pow(Int(2), Int(-1)), Float(0.5)},
-		// glibc pow domain error renders -nan (verified: reference prints
-		// "-nan"); see TestPowNaNAndInfinitySigns for the full table.
-		{"(-8)^(1/3) -nan", Pow(Int(-8), Float(1.0/3.0)), Float(math.Copysign(math.NaN(), -1))},
+		// The pow domain error: the host-caliber NaN (powDomainNaN above);
+		// see TestPowNaNAndInfinitySigns for the full table.
+		{"(-8)^(1/3) domain NaN", Pow(Int(-8), Float(1.0/3.0)), Float(powDomainNaN)},
 		{"0^0", Pow(Float(0), Float(0)), Float(1)},
 		{"1/0 inf", Div(Int(1), Float(0)), Float(math.Inf(1))},
 		{"-1/0 -inf", Div(Int(-1), Float(0)), Float(math.Inf(-1))},
-		// glibc fmod(x, 0) yields a sign-bit-set NaN ("−nan" officially).
-		{"1.0%0 -nan", mustMod(Float(1), Float(0)), Float(math.Copysign(math.NaN(), -1))},
+		// The fmod domain family: the host-caliber NaN (fmodDomainNaN above).
+		{"1.0%0 domain NaN", mustMod(Float(1), Float(0)), Float(fmodDomainNaN)},
 		{"1.0//0 inf... floor(inf)", mustIDiv(Float(1), Float(0)), Float(math.Inf(1))},
 		{"-7.5%2", mustMod(Float(-7.5), Float(2)), Float(0.5)},
 		{"7.0%-2", mustMod(Float(7), Float(-2)), Float(-1)},
@@ -160,48 +171,75 @@ func TestUnmSign(t *testing.T) {
 	}
 }
 
-// TestPowNaNAndInfinitySigns pins the glibc pow rendering that Go's
-// math.Pow does not reproduce by itself (NaN sign bits). Goldens verified
-// against the official reference (probes p16-p24, 2026-12-12) and compared
-// through ToString so NaN/zero signs are part of the assertion.
+// TestPowNaNAndInfinitySigns pins the pow NaN rules of both reference hosts
+// (glibc probes p16-p24, 2026-12-12; the MSVC CRT probe battery 2026-12-21):
+// a NaN base with an odd integral exponent renders unsigned on both, other
+// NaN operands propagate their bits, the C99 domain error carries the
+// host-caliber word, and pow(x, ±0) stays 1 for any base. Compared through
+// ToString so NaN/zero signs are part of the assertion.
 func TestPowNaNAndInfinitySigns(t *testing.T) {
 	nan := math.NaN()
 	nanNeg := math.Copysign(math.NaN(), -1)
 	pinf := math.Inf(1)
 	ninf := math.Inf(-1)
 	nzero := math.Copysign(0, -1)
+	// The hardware indefinite — the only NaN a Lua program can construct
+	// (0/0): x86's QNaN indefinite carries the sign bit, ARM's does not;
+	// hwWord renders it through the host printf channel.
+	z := 0.0
+	hwNeg := z / z
+	hwWord := platform.PrintfNaN(hwNeg)
 	// Host printf NaN convention (platform.NaNPrintfHasSign): macOS strips
 	// the sign at every conversion (C probe 2026-12-20), so the negative-
-	// NaN renders below collapse to "nan" there. The internal -nan values
-	// (the correction outputs) are unchanged on every host.
+	// NaN renders below collapse to "nan" there. The domain word: the MSVC
+	// CRT renders its negative-indefinite domain NaN "-nan(ind)" (probe
+	// 2026-12-21); glibc the sign-bit-set "-nan".
 	negNaN := "-nan"
 	if !platform.NaNPrintfHasSign {
 		negNaN = "nan"
+	}
+	domainWord := negNaN
+	if stdruntime.GOOS == "windows" {
+		domainWord = "-nan(ind)"
 	}
 	cases := []struct {
 		name string
 		got  Value
 		want string
 	}{
-		// C99 domain error: finite negative base, non-integral exponent.
-		{"(-8)^(1/3)", Pow(Int(-8), Float(1.0/3.0)), negNaN},
-		{"(-2)^0.5", Pow(Int(-2), Float(0.5)), negNaN},
-		{"(-8)^2.5", Pow(Int(-8), Float(2.5)), negNaN},
-		{"(-1)^0.5", Pow(Int(-1), Float(0.5)), negNaN},
-		{"(-8)^(-0.5)", Pow(Int(-8), Float(-0.5)), negNaN},
-		// NaN exponent.
-		{"2^nan", Pow(Int(2), Float(nan)), negNaN},
-		{"(-8)^nan", Pow(Int(-8), Float(nan)), negNaN},
-		{"nan^nan", Pow(Float(nan), Float(nan)), negNaN},
-		{"(-0)^nan", Pow(Float(nzero), Float(nan)), negNaN},
-		// NaN base: -nan except odd integral exponents.
+		// C99 domain error: finite negative base, non-integral exponent —
+		// the host-caliber NaN (platform.DomainNaN).
+		{"(-8)^(1/3)", Pow(Int(-8), Float(1.0/3.0)), domainWord},
+		{"(-2)^0.5", Pow(Int(-2), Float(0.5)), domainWord},
+		{"(-8)^2.5", Pow(Int(-8), Float(2.5)), domainWord},
+		{"(-1)^0.5", Pow(Int(-1), Float(0.5)), domainWord},
+		{"(-8)^(-0.5)", Pow(Int(-8), Float(-0.5)), domainWord},
+		// NaN exponent: propagates the exponent operand's bits (the
+		// sign-bit-set synthetic; the hardware form rides the (0/0)^· cases).
+		{"2^nan", Pow(Int(2), Float(nanNeg)), negNaN},
+		{"(-8)^nan", Pow(Int(-8), Float(nanNeg)), negNaN},
+		{"nan^nan", Pow(Float(nanNeg), Float(nanNeg)), negNaN},
+		{"(-0)^nan", Pow(Float(nzero), Float(nanNeg)), negNaN},
+		// The hardware indefinite (the Lua-constructible NaN): odd integral
+		// exponents render unsigned on both hosts; the others propagate.
+		{"(0/0)^1", Pow(Float(hwNeg), Int(1)), "nan"},
+		{"(0/0)^3", Pow(Float(hwNeg), Int(3)), "nan"},
+		{"(0/0)^-1", Pow(Float(hwNeg), Int(-1)), "nan"},
+		{"(0/0)^4", Pow(Float(hwNeg), Int(4)), hwWord},
+		{"(0/0)^0.5", Pow(Float(hwNeg), Float(0.5)), hwWord},
+		{"(0/0)^(1/0)", Pow(Float(hwNeg), Float(pinf)), hwWord},
+		{"2^(0/0)", Pow(Int(2), Float(hwNeg)), hwWord},
+		{"(-8)^(0/0)", Pow(Int(-8), Float(hwNeg)), hwWord},
+		// NaN base (sign-bit-set synthetic): unsigned for odd integral
+		// exponents (glibc's pow returns +nan; the MSVC CRT likewise), the
+		// propagated bits otherwise.
 		{"nan^1", Pow(Float(nan), Int(1)), "nan"},
 		{"nan^3", Pow(Float(nan), Int(3)), "nan"},
 		{"nan^-1", Pow(Float(nan), Int(-1)), "nan"},
-		{"nan^4", Pow(Float(nan), Int(4)), negNaN},
-		{"nan^0.5", Pow(Float(nan), Float(0.5)), negNaN},
-		{"nan^inf", Pow(Float(nan), Float(pinf)), negNaN},
-		{"nan^-inf", Pow(Float(nan), Float(ninf)), negNaN},
+		{"nan^4", Pow(Float(nanNeg), Int(4)), negNaN},
+		{"nan^0.5", Pow(Float(nanNeg), Float(0.5)), negNaN},
+		{"nan^inf", Pow(Float(nanNeg), Float(pinf)), negNaN},
+		{"nan^-inf", Pow(Float(nanNeg), Float(ninf)), negNaN},
 		{"nan^0", Pow(Float(nan), Int(0)), "1.0"},
 		{"(-nan)^2 via x*x", Pow(Float(nanNeg), Int(2)), negNaN},
 		// Negative zero base (x < 0 is false for -0.0; math.Pow matches).
