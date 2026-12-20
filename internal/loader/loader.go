@@ -56,6 +56,7 @@ import (
 	"github.com/huism/golua54/internal/compiler"
 	"github.com/huism/golua54/internal/lexer"
 	"github.com/huism/golua54/internal/parser"
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -630,79 +631,28 @@ func initialPortion(data []byte) []byte {
 // strerror maps a file-open/read failure onto the official strerror(errno)
 // rendering used by errfile (lauxlib.c:754): the syscall.Errno rides the Go
 // error chain (errors.As — every open/read failure os.ReadFile-style carries
-// one, verified for ENOENT/EISDIR/ELOOP/ENOTDIR/ENAMETOOLONG/EACCES), and the
-// table renders it through the host glibc's C-locale strings — the same
-// strerror(3) the official C build calls (authoritatively captured: a host
-// gcc probe over the table range, 2026-12-18). Numbers outside the table take
-// glibc's own "Unknown error %d" fallback. A synthetic Go error (no Errno) has
-// no official counterpart — the loader's file operations always carry one —
-// and keeps its Go text (documented caliber, docs/compatibility/package.md).
+// one, verified for ENOENT/EISDIR/ELOOP/ENOTDIR/ENAMETOOLONG/EACCES), and
+// platform.StrError renders it through the host's C-locale strerror(3) table
+// (ADR-0009: the glibc and darwin tables and their fallback formats live in
+// internal/platform, captured authoritatively through host C probes,
+// 2026-12-18/2026-12-20). A synthetic Go error (no Errno) has no official
+// counterpart — the loader's file operations always carry one — and keeps
+// its Go text (documented caliber, docs/compatibility/package.md).
 // This closes the KI-032 rare-errno deviation: the reachable set (ELOOP,
-// ENOTDIR, ENAMETOOLONG, EISDIR, EMFILE, EROFS, ...) now renders the official
-// strings, pinned by the loader unit battery and the p35 differential probe.
+// ENOTDIR, ENAMETOOLONG, EISDIR, EMFILE, EROFS, ...) renders the official
+// strings on every host, pinned by the loader unit battery and the p35
+// differential probe.
 func strerror(err error) string {
 	var errno syscall.Errno
 	if !errors.As(err, &errno) {
 		return err.Error() // synthetic Go error — no errno, no official counterpart
 	}
-	if msg, ok := errnoMessages[int(errno)]; ok {
-		return msg
-	}
-	return fmt.Sprintf("Unknown error %d", int(errno)) // glibc's own fallback
+	return platform.StrError(int(errno))
 }
 
-// StrError is the exported caliber of strerror: the glibc C-locale
+// StrError is the exported caliber of strerror: the host C-locale
 // rendering a file-operation error carries. cmd/luac's cannot() messages
 // (luac.c:48-52 — open/write/close failures on the dump target) share
-// the loader's open/read table, so the CLI and the load paths render
+// the loader's table, so the CLI and the load paths render
 // the same errno strings from one source.
 func StrError(err error) string { return strerror(err) }
-
-// errnoMessages is the glibc C-locale strerror table for the errno range a
-// file open/read can raise (errno.h, Linux/glibc — the strings are the host
-// glibc's own, captured authoritatively through a C strerror(3) probe over
-// the whole range; the io/os libraries carry the same caliber in their own
-// tables). The range reaches 40 because open(2) raises ENAMETOOLONG (36)
-// and ELOOP (40) beyond the io table's 34.
-var errnoMessages = map[int]string{
-	1:  "Operation not permitted",           // EPERM
-	2:  "No such file or directory",         // ENOENT
-	3:  "No such process",                   // ESRCH
-	4:  "Interrupted system call",           // EINTR
-	5:  "Input/output error",                // EIO
-	6:  "No such device or address",         // ENXIO
-	7:  "Argument list too long",            // E2BIG
-	8:  "Exec format error",                 // ENOEXEC
-	9:  "Bad file descriptor",               // EBADF
-	10: "No child processes",                // ECHILD
-	11: "Resource temporarily unavailable",  // EAGAIN
-	12: "Cannot allocate memory",            // ENOMEM
-	13: "Permission denied",                 // EACCES
-	14: "Bad address",                       // EFAULT
-	15: "Block device required",             // ENOTBLK
-	16: "Device or resource busy",           // EBUSY
-	17: "File exists",                       // EEXIST
-	18: "Invalid cross-device link",         // EXDEV
-	19: "No such device",                    // ENODEV
-	20: "Not a directory",                   // ENOTDIR
-	21: "Is a directory",                    // EISDIR
-	22: "Invalid argument",                  // EINVAL
-	23: "Too many open files in system",     // ENFILE
-	24: "Too many open files",               // EMFILE
-	25: "Inappropriate ioctl for device",    // ENOTTY
-	26: "Text file busy",                    // ETXTBSY
-	27: "File too large",                    // EFBIG
-	28: "No space left on device",           // ENOSPC
-	29: "Illegal seek",                      // ESPIPE
-	30: "Read-only file system",             // EROFS
-	31: "Too many links",                    // EMLINK
-	32: "Broken pipe",                       // EPIPE
-	33: "Numerical argument out of domain",  // EDOM
-	34: "Numerical result out of range",     // ERANGE
-	35: "Resource deadlock avoided",         // EDEADLK
-	36: "File name too long",                // ENAMETOOLONG
-	37: "No locks available",                // ENOLCK
-	38: "Function not implemented",          // ENOSYS
-	39: "Directory not empty",               // ENOTEMPTY
-	40: "Too many levels of symbolic links", // ELOOP
-}

@@ -9,6 +9,7 @@ package loader
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -338,10 +340,13 @@ func TestStrerror(t *testing.T) {
 	})
 
 	t.Run("unknown-errno", func(t *testing.T) {
-		// A number outside the table takes glibc's own "Unknown error %d"
-		// fallback (C probe: strerror(999) = "Unknown error 999").
-		if got := strerror(syscall.Errno(999)); got != "Unknown error 999" {
-			t.Errorf("strerror(999) = %q, want %q", got, "Unknown error 999")
+		// A number outside the table takes the host's own fallback format
+		// (platform.UnknownErrnoFormat — C probes: glibc strerror(999) =
+		// "Unknown error 999", macOS = "Unknown error: 999" with the colon,
+		// 2026-12-18/2026-12-20).
+		want := fmt.Sprintf(platform.UnknownErrnoFormat, 999)
+		if got := strerror(syscall.Errno(999)); got != want {
+			t.Errorf("strerror(999) = %q, want %q", got, want)
 		}
 	})
 
