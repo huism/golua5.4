@@ -2565,6 +2565,18 @@ Project versioning is independent from the Lua language version targeted
 
 ### Changed
 
+- CI — fuzz execution speedup (CI-003, user instruction
+  2026-12-20): the weekly fuzz workflow runs its 10 targets as
+  parallel matrix cells (`fail-fast: false`) instead of one
+  sequential loop — wall ≈ a single cell instead of 10x, and the
+  old loop's first-failure abort no longer skips the remaining
+  targets. The local `ci-local.sh fuzz` replay mirrors the
+  parallelism with a worker budget (total ≈ logical cores;
+  `CI_LOCAL_FUZZ_PARALLEL` knob: 10 default / 4 staged /
+  1 sequential-faithful) — measured 10/10 clean in 119s wall vs
+  ~21 min sequential (10.6x); per-target exec counts drop
+  proportionally (behavioral-gate tier), coverage depth stays with
+  the weekly CI cells.
 - Shebang/BOM handling clarified as a loader-layer concern (official
   lauxlib.c skipBOM/skipcomment): the lexer emits raw tokens for `#!` and
   BOM bytes, matching official lexer behavior (docs/TASKS.md LEX-007).

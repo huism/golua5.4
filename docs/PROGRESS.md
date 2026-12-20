@@ -893,6 +893,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                输入类守卫（charFieldHuge ≥100MB skip——per-worker
                最坏 ~200MB，16 workers ~3GB 确定性安全；768ebd2）；
                全量 10×120s 重扫描 10/10 干净 → DONE。
+               CI-003（fuzz 执行提速，用户指示 2026-12-20）：
+               fuzz.yml 串行 → matrix 10 单元并行（wall ≈ 单单元；
+               fail-fast: false 修复旧循环首败中止缺陷）；ci-local
+               fuzz job 并行重放（CI_LOCAL_FUZZ_PARALLEL + GOMAXPROCS
+               worker 预算 ≈ 逻辑核数——公式实测：显式 N → N
+               workers）——全量 120s 并行 10/10 干净 wall 119s vs
+               串行 ~21min ≈ 10.6×（2348664）→ DONE。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -924,6 +931,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **CI-003 → DONE（2026-12-20）**：fuzz 执行提速（用户指示）——
+  fuzz.yml 串行 10×120s 循环 → matrix 10 单元并行（wall ≈ 单单元
+  ~3-4min；fail-fast: false 修复旧循环首败中止信号缺陷；runner
+  分钟数 ~25→~30-40 估计）；ci-local fuzz job 并行重放
+  （CI_LOCAL_FUZZ_PARALLEL：10 默认全并发 / 4 分波 / 1 串行保真；
+  GOMAXPROCS worker 预算 = 总 ≈ 逻辑核数）。实测：全量 120s
+  并行 **10/10 干净 wall 119s**（串行 ~21min ≈ **10.6×**）；
+  per-target execs 56k-3.5M（串行 1/5-1/20——本地 = 行为门，
+  深度 = 周 CI matrix）。无预算原型（160 workers/16 逻辑核）
+  触发引擎停机竞态 ×2 = 环境性教训（脚本注记在案）。Commits:
+  2348664 + 文档批。
 - **STD-013 → DONE（2026-12-20）**：stdlib/string 资源放大处置 +
   fuzz worker 健壮性——① pack 'c<N>' Kchar pad 单步精确扩容+原位
   填充（镜像 C luaL_Buffer 增长；TotalAlloc 6.03×→2.00× field，
@@ -2457,6 +2475,32 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（CI-003 fuzz 执行提速，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，WSL2，8 物理核/16 逻辑核，
+  nproc=16）。
+- 基线：串行重放 10×120s ≈ 21-22min（CI-002 记录）；周 CI
+  fuzz.yml 同构串行。稳态 exec 速率 50k-266k/s（16 workers）——
+  引擎健康，瓶颈 = 串行 wall；-fuzztime 为每目标墙钟 → 并发不
+  延长 wall。
+- 无预算原型（10 并发 × 16 workers = 160/16 逻辑核，10:1 超额）：
+  wall 120s 但 FuzzPack/FuzzUTF8 引擎 "context deadline
+  exceeded" 停机竞态 ×2（rc=1；无断言失败、无失效输入写入、
+  execs 567k/381k = 串行 1/10-1/30——环境性）。
+- 处置：worker 预算公式（实测：显式 GOMAXPROCS=N → N workers；
+  未设默认 = 2×NumCPU）——par ≥ cores → 1/target；par < cores →
+  cores/par/target。par=10 × GOMAXPROCS=1 = 10 workers/16 逻辑核。
+- 修后实测：全量 120s 并行 **10/10 干净，wall 119s**（串行
+  ~21min ≈ **10.6×**）；per-target execs：Parser 3.49M /
+  ChunkLoad 3.46M / Compiler 3.43M / Numeric 3.31M / Lexer
+  3.22M / Budget 639k / Pack 603k / UTF8 429k / Pattern 134k /
+  Table 56k。
+- 机制验证：3s/15s 跑（汇总/note/分文件日志）；失败标记桥接
+  （子 shell → 父 FAILED 数组）合成 marker 单测；fuzz.yml PyYAML
+  解析（10 cells / fail-fast false）。runner 实测 UNVERIFIED
+  （无远程——第 3 项暂缓）；周扫描 Actions 分钟数 ~25→~30-40 =
+  估计非实测。
 
 验收后验证（STD-013 资源放大处置，2026-12-20）：
 

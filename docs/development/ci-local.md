@@ -37,17 +37,29 @@ benchmark / release），使 CI 门本地可复现、可检查，并在无远程
   （宿主 24.6GB / runner 16GB 同安全）；全量 10×120s 重扫描
   10/10 干净。失败时仍先单独重放保存输入分诊（环境致死 vs
   真实崩溃）；受限宿主可 GOMAXPROCS 降低 workers（4 workers
-  120s 实测干净）；周 CI fuzz.yml 无需改动（守卫后 runner
-  安全）。
+  120s 实测干净）；周 CI fuzz.yml 安全性无需改动（守卫后 runner
+  安全；CI-003 另行改为 matrix 并行——提速，见下条）。
+- **fuzz job 并行重放**（CI-003，2026-12-20）：本 job 自串行改并行
+  ——wall ≈ fuzztime+overhead（全量 120s 实测 10/10 干净 wall
+  119s vs 串行 ~21min ≈ 10.6×）；CI_LOCAL_FUZZ_PARALLEL=1 回串行
+  保真。worker 预算 = 总 ≈ 逻辑核数（公式实测：显式
+  GOMAXPROCS=N → N workers）；无预算原型（160 workers/16 逻辑核）
+  触发引擎 "context deadline exceeded" 停机竞态 ×2（环境性——无
+  断言失败/无失效输入；教训在脚本注记）。per-target execs 降为
+  串行 1/5-1/20——本地 = 行为门，覆盖深度 = 周 CI matrix 满吞吐
+  单元。
 
 ## 用法
 
 ```bash
-./scripts/ci-local.sh                        # 全部 job（全保真约 45-60 分钟，
-                                             # 主导因素为 fuzz 10×120s）
+./scripts/ci-local.sh                        # 全部 job（fuzz job 自 CI-003 起
+                                             # 并行重放——wall ≈ fuzztime+overhead
+                                             # 而非 10×；各 job 实测见 «验证记录»）
 ./scripts/ci-local.sh test race              # 选定 job
 make ci-local CI_LOCAL_JOBS="test cross"     # make 入口（job 透传）
 FUZZTIME=10s ./scripts/ci-local.sh fuzz      # 缩短 fuzz 扫描
+CI_LOCAL_FUZZ_PARALLEL=1 ./scripts/ci-local.sh fuzz   # 串行保真（每目标满
+                                             # workers；wall = 10× fuzztime）
 RELEASE_VERSION=v0.0.0-rc.1 ./scripts/ci-local.sh release   # 产物命名验证
 CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目录
 ```
@@ -66,7 +78,7 @@ CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目
 | cross | ci.yml cross-compile job | 6 目标 CGO=0 GOOS/GOARCH 构建；本地保留 per-cell 产物为证据（与 CI 的 /tmp/lua 路径的偏离——见脚本注记） |
 | coverage | ci.yml coverage job | CGO=0 `-coverprofile -covermode=atomic` + `cover -func \| tail -1`（**self 口径**——§7 门槛判定 = TD-004 union 纪律，另行测量；本 job 是 CI 回归信号） |
 | reference | ci.yml reference-tests job | setup-reference.sh --ci（GITHUB_ENV 模拟 + source）+ test-conformance.sh + test-differential.sh |
-| fuzz | fuzz.yml | 10 目标 × FUZZTIME（默认 120s = CI 保真）CGO=0 |
+| fuzz | fuzz.yml（CI-003：matrix 10 单元并行） | 10 目标 × FUZZTIME（默认 120s）CGO=0——本地并行重放：CI_LOCAL_FUZZ_PARALLEL 10 默认全并发 / 4 分波 / 1 串行保真；GOMAXPROCS worker 预算 = 总 ≈ 逻辑核数（公式实测：显式 N → N workers）；全量 120s 实测 10/10 干净 wall 119s vs 串行 ~21min |
 | benchmark | benchmark.yml | CGO=0 `-bench=. -benchmem -count=1 \| tee bench.txt` + 环境记录（STEP_SUMMARY 模拟） |
 | release | release.yml build job + publish checksums 步骤 | 6 目标 × release.sh（VERSION 覆盖）+ checksums 镜像（376e5b2 修正后形式）+ tar.gz 完整性列表 + 宿主 smoke（lua 跑脚本 / luac 列表） |
 
@@ -96,5 +108,6 @@ CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目
 - **fuzz job**：10×120s 保真扫描 8/10 干净；FuzzPack/FuzzBudget
   worker 资源致死（静置复现；保存输入单独重放干净；机制与实测
   → STD-013 + PROGRESS 记录；已处置 2026-12-20：0b08389 +
-  768ebd2，全量重扫描 10/10 干净——见 PROGRESS 验证记录）。
+  768ebd2，全量重扫描 10/10 干净；CI-003 提速：并行重放 wall
+  119s ≈ 10.6×——见 PROGRESS 验证记录）。
 - 缺陷修复（376e5b2）：复现 RC=1 → 修正 → 验证 RC=0 在案。
