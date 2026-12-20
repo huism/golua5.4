@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -494,6 +495,12 @@ func renderFloat(f float64, sp spec, conv byte) string {
 // the signbit (which beats the + flag — probed: %+f (0/0) -> "-nan"), then
 // the word, uppercased for A/E/G. Width pads with spaces only (the zero flag
 // is ignored — probed f01-f03).
+//
+// The NaN sign handling follows the host printf convention
+// (platform.NaNPrintfHasSign): glibc renders the signbit's "-" and applies
+// the +/- flags to +nan; macOS strips the sign handling for NaN entirely
+// (C probe 2026-12-20: "%+f"(±nan) -> "nan"). Infinities keep their sign and
+// flags on every host ("%+f"(+inf) -> "+inf", probed).
 func renderNonFinite(f float64, sp spec, upper bool) string {
 	word := "nan"
 	if !math.IsNaN(f) {
@@ -501,6 +508,17 @@ func renderNonFinite(f float64, sp spec, upper bool) string {
 	}
 	var sign string
 	switch {
+	case math.IsNaN(f):
+		if platform.NaNPrintfHasSign {
+			switch {
+			case math.Signbit(f):
+				sign = "-"
+			case sp.plus:
+				sign = "+"
+			case sp.space:
+				sign = " "
+			}
+		}
 	case math.Signbit(f):
 		sign = "-"
 	case sp.plus:

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -92,9 +93,10 @@ func formatNumberValue(v value.Value) string {
 
 // formatFloat renders a float through the official's %.14g channel with the C
 // library's special-value mappings (probe zz5): +Inf -> "inf", -Inf -> "-inf",
-// NaN -> "nan"/"-nan" (Signbit — golua54's 0/0 carries Signbit, matching
-// glibc's "-nan"), -0.0 -> "-0" (Signbit — Go's constant folding would lose
-// the sign for a literal, so the guard is explicit).
+// NaN -> "nan"/"-nan" under the host printf convention (platform.NaNPrintfHasSign:
+// glibc keeps the signbit's "-", macOS strips it — C probe 2026-12-20), -0.0
+// -> "-0" (Signbit — Go's constant folding would lose the sign for a literal,
+// so the guard is explicit).
 func formatFloat(f float64) string {
 	if math.IsInf(f, 1) {
 		return "inf"
@@ -103,7 +105,7 @@ func formatFloat(f float64) string {
 		return "-inf"
 	}
 	if math.IsNaN(f) {
-		if math.Signbit(f) {
+		if platform.NaNPrintfHasSign && math.Signbit(f) {
 			return "-nan"
 		}
 		return "nan"

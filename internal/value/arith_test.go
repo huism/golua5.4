@@ -4,6 +4,8 @@ import (
 	"errors"
 	"math"
 	"testing"
+
+	"github.com/huism/golua54/internal/platform"
 )
 
 // Goldens verified against the official Lua 5.4.9 reference (probes
@@ -168,32 +170,40 @@ func TestPowNaNAndInfinitySigns(t *testing.T) {
 	pinf := math.Inf(1)
 	ninf := math.Inf(-1)
 	nzero := math.Copysign(0, -1)
+	// Host printf NaN convention (platform.NaNPrintfHasSign): macOS strips
+	// the sign at every conversion (C probe 2026-12-20), so the negative-
+	// NaN renders below collapse to "nan" there. The internal -nan values
+	// (the correction outputs) are unchanged on every host.
+	negNaN := "-nan"
+	if !platform.NaNPrintfHasSign {
+		negNaN = "nan"
+	}
 	cases := []struct {
 		name string
 		got  Value
 		want string
 	}{
 		// C99 domain error: finite negative base, non-integral exponent.
-		{"(-8)^(1/3)", Pow(Int(-8), Float(1.0/3.0)), "-nan"},
-		{"(-2)^0.5", Pow(Int(-2), Float(0.5)), "-nan"},
-		{"(-8)^2.5", Pow(Int(-8), Float(2.5)), "-nan"},
-		{"(-1)^0.5", Pow(Int(-1), Float(0.5)), "-nan"},
-		{"(-8)^(-0.5)", Pow(Int(-8), Float(-0.5)), "-nan"},
+		{"(-8)^(1/3)", Pow(Int(-8), Float(1.0/3.0)), negNaN},
+		{"(-2)^0.5", Pow(Int(-2), Float(0.5)), negNaN},
+		{"(-8)^2.5", Pow(Int(-8), Float(2.5)), negNaN},
+		{"(-1)^0.5", Pow(Int(-1), Float(0.5)), negNaN},
+		{"(-8)^(-0.5)", Pow(Int(-8), Float(-0.5)), negNaN},
 		// NaN exponent.
-		{"2^nan", Pow(Int(2), Float(nan)), "-nan"},
-		{"(-8)^nan", Pow(Int(-8), Float(nan)), "-nan"},
-		{"nan^nan", Pow(Float(nan), Float(nan)), "-nan"},
-		{"(-0)^nan", Pow(Float(nzero), Float(nan)), "-nan"},
+		{"2^nan", Pow(Int(2), Float(nan)), negNaN},
+		{"(-8)^nan", Pow(Int(-8), Float(nan)), negNaN},
+		{"nan^nan", Pow(Float(nan), Float(nan)), negNaN},
+		{"(-0)^nan", Pow(Float(nzero), Float(nan)), negNaN},
 		// NaN base: -nan except odd integral exponents.
 		{"nan^1", Pow(Float(nan), Int(1)), "nan"},
 		{"nan^3", Pow(Float(nan), Int(3)), "nan"},
 		{"nan^-1", Pow(Float(nan), Int(-1)), "nan"},
-		{"nan^4", Pow(Float(nan), Int(4)), "-nan"},
-		{"nan^0.5", Pow(Float(nan), Float(0.5)), "-nan"},
-		{"nan^inf", Pow(Float(nan), Float(pinf)), "-nan"},
-		{"nan^-inf", Pow(Float(nan), Float(ninf)), "-nan"},
+		{"nan^4", Pow(Float(nan), Int(4)), negNaN},
+		{"nan^0.5", Pow(Float(nan), Float(0.5)), negNaN},
+		{"nan^inf", Pow(Float(nan), Float(pinf)), negNaN},
+		{"nan^-inf", Pow(Float(nan), Float(ninf)), negNaN},
 		{"nan^0", Pow(Float(nan), Int(0)), "1.0"},
-		{"(-nan)^2 via x*x", Pow(Float(nanNeg), Int(2)), "-nan"},
+		{"(-nan)^2 via x*x", Pow(Float(nanNeg), Int(2)), negNaN},
 		// Negative zero base (x < 0 is false for -0.0; math.Pow matches).
 		{"(-0)^0.5", Pow(Float(nzero), Float(0.5)), "0.0"},
 		{"(-0)^3", Pow(Float(nzero), Int(3)), "-0.0"},

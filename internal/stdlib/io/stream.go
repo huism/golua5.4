@@ -3,7 +3,6 @@ package iolib
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -356,16 +355,16 @@ func (s *Stream) bufSize() int {
 
 // seek mirrors l_fseek/l_ftell (liolib.c:116-143, 703-720): regular files
 // seek through the *os.File (fseeko/ftello — 64-bit off_t == golua54's
-// int64 offset, so the official's range argcheck is the identity); host
-// channels are not seekable — the official's stdin/stdout on a pipe/terminal
-// fail with ESPIPE (probe zz6: io.output().seek -> "Illegal seek" 29).
-// glibc's fseek flushes the pending buffer before repositioning (probe: a
-// buffered write reached the disk at the seek, before any close), so the
-// flush runs first — a failing flush reports its errno (the official's fseek
-// error arm).
+// int64 offset, so the official's range argcheck is the identity); standard
+// handles resolve their host channel and follow its fd semantics
+// (seekHostChannel). glibc's fseek flushes the pending buffer before
+// repositioning (probe: a buffered write reached the disk at the seek,
+// before any close), so the flush runs first — a failing flush reports its
+// errno (the official's fseek error arm). The standard handles write
+// straight through (writeRaw), so no flush rides their seek path.
 func (s *Stream) seek(offset int64, whence int) (int64, int) {
 	if s.file == nil {
-		return 0, int(syscall.ESPIPE)
+		return s.seekHostChannel(offset, whence)
 	}
 	if err := s.flushBuf(); err != nil {
 		return 0, errnoOf(err)
@@ -375,6 +374,49 @@ func (s *Stream) seek(offset int64, whence int) (int64, int) {
 		return 0, errnoOf(err)
 	}
 	return pos, 0
+}
+
+// seekHostChannel resolves a standard handle's host channel and seeks through
+// it when the channel is file-backed. The official's stdin/stdout/stderr are
+// FILE* on the process fds, so seekability is the fd's lseek semantics — not
+// a channel-kind constant: a pipe or terminal fails ESPIPE; a regular file
+// succeeds (and, on macOS, so does /dev/null — BSD lseek accepts the offset
+// there; probe 2026-12-20: official io.stdin:seek("set", 1000) answers the
+// offset on /dev/null and a regular-file stdin, ESPIPE 29 only on a pipe).
+// The former caliber ("host channels are not seekable", probe zz6) over-
+// generalized the probe's pipe context: with a seekable ambient stdin the
+// official succeeds where golua54 answered ESPIPE unconditionally —
+// files.lua:83-84 then diverged by invocation context (official fails the
+// not-seekable assert on a seekable stdin; golua54 passed it and diverged
+// later). A non-file host channel (embedder buffer, harness swap) has no fd
+// to position — ESPIPE stays the registered approximation for that
+// golua54-specific surface (the official always has an fd there).
+func (s *Stream) seekHostChannel(offset int64, whence int) (int64, int) {
+	if s.host == nil {
+		return 0, int(syscall.ESPIPE)
+	}
+	r, w := s.host()
+	f, ok := channelAsFile(r, w)
+	if !ok {
+		return 0, int(syscall.ESPIPE)
+	}
+	pos, err := f.Seek(offset, whence)
+	if err != nil {
+		return 0, errnoOf(err)
+	}
+	return pos, 0
+}
+
+// channelAsFile picks the file-backed side of a host channel pair (the
+// resolver nils the unused direction).
+func channelAsFile(r io.Reader, w io.Writer) (*os.File, bool) {
+	if f, ok := r.(*os.File); ok {
+		return f, true
+	}
+	if f, ok := w.(*os.File); ok {
+		return f, true
+	}
+	return nil, false
 }
 
 // closeFileRaw performs the raw fclose (io_fclose's body, liolib.c:246-250):
@@ -557,58 +599,13 @@ func errnoOf(err error) int {
 	return 0
 }
 
-// strerror renders the errno through the glibc C-locale table (strerror(3)):
-// the messages the reference build produces (the captures pin ENOENT 2 "No
-// such file or directory", EISDIR 21 "Is a directory", EINVAL 22 "Invalid
-// argument", ESPIPE 29 "Illegal seek", EBADF 9 "Bad file descriptor"). The
-// table covers the errnos a file operation can raise; unknown numbers take
-// glibc's "Unknown error %d" fallback.
-func strerror(en int) string {
-	if msg, ok := errnoMessages[en]; ok {
-		return msg
-	}
-	return fmt.Sprintf("Unknown error %d", en)
-}
-
-// errnoMessages is the glibc C-locale strerror table for the errno range a
-// file operation can raise (errno.h, Linux/glibc). Entries 5 (EIO) and 18
-// (EXDEV) carried musl-style strings until the KI-032 audit corrected them to
-// the host glibc's authoritative rendering (C strerror(3) probe, 2026-12-18);
-// both are latent for io's file operations (EXDEV unreachable, EIO device-only)
-// but the table must not drift from the official's rendering if they surface.
-var errnoMessages = map[int]string{
-	1:  "Operation not permitted",          // EPERM
-	2:  "No such file or directory",        // ENOENT
-	3:  "No such process",                  // ESRCH
-	4:  "Interrupted system call",          // EINTR
-	5:  "Input/output error",               // EIO
-	6:  "No such device or address",        // ENXIO
-	7:  "Argument list too long",           // E2BIG
-	8:  "Exec format error",                // ENOEXEC
-	9:  "Bad file descriptor",              // EBADF
-	10: "No child processes",               // ECHILD
-	11: "Resource temporarily unavailable", // EAGAIN
-	12: "Cannot allocate memory",           // ENOMEM
-	13: "Permission denied",                // EACCES
-	14: "Bad address",                      // EFAULT
-	15: "Block device required",            // ENOTBLK
-	16: "Device or resource busy",          // EBUSY
-	17: "File exists",                      // EEXIST
-	18: "Invalid cross-device link",        // EXDEV
-	19: "No such device",                   // ENODEV
-	20: "Not a directory",                  // ENOTDIR
-	21: "Is a directory",                   // EISDIR
-	22: "Invalid argument",                 // EINVAL
-	23: "Too many open files in system",    // ENFILE
-	24: "Too many open files",              // EMFILE
-	25: "Inappropriate ioctl for device",   // ENOTTY
-	26: "Text file busy",                   // ETXTBSY
-	27: "File too large",                   // EFBIG
-	28: "No space left on device",          // ENOSPC
-	29: "Illegal seek",                     // ESPIPE
-	30: "Read-only file system",            // EROFS
-	31: "Too many links",                   // EMLINK
-	32: "Broken pipe",                      // EPIPE
-	33: "Numerical argument out of domain", // EDOM
-	34: "Numerical result out of range",    // ERANGE
-}
+// strerror renders the errno through the host C-locale strerror(3) table
+// (platform.StrError — ADR-0009): the captures pin ENOENT 2 "No such file
+// or directory", EISDIR 21 "Is a directory", EINVAL 22 "Invalid argument",
+// ESPIPE 29 "Illegal seek", EBADF 9 "Bad file descriptor" on the glibc
+// host; darwin's numbering and strings live in internal/platform. Entries
+// 5 (EIO) and 18 (EXDEV) carried musl-style strings until the KI-032 audit
+// corrected them; both are latent for io's file operations (EXDEV
+// unreachable, EIO device-only) but the table must not drift from the
+// official's rendering if they surface.
+func strerror(en int) string { return platform.StrError(en) }

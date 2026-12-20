@@ -36,6 +36,7 @@ import (
 
 	_ "github.com/huism/golua54/internal/vm" // wires the Compare seam for min/max (init side effect)
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	luaTable "github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
@@ -112,6 +113,18 @@ func renderResults(vs []value.Value) string {
 	return strings.Join(parts, "\t")
 }
 
+// hostNaN maps the golden tables' "-nan" tokens to the host's printf NaN
+// convention (platform.NaNPrintfHasSign): macOS libc strips the sign at
+// every conversion (C probe 2026-12-20), so a sign-bit-set NaN renders
+// "nan" there. The internal caliber is unchanged — golua54's correction
+// helpers still produce the glibc-shaped -nan; only the rendering differs.
+func hostNaN(s string) string {
+	if platform.NaNPrintfHasSign {
+		return s
+	}
+	return strings.ReplaceAll(s, "-nan", "nan")
+}
+
 // mathCase is a single native call with its golden rendered output.
 type mathCase struct {
 	name string
@@ -128,8 +141,9 @@ func runCases(t *testing.T, cases []mathCase) {
 			if err != nil {
 				t.Fatalf("err = %v, want success", err)
 			}
-			if got := renderResults(res); got != c.want {
-				t.Errorf("render = %q, want %q", got, c.want)
+			want := hostNaN(c.want)
+			if got := renderResults(res); got != want {
+				t.Errorf("render = %q, want %q", got, want)
 			}
 		})
 	}

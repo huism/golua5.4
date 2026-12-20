@@ -5,6 +5,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/huism/golua54/internal/platform"
 )
 
 // This file mirrors the official number conversion and formatting code:
@@ -104,7 +106,11 @@ func NumberToString(v Value) string {
 
 func numberToString(f float64) string {
 	if math.IsNaN(f) {
-		if math.Signbit(f) {
+		// Host printf convention (platform.NaNPrintfHasSign): glibc prints a
+		// sign-bit-set NaN "-nan"; macOS strips the sign at every conversion
+		// ("nan"). The official's tostringbuff goes through the host printf,
+		// so the renderer must mirror it.
+		if platform.NaNPrintfHasSign && math.Signbit(f) {
 			return "-nan"
 		}
 		return "nan"

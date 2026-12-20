@@ -34,8 +34,12 @@ func TestE2EPrograms(t *testing.T) {
 			if err != nil && !harness.IsLuaError(err) {
 				t.Fatalf("harness/compile error: %v", err)
 			}
-			if got := out.String(); got != p.WantStdout {
-				t.Errorf("stdout = %q, want %q", got, p.WantStdout)
+			// The golden carries the x86-64+glibc capture caliber; hosts
+			// where the NaN convention differs render "-nan" as "nan"
+			// (harness.HostNaN — hardware sign + printf convention).
+			wantHost := harness.HostNaN(p.WantStdout)
+			if got := out.String(); got != wantHost {
+				t.Errorf("stdout = %q, want %q", got, wantHost)
 			}
 			if p.WantErr == "" {
 				if err != nil {

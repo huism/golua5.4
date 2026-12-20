@@ -3,6 +3,8 @@ package value
 import (
 	"math"
 	"testing"
+
+	"github.com/huism/golua54/internal/platform"
 )
 
 // Str2Num goldens verified against the official Lua 5.4.9 reference via
@@ -125,6 +127,13 @@ func TestStr2NumNegativeZero(t *testing.T) {
 
 func TestNumberToStringFloats(t *testing.T) {
 	// Official tostringbuff output verified via reference print() probes.
+	// Host printf NaN convention (platform.NaNPrintfHasSign): macOS strips
+	// the sign at every conversion, so the sign-bit-set NaN renders "nan"
+	// there (C probe 2026-12-20).
+	negNaNWant := "-nan"
+	if !platform.NaNPrintfHasSign {
+		negNaNWant = "nan"
+	}
 	cases := []struct {
 		f    float64
 		want string
@@ -149,7 +158,7 @@ func TestNumberToStringFloats(t *testing.T) {
 		{math.Inf(1), "inf"},
 		{math.Inf(-1), "-inf"},
 		{math.NaN(), "nan"},
-		{math.Copysign(math.NaN(), -1), "-nan"},
+		{math.Copysign(math.NaN(), -1), negNaNWant},
 		{-2.5, "-2.5"},
 		{1234567890123456789.0, "1.2345678901235e+18"},
 	}

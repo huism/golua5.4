@@ -14,11 +14,13 @@ package iolib_test
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/tests/harness"
 )
 
@@ -153,7 +155,16 @@ func TestIOWriteFormats(t *testing.T) {
 io.write(-0.0, "|", 1/0, "|", 0/0, "|", -1/0, "|", 42, "|", 3.0, "|", 100/3, "|")
 print()
 `)
-	want := "-0|inf|-nan|-inf|42|3|33.333333333333|\n"
+	// The 0/0 token: its sign is hardware-dependent (x86-64: -nan, arm64:
+	// +nan) and the render follows the host printf convention
+	// (platform.NaNPrintfHasSign — C probe 2026-12-20) — the "-nan" token
+	// appears only when both factors carry it.
+	z := 0.0
+	nanTok := "nan"
+	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
+		nanTok = "-nan"
+	}
+	want := "-0|inf|" + nanTok + "|-inf|42|3|33.333333333333|\n"
 	if got != want {
 		t.Errorf("write formats mismatch:\ngot:\n%q\nwant:\n%q", got, want)
 	}

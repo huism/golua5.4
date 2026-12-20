@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
@@ -423,6 +424,14 @@ func TestFormatProbeHexFloat(t *testing.T) {
 	// amd64; the official probes used 0/0, which carries the sign bit here)
 	negzero := math.Copysign(0, -1)
 	sub := math.Ldexp(0.75, -1022) // subnormal: frac nibbles C000000000000
+	// Host printf NaN convention (platform.NaNPrintfHasSign): macOS strips
+	// the NaN sign handling entirely (C probe 2026-12-20: "%+f"(±nan) ->
+	// "nan"), so the tokens collapse and the width-10 padding shifts by one.
+	negNaN, negNAN := "-nan", "-NAN"
+	w10NAN := "      -NAN"
+	if !platform.NaNPrintfHasSign {
+		negNaN, negNAN, w10NAN = "nan", "NAN", "       NAN"
+	}
 	pinValues(t, []struct {
 		name string
 		args []value.Value
@@ -436,11 +445,11 @@ func TestFormatProbeHexFloat(t *testing.T) {
 		{"a-negzero", []value.Value{value.Str("%a"), value.Float(negzero)}, "-0x0p+0"},
 		{"a-inf", []value.Value{value.Str("%a"), value.Float(inf)}, "inf"},
 		{"a-ninf", []value.Value{value.Str("%a"), value.Float(ninf)}, "-inf"},
-		{"a-nan", []value.Value{value.Str("%a"), value.Float(nanSB)}, "-nan"},
+		{"a-nan", []value.Value{value.Str("%a"), value.Float(nanSB)}, negNaN},
 		{"A-1", []value.Value{value.Str("%A"), value.Float(1.0)}, "0X1P+0"},
 		{"A-neg2.5", []value.Value{value.Str("%A"), value.Float(-2.5)}, "-0X1.4P+1"},
 		{"A-inf", []value.Value{value.Str("%A"), value.Float(inf)}, "INF"},
-		{"A-nan", []value.Value{value.Str("%A"), value.Float(nanSB)}, "-NAN"},
+		{"A-nan", []value.Value{value.Str("%A"), value.Float(nanSB)}, negNAN},
 		{"a-0.1", []value.Value{value.Str("%a"), value.Float(0.1)}, "0x1.999999999999ap-4"},
 		{"a-1.0625", []value.Value{value.Str("%a"), value.Float(1.0625)}, "0x1.1p+0"},
 		{"a-2.99", []value.Value{value.Str("%a"), value.Float(2.99)}, "0x1.7eb851eb851ecp+1"},
@@ -476,12 +485,12 @@ func TestFormatProbeHexFloat(t *testing.T) {
 		{"plus-a-inf", []value.Value{value.Str("%+a"), value.Float(inf)}, "+inf"},
 		{"plus-A-inf", []value.Value{value.Str("%+A"), value.Float(inf)}, "+INF"},
 		{"space-a-inf", []value.Value{value.Str("% a"), value.Float(inf)}, " inf"},
-		{"plus-a-nan", []value.Value{value.Str("%+a"), value.Float(nanSB)}, "-nan"},
+		{"plus-a-nan", []value.Value{value.Str("%+a"), value.Float(nanSB)}, negNaN},
 		{"w10a-inf", []value.Value{value.Str("%10a"), value.Float(inf)}, "       inf"},
 		{"zero10a-inf", []value.Value{value.Str("%010a"), value.Float(inf)}, "       inf"},
 		{"minus10a-inf", []value.Value{value.Str("%-10a"), value.Float(inf)}, "inf       "},
 		{"w10p2a-inf", []value.Value{value.Str("%10.2a"), value.Float(inf)}, "       inf"},
-		{"zero10A-nan", []value.Value{value.Str("%010A"), value.Float(nanSB)}, "      -NAN"},
+		{"zero10A-nan", []value.Value{value.Str("%010A"), value.Float(nanSB)}, w10NAN},
 		{"hash-a", []value.Value{value.Str("%#a"), value.Float(1.5)}, "0x1.8p+0"},
 		{"hash-p5a", []value.Value{value.Str("%#.5a"), value.Float(1.5)}, "0x1.80000p+0"},
 		{"a-str2", []value.Value{value.Str("%a"), value.Str("2")}, "0x1p+1"},
@@ -509,6 +518,14 @@ func TestFormatProbeFloats(t *testing.T) {
 	inf, ninf := math.Inf(1), math.Inf(-1)
 	nanSB := math.Copysign(math.NaN(), -1)
 	negzero := math.Copysign(0, -1)
+	// Host printf NaN convention (platform.NaNPrintfHasSign): macOS strips
+	// the NaN sign handling entirely (C probe 2026-12-20: "%+f"(±nan) ->
+	// "nan"), so the tokens collapse and the width-10 padding shifts by one.
+	negNaN, negNAN := "-nan", "-NAN"
+	w10NaN := "      -nan"
+	if !platform.NaNPrintfHasSign {
+		negNaN, negNAN, w10NaN = "nan", "NAN", "       nan"
+	}
 	pinValues(t, []struct {
 		name string
 		args []value.Value
@@ -549,7 +566,7 @@ func TestFormatProbeFloats(t *testing.T) {
 		{"p15g-third", []value.Value{value.Str("%.15g"), value.Float(1.0 / 3.0)}, "0.333333333333333"},
 		{"G-3.14", []value.Value{value.Str("%G"), value.Float(3.14)}, "3.14"},
 		{"G-inf", []value.Value{value.Str("%G"), value.Float(inf)}, "INF"},
-		{"G-nan", []value.Value{value.Str("%G"), value.Float(nanSB)}, "-NAN"},
+		{"G-nan", []value.Value{value.Str("%G"), value.Float(nanSB)}, negNAN},
 		{"g-1.5", []value.Value{value.Str("%g"), value.Float(1.5)}, "1.5"},
 		{"p1g-1.5", []value.Value{value.Str("%.1g"), value.Float(1.5)}, "2"},
 		{"p1g-2.5", []value.Value{value.Str("%.1g"), value.Float(2.5)}, "2"},
@@ -562,17 +579,17 @@ func TestFormatProbeFloats(t *testing.T) {
 		{"p4g-0.0001", []value.Value{value.Str("%.4g"), value.Float(0.0001)}, "0.0001"},
 		{"f-inf", []value.Value{value.Str("%f"), value.Float(inf)}, "inf"},
 		{"f-ninf", []value.Value{value.Str("%f"), value.Float(ninf)}, "-inf"},
-		{"f-nan", []value.Value{value.Str("%f"), value.Float(nanSB)}, "-nan"},
+		{"f-nan", []value.Value{value.Str("%f"), value.Float(nanSB)}, negNaN},
 		{"E-inf", []value.Value{value.Str("%E"), value.Float(inf)}, "INF"},
-		{"E-nan", []value.Value{value.Str("%E"), value.Float(nanSB)}, "-NAN"},
+		{"E-nan", []value.Value{value.Str("%E"), value.Float(nanSB)}, negNAN},
 		{"plus-f-inf", []value.Value{value.Str("%+f"), value.Float(inf)}, "+inf"},
-		{"plus-f-nan", []value.Value{value.Str("%+f"), value.Float(nanSB)}, "-nan"},
+		{"plus-f-nan", []value.Value{value.Str("%+f"), value.Float(nanSB)}, negNaN},
 		{"space-f-inf", []value.Value{value.Str("% f"), value.Float(inf)}, " inf"},
 		{"zero10f-inf", []value.Value{value.Str("%010f"), value.Float(inf)}, "       inf"},
 		{"w10p2f-inf", []value.Value{value.Str("%10.2f"), value.Float(inf)}, "       inf"},
-		{"zero10g-nan", []value.Value{value.Str("%010g"), value.Float(nanSB)}, "      -nan"},
+		{"zero10g-nan", []value.Value{value.Str("%010g"), value.Float(nanSB)}, w10NaN},
 		{"plus-E-inf", []value.Value{value.Str("%+E"), value.Float(inf)}, "+INF"},
-		{"plus-G-nan", []value.Value{value.Str("%+G"), value.Float(nanSB)}, "-NAN"},
+		{"plus-G-nan", []value.Value{value.Str("%+G"), value.Float(nanSB)}, negNAN},
 		{"space-f-ninf", []value.Value{value.Str("% f"), value.Float(ninf)}, "-inf"},
 		{"w10p2g-inf", []value.Value{value.Str("%10.2g"), value.Float(inf)}, "       inf"},
 		{"f-str1e2", []value.Value{value.Str("%f"), value.Str("1e2")}, "100.000000"},

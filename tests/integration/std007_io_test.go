@@ -190,8 +190,13 @@ func TestStd007GoldenProbes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("harness error: %v", err)
 			}
-			if got := out.String(); got != golden {
-				diffLines(t, got, golden)
+			// The golden is the x86-64+glibc capture; hosts where the NaN
+			// convention differs render "-nan" as "nan" (harness.HostNaN —
+			// byte-exact verified against the official macosx build for
+			// i06_write, 2026-12-20). The stored golden stays canonical.
+			wantHost := harness.HostNaN(golden)
+			if got := out.String(); got != wantHost {
+				diffLines(t, got, wantHost)
 			}
 		})
 	}

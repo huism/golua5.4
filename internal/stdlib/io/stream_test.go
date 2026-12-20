@@ -9,6 +9,7 @@ package iolib
 // here; the implementation was matched to them, never the reverse.
 
 import (
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -86,10 +88,18 @@ func TestFormatFloat(t *testing.T) {
 			t.Errorf("formatFloat(%v) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
-	// -nan: golua54's 0/0 carries Signbit (glibc's "-nan").
-	zz := 0.0
-	if got := formatFloat(zz / zz); got != "-nan" {
-		t.Errorf("formatFloat(0/0) = %q, want %q", got, "-nan")
+	// -nan: glibc's printf renders the signbit's "-"; macOS strips the sign
+	// at every conversion (platform.NaNPrintfHasSign — C probe 2026-12-20).
+	// Explicit value: the hardware 0/0's sign is architecture-dependent
+	// (x86-64: -nan, arm64: +nan), so this arm pins the renderer convention,
+	// not the division's hardware sign.
+	negNaN := math.Copysign(math.NaN(), -1)
+	wantNaN := "-nan"
+	if !platform.NaNPrintfHasSign {
+		wantNaN = "nan"
+	}
+	if got := formatFloat(negNaN); got != wantNaN {
+		t.Errorf("formatFloat(-nan) = %q, want %q", got, wantNaN)
 	}
 	// 2^62 as a float takes %.14g (probe zz5: "4.6116860184274e+18").
 	if got := formatFloat(math.Pow(2, 62)); got != "4.6116860184274e+18" {
@@ -126,8 +136,11 @@ func TestStrerrorAndErrnoOf(t *testing.T) {
 	if got := strerror(9); got != "Bad file descriptor" {
 		t.Errorf("strerror(9) = %q", got)
 	}
-	if got := strerror(999); got != "Unknown error 999" {
-		t.Errorf("strerror(999) = %q", got)
+	// The unknown-number fallback is the host's own format (platform
+	// .UnknownErrnoFormat: glibc "Unknown error %d", macOS "Unknown error:
+	// %d" with the colon — C probes 2026-12-18/2026-12-20).
+	if want := fmt.Sprintf(platform.UnknownErrnoFormat, 999); strerror(999) != want {
+		t.Errorf("strerror(999) = %q, want %q", strerror(999), want)
 	}
 	if got := errnoOf(nil); got != 0 {
 		t.Errorf("errnoOf(nil) = %d", got)
@@ -199,10 +212,54 @@ func TestStreamReadEBADFOnWriteOnly(t *testing.T) {
 }
 
 func TestStreamSeekESPIPEOnHost(t *testing.T) {
-	// Probe zz6: seeking a non-file (pipe/host) channel fails with ESPIPE.
+	// The non-file host-channel arm (probe zz6's caliber, narrowed): a
+	// channel with no fd to position (embedder buffer, harness swap) has no
+	// official counterpart — ESPIPE is the registered approximation. The
+	// file-backed and pipe arms follow fd semantics below (seekHostChannel).
 	s := hostStream(strings.NewReader("x"), nopWriter{})
 	if _, en := s.seek(0, 0); en != int(syscall.ESPIPE) {
 		t.Errorf("seek errno = %d, want ESPIPE", en)
+	}
+}
+
+// The host-channel seek caliber is fd-based (the official FILE* rides the
+// process fds): a file-backed channel follows lseek semantics — it succeeds,
+// even past EOF (the official answered the requested offset on a regular-file
+// stdin and on macOS /dev/null, probe 2026-12-20) — while a pipe fails
+// ESPIPE. files.lua:83-84 diverged by invocation context under the former
+// channel-kind caliber (official fails the not-seekable assert on a seekable
+// stdin; golua54 answered ESPIPE and passed it).
+func TestStreamSeekHostChannelFileBacked(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "seekfd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("0123456789"); err != nil {
+		t.Fatal(err)
+	}
+	s := hostStream(f, nopWriter{})
+	if pos, en := s.seek(4, io.SeekStart); en != 0 || pos != 4 {
+		t.Errorf("seek(4, set) = (%d, %d), want (4, 0)", pos, en)
+	}
+	if pos, en := s.seek(1000, io.SeekStart); en != 0 || pos != 1000 {
+		t.Errorf("seek(1000, set) = (%d, %d), want (1000, 0)", pos, en)
+	}
+	if pos, en := s.seek(0, io.SeekCurrent); en != 0 || pos != 1000 {
+		t.Errorf("seek(0, cur) = (%d, %d), want (1000, 0)", pos, en)
+	}
+}
+
+func TestStreamSeekHostChannelPipe(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	s := hostStream(r, nopWriter{})
+	if pos, en := s.seek(0, io.SeekStart); en != int(syscall.ESPIPE) || pos != 0 {
+		t.Errorf("seek on pipe = (%d, %d), want (0, ESPIPE)", pos, en)
 	}
 }
 

@@ -3,6 +3,8 @@ package value
 import (
 	"math"
 	"testing"
+
+	"github.com/huism/golua54/internal/platform"
 )
 
 func TestKindAndTypeName(t *testing.T) {
@@ -100,6 +102,13 @@ func TestRawEqual(t *testing.T) {
 }
 
 func TestToString(t *testing.T) {
+	// Host printf NaN convention (platform.NaNPrintfHasSign): macOS strips
+	// the sign at every conversion, so the sign-bit-set NaN renders "nan"
+	// there (C probe 2026-12-20).
+	negNaNWant := "-nan"
+	if !platform.NaNPrintfHasSign {
+		negNaNWant = "nan"
+	}
 	cases := []struct {
 		v    Value
 		want string
@@ -118,7 +127,7 @@ func TestToString(t *testing.T) {
 		{Float(math.Inf(1)), "inf"},
 		{Float(math.Inf(-1)), "-inf"},
 		{Float(math.NaN()), "nan"},
-		{Float(math.Copysign(math.NaN(), -1)), "-nan"},
+		{Float(math.Copysign(math.NaN(), -1)), negNaNWant},
 		{Str("hello"), "hello"},
 		{Str(""), ""},
 		{Str("a\x00b"), "a\x00b"},

@@ -122,11 +122,17 @@ func TestMathLibraryPrograms(t *testing.T) {
 				t.Fatalf("harness error: %v", err)
 			}
 			got := out.String()
-			if got != string(want) {
+			// The golden is the x86-64+glibc capture; hosts where the NaN
+			// convention differs (arm64 hardware 0/0, macOS sign-stripping
+			// printf) render "-nan" as "nan" (harness.HostNaN — byte-exact
+			// verified against the official macosx build, 2026-12-20). The
+			// stored golden stays the canonical md5-guarded capture.
+			wantHost := harness.HostNaN(string(want))
+			if got != wantHost {
 				// First differing line for diagnosis — never dump whole batteries.
-				gl, wl := strings.Split(got, "\n"), strings.Split(string(want), "\n")
+				gl, wl := strings.Split(got, "\n"), strings.Split(wantHost, "\n")
 				t.Errorf("stdout differs from the official golden (%d vs %d bytes)",
-					len(got), len(want))
+					len(got), len(wantHost))
 				for i := 0; i < len(gl) && i < len(wl); i++ {
 					if gl[i] != wl[i] {
 						t.Errorf("first difference at line %d:\n golua54: %q\n official: %q",

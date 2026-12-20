@@ -168,7 +168,10 @@ func fmodCorr(x, y float64) float64 {
 }
 
 // powCorr: NaN operands propagate (x first); negative base with a non-integer
-// exponent → -nan (glibc's domain error).
+// exponent → -nan (glibc's domain error). Infinite bases carry the same
+// guard value.Pow uses: C99 pow(-inf, y) answers ±inf/±0 for non-odd y, not
+// the domain-error NaN — without it pow(-inf, 0.5) diverged from the
+// official on BOTH hosts (-nan vs +inf; registered fix, 2026-12-20).
 func powCorr(x, y float64) float64 {
 	if math.IsNaN(x) {
 		return x
@@ -176,7 +179,7 @@ func powCorr(x, y float64) float64 {
 	if math.IsNaN(y) {
 		return y
 	}
-	if x < 0 && y != math.Trunc(y) {
+	if x < 0 && !math.IsInf(x, 0) && !math.IsInf(y, 0) && y != math.Trunc(y) {
 		return negNaN
 	}
 	return math.Pow(x, y)
