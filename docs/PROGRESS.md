@@ -848,9 +848,22 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                可达未覆盖 ~26，逐形官方源码对照 + 差分探针）落
                acceptance-audit.md §F 闭合注记。工作提交
                8e733c6 + 0caa887（close-out）；
+               STD-012 → DONE（2026-12-20，FIN-006 race 复核中
+               发现的数据竞争缺陷）：base 包级 canonical 值
+               （ipairsaux/next，f10b7b0 时代）跨 State 共享
+               GC 对象——双 gc.Group mark 遍历同 Header 竞争
+               （TestMultiStateParallel -race 8+ DATA RACE）；
+               修复 = State.libValues 组私有缓存 + LibValue
+               接缝 + base 三调用点切换（VLCF 表示口径镜像：
+               官方 lua_pushcfunction = VLCF 裸指针非 GC 对象，
+               lua.h:382 / lvm.c:597）；race 复现绿 ×3 + 全量
+               -race EXIT=0（28 包）+ canonical_test.go 电池 +
+               nextvar.lua 差分两侧一致；工作提交
+               fb57a14 + 文档批（本状态块所在提交）；
                执行序列下一项 = FIN-006 RC 发布候选态（CHANGELOG
-               v1.0 条目 + 版本策略记录 + 验收矩阵终态；tag/push/
-               发布维持用户暂缓授权）→ FIN-007 最终验收）。
+               v1.0 条目 + 版本策略记录 + 验收矩阵终态；race 门
+               已随 STD-012 全绿；tag/push/发布维持用户暂缓
+               授权）→ FIN-007 最终验收）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -882,6 +895,24 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **STD-012 → DONE（2026-12-20）**：数据竞争缺陷修复——FIN-006
+  全量 race 复核发现 base 包级 canonical 值（ipairsAuxValue/
+  nextValue，f10b7b0 CONF-001/B6 时代）为跨 State 共享的
+  GC 对象：双 gc.Group mark 遍历在同一 Header 上竞争
+  （IsLinked/IsWhite/linkGray——TestMultiStateParallel -race
+  8+ DATA RACE，latent since f10b7b0）。修复 = runtime.State
+  增组私有 libValues 缓存（主分支急切创建/协程分支指针继承
+  ——interrupt/budget/caps 同组共享先例）+ LibValue(key, make)
+  get-or-create 接缝；base 三调用点（PairsNative/IpairsNative/
+  OpenBase）切换组级 canonical 值。官方口径核实 =
+  lua_pushcfunction 即 lua_pushcclosure(L,f,0)（lua.h:382）→
+  VLCF 裸指针非 GC 对象（lvm.c:597 fvalue 等值；lbaselib.c:
+  287/316 值推送点）——组内一对象为 ref 表示下最近镜像；
+  GC 所有权不变量恢复（一对象一组）。电池 = canonical_test.go
+  （组内 identity / 跨组非共享——修复前红 / 协程继承三臂）；
+  验证 = race 复现绿 ×3 + 全套 -race EXIT=0（28 包）+
+  nextvar.lua 差分两侧一致 rc=0 + 探针两侧一致；工作提交
+  fb57a14 + 文档批。
 - **VM-011 → DONE（2026-12-20）**：internal/vm 覆盖缺口回补——定向
   电池（argname_test.go，真实编译调用形 + 捕获通道断言）：11 可变方法
   臂例（funcnamefromcode switch ldebug.c:637-652 可达臂全覆盖；eq 形
@@ -2342,6 +2373,60 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（STD-012 数据竞争修复验证，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，WSL2）；全部命令实际执行。
+- 发现与复现：FIN-006 全量 race 复核（/tmp/fin006_race.log，
+  修复前）golua54/lua FAIL——TestMultiStateParallel 8+
+  DATA RACE 报告（IsLinked 读 gc.go:171 vs Link 写 :589 /
+  IsWhite 读 :182 / linkGray 写 :717，双 worker goroutine
+  栈）；`-run TestMultiStateParallel -count=3` 稳定复现。
+- 根因：base 包级 var ipairsAuxValue/nextValue（f10b7b0，
+  CONF-001/B6 canonical 值时代——API-003 TestMultiStateParallel
+  之后引入，其后无 lua 包 race 覆盖 → latent）= WrapFunction
+  ref 对象（GC 追踪）跨 State 共享；每 State 独立 gc.Group，
+  markObject 非原子 IsLinked→Link + linkGray 使双组遍历
+  同 Header 竞争；跨组污染面超出探测噪声（灰表 h.Gray 字段 /
+  白位着色 / ledger 归属首标记组）。
+- 官方机制核实：lua_pushcfunction = lua_pushcclosure(L, f, 0)
+  （lua.h:382）→ VLCF light C function 裸指针（非 GC 对象）；
+  等值 = fvalue 指针比较（lvm.c:597 luaV_equalobj 臂）；
+  topointer VLCF 臂 lapi.c:478；值推送点 lbaselib.c:287
+  （pairs 推注册 luaB_next）/:316（ipairs 每次推 ipairsaux）；
+  探针两侧一致（ipairs{}==ipairs{} true / print(next)
+  "function: 0x…" 同形）。
+- 修复：State.libValues 组私有缓存（newState 主分支急切
+  make / 协程分支 parent 指针继承——interrupt/budget/caps
+  先例）+ LibValue(key, make) get-or-create 接缝；base 三
+  调用点（PairsNative/IpairsNative/OpenBase）切换。拒绝
+  备选：registry 放置（debug.getregistry 泄漏 Lua 面 →
+  新偏差）/ 全 pure native GC 不可见（barrier gcgen.go:223-
+  281 / gcfin / table.go:311,385 触点过宽）/ payload Equal
+  （hash-equal 不一致）。单协程契约 + 协程挂起交替 →
+  plain map 无锁。
+- 验证（全实际执行）：
+  - 电池：canonical_test.go——组内 identity（IpairsNative
+    ×2 同值 / OpenBase 注册 == PairsNative 推送 / 协程继承
+    组缓存）+ 跨组非共享（修复前红——暴露钉，修复后绿）。
+  - race 复现：`-run TestMultiStateParallel -count=3` 绿
+    （修复前 8+ 报告）。
+  - 全量：`go test -race ./...` EXIT=0（28 包 ok，0 FAIL，
+    0 DATA RACE）；`go test ./...` 零失败；`go vet` 绿；
+    `gofmt -l` 空。
+  - 差分：nextvar.lua 官方 5.4.9 两侧字节级一致 rc=0；
+    探针 vlc_obs.lua 两侧一致（weakkey_entries 1 /
+    ipairs_identity true / count_shape true）。
+  - 完整性扫描：包级 GC 对象共享残留 = 零（唯一站点已改；
+    ipairsAuxValue/nextValue 引用零残留）。
+- 观察（登记为 follow-up 候选，非新 KI/TD——可观测面已被
+  既有口径登记覆盖或脚本级不可达）：pure native = ref 对象
+  vs 官方 VLCF 非 GC 表示口径——weak-key 脚本级不可达
+  （native 恒经 globals 持有 → 可达；探针两侧 1）；count
+  口径归 TD-005(7)（绝对值不可移植）；topointer 形状一致、
+  稳定性口径异（per-process C 指针 vs per-group ref %p，
+  脚本级不可观测）；embedding 级宿主持有场景 UNVERIFIED。
+- 工作提交：fb57a14（代码+电池）+ 文档批（本记录所在提交）。
 
 Phase 12（VM-011 覆盖率缺口回补验证，2026-12-20）：
 
