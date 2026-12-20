@@ -63,10 +63,11 @@ import (
 // ModeNil is the sentinel for the official's NULL mode argument (the
 // luaL_optstring(L, n, NULL) default of loadfile/dofile/searcher_Lua):
 // checkmode is skipped entirely (ldo.c:1010 "if (mode && ...)"). It is a
-// distinct value from the empty string, which the official REJECTS
-// (strchr("", 't') == NULL -> "attempt to load a text chunk (mode is '')").
-// A Lua program passing "\x00" as the mode is indistinguishable from NULL here
-// — a pathological, documented edge.
+// distinct value from the empty string, which the official REJECTS:
+// strchr("", 't') == NULL, so checkmode throws its ldo.c:1012 message
+// "attempt to load a %s chunk (mode is '%s')" rendered with the empty
+// mode. A Lua program passing "\x00" as the mode is indistinguishable
+// from NULL here — a pathological, documented edge.
 const ModeNil = "\x00"
 
 // ModeDefault is luaB_load's default mode (lbaselib.c:391
