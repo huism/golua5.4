@@ -159,16 +159,15 @@ print(getmetatable(f).__tostring(f))
 }
 
 func TestIOPopenValidation(t *testing.T) {
-	if stdruntime.GOOS == "windows" {
-		// KI-035 (registered): golua always spawns "sh -c" — Windows
-		// hosts have no sh on PATH (interop ground truth 2026-12-20:
-		// LookPath fails), so the spawn arms cannot run there.
-		t.Skip("KI-035: no sh on Windows hosts (registered popen deviation)")
-	}
 	// io.popen validates arguments (the official l_checkmodep grammar —
-	// exactly "r"/"w", liolib.c:89) before spawning. The invalid-mode case
-	// raises a Lua argerror (catchable under a C-boundary pcall); a valid
-	// mode spawns "sh -c cmd" and returns the handle.
+	// platform.PopenModeValid: POSIX exactly "r"/"w" liolib.c:89; Windows
+	// "[rw][bt]?" liolib.c:67-71 — the invalid cases below fail on both)
+	// before spawning. The invalid-mode case raises a Lua argerror
+	// (catchable under a C-boundary pcall); a valid mode spawns through the
+	// host shell channel and returns the handle. The golden holds on both
+	// hosts (official captures: POSIX 2026-12-19; Windows — the MSVC-built
+	// reference, probe ps6 2026-12-21: "exit 0" closes true/exit/0 under
+	// cmd.exe).
 	got := runIO(t, `
 print(pcall(io.popen, "ls", "bogus"))
 print(pcall(io.popen, "ls", "a"))
@@ -186,7 +185,14 @@ print(h:close())
 
 func TestIOPopen(t *testing.T) {
 	if stdruntime.GOOS == "windows" {
-		t.Skip("KI-035: no sh on Windows hosts (registered popen deviation)")
+		// KI-057 (the conversion program pending): the spawn itself is
+		// mirrored now (the platform shell channel — cmd.exe verbatim,
+		// exit passthrough, the COMSPEC NULL arm, probe ps6 2026-12-21),
+		// but this golden's commands are POSIX-shell specific (cat/printf)
+		// and the official's _popen "r" end folds CRLF->LF (text mode)
+		// while golua54's raw pipe end carries CRLF until the conversion
+		// program lands.
+		t.Skip("KI-057: popen text-mode conversion pending; POSIX command goldens")
 	}
 	// Capture i10 (official 5.4.9): read mode, write mode, the execresult
 	// close results, invalid modes, a failing command and a stderr-only
@@ -226,9 +232,14 @@ print(s:close())
 
 func TestIOPopenEdges(t *testing.T) {
 	if stdruntime.GOOS == "windows" {
-		// KI-035 (sh-only spawns) + the POSIX errno caliber family
-		// (win32 codes; KI-053 registered boundary).
-		t.Skip("KI-035/KI-053: sh spawns and POSIX errno caliber are POSIX-host pins")
+		// KI-057 (the conversion program pending) + the POSIX-only arms:
+		// the spawn itself is mirrored now (the platform shell channel —
+		// probe ps6 2026-12-21), but this golden mixes signal termination
+		// (POSIX WIFSIGNALED), sh-specific commands (kill/printf/read), the
+		// ESPIPE seek caliber (the official Windows pipe seek answers
+		// bookkeeping success instead — registered non-mirror) and the
+		// CRLF-folding read end.
+		t.Skip("KI-057/POSIX arms: conversion pending, sh goldens, seek caliber non-mirror")
 	}
 	// Probe zz8 (official 5.4.9): signal termination, the EBADF directions,
 	// seek, tostring, closed-handle reads, lines and a failing command. The
@@ -298,6 +309,43 @@ print(z:close())
 	}
 	if string(data) != "hello\n" {
 		t.Errorf("w-mode child saw %q, want %q", data, "hello\n")
+	}
+}
+
+func TestIOWriteOnlyReadDirection(t *testing.T) {
+	// The official fails every read on a write-only stream (a bare "w"/"a"
+	// file mode, the io.stdout handle, the popen write end) — with the
+	// hosts' calibers, both official captures: POSIX glibc sets EBADF 9
+	// (i11_modes golden + zz8's read-from-"w"-popen arm); the Windows CRT
+	// fails the mode check without setting errno — (nil, "(no extra
+	// info)", 0) (probes ps3/ps4/ps6, 2026-12-21). golua54 mirrors both
+	// through Stream.wo + platform.WoReadErrno. The popen child is a
+	// silent command (its inherited stdout rides the test binary's fd 1,
+	// not the harness buffer — the TestIOPopen capture note).
+	// Slash form: the path is embedded into a Lua source string — a Windows
+	// backslash path breaks the literal (invalid escape `\U`; the
+	// TestOSRemoveRename note). Go's Windows file APIs accept "/" too.
+	f := filepath.ToSlash(filepath.Join(t.TempDir(), "wo.txt"))
+	got := runIO(t, `
+local f = io.open("`+f+`", "w")
+print(pcall(f.read, f, "a"))
+f:close()
+local o = io.output()
+print(pcall(o.read, o, "a"))
+local w = io.popen("exit 0", "w")
+print(pcall(w.read, w, "a"))
+print(w:close())
+`)
+	msg, en := "Bad file descriptor", "9"
+	if stdruntime.GOOS == "windows" {
+		msg, en = "(no extra info)", "0"
+	}
+	want := "true\tnil\t" + msg + "\t" + en + "\n" +
+		"true\tnil\t" + msg + "\t" + en + "\n" +
+		"true\tnil\t" + msg + "\t" + en + "\n" +
+		"true\texit\t0\n"
+	if got != want {
+		t.Errorf("write-only read direction mismatch:\ngot:\n%q\nwant:\n%s", got, want)
 	}
 }
 

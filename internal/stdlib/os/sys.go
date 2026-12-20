@@ -1,19 +1,16 @@
 package oslib
 
 // The remaining loslib.c surface: os_execute/os_exit/os_getenv/os_setlocale/
-// os_remove/os_rename/os_tmpname (loslib.c:142-185, 382-404). os_execute spawns
-// "sh -c cmd" with the parent's stdio inherited (system(3) inherits; Go's exec
-// defaults the child's descriptors to /dev/null) and maps the wait status
-// through the same l_inspectstat/execresult channel io's popen uses. os.exit
-// computes the status, optionally closes the State (the arg2 lua_close arm),
-// then os.Exit. os_setlocale validates the category but golua54 has no locale
+// os_remove/os_rename/os_tmpname (loslib.c:142-185, 382-404). os_execute runs
+// system(cmd) through the platform shell channel (the host spawn with the
+// parent's stdio inherited) and maps the result through the same
+// l_inspectstat/execresult channel io's popen uses. os.exit computes the
+// status, optionally closes the State (the arg2 lua_close arm), then
+// os.Exit. os_setlocale validates the category but golua54 has no locale
 // layer — only the C locale exists (a registered deviation).
 
 import (
-	"errors"
 	"os"
-	"os/exec"
-	"syscall"
 
 	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
@@ -21,49 +18,32 @@ import (
 )
 
 // osExecuteNative mirrors os_execute (loslib.c:142-153): optstring(1, NULL) cmd,
-// system(cmd). A NULL cmd probes shell availability (system(NULL)); a present cmd
-// runs "sh -c cmd" and maps the result through luaL_execresult.
+// system(cmd) through the platform shell channel (the host spawn — "sh -c cmd"
+// on POSIX, the verbatim "cmd /c cmd" command line on Windows — with the
+// parent's stdio inherited: system(3) inherits; Go's exec defaults the child's
+// descriptors to /dev/null, so the arms wire them explicitly). A NULL cmd
+// probes shell availability (ShellAvail — the CRT's COMSPEC caliber on
+// Windows); a present cmd maps the result through luaL_execresult (the wait
+// status caliber — l_inspectstat on POSIX, the exit-code passthrough on
+// Windows — lives in the channel's arms).
 func osExecuteNative(L *runtime.State) (int, error) {
 	v, ok := stackArg(L, 1)
 	if !ok || v.IsNil() {
 		// cmd == NULL: system(NULL) -> true iff a shell is available.
-		if _, err := exec.LookPath("sh"); err != nil {
-			return 1, L.Push(value.Bool(false))
+		if platform.ShellAvail() {
+			return 1, L.Push(value.Bool(true))
 		}
-		return 1, L.Push(value.Bool(true))
+		return 1, L.Push(value.Bool(false))
 	}
 	cmd, err := checkString(L, 1, "os.execute")
 	if err != nil {
 		return 0, err
 	}
-	// system(cmd): the child inherits the parent's stdio (Go's exec.Cmd defaults
-	// stdin/stdout/stderr to /dev/null — system(3) does not).
-	c := exec.Command("sh", "-c", cmd)
-	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if runErr := c.Run(); runErr != nil {
-		var ee *exec.ExitError
-		if !errors.As(runErr, &ee) {
-			// system() itself failed to run the command (the stat != 0 &&
-			// errno != 0 arm) -> fileresult(0, NULL).
-			return fileResult(L, false, "", errnoOf(runErr))
-		}
-		return execResult(L, ee)
-	}
-	return execResultStat(L, 0, "exit")
-}
-
-// execResult maps a completed-but-failed child through l_inspectstat:
-// WIFEXITED -> the exit code ("exit"), WIFSIGNALED -> the signal number
-// ("signal"), then execresult's tail.
-func execResult(L *runtime.State, ee *exec.ExitError) (int, error) {
-	stat, what := ee.ExitCode(), "exit"
-	if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
-		switch {
-		case ws.Exited():
-			stat, what = ws.ExitStatus(), "exit"
-		case ws.Signaled():
-			stat, what = int(ws.Signal()), "signal"
-		}
+	stat, what, spawnErr := platform.System(cmd)
+	if spawnErr != nil {
+		// system() itself failed to run the command (the stat != 0 &&
+		// errno != 0 arm) -> fileresult(0, NULL).
+		return fileResult(L, false, "", errnoOf(spawnErr))
 	}
 	return execResultStat(L, stat, what)
 }

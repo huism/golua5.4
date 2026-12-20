@@ -22,6 +22,16 @@
 //     an empty name, EACCES for a directory target or a read-only
 //     erase) where Go's surface differs (opentarget_windows /
 //     opentarget_other; inert on POSIX hosts)
+//   - System / ShellAvail / Popen / PopenModeValid / Proc  the host shell
+//     spawn channel the official's system(3)/_popen(popen)/l_checkmodep
+//     macros mirror (shell_windows — the verbatim "cmd /c <cmd>" command
+//     line through syscall.StartProcess's CmdLine, the COMSPEC NULL arm,
+//     the "[rw][bt]?" grammar, the exit-code passthrough; shell_other —
+//     the "sh -c" exec wiring and the l_inspectstat wait mapping)
+//   - WoReadErrno  the read-on-write-only-stream errno caliber (the
+//     Windows CRT fails the mode check without setting errno — 0, the
+//     "(no extra info)" arm; POSIX glibc sets EBADF — woread_windows /
+//     woread_other)
 //   - NaNPrintfHasSign  the host printf's NaN sign convention (glibc keeps
 //     the signbit's "-"; macOS strips the sign at every conversion)
 //   - DateGmtimeZoneName / DateGmtimeOffsetIsZero  the os.date "!" (gmtime)

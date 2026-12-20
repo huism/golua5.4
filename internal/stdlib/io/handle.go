@@ -7,12 +7,10 @@ package iolib
 // f_seek/f_setvbuf (liolib.c:703-733).
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"os/exec"
-	"syscall"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -108,35 +106,20 @@ func ioPClose(L *runtime.State, s *Stream) (int, error) {
 	return 3, L.Push(value.Int(int64(stat)))
 }
 
-// waitStatus mirrors l_inspectstat (lauxlib.c:276-277) over Go's wait
-// channel: a clean wait is exit 0; *exec.ExitError maps WIFEXITED -> the
-// exit code ("exit") and WIFSIGNALED -> the signal number ("signal"). Any
-// other wait failure is the pclose error arm (a Go error without an errno
-// renders "(no extra info)" — errnoOf's 0 arm).
-func waitStatus(proc *exec.Cmd) (int, string, error) {
+// waitStatus waits on the popen child through the platform shell
+// channel's Proc: the status mapping (l_inspectstat, lauxlib.c:276-277 —
+// WIFEXITED -> the exit code ("exit"), WIFSIGNALED -> the signal number
+// ("signal") on POSIX; the exit-code passthrough on Windows, the no-op
+// l_inspectstat) lives in the arm. A stopped/continued status cannot occur
+// without job control, and non-Unix wait statuses carry no signal number
+// (the POSIX arm's fallback mirrors that — unobservable). Any wait failure
+// is the pclose error arm (a Go error without an errno renders "(no extra
+// info)" — errnoOf's 0 arm).
+func waitStatus(proc platform.Proc) (int, string, error) {
 	if proc == nil {
 		return 0, "exit", nil // defensive: a popen handle always carries one
 	}
-	err := proc.Wait()
-	if err == nil {
-		return 0, "exit", nil
-	}
-	var ee *exec.ExitError
-	if !errors.As(err, &ee) {
-		return 0, "exit", err
-	}
-	if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
-		switch {
-		case ws.Exited():
-			return ws.ExitStatus(), "exit", nil
-		case ws.Signaled():
-			return int(ws.Signal()), "signal", nil
-		}
-	}
-	// Stopped/continued cannot occur without job control, and non-Unix wait
-	// statuses carry no signal number; ExitCode's -1 mirrors l_inspectstat
-	// leaving an uninterpretable raw status (unobservable).
-	return ee.ExitCode(), "exit", nil
+	return proc.Wait()
 }
 
 // ioFClose mirrors io_fclose (liolib.c:246-250): errno = 0; fclose;

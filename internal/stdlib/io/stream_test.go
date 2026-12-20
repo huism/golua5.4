@@ -75,12 +75,32 @@ func TestCheckMode(t *testing.T) {
 }
 
 func TestCheckModep(t *testing.T) {
-	if !checkModep("r") || !checkModep("w") {
-		t.Error("checkModep rejected r/w")
+	// The popen mode grammar is the host's l_checkmodep (platform.
+	// PopenModeValid): POSIX admits exactly "r"/"w" (liolib.c:87-89);
+	// Windows admits the CRT _popen grammar "[rw][bt]?" (liolib.c:67-71 —
+	// empirical acceptance, official capture 2026-12-21: "rt"/"rb"/"wt"/
+	// "wb" all open).
+	if !platform.PopenModeValid("r") || !platform.PopenModeValid("w") {
+		t.Error("PopenModeValid rejected r/w")
 	}
-	for _, m := range []string{"", "a", "r+", "w+", "rb", "rw", "x"} {
-		if checkModep(m) {
-			t.Errorf("checkModep(%q) = true, want false", m)
+	invalid := []string{"", "a", "r+", "w+", "rw", "x"}
+	if stdruntime.GOOS == "windows" {
+		for _, m := range []string{"rb", "rt", "wb", "wt"} {
+			if !platform.PopenModeValid(m) {
+				t.Errorf("PopenModeValid(%q) = false, want true (the CRT grammar)", m)
+			}
+		}
+		invalid = append(invalid, "rb+", "bb", "rr", "t", "rtb")
+	} else {
+		for _, m := range []string{"rb", "wb", "rt", "wt"} {
+			if platform.PopenModeValid(m) {
+				t.Errorf("PopenModeValid(%q) = true, want false (the POSIX grammar)", m)
+			}
+		}
+	}
+	for _, m := range invalid {
+		if platform.PopenModeValid(m) {
+			t.Errorf("PopenModeValid(%q) = true, want false", m)
 		}
 	}
 }

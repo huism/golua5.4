@@ -10,9 +10,9 @@
 // access time through the Stream.host closure — a coroutine inherits the
 // creator's channels at creation, newState's copy arm; the harness swaps
 // buffers per test through State.SetStreams). Regular/tmpfile handles wrap an
-// *os.File; popen handles wrap one end of a pipe to a spawned "sh -c cmd"
-// child (the other end belongs to the child; io_pclose closes the parent's
-// end and waits — Stream.proc). The official's FILE buffering is mirrored on
+// *os.File; popen handles wrap one end of a pipe to a spawned host-shell
+// child (the platform shell channel; the other end belongs to the child;
+// io_pclose closes the parent's end and waits — Stream.proc). The official's FILE buffering is mirrored on
 // the file handles: writes accumulate in Stream.wbuf per the C-stdio model
 // ("no" goes direct, "full" flushes at the st_blksize width, "line" flushes
 // up to '\n'; seek/close/flush/setvbuf("no") flush the pending bytes —

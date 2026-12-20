@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -43,7 +44,7 @@ func ioOpenNative(L *runtime.State) (int, error) {
 		// an empty one still takes the "%s: " prefix (probe 2026-12-21).
 		return fileResultNamed(L, false, fname, en)
 	}
-	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode)}))
+	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode), wo: !modeReadable(mode)}))
 }
 
 // ioTmpfileNative mirrors io_tmpfile (liolib.c:303-308): tmpfile(); failure
@@ -81,11 +82,10 @@ func checkMode(mode string) bool {
 	return true
 }
 
-// checkModep mirrors l_checkmodep (liolib.c:89): popen accepts only exactly
-// "r" or "w" (the default POSIX arm).
-func checkModep(mode string) bool {
-	return mode == "r" || mode == "w"
-}
+// The popen mode grammar (l_checkmodep) lives in the platform shell
+// channel — platform.PopenModeValid: the Windows arm admits "[rw][bt]?"
+// (liolib.c:67-71, the CRT _popen grammar), the POSIX arm exactly "r"/"w"
+// (liolib.c:87-89).
 
 // modeWritable reports whether the fopen mode grammar grants a write
 // direction — everything but the bare "r" arm (openFile's flag switch is the
@@ -95,6 +95,18 @@ func checkModep(mode string) bool {
 // EBADF (probe popenbuf2) — the ro flag carries that rule into Stream.write.
 func modeWritable(mode string) bool {
 	return strings.TrimRight(mode, "b") != "r"
+}
+
+// modeReadable reports whether the fopen mode grammar grants a read
+// direction — everything but the bare "w"/"a" arms ("r", "r+", "w+", "a+"
+// read; l_checkmode's [rwa][+]?[b]* grammar, checkMode gates first). The
+// official fails every read on a write-only stream with the host caliber
+// (platform.WoReadErrno: the Windows CRT leaves errno 0 — empirical
+// 2026-12-21; glibc sets EBADF — i11_modes golden) — the wo flag carries
+// that rule into Stream.getc/read.
+func modeReadable(mode string) bool {
+	base := strings.TrimRight(mode, "b")
+	return base[0] == 'r' || strings.Contains(base, "+")
 }
 
 // opencheck mirrors opencheck (liolib.c:261-266): open the file (RAISES
@@ -110,7 +122,7 @@ func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
 	if f == nil {
 		return value.Nil(), raiseIoError(L, fmt.Sprintf("cannot open file '%s' (%s)", fname, strerror(en)))
 	}
-	return newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode)}), nil
+	return newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode), wo: !modeReadable(mode)}), nil
 }
 
 // fLinesNative mirrors f_lines (liolib.c:377-381): tofile validates, then
@@ -207,13 +219,22 @@ func auxLines(L *runtime.State, toclose bool, fb string) (int, error) {
 }
 
 // ioPopenNative mirrors io_popen (liolib.c:291-300): checkstring(1) +
-// optstring(2, "r") + the modep argcheck, then the POSIX popen spawn
-// (lPopen: "sh -c cmd" + a pipe end). A spawn failure fileresults with the
-// filename (the official's fileresult(0, filename) arm — popen returning
-// NULL). The official checks the mode AFTER newprefile (liolib.c:294-296) —
-// the handle exists (closed) before the check; golua54 checks first (the
-// error path discards the handle either way — unobservable, same note as
-// io_open).
+// optstring(2, "r") + the modep argcheck (platform.PopenModeValid — the
+// host l_checkmodep grammar), then the platform shell channel's Popen (the
+// official's popen/_popen macro: the host shell spawn + one pipe end). A
+// spawn failure fileresults with the filename (the official's
+// fileresult(0, filename) arm — popen returning NULL). The official checks
+// the mode AFTER newprefile (liolib.c:294-296) — the handle exists (closed)
+// before the check; golua54 checks first (the error path discards the
+// handle either way — unobservable, same note as io_open).
+//
+// The official's leading fflush(NULL) (the POSIX l_popen macro) flushes
+// EVERY open output stream before the spawn; golua54 tracks no global
+// open-stream list, so other handles' pending buffers stay pending across
+// the spawn (registered deviation — observable only when the child or a
+// later read touches a file another handle wrote before that handle's own
+// flush point; the official suite does not test it: files.lua's popen
+// section closes its handles before the child reads).
 func ioPopenNative(L *runtime.State) (int, error) {
 	const fb = "io.popen"
 	filename, err := checkString(L, 1, fb)
@@ -224,15 +245,15 @@ func ioPopenNative(L *runtime.State) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if !checkModep(mode) {
+	if !platform.PopenModeValid(mode) {
 		return 0, argError(L, 2, fb, "invalid mode")
 	}
-	f, proc, en := lPopen(filename, mode)
-	if f == nil {
+	f, proc, perr := platform.Popen(filename, mode)
+	if perr != nil {
 		// The official's arm always passes the filename (liolib.c:299) —
 		// an empty one still takes the "%s: " prefix (fileResult's note).
-		return fileResultNamed(L, false, filename, en)
+		return fileResultNamed(L, false, filename, errnoOf(perr))
 	}
-	s := &Stream{file: f, proc: proc, closeKind: closePopen, ro: mode == "r"}
+	s := &Stream{file: f, proc: proc, closeKind: closePopen, ro: mode[0] == 'r', wo: mode[0] == 'w'}
 	return 1, L.Push(newFileHandle(L, s))
 }

@@ -20,7 +20,6 @@ package iolib_test
 
 import (
 	"path/filepath"
-	stdruntime "runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -248,17 +247,11 @@ f:close(); fr:close()
 }
 
 func TestIOBufferEdges(t *testing.T) {
-	if stdruntime.GOOS == "windows" {
-		// The A arm pins the POSIX EBADF caliber: a read-only handle's
-		// write fails with 9 "Bad file descriptor". On Windows golua's
-		// direction pre-check answers the Go platform constant
-		// (syscall.EBADF = 536870921 — probe-verified 2026-12-20),
-		// rendered "Unknown error 536870921"; the official MSVC CRT
-		// caliber has no verifiable Windows capture (registered
-		// boundary: KI-053). The B/C/D arms are platform-neutral but
-		// share this single script and golden.
-		t.Skip("POSIX EBADF caliber pinned on linux/darwin (KI-053)")
-	}
+	// The A arm's EBADF 9 holds on Windows too: the direction pre-check's
+	// syscall.EBADF is the 0x20000009 composite the CrtErrno map renders as
+	// the CRT 9 — the official Windows caliber (probe ps6 2026-12-21:
+	// write-to-r -> "Bad file descriptor" 9). The B/C/D arms are
+	// platform-neutral.
 	// The /tmp/iobuf_edges.lua golden (differential-identical under both
 	// binaries): the direction rule (a read-only handle fails every write
 	// immediately with EBADF — glibc probe popenbuf2), the print/stdout

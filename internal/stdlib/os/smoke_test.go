@@ -174,25 +174,34 @@ func TestOSClock(t *testing.T) {
 }
 
 func TestOSExecute(t *testing.T) {
+	// Silent commands: the child inherits stdio but prints nothing through
+	// the harness buffer (the child's output rides the test binary's fd 1 —
+	// the capture note TestIOPopen documents). The 3-result execresult
+	// channel: (true|nil, what, code). The goldens are official captures on
+	// both hosts: POSIX 2026-12-19 (sh -c); Windows — the MSVC-built
+	// reference, probe ps1/ps5 2026-12-21 ("exit 0" -> true/exit/0,
+	// "exit 3" -> nil/exit/3, the NULL arm -> true under COMSPEC). The
+	// Windows battery uses the cmd.exe-caliber silent commands; the
+	// verbatim "cmd /c <cmd>" caliber (embedded quotes, '&' separators,
+	// redirections) is pinned by the platform arm's grounding probes.
+	var script, want string
 	if stdruntime.GOOS == "windows" {
-		// KI-035/KI-039 (registered): golua's os.execute always spawns
-		// "sh -c" — Windows hosts have no sh on PATH, so every command
-		// fails the spawn (interop ground truth 2026-12-20: the falsy
-		// failure shape). The official Windows build spawns via the CRT
-		// (cmd.exe); that caliber has no verifiable local capture
-		// (KI-053 registered boundary).
-		t.Skip("KI-035: no sh on Windows hosts (registered os.execute deviation)")
-	}
-	// Silent commands (true/false/exit N): the child inherits stdio but prints
-	// nothing, so the harness buffer is unaffected. The 3-result execresult
-	// channel: (true|nil, what, code).
-	got := runOS(t, `
+		script = `
+print(os.execute("exit 0"))
+print(os.execute("exit 3"))
+print(os.execute())  -- NULL cmd -> shell availability (COMSPEC)
+`
+		want = "true\texit\t0\nnil\texit\t3\ntrue\n"
+	} else {
+		script = `
 print(os.execute("true"))
 print(os.execute("false"))
 print(os.execute("exit 3"))
 print(os.execute())  -- NULL cmd -> shell availability
-`)
-	want := "true\texit\t0\nnil\texit\t1\nnil\texit\t3\ntrue\n"
+`
+		want = "true\texit\t0\nnil\texit\t1\nnil\texit\t3\ntrue\n"
+	}
+	got := runOS(t, script)
 	if got != want {
 		t.Errorf("execute mismatch:\ngot:\n%q\nwant:\n%s", got, want)
 	}

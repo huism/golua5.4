@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"syscall"
 
@@ -48,10 +47,12 @@ type Stream struct {
 	// pipe end — popen handles; nil for standard handles (host channels).
 	file *os.File
 
-	// proc is the popen child process (io.popen, liolib.c:291-300). nil for
-	// every other handle kind. io_pclose (auxClose's closePopen arm) closes
-	// the pipe end first, then waits on this (the official's fclose+waitpid).
-	proc *exec.Cmd
+	// proc is the popen child process (io.popen, liolib.c:291-300) — the
+	// platform shell channel's Proc (the host spawn arm: the "sh -c" exec
+	// wiring or the verbatim cmd.exe command line). nil for every other
+	// handle kind. io_pclose (auxClose's closePopen arm) closes the pipe
+	// end first, then waits on this (the official's fclose+waitpid).
+	proc platform.Proc
 
 	// host resolves a standard handle's channels through the owning State
 	// at access time. nil for file handles (file is used instead).
@@ -85,6 +86,18 @@ type Stream struct {
 	// it false — their direction rides the host resolver's nil writer
 	// (writeRaw's EBADF arm).
 	ro bool
+
+	// wo marks a handle with no read direction (a bare "w"/"a" fopen mode,
+	// the popen write end, the stdout/stderr standard handles): the
+	// official fails every read on such a stream, and the hosts' calibers
+	// differ (platform.WoReadErrno — the Windows CRT fails the mode check
+	// without setting errno, empirical capture 2026-12-21: a read answers
+	// (nil, "(no extra info)", 0); POSIX glibc sets EBADF, golden-verified
+	// i11_modes/zz8). The guard precedes the channel resolution — a file
+	// handle carries one *os.File for both ends, so on Windows the
+	// direction never reaches the OS there (the raw win32 has no official
+	// counterpart).
+	wo bool
 
 	// vbufMode/vbufSize record the last successful f_setvbuf (liolib.c:
 	// 723-733). vbufMode drives the write routing ("no" direct, "line"
@@ -163,13 +176,18 @@ func (s *Stream) channels() (io.Reader, io.Writer) {
 	return nil, nil
 }
 
-// getc mirrors l_getc (liolib.c:95-107): the pushback slot first, then one
-// byte from the read channel. ok=false covers both EOF and error (the
-// official's getc returns EOF for both); a non-EOF error latches into readErr
-// (the ferror mirror g_read's tail checks). A write-only channel (nil reader)
-// latches EBADF — the official's getc on a non-readable FILE* fails the same
-// way (probe zz7).
+// getc mirrors l_getc (liolib.c:95-107): the direction guard first (a
+// handle with no read direction latches the wo sentinel — Stream.wo), then
+// the pushback slot, then one byte from the read channel. ok=false covers
+// both EOF and error (the official's getc returns EOF for both); a non-EOF
+// error latches into readErr (the ferror mirror g_read's tail checks). A
+// write-only channel (nil reader) latches EBADF as the defensive arm — the
+// official's getc on a non-readable FILE* fails the same way (probe zz7).
 func (s *Stream) getc() (byte, bool) {
+	if s.wo {
+		s.latchReadErr(errWriteOnly)
+		return 0, false
+	}
 	if s.hasPB {
 		s.hasPB = false
 		return s.pb[0], true
@@ -209,6 +227,12 @@ func (s *Stream) ungetc(b byte, ok bool) {
 // FILE pushback buffer (probe rf — read(0) pushes '3' back via test_eof's
 // ungetc and read(100) sees "3.14..."; skipping the slot loses the byte).
 func (s *Stream) read(p []byte) (int, error) {
+	if s.wo {
+		// The direction guard (Stream.wo): a write-only handle's read latches
+		// the wo sentinel — errnoOf maps it through platform.WoReadErrno.
+		s.latchReadErr(errWriteOnly)
+		return 0, errWriteOnly
+	}
 	total := 0
 	// Consume the pushback slot first (ungetc'd bytes precede channel reads).
 	if s.hasPB && len(p) > 0 {
@@ -464,7 +488,11 @@ func (s *Stream) latchReadErr(err error) {
 // official's stdin/stdout FILE* modes make the opposite direction fail with
 // EBADF (probe zz7).
 func newStdStream(L *runtime.State, input bool, which int) *Stream {
-	s := &Stream{closeKind: closeStd}
+	// The official's stdin is open read-only and stdout/stderr write-only:
+	// the write direction rides the host resolver's nil writer (writeRaw's
+	// EBADF arm), and a read on the write-only handles takes the wo
+	// caliber (Stream.wo + platform.WoReadErrno).
+	s := &Stream{closeKind: closeStd, wo: !input}
 	s.host = func() (io.Reader, io.Writer) {
 		switch {
 		case input:
@@ -537,69 +565,6 @@ func tmpFile() (*os.File, string, int) {
 	return f, f.Name(), 0
 }
 
-// lPopen mirrors the POSIX l_popen (liolib.c:59: fflush(NULL) +
-// popen(cmd, mode)). golua54 spawns "sh -c cmd" and keeps one end of a pipe
-// (the *os.File the Stream carries; the ro flag marks the read end so a
-// write fails with EBADF exactly like the official's read-only popen
-// FILE* — probe popenbuf Q1); the child holds the dup'd other end, which
-// the parent closes right after Start (the official's popen never holds both
-// ends). The child's stdio inherits the parent's the POSIX way: stderr
-// always, stdout too in "w" mode (Go's exec discards unset ends, so both
-// are wired explicitly — probe: files.lua's "Hangup" and the shell's
-// "not found" message). Mode "r" reads the child's stdout; "w" writes to
-// the child's stdin (l_checkmodep admits exactly these two, liolib.c:89).
-// The official's leading fflush(NULL) flushes EVERY open output stream
-// before the spawn; golua54 tracks no global open-stream list, so other
-// handles' pending buffers stay pending across the spawn (registered
-// deviation — observable only when the child or a later read touches a file
-// another handle wrote before that handle's own flush point; the official
-// suite does not test it: files.lua's popen section closes its handles
-// before the child reads).
-//
-// A spawn failure returns the errno (0 = success): the official's
-// fileresult(0, filename) arm keys off popen returning NULL. On a host
-// without sh the spawn fails through the same channel (the official's ISO C
-// arm instead raises "'popen' not supported" — golua54 fails loudly rather
-// than mimicking a platform that does not apply; registered deviation).
-func lPopen(cmd, mode string) (*os.File, *exec.Cmd, int) {
-	c := exec.Command("sh", "-c", cmd)
-	r, w, err := os.Pipe()
-	if err != nil {
-		return nil, nil, errnoOf(err)
-	}
-	// POSIX popen's stdio inheritance: the child's fd 0/1/2 ride the
-	// parent's except for the pipe end — an r-mode child's stdout is the
-	// pipe while its fd 0 still rides the parent's stdin, a w-mode child's
-	// stdin is the pipe while its fd 1 rides the parent's stdout, and fd 2
-	// always rides the parent's. Go's exec discards unset ends (the r-mode
-	// stdin used to read /dev/null — the CLI battery's stdin-inherit golden
-	// caught it, STD-010, 2026-12-20), so every inherited end is wired
-	// explicitly — probe: files.lua's "Hangup" and the shell's "not found"
-	// message reach the terminal under the official, and were lost under
-	// the discard. The process fds are the faithful mirror (the official's
-	// popen child inherits fd 0/1/2 regardless of any Lua-level stream
-	// swap).
-	c.Stderr = os.Stderr
-	if mode == "r" {
-		c.Stdin = os.Stdin
-		c.Stdout = w
-	} else {
-		c.Stdin = r
-		c.Stdout = os.Stdout
-	}
-	if err := c.Start(); err != nil {
-		r.Close()
-		w.Close()
-		return nil, nil, errnoOf(err)
-	}
-	if mode == "r" {
-		w.Close() // the child holds the write end; the parent reads r
-		return r, c, 0
-	}
-	r.Close() // the child holds the read end; the parent writes w
-	return w, c, 0
-}
-
 // errnoOf extracts the errno from a Go filesystem error (syscall.Errno
 // through *fs.PathError / *os.SyscallError). 0 means "no errno" — the
 // official's errno == 0 fileresult arm ("(no extra info)"). On Windows
@@ -608,9 +573,17 @@ func lPopen(cmd, mode string) (*os.File, *exec.Cmd, int) {
 // build surfaces CRT errnos (KI-053's captured mapping — the number is
 // observable in the fileresult third value, so the translation rides
 // the extraction, not the rendering).
+// errWriteOnly is the read-direction sentinel: a read on a handle with no
+// read direction latches it (Stream.wo's guard); errnoOf maps it through
+// platform.WoReadErrno — the host caliber the official surfaces there.
+var errWriteOnly = errors.New("write-only stream")
+
 func errnoOf(err error) int {
 	if err == nil {
 		return 0
+	}
+	if errors.Is(err, errWriteOnly) {
+		return platform.WoReadErrno()
 	}
 	var e syscall.Errno
 	if errors.As(err, &e) {
@@ -629,8 +602,9 @@ func errnoOf(err error) int {
 // EDEADLK/EAGAIN to 11/35 and moves ELOOP/ENAMETOOLONG to 62/63 (mac CI
 // run 50625138111 — the former linux-only table rendered "Unknown error
 // 62/63" there). Unknown numbers take the host's own fallback
-// (platform.UnknownErrnoFormat — macOS renders it with a colon, C probe
-// 2026-12-20). Entries EIO/EXDEV carried musl-style strings until the
+// (platform.UnknownErrno — a function caliber: glibc renders "Unknown
+// error %d", macOS adds a colon, the UCRT fallback carries no number —
+// C probes 2026-12-20/21). Entries EIO/EXDEV carried musl-style strings until the
 // KI-032 audit corrected them; both are latent for io's file operations
 // (EXDEV unreachable, EIO device-only) but the table must not drift from
 // the official's rendering if they surface.
