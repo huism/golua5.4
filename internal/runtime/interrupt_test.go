@@ -9,8 +9,8 @@ import (
 )
 
 // CLI-001 / API-003 interrupt-mechanism battery (interrupt.go's
-// CheckInterrupt guards; the official laction/lstop pair, lua.c:62-80 +
-// 120-129): the sentinel's one-shot reset (lstop clears the hook before
+// CheckInterrupt guards; the official laction/lstop pair, lua.c:62-80):
+// the sentinel's one-shot reset (lstop clears the hook before
 // raising), the persistent-hook caliber (WithContext's poll keeps firing),
 // and the interruptRaising suppression window — a persistent hook behind
 // an armed errfunc would otherwise re-poll at the handler's native return
@@ -37,7 +37,7 @@ func TestCheckInterruptNoHook(t *testing.T) {
 
 // TestCheckInterruptSentinelOneShot pins the official lstop caliber: the
 // InterruptedError sentinel fires once and clears the cell (lstop resets
-// the hook before raising, lua.c:123-124), so a script that catches the
+// the hook before raising, lua.c:65-66), so a script that catches the
 // interruption continues running instead of re-firing at the next check
 // (the CLI catch.lua shape). A hook installed after the fire still fires —
 // the CAS clears only the fired sentinel, keeping a concurrently

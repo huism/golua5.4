@@ -53,7 +53,7 @@ func (L *State) SetInterrupt(fn func() error) {
 // ldo.c <-> lvm.c link edge like every other VM seam).
 //
 // Two guards keep the raise window clean (the official's lstop, lua.c:
-// 120-129, resets the hook before raising for exactly these reasons):
+// 63-67, resets the hook before raising for exactly these reasons):
 //
 //   - the InterruptedError sentinel is one-shot — the cell is cleared
 //     when it fires (lstop's lua_sethook(L, NULL, 0, 0)): a script that
@@ -78,7 +78,7 @@ func (L *State) CheckInterrupt() error {
 		return nil
 	}
 	if _, ok := err.(InterruptedError); ok {
-		// lstop's hook reset (lua.c:123-124): one-shot. The CAS keeps a
+		// lstop's hook reset (lua.c:65): one-shot. The CAS keeps a
 		// concurrently installed replacement hook (a second signal's
 		// install) intact.
 		L.interrupt.fn.CompareAndSwap(fn, nil)
@@ -90,14 +90,14 @@ func (L *State) CheckInterrupt() error {
 
 // InterruptedError is the sentinel a cancellation hook returns to signal
 // an official-style interruption — the CLI's SIGINT seam (the official
-// laction/lstop pair, lua.c:120-129) and, later, a budget hook. The
+// laction/lstop pair, lua.c:62-80) and, later, a budget hook. The
 // sentinel carries no position information: raiseInterrupt applies the
 // official lstop decoration caliber to it (see that function's doc). The
 // typed identity also lets a host distinguish an official-style
 // interruption from the context-cancellation decoration via errors.Is.
 type InterruptedError struct{}
 
-// Error reports the official lstop message (lua.c:128:
+// Error reports the official lstop message (lua.c:66:
 // luaL_error(L, "interrupted!")).
 func (InterruptedError) Error() string { return "interrupted!" }
 
@@ -119,9 +119,10 @@ func (InterruptedError) Error() string { return "interrupted!" }
 //     the official luaL_where(L, 1) caller-frame caliber. A C caller or
 //     the base sentinel yields the bare message.
 //   - InterruptedError sentinel (the official lstop caliber, lua.c:
-//     120-129): the decoration is the hook frame's PARENT line — the
+//     63-67): the decoration is the hook frame's PARENT line — the
 //     official hook fires at the interrupted frame's next instruction
-//     and luaL_error's luaL_where(L, 1) reads that frame's parent (the
+//     and luaL_error's luaL_where(L, 1, lauxlib.c:238) reads that frame's
+//     parent (the
 //     nested probe: the call-site line decorates, not the loop line;
 //     the top-level probe stays bare). The VM gate maps the parent to
 //     Where(1); the native gate to Where(2), because the official hook

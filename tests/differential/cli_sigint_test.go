@@ -13,7 +13,7 @@ import (
 )
 
 // CLI-001 SIGINT differential battery: the official laction/lstop pair
-// (lua.c:62-80, 120-129, 157-159 — signal handler -> lstop hook -> one-shot
+// (lua.c:62-80, 120-129, 159-160 — signal handler -> lstop hook -> one-shot
 // reset + luaL_error("interrupted!")) end to end through cmd/lua's
 // installInterrupt seam (cmd/lua/signal.go).
 //
@@ -97,7 +97,7 @@ var sigGoldens = []sigCase{
 	},
 	{
 		// The one-shot caliber: pcall catches the interruption, the script
-		// continues and exits 0 — lstop's hook reset (lua.c:123-124) means
+		// continues and exits 0 — lstop's hook reset (lua.c:65) means
 		// no re-fire at the next check.
 		name:    "sig-catch",
 		args:    []string{"catch.lua"},

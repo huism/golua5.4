@@ -88,7 +88,7 @@ type Limits struct {
 	MaxParseDepth int
 	// PatternBudget caps the matcher steps of one string-library pattern
 	// operation (find/match/gsub/gmatch): every Match entry, every
-	// per-character singleMatch test and every %b balance scan charges
+	// per-character singleMatch test and every %b balance-scan byte charges
 	// one step. Exhaustion raises "pattern complexity budget exhausted"
 	// — distinct from the official recursion guard's "pattern too
 	// complex", which the depth budget (maxCCalls) still mirrors. 0 =
@@ -402,7 +402,7 @@ func (L *State) HasBudget() bool { return L.budget != nil }
 // arm (the official chunk:line caliber through addInfo) and keeps its
 // typed Go cause (ADR-0008). The error is persistent — the cell is NOT
 // cleared on firing (unlike the one-shot InterruptedError sentinel, whose
-// reset mirrors lstop, lua.c:123-124): an exhausted budget re-fires at
+// reset mirrors lstop, lua.c:65): an exhausted budget re-fires at
 // the next check point, so catching the error with pcall does not restore
 // execution capacity. That is the enforcement semantics — the budget
 // bounds total work, and a host that needs more mints a fresh State.
