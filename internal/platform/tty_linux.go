@@ -1,4 +1,4 @@
-//go:build unix
+//go:build linux
 
 package platform
 
@@ -24,6 +24,8 @@ import (
 //     cannot be excluded without a TCGETS ioctl — the unsafe-free ceiling
 //     of this probe. Registered deviation (docs/KNOWN_ISSUES.md, CLI-001):
 //     they answer true where the official isatty answers 0.
+//
+// This arm shares one mechanism with its darwin sibling.
 func IsTTY(f *os.File) bool {
 	st, err := f.Stat()
 	if err != nil {

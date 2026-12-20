@@ -108,9 +108,9 @@ buf==NULL 时忽略 size——官方恒用该形，liolib.c:731）；glibc 探�
   官方 golden 文件（bufgold/iobuf_edges 双实现差分一致 rc=0）+
   官方 files.lua :669-694 缓冲段端到端通过；buffer_test.go 模型
   电池（宽度不变量可移植——常规文件 st_blksize 否则 BUFSIZ=8192，
-  精确 4096 由差分 golden 钉）；platform.FileBlksize（unix 臂
-  FileInfo.Sys *syscall.Stat_t seam——ADR-0009 无 unsafe；!unix 臂
-  false → BUFSIZ fallback）；flush/seek/close/setvbuf("no") flush 点
+  精确 4096 由差分 golden 钉）；platform.FileBlksize（linux/darwin 臂
+  FileInfo.Sys *syscall.Stat_t seam——ADR-0009 无 unsafe；windows/
+  other 臂 false → BUFSIZ fallback；PRJ-023 臂命名统一）；flush/seek/close/setvbuf("no") flush 点
   接线 + ioFlushNative/fFlushNative 真 flush（fileresult errno 形，
   liolib.c:737-745）。
 - **提交链**：fee16cf（A1 userdata metatable + ArgName seam）+

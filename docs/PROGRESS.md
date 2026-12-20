@@ -5,6 +5,19 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **平台臂命名统一完成（2026-12-20，PRJ-023）——用户指示
+               「平台兼容相关的代码里，平台命名要统一：windows,linux,darwin，
+               修复它。暂不用推送远程。」→ 决策「全部拆分规范臂」：nan/date 族
+               原 `!darwin` 臂拆为 linux/darwin/windows/other 四规范臂
+               （windows/other 臂承载拆分前同值 + 未核实注记，矩阵内行为零变化）；
+               cpu/tty/blksize 族原 `unix` 臂拆为 linux/darwin 规范臂（机制逐字
+               迁移）；三 *_other 标签改 `!linux && !darwin && !windows`，bsd 降级
+               登记（cpu→0 / tty→官方宽松 true / blksize→BUFSIZ fallback）。全门禁
+               绿：gofmt 空 + darwin 全套件 31 测试包 0 FAIL + cross×6 全过 +
+               freebsd 全树 / linux/386 / plan9 / js-wasm rc=0 + 六符号×四臂互斥
+               审计。**仅本地提交，未推送**（用户指示「暂不用推送远程」）——详见
+               «验证记录» PRJ-023 节。
+
 Current Phase: **合并轮（2026-12-20）——origin/main Windows 兼容批
                （PRJ-019/020，21 commits）与本机 macOS 兼容批（PRJ-021，
                7 commits）已合并，冲突全解决（Windows 兼容代码全保留；
@@ -1594,6 +1607,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **平台臂命名统一（2026-12-20，PRJ-023）**：nan/date 族原 `!darwin` 单臂拆为
+  linux/darwin/windows/other 四规范臂（windows/other 臂承载拆分前同值 + 未核实
+  注记——矩阵内行为零变化）；cpu/tty/blksize 族原 `unix` 臂拆为 linux/darwin
+  规范臂（Getrusage / ModeCharDevice+/dev/null 探针 / st_blksize 机制逐字迁移）；
+  blksize windows 面拆出独立臂（同值 0,false）；三 *_other.go 标签改
+  `!linux && !darwin && !windows`，bsd 降级三项登记 platform.md «矩阵外目标»。
+  引用修正六处（platform.go / clock.go / KNOWN_ISSUES / platform.md 五处含陈旧
+  errno_glibc.go 文件名更正 / io.md）；历史记录保留当时臂名。全门禁绿（cross×6 +
+  freebsd 全树 + js/wasm + darwin 全套件 31 测试包 0 FAIL + 六符号×四臂互斥审计）
+  ——仅本地提交，未推送（用户指示「暂不用推送远程」）。
 - **合并轮（2026-12-20，merge origin/main）**：Windows 兼容批（PRJ-019/020，
   21 commits，已推送）与本机 macOS 兼容批（PRJ-021，7 commits）合并——冲突
   解决全保留 Windows 兼容代码；strerror 归并以远端 per-OS 族为基座、本批 C
@@ -3370,6 +3393,35 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-023 平台臂命名统一，2026-12-20）：
+
+- 环境事实（实测）：darwin/arm64（Darwin 25.6.0）、go1.27.4；基线 = 合并提交
+  156b279（== origin/main，工作树清洁起点）；本轮变更 = 13 新臂文件 + 5 旧臂
+  删除（nan_glibc/date_glibc/cpu_unix/tty_unix/blksize_unix）+ 3 *_other retag +
+  6 引用/文档修正；仅本地提交（未推送——用户指示）。
+- 互斥穷尽审计：六平台符号（NaNPrintfHasSign / DateGmtimeZoneName /
+  DateGmtimeOffsetIsZero / CPUSeconds / IsTTY / FileBlksize）× 各四臂
+  （linux/darwin/windows/other，标签 `linux` / `darwin` / `windows` /
+  `!linux && !darwin && !windows`）——每符号每 GOOS 恰一定义，无重叠无缺口
+  （grep + build-tag 逐符号枚举实测）。
+- 矩阵内零行为变化：nan/date windows/other 臂 = 拆分前同值（true / "GMT" /
+  true，原 `!darwin` 臂覆盖值）；cpu/tty/blksize linux/darwin 臂 = 原 `unix`
+  臂机制逐字迁移；blksize windows 臂 = 原 `!unix` 臂同值（0,false）。bsd 降级
+  三项（CPUSeconds Getrusage→0 / IsTTY 探针→官方宽松 true / FileBlksize
+  st_blksize→BUFSIZ fallback）登记 platform.md «矩阵外目标» PRJ-023 条。
+- 全门禁实测：gofmt -l 空；darwin go build ./... 与 go vet ./... rc=0；
+  go test ./... rc=0——31 测试包 ok 0 FAIL（go list ./... 共 43 包，余为无
+  测试文件包；platform 1.349s / differential 18.168s / integration 5.454s）；
+  cross×6（linux/darwin/windows × amd64/arm64，go build ./... 逐目标）全过；
+  GOOS=freebsd GOARCH=amd64 全树 rc=0（bsd 降级臂端到端可编译）；
+  GOOS=linux GOARCH=386 与 GOOS=plan9 GOARCH=amd64 platform 包 rc=0
+  （386 Timeval int32 经 float64 加宽核实）；GOOS=js GOARCH=wasm 全树 rc=0
+  （PRJ-020 闭合维持）。
+- 引用修正对账：树-wide grep nan_glibc/date_glibc/cpu_unix/tty_unix/
+  blksize_unix/errno_glibc（*.go/*.md/*.sh/Makefile/.github）——活文档与代码
+  零残留；历史记录（CHANGELOG:2683 / TASKS PRJ-020,021 行 /
+  acceptance-audit:102）保留当时臂名（登记纪律，非本轮范围）。
 
 验收后验证（合并轮——origin/main Windows 兼容批 × 本机 macOS 兼容批合并，2026-12-20）：
 

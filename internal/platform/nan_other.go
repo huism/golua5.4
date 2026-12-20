@@ -1,0 +1,11 @@
+//go:build !linux && !windows && !darwin
+
+package platform
+
+// NaNPrintfHasSign reports whether the host C printf renders a sign-bit-set
+// NaN with a leading "-". Best-effort arm for targets outside the ADR-0009
+// matrix (bsd and friends): it carries the glibc caliber — the same value
+// the pre-split !darwin arm applied on these hosts (unification changes no
+// behavior); the host printf convention is unverified, registered in
+// docs/compatibility/platform.md «矩阵外目标».
+const NaNPrintfHasSign = true

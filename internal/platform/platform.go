@@ -30,7 +30,8 @@
 //
 // Beyond the data-model facts the package carries the stdlib platform
 // channels under the same discipline (PRJ-020): CPUSeconds (the os.clock
-// processor-time channel — cpu_unix/cpu_windows/cpu_other arms), ExpandExecDir
+// processor-time channel — cpu_linux/cpu_darwin/cpu_windows/cpu_other
+// arms), ExpandExecDir
 // and ErrModuleFileName (the loadlib.c setprogdir "!" expansion — Windows
 // arm), and the luaconf.h path constants LuaDirSep / LuaPathDefault /
 // LuaCpathDefault (the package library). Registered in

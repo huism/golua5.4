@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build linux
 
 package platform
 
@@ -8,8 +8,4 @@ package platform
 // number renderers (value.NumberToString, io.write's %.14g channel,
 // string.format's non-finite words) must mirror the host convention or
 // every NaN output diverges from the official build on that host.
-//
-// Non-linux, non-darwin targets inherit the glibc convention as documented
-// best effort (host printf unverified — ADR-0009 matrix note,
-// docs/compatibility/platform.md).
 const NaNPrintfHasSign = true

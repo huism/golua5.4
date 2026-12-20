@@ -54,20 +54,32 @@
   handle.go）；clock 通道已经 cpu_other.go 臂闭合，余缺口为既有项（非本轮
   范围，支持矩阵之外——不声称构建成功）。GOOS=js/wasm 经 cpu_other 臂
   闭合后实测 rc=0（原两臂分裂 "undefined: cpuSeconds" 诊断项闭合）。
+- **平台通道族臂命名统一（PRJ-023，2026-12-20）**：原 `!darwin`
+  （nan/date 族）与 `unix`（cpu/tty/blksize 族）臂拆分为
+  windows/linux/darwin/other 四规范臂（命名统一为矩阵词汇 windows/
+  linux/darwin）；矩阵内 6 目标行为逐项不变（常量/机制逐字迁移，
+  windows/other 臂承载拆分前同值 + 未核实注记）。**矩阵外 bsd 目标
+  降级登记**：CPUSeconds Getrusage→0（cpu_other 臂）、IsTTY
+  ModeCharDevice 探针→官方宽松 true（tty_other 臂）、FileBlksize
+  st_blksize→BUFSIZ fallback（blksize_other 臂）；nan/date 常量与
+  windows 臂值与拆分前一致（无降级）。
 
 ## 平台通道族（stdlib 消费通道，PRJ-020 登记）
 
 数据模型事实之外，internal/platform 承载三族 stdlib 消费通道（ADR-0009：
 平台特有行为集中于此、公共路径无分支；PRJ-020 自 stdlib 子包归纳）：
 
-- **CPUSeconds**（os.clock 消费通道；loslib.c:188-191）：cpu_unix.go
-  （`unix` 标签——syscall.Getrusage user+system 秒和，glibc clock() 忠实
-  等价）/ cpu_windows.go（windows 标签——GetProcessTimes kernel+user 原始
-  100ns 计数和 /1e7，时长口径非 1601 纪元偏移，自身无 unsafe）/
-  cpu_other.go（`!unix && !windows`——矩阵外 best-effort 臂返 0）。原
-  stdlib/os 两臂分裂对非 unix 非 windows 目标无臂（GOOS=js 构建败
-  "undefined: cpuSeconds"——既有诊断登记项，PROGRESS review 波次记录）；
-  cpu_other 臂闭合（js/wasm 构建实测 rc=0）。平台差异（通道可用性）为
+- **CPUSeconds**（os.clock 消费通道；loslib.c:188-191）：
+  cpu_linux.go/cpu_darwin.go（`linux`/`darwin` 标签——syscall.Getrusage
+  user+system 秒和，clock() 忠实等价；Timeval 宽度差经 float64 统一
+  加宽）/ cpu_windows.go（windows 标签——GetProcessTimes kernel+user
+  原始 100ns 计数和 /1e7，时长口径非 1601 纪元偏移，自身无 unsafe）/
+  cpu_other.go（`!linux && !darwin && !windows`——矩阵外 best-effort
+  臂返 0）。原 stdlib/os 两臂分裂对非 unix 非 windows 目标无臂
+  （GOOS=js 构建败 "undefined: cpuSeconds"——既有诊断登记项，PROGRESS
+  review 波次记录）；cpu_other 臂闭合（js/wasm 构建实测 rc=0）。
+  PRJ-023 命名统一：原 `unix` 臂拆分为 linux/darwin 规范臂，bsd 目标
+  降级至 cpu_other（«矩阵外目标» 登记）。平台差异（通道可用性）为
   宿主能力问题非语义偏差；单元测试 cpu_test.go 钉形态（`!(got >= 0)`
   拒绝 NaN）。
 - **ExpandExecDir + ErrModuleFileName**（loadlib.c setprogdir `!` 展开
@@ -187,8 +199,9 @@ internal/platform里」）发现的宿主行为事实，全部经 build-tagged �
 
 - **strerror 渲染表**（`platform.StrError`）：io/os 文件操作错误消息 =
   宿主 C-locale strerror(3) 渲染（官方 lauxlib.c errfile → strerror）。
-  每 GOOS 一张表（errno_glibc.go：linux 核实，非 darwin 目标继承为
-  best-effort；errno_darwin.go：darwin 编号与字符串均异——EDEADLK 11/
+  每 GOOS 一张表（strerror_linux.go：linux 核实，strerror_other.go
+  矩阵外目标继承为 best-effort；strerror_darwin.go：darwin 编号与
+  字符串均异——EDEADLK 11/
   EAGAIN 35/ELOOP 62/ENAMETOOLONG 63/ENOTEMPTY 66/ENOLCK 77/ENOSYS 78，
   ENXIO/EBUSY/EXDEV/ENODEV/ERANGE 字符串异）；表外编号回退形亦异
   （`UnknownErrnoFormat`：glibc "Unknown error %d" vs macOS
@@ -196,15 +209,19 @@ internal/platform里」）发现的宿主行为事实，全部经 build-tagged �
 - **NaN printf 约定**（`platform.NaNPrintfHasSign`）：宿主 C printf 对
   符号位 NaN 是否渲染前导 "-"——glibc "-nan"（核实）/ macOS "nan"。
   数值渲染族（value.NumberToString、io.write %.14g、string.format 非
-  穷尽词）须镜像宿主约定，否则 NaN 输出全族分歧。非 linux/darwin
-  继承 glibc 约定（best-effort）。
+  穷尽词）须镜像宿主约定，否则 NaN 输出全族分歧。windows/other 臂
+  （nan_windows.go/nan_other.go）继承 glibc 约定（best-effort，宿主
+  printf 未核实；PRJ-023 命名统一：原 `!darwin` 臂拆分为
+  linux/darwin/windows/other 四规范臂，矩阵内行为不变）。
 - **gmtime 区形态**（`platform.DateGmtimeZoneName` /
   `DateGmtimeOffsetIsZero`）：官方 os.date 的 gmtime 臂（loslib.c）
   区名/偏移随宿主 libc——glibc 答 "GMT"/"+0000"；macOS 区名 "UTC"，
   且 strftime 在 tm_gmtoff==0 时回退 C `timezone` 全局 = **该区标准时
   偏移**（C 探针：TZ=Australia/Sydney "!%z"→"+1000" 而非 DST 活跃
-  +1100）。golua54 darwin 臂镜像该 quirk（os/date.go），差分对官方
-  macosx 构建字节精确；std008 golden（linux 捕获 "GMT +0000"）经
+  +1100）。golua54 darwin 臂（date_darwin.go）镜像该 quirk（os/date.go
+  消费），差分对官方 macosx 构建字节精确；windows/other 臂
+  （date_windows.go/date_other.go）继承 glibc 约定（best-effort，宿主
+  strftime 未核实；PRJ-023 臂拆分，矩阵内行为不变）；std008 golden（linux 捕获 "GMT +0000"）经
   gmtimeGoldensForHost 宿主变换（tests/integration/std008_os_test.go，
   官方 mac 构建 TZ=Asia/Shanghai 实测字节一致核验 2026-12-20）。
 - **VM Go 栈上限**（`platform.VMGoStackCeiling`，KI-056）：递归 VM 每

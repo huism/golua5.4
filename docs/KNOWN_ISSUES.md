@@ -79,8 +79,9 @@ POSIX 宿主（Linux/WSL2，测试平台）两侧字节一致（o9 + 差分钉�
 exit N → execresult 三结果形 + NULL cmd shell 可用性布尔）；**Windows 目标
 分歧**——golua54 依赖 sh（Git Bash/WSL 在 PATH 时可用，否则经 fileresult
 明确失败），官方用 cmd.exe（恒可用）。os.clock 平台通道（PRJ-020 归纳至 internal/platform/cpu_*.go——
-cpu_unix Getrusage / cpu_windows GetProcessTimes 原始 100ns 计数和 /
-cpu_other 矩阵外臂返 0）build-tagged 且自身无 unsafe，windows/darwin
+cpu_linux/cpu_darwin Getrusage / cpu_windows GetProcessTimes 原始
+100ns 计数和 / cpu_other 矩阵外臂（含 bsd，PRJ-023 命名统一重划）返
+0）build-tagged 且自身无 unsafe，windows/darwin
 交叉编译核实；原 stdlib/os 两臂分裂（unix/windows）使 GOOS=js 构建
 undefined: cpuSeconds 失败——cpu_other 臂闭合（js/wasm 构建实测
 rc=0；plan9 余 lauxlib/sys/io syscall 既有缺口，见 platform.md
