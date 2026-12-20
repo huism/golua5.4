@@ -94,10 +94,12 @@ getfield 字段错误为裸 luaL_error（无参数装饰）。
   oslib **89.1%**（union 口径，336/377；self-mode 86.7%）、全局
   **93.4%** ≥85%（§7 达标）。
 - **race**：go test -race ./... 清洁（0 DATA RACE，含 os 子进程再执行）。
-- **交叉编译**：clock_windows.go（GetProcessTimes 原始 100ns 计数和，
-  非 Filetime.Nanoseconds 纪元偏移）+ 全包 GOOS=windows/darwin go build
-  核实（clock build tag；sys.go os.execute 无 build tag——sh -c 恒形，
-  Windows 分歧登记 KI-039）。
+- **交叉编译**：os.clock 平台通道（PRJ-020 归纳至 internal/platform/
+  cpu_*.go——cpu_windows.go GetProcessTimes 原始 100ns 计数和，非
+  Filetime.Nanoseconds 纪元偏移；cpu_other.go 矩阵外臂返 0 闭合原两臂
+  分裂 GOOS=js 缺口）+ 全包 GOOS=windows/darwin go build 核实（cpu_*.go
+  build tag 隔离；sys.go os.execute 无 build tag——sh -c 恒形，Windows
+  分歧登记 KI-039）。
 - **提交链**：4827d62（A os 核心 + 单元电池 + harness 接线）+
   5295979（B golden 电池）+ 5ba0d03（C live 差分）+ 文档批（本文件
   所属提交）。

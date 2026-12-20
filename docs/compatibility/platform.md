@@ -49,6 +49,38 @@
   size_windows.go 注释承载分歧注记。
 - 大端四者（s390x、ppc64、mips、mips64）：`NativeLittleEndian=false`
   → `'='` 与 initheader 默认在任何可编译 Go 目标上跟随官方行为。
+- **构建缺口登记（PRJ-020 实测）**：plan9——internal/stdlib/{os,io} 依赖
+  syscall.Errno / syscall.WaitStatus（plan9 未定义：lauxlib.go / sys.go /
+  handle.go）；clock 通道已经 cpu_other.go 臂闭合，余缺口为既有项（非本轮
+  范围，支持矩阵之外——不声称构建成功）。GOOS=js/wasm 经 cpu_other 臂
+  闭合后实测 rc=0（原两臂分裂 "undefined: cpuSeconds" 诊断项闭合）。
+
+## 平台通道族（stdlib 消费通道，PRJ-020 登记）
+
+数据模型事实之外，internal/platform 承载三族 stdlib 消费通道（ADR-0009：
+平台特有行为集中于此、公共路径无分支；PRJ-020 自 stdlib 子包归纳）：
+
+- **CPUSeconds**（os.clock 消费通道；loslib.c:188-191）：cpu_unix.go
+  （`unix` 标签——syscall.Getrusage user+system 秒和，glibc clock() 忠实
+  等价）/ cpu_windows.go（windows 标签——GetProcessTimes kernel+user 原始
+  100ns 计数和 /1e7，时长口径非 1601 纪元偏移，自身无 unsafe）/
+  cpu_other.go（`!unix && !windows`——矩阵外 best-effort 臂返 0）。原
+  stdlib/os 两臂分裂对非 unix 非 windows 目标无臂（GOOS=js 构建败
+  "undefined: cpuSeconds"——既有诊断登记项，PROGRESS review 波次记录）；
+  cpu_other 臂闭合（js/wasm 构建实测 rc=0）。平台差异（通道可用性）为
+  宿主能力问题非语义偏差；单元测试 cpu_test.go 钉形态（`!(got >= 0)`
+  拒绝 NaN）。
+- **ExpandExecDir + ErrModuleFileName**（loadlib.c setprogdir `!` 展开
+  镜像）：execdir_windows.go（os.Executable→末 `\` 截断→ReplaceAll "!"；
+  失败臂 ErrModuleFileName "unable to get ModuleFileName"——官方
+  GetModuleFileNameA 失败消息镜像）/ execdir_other.go（no-op 存根——
+  官方非 Windows setprogdir 镜像）。单元测试钉两臂（windows "A"+exeDir+
+  "B" / other 字面 "A!B"）。
+- **LuaDirSep / LuaPathDefault / LuaCpathDefault**（luaconf.h v5.4.9
+  平台常量）：lua_paths_windows.go（_WIN32 臂——`\` + `!\` 根 .dll
+  模板）/ lua_paths_other.go（POSIX 臂）。package.go 别名至官方常量
+  localities（dirSep/pathDefault/cpathDefault——无分支公共路径）。
+  KI-054 族——登记与实证口径见 «已知平台边界»。
 
 ## golden e2e 平台绑定（t03h.out）
 
@@ -92,8 +124,10 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   随主 test job 常规运行。
 - golden 字节对比仅在捕获宿主（x86-64 LE LP64）运行；其余宿主
   守卫 t.Skipf 带原因（skip 永不静默过）。
-- `internal/platform` 无测试文件（纯常量包），经 string 包测试驱动；
-  string 包总覆盖 92.4% ≥85%（§7 stdlib 门）。
+- `internal/platform` 自有单元测试（strerror_test.go errno 表一致性[既有] +
+  PRJ-020 新增 cpu_test.go CPUSeconds 形态 / execdir_windows_test.go +
+  execdir_other_test.go `!` 展开两臂形），不再「纯常量包」；四项数据模型
+  事实仍经 string 包测试驱动，string 包总覆盖 92.4% ≥85%（§7 stdlib 门）。
 
 ### 已知平台边界（登记指向）
 
@@ -132,8 +166,9 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   LUA_CPATH_DEFAULT（Windows 臂 `\` + `!\` 根 .dll 模板），loadlib.c
   setprogdir 在库打开时（setpath 尾部）以可执行文件目录替换 `!`
   （仅 Windows；非 Windows no-op 存根）。golua54 构建标签隔离镜像两臂
-  （paths_windows.go/paths_other.go + setprogdir_windows.go/
-  setprogdir_other.go，ADR-0009 纪律）；POSIX 臂实证核实（官方 5.4.9
+  （internal/platform/lua_paths_windows.go / lua_paths_other.go +
+  execdir_windows.go / execdir_other.go，ADR-0009 纪律；PRJ-020 自
+  stdlib 子包归纳）；POSIX 臂实证核实（官方 5.4.9
   Linux 参考构建——p01 golden + live 差分），Windows 臂无官方二进制
   实证捕获（lua.org 下载页仅指向第三方构建）——期望值全部源派生
   （参考层级 #2 官方源码），实证项 UNVERIFIED；golden 电池 POSIX 捕获

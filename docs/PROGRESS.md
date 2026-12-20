@@ -5,6 +5,34 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **平台兼容代码归纳轮（2026-12-20）——PRJ-020，
+               提交本地就绪、推送待用户确认**。用户指令链：「review项目
+               并修复问题」→「完成PRJ17-18」→「推送远程+修CI」→「本地
+               运行所有测试/脚本等，观测是否成功。检查windows平台的兼容
+               性。」→「全部修复，本地测试，等我确认后再推送远程。」
+               （PRJ-019 三发现三修复——6de09b4/f208f8a/0cf55a3 + 文档批
+               e44589a）→ **当前：「git提交946ea5f之后进行多次提交，进行
+               了github CI的windows相关报错修复，查看是否为兼容性问题，
+               用当前的/兼容性的解决方案处理，如果可以的话将兼容性代码
+               归纳在internal/platform里。」**（PRJ-020：19 提交评估 =
+               真实缺陷 5 + 兼容性适配/登记 14；os.clock CPU 通道 +
+               package 路径常量/setprogdir 两族归纳至 internal/platform
+               ——cpu 三臂（cpu_other 闭合 GOOS=js 缺口，实测 rc=0）+
+               lua_paths 两臂 + execdir 两臂 + package.go 别名，零行为
+               变化；双宿主验证全绿——原生 Windows suite 30 包 + cross×6
+               + platform 单测 + js 构建，WSL Linux suite 30 包（参考
+               live 差分）+ unix 臂 platform 单测）。
+
+Next Action: **推送确认待用户**——PRJ-019+PRJ-020 共 7 提交本地（6de09b4/
+               f208f8a/0cf55a3/e44589a + PRJ-020：6cd6e03 + 8e046e5 +
+               文档批），远程推送经用户确认后执行（CLAUDE.md §5 未授权
+               不推送）。余留（非阻塞）：win32→CRT errno 映射评估
+               （KI-053，独立任务候选）；Windows 臂官方二进制实证
+               （KI-054——lua.org 无官方 Windows 二进制，源派生口径
+               UNVERIFIED）；plan9 构建缺口（lauxlib/sys/io syscall——
+               既有、矩阵外，platform.md «矩阵外目标» 登记）；tag/release
+               未请求不触碰。
+
 Current Phase: **Windows 原生观测 + 修复轮（2026-12-20）——PRJ-019，
 提交本地就绪、推送待用户确认**。用户指令链：「review项目并修复问题」→
 「完成PRJ17-18」→「推送远程+修CI」→ **当前：「本地运行所有测试/脚本等，
@@ -3219,6 +3247,51 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-020 平台兼容代码归纳轮，2026-12-20）：
+
+- 用户指示：「git提交946ea5f1937eed71c674c074cf7df00a3a8e81d0之后进行
+  多次提交，进行了github CI的windows相关报错修复，查看是否为兼容性
+  问题，用当前的/兼容性的解决方案处理，如果可以的话将兼容性代码
+  归纳在internal/platform里。」
+- 19 提交评估（946ea5f..HEAD，git rev-list 实测 19）：真实非平台缺陷 5
+  ——aa57ba2（参考 tarball 解压脚本缺陷）/ d2f7a89（harness per-Run 状态
+  闭合——lua_close finalizer 镜像）/ 6de09b4（F1 sandbox 路径嵌入 `\U`
+  转义）/ f208f8a（F3 pwsh 退出码掩盖）/ 0cf55a3（F2 package 库 Windows
+  常量忠实性）；兼容性适配/登记 14——测试/CI 适配 9（0e4a4e0 TZ /
+  7e45dc2 CRLF / b39bfaf errno 分 OS 表 / c0aed54 NaN 符号 / 9ff782c
+  DoFile 长路径 / 045db32+c31b8fc+1555a77+b6441bd 宿主钉族）+ 文档登记 5
+  （fd67fd1/d6bc39c/c39c4d4/68e7528/e44589a）。结论：Windows CI 报错族 =
+  兼容性问题主导（14/19），均按 ADR-0009 口径处置；真实缺陷 5 各有修复
+  + 回归测试或钉板（PRJ-016..019 链）。
+- 归纳实现（零行为变化——值/机制逐字迁移）：① os.clock CPU 通道
+  stdlib/os 两臂（clock_unix/clock_windows）→ platform/cpu_unix.go
+  （Getrusage user+system 秒）/ cpu_windows.go（GetProcessTimes 原始
+  100ns 计数和 /1e7）/ cpu_other.go（!unix && !windows → 0 best-effort
+  臂），CPUSeconds 导出 + cpu_test.go 形态钉；② package 路径常量 +
+  setprogdir stdlib/package 四文件（PRJ-019 F2 实现）→
+  platform/lua_paths_windows.go / lua_paths_other.go（LuaDirSep/
+  LuaPathDefault/LuaCpathDefault）+ execdir_windows.go / execdir_other.go
+  （ExpandExecDir + ErrModuleFileName），package.go 别名 + setPath 尾
+  platform.ExpandExecDir + platform.go doc 注释三通道族清单；③ execdir
+  两臂钉（windows "A"+exeDir+"B" / other 字面 "A!B"）。
+- js/wasm 缺口闭合：既有诊断登记「clock.go:14 cpuSeconds [js,wasm]」项
+  （仅 clock_unix/clock_windows 两臂有定义——PROGRESS review 波次记录）
+  ——cpu_other 臂闭合：GOOS=js GOARCH=wasm go build ./... 实测 rc=0。
+  plan9 余既有缺口照实：lauxlib.go:223 syscall.Errno / sys.go:59 +
+  io/handle.go:128 syscall.WaitStatus 未定义（支持矩阵之外——
+  platform.md «矩阵外目标» 登记，不声称构建成功）。
+- 原生 Windows 验证：gofmt/vet/build clean；全套件 30 包 ok 0 FAIL；
+  platform 单测 PASS（TestCPUSecondsShape / TestExpandExecDirWindows /
+  TestErrnoTableNameConsistency）；std006 integration ok；cross×6 全过
+  （构建标签全目标编译）；GOOS=js 构建 rc=0。
+- WSL Linux 验证（go1.25.6 linux/amd64，官方 5.4.9 参考在位
+  ~/code/lua-5.4.9——差分 live）：全套件 30 包 ok 0 FAIL；unix 臂
+  platform 单测 PASS（TestCPUSecondsShape / TestExpandExecDirNoop /
+  TestErrnoTableNameConsistency）。
+- 提交口径：6cd6e03（CPU 通道——树 worktree 独立 build+vet+platform/os
+  定向测试过，§5 每提交可构建可测试）+ 8e046e5（路径常量+展开）+
+  文档批（含本条目）——均本地，推送待用户确认（CLAUDE.md §5）。
 
 验收后验证（PRJ-019 Windows 原生观测 + 修复轮，2026-12-20）：
 

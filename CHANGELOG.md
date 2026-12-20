@@ -2678,6 +2678,27 @@ Project versioning is independent from the Lua language version targeted
 
 ### Changed
 
+- Platform-compatibility code consolidated into `internal/platform`
+  (PRJ-020, user instruction 2026-12-20): the os.clock CPU channel moves
+  from the stdlib/os two-arm split to `platform/cpu_unix.go` /
+  `cpu_windows.go` / `cpu_other.go` (exported `CPUSeconds`), and the
+  package library's path constants + setprogdir mirror move from
+  `stdlib/package` to `platform/lua_paths_windows.go` /
+  `lua_paths_other.go` (`LuaDirSep` / `LuaPathDefault` /
+  `LuaCpathDefault`) + `platform/execdir_windows.go` /
+  `execdir_other.go` (`ExpandExecDir` / `ErrModuleFileName`);
+  `package.go` aliases the constants and calls `platform.ExpandExecDir`
+  at the setpath tail. Zero behavior change — values and mechanics move
+  verbatim (ADR-0009 discipline: platform branches live in
+  internal/platform only). The `cpu_other.go` arm (!unix && !windows → 0)
+  closes the latent GOOS=js build gap the two-arm split left
+  ("undefined: cpuSeconds"; js/wasm build verified rc=0 — plan9 keeps
+  its pre-existing lauxlib/sys/io syscall gap, registered in
+  compatibility/platform.md «矩阵外目标»). Verified on two hosts: native
+  Windows (suite 30 pkgs, cross ×6, platform unit tests) and WSL Linux
+  (suite 30 pkgs against the official 5.4.9 reference, unix-arm
+  platform tests).
+
 - Module path renamed to `github.com/huism/golua54` (PRJ-009, user
   instruction 2026-12-20): the go.mod module line and all 312 Go
   files now carry the GitHub-style import path (`golua54/lua` →
