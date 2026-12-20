@@ -183,6 +183,21 @@ type State struct {
 	// gate is a single nil check (the default-mode discipline).
 	caps *capabilityPolicy
 
+	// libValues is the group-private library value cache: one map per
+	// lua_State group — the main thread creates it eagerly, coroutines
+	// inherit the creator's pointer through newState (the group-sharing
+	// pattern of interrupt/budget/caps). Consumers: the base library's
+	// canonical values (STD-012 — ipairsaux/next, the official VLCF
+	// light-C-function identity mirrors). The official C function
+	// pointers are bare values with no GC object (lua.h:382,
+	// lvm.c:597); golua54 represents functions as ref objects, so a
+	// canonical value is ONE ref object per group. Process-level sharing
+	// put the same GC header into two groups' mark traversals and raced
+	// them — the GC ownership invariant is one object per group.
+	// Single-goroutine contract + coroutine suspension alternation: a
+	// plain map, no lock.
+	libValues map[string]value.Value
+
 	// threadCounted marks this thread as holding a slot in the group's
 	// live-coroutine count (takeCoroutineSlot / releaseThreadCount,
 	// budget.go): set at NewThread when the budget cell exists, cleared on
@@ -362,6 +377,12 @@ func newState(parent *State) *State {
 		// coroutine inherits the creator's trim/jail/process/env posture
 		// (immutable after installation, so no synchronization needed).
 		L.caps = parent.caps
+		// STD-012: the library value cache is group-shared like the
+		// budget cell — a coroutine sees the creator's canonical values
+		// (the official VLCF caliber: one process-lifetime C function
+		// pointer per function, hence one canonical ref object per
+		// group).
+		L.libValues = parent.libValues
 		L.maxStack = parent.maxStack
 		L.maxCCalls = parent.maxCCalls
 		L.nCCalls = 0
@@ -375,7 +396,12 @@ func newState(parent *State) *State {
 	} else {
 		L.gc = gc.NewGroup()
 		L.interrupt = &interruptCell{} // the group's cancellation-hook cell
-		L.nCCalls = incnnyInc          // incnny(L): main is always non-yieldable (lstate.c:382)
+		// STD-012: the group's library value cache — created eagerly so
+		// every coroutine inherits a non-nil map (the parent branch
+		// shares the pointer; the map itself rides the single-goroutine
+		// + coroutine-alternation contract, no lock).
+		L.libValues = make(map[string]value.Value)
+		L.nCCalls = incnnyInc // incnny(L): main is always non-yieldable (lstate.c:382)
 		// mainthread set below, once L exists.
 		// STD-007: the default host channels (the official's process-global
 		// stdio stand-ins).
@@ -668,6 +694,29 @@ func (L *State) SetStringMetatable(mt *table.Table) { L.gc.StringMeta = mt }
 func (L *State) Registry() *table.Table {
 	reg, _ := L.gc.Registry.(*table.Table)
 	return reg
+}
+
+// --- group-private library value cache (STD-012) ----------------------------
+
+// LibValue returns the group's cached private value for key, creating it
+// with make on the first miss (the maker runs at most once per group per
+// key). The key namespace is library-private (base: "base:ipairsaux",
+// "base:next"). Canonical values cached here live for the group's
+// lifetime — the official VLCF caliber (lua.h:382: lua_pushcfunction =
+// lua_pushcclosure(L, f, 0), the bare-pointer light-C-function variant
+// compared by fvalue at lvm.c:597) carries process-lifetime identity with
+// no GC object; under golua54's ref-object function representation the
+// mirror is one ref object per group (process-level sharing raced two
+// groups' mark traversals — the GC ownership invariant). Coroutines of a
+// group see the same cache (newState inherits the map pointer). The
+// single-goroutine contract makes the plain map lock-free.
+func (L *State) LibValue(key string, make func() value.Value) value.Value {
+	if v, ok := L.libValues[key]; ok {
+		return v
+	}
+	v := make()
+	L.libValues[key] = v
+	return v
 }
 
 // --- host I/O channels (STD-007) --------------------------------------------

@@ -704,10 +704,11 @@ func PairsNative(L *runtime.State) (int, error) {
 	// REGISTERED luaB_next itself (lbaselib.c:287: lua_pushcfunction) —
 	// light C function values compare by function pointer, so
 	// select(1, pairs(t)) == next holds. golua54 function identity is
-	// ref-object pointer identity: the canonical shared value (used for
-	// both the global registration and this push) mirrors the pointer
-	// sharing. CONF-001/B6 family.
-	if err := L.PushMany([]value.Value{nextValue, v1, value.Nil()}); err != nil {
+	// ref-object pointer identity: the group-cached canonical value
+	// (the same object the global registration and this push use —
+	// runtime.State.LibValue, STD-012) mirrors the pointer sharing.
+	// CONF-001/B6 family.
+	if err := L.PushMany([]value.Value{L.LibValue(libKeyNext, canonicalNext), v1, value.Nil()}); err != nil {
 		return 0, err
 	}
 	return 3, nil
@@ -755,39 +756,50 @@ func IpairsAuxNative(L *runtime.State) (int, error) {
 	return 2, nil // two results: the index and the value
 }
 
-// ipairsAuxValue / nextValue are the canonical light C function values for
-// the two natives the official pushes as VALUES rather than registering as
-// globals only (CONF-001/B6, official light C function identity = the C
-// function pointer, lbaselib.c:287/316):
+// Canonical light-C-function values (STD-012): the official pushes
+// ipairsaux on every ipairs call (lbaselib.c:316) and the registered
+// luaB_next from luaB_pairs (lbaselib.c:287) as VALUES rather than only
+// registering them as globals — lua_pushcfunction = lua_pushcclosure(L, f,
+// 0) (lua.h:382), the VLCF light-C-function variant: a bare C pointer
+// with no GC object, compared by fvalue (lvm.c:597), so ipairs{} ==
+// ipairs{} and select(1, pairs(t)) == next hold (official nextvar.lua:72,
+// CONF-001/B6).
 //
-//   - ipairsaux: luaB_ipairs pushes it on every call (lbaselib.c:316), so
-//     ipairs{} == ipairs{} holds (official nextvar.lua:72). A fresh
-//     wrapper per call would compare unequal under golua54's ref-object
-//     identity.
-//   - luaB_next: luaB_pairs pushes the REGISTERED next itself
-//     (lbaselib.c:287), so select(1, pairs(t)) == next holds; OpenBase
-//     registers this same value for the global.
-//
-// Package-level so the value is minted once and immortal — the official
-// function pointers are process-lifetime too.
-var (
-	ipairsAuxValue = runtime.WrapFunction(&runtime.Function{Native: IpairsAuxNative})
-	nextValue      = runtime.WrapFunction(&runtime.Function{Native: NextNative})
+// golua54 represents functions as ref objects, so each canonical value
+// is ONE ref object per lua_State group, cached in the group-private
+// libValues seam (runtime.State.LibValue — coroutines of a group see the
+// same value, the VLCF one-pointer-per-function caliber). Process-level
+// sharing (the pre-STD-012 form) put the same GC header into two groups'
+// mark traversals and raced them: the GC ownership invariant is one
+// object per group.
+const (
+	libKeyIpairsAux = "base:ipairsaux"
+	libKeyNext      = "base:next"
 )
+
+// canonicalIpairsAux / canonicalNext are the LibValue makers (run at
+// most once per group per key).
+func canonicalIpairsAux() value.Value {
+	return runtime.WrapFunction(&runtime.Function{Native: IpairsAuxNative})
+}
+
+func canonicalNext() value.Value {
+	return runtime.WrapFunction(&runtime.Function{Native: NextNative})
+}
 
 // IpairsNative is the luaB_ipairs mirror: checkany(1) — nil passes (probe),
 // a missing argument is "value expected" — then the three results
 // (ipairsaux, t, 0): the iteration function, the state, and the initial
 // control value (an INTEGER 0, not nil). The iteration function is the
-// canonical shared value (ipairsAuxValue — the official pushes the same
-// light C function pointer every time).
+// group-cached canonical value (the official pushes the same light C
+// function pointer every time — STD-012).
 func IpairsNative(L *runtime.State) (int, error) {
 	const fname = "ipairs"
 	if err := checkAny(L, 1, fname); err != nil {
 		return 0, err
 	}
 	v1, _ := stackArg(L, 1)
-	return 3, L.PushMany([]value.Value{ipairsAuxValue, v1, value.Int(0)})
+	return 3, L.PushMany([]value.Value{L.LibValue(libKeyIpairsAux, canonicalIpairsAux), v1, value.Int(0)})
 }
 
 // ---- luaopen_base (lbaselib.c:537-548) ----
@@ -842,10 +854,11 @@ func OpenBase(L *runtime.State, env *table.Table) error {
 		v := runtime.WrapFunction(&runtime.Function{Native: r.fn})
 		if r.name == "next" {
 			// The official luaB_pairs pushes the registered luaB_next
-			// itself (lbaselib.c:287) — one canonical value shared with
-			// PairsNative so select(1, pairs(t)) == next holds under
-			// golua54's ref-object function identity (CONF-001/B6).
-			v = nextValue
+			// itself (lbaselib.c:287) — one canonical value per group
+			// shared with PairsNative so select(1, pairs(t)) == next
+			// holds under golua54's ref-object function identity
+			// (CONF-001/B6, STD-012).
+			v = L.LibValue(libKeyNext, canonicalNext)
 		}
 		if err := env.Set(L.NewString(r.name), v); err != nil {
 			return err
