@@ -6,13 +6,14 @@
 
 ```text
 Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
-               loader/bytecode + pattern core 三阶段 DONE，Next =
-               stdlib 余项波次（见下 «Next Action»）**。
+               loader/bytecode + pattern core + stdlib 余项四阶段
+               DONE（含横断引用族批 450a365），Next = CLI 波次
+               （见下 «Next Action»）**。
                用户指令链："review项目并修复问题" + "继续后续波次，直到
                全部完成" + **独自执行**（用户明示：不要用多 agent，子
                agent 工作交接 main 会话）。风险序：runtime bulk（DONE）→
-               loader/bytecode（DONE）→ pattern core（DONE）→ stdlib 余项 → CLI →
-               lua/ 公开 API → objname 深读 → 波次收尾记录。
+               loader/bytecode（DONE）→ pattern core（DONE）→ stdlib 余项（DONE）
+               → CLI → lua/ 公开 API → objname 深读 → 波次收尾记录。
                **runtime bulk 复核+修复完成（本会话 8 commits，全测试绿）**：
                - b09ee08 fix(runtime): errfunc handler 走 CallNoYield
                  （luaD_callnoyield，ldebug.c:843）+ 协程内 handler yield
@@ -128,14 +129,46 @@ Current Phase: **复核波次进行中（2026-12-20）——runtime bulk +
                gmatch ≡ 853-867 三 upvalue 闭包形、gsub ≡ 941-982 含
                C 声明序断言）。closure.lua:262 测试套件引用本地不可
                核验（参考树仅 src/doc）——保持原登记。
-               Next Action: **stdlib 余项波次**——io/os/math/string
-               pack/metamethods partials → CLI（cmd/lua main.go
-               754/repl.go 354、cmd/luac 339）→ lua/ 公开 API（~2000
-               行 vs lapi.c/lauxlib.c；含 setmetatable default 臂
-               G(L)->mt[ttype]、lua_closeslot 对应物、SetTop/Pop/Remove
-               close 路径经 CloseRaw 覆盖）→ objname 深读（电池覆盖、
-               0-based namer 接缝契约）→ 波次收尾（PRJ-018 ledger +
-               §31 + 最终合并报告）。
+               **stdlib 余项波次 DONE**（2026-12-20，6 commits，全量
+               go test ./... 绿）：math ca6718e（library.go 27 + rand.go
+               10 + lauxlib.go 5 + rand_test 2；a3e7a66 删死常量
+               nanPos）→ string 53f8030（pack 3 + metamethods 10 +
+               library 9 + tests 6）→ io b10dd58（9 文件 ~76 处）→ os
+               4ba1e69（6 文件 33 处——含跨行 luaL_error
+               226-234→235-243、catnames[] 385-386、setallfields 调用
+               362、difftime push 375、syslib[] 407-420、luaopen_os
+               426-429）→ **横断引用族批 450a365**（32 文件 83 行 = 79
+               引用 + 6 拼写 interrror→interror；argerror 176-191、
+               'self' 182、method 块 181-186、bad-self 183-185、NULL
+               块 187-188、pushglobalfuncname 79-98、findfield 52-73、
+               pushfuncname 101-114、namewhat 臂 106-107、
+               luaL_traceback 132-165、interror 437-442、
+               createmetatable 1851-1862、light-userdata 199-200、
+               tointeger 宏 62-64、optlstring 412-420 等——族明细见
+               commit message；全仓 stale 值 re-grep 零命中）。wave-2
+               领地（base/package/utf8/table/debug/coroutine）自报
+               clean，本批仅逐行核实引用族。
+               既有诊断登记（非本批修复，波次收尾入账）：rangeint
+               library.go:542（惯例拒绝）、unusedfunc package.go:744
+               setFunc、S1017 traceback.go:113、stringsbuilder/
+               stringsseq 测试 nit。
+               Next Action: **CLI 波次**——cmd/lua main.go（754 行）/
+               repl.go（354）/cmd/luac（339）vs lua.c/luac.c 逐函数
+               对照；main.go stray 引用裁决（434 luaL_callmeta
+               889-896、467 880-899 + ltm.c:71-84、729 1079-1089）。
+               其后：lua/ 公开 API（~2000 行 vs lapi.c/lauxlib.c；含
+               setmetatable default 臂 G(L)->mt[ttype]、lua_closeslot
+               对应物、SetTop/Pop/Remove close 路径经 CloseRaw；暂缓
+               stray：requiref 996-1013/998/1000、luaL_ref 663-713 簇、
+               lapi.c:388-396 + lvm.h:31-36（lua/value.go:191/:193））
+               → objname 深读（电池覆盖、0-based namer 接缝契约；
+               暂缓：getinfo "lauxlib.c:181" 族 ×7、vm/argname_test
+               189-191）→ 波次收尾（PRJ-018 ledger + §31 + 最终合并
+               报告；待核 stray 簇：warnfoff/checkcontrol 1064-1128
+               （gcfin/render_test/gc.go:384）、loader 750-794/811/833
+               （含 skipBOM 766-774 vs 768-774 跨文件矛盾）、
+               ltm/lstate（mt 槽行 341 vs 299 矛盾）/lbaselib/ltablib/
+               loadlib/ldo/lgc/ldebug 簇）。
                持续暂缓（用户明示）：第 3 项远程推送/tag/发布/gh-release
                ——绝不执行对外动作。
 
