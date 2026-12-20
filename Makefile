@@ -76,7 +76,6 @@ coverage: ## Generate coverage profile and print function summary
 	@echo "Target: global >= $(COVERAGE_TARGET)%"
 
 lint: vet ## Static analysis (go vet; staticcheck/golangci-lint tracked in TASKS.md)
-	@$(GO) vet $(PKG)
 
 fmt: ## Format all Go code
 	$(GO) fmt $(PKG)
@@ -102,5 +101,5 @@ docs: ## Validate documentation presence
 ci-local: ## Replay the GitHub CI flows locally (jobs: CI_LOCAL_JOBS="test race ..."; default all; FUZZTIME/RELEASE_VERSION/CI_LOCAL_FUZZ_PARALLEL via script env)
 	@./scripts/ci-local.sh $(CI_LOCAL_JOBS)
 
-release: ## Build release artifacts for 6 targets into dist/ (see .github/workflows/release.yml)
+release: ## Build release artifacts for the current target into dist/ (six-target sweep: ci-local release job; see .github/workflows/release.yml)
 	@./scripts/release.sh
