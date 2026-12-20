@@ -5,11 +5,15 @@
 ## 当前状态（会话快照）
 
 ```text
-Current Phase: Phase 10 全 DONE（待复核签核，用户动作）；
+Current Phase: Phase 8/9/10/11 全 DONE 且已签核（2026-12-20 用户授权
+               复核签核——复核证据见 «最近完成» 首条）；
                **Phase 11 全 DONE**（2026-12-19 登记，docs/TASKS.md
                «Phase 11» 节：CONF-001/FZ-001/CI-001/DOC-001 全 DONE——
                CONF-001 于 2026-12-20 完成，详见下方快照；follow-up
-               DOC-002 已登记）→ **Next = Phase 12（待用户授权启动）**——
+               DOC-002 已登记）→ **Next = Phase 12 进行中**（2026-12-20
+               用户授权启动：FIN-001..007 登记于 TASKS «Phase 12» 节 +
+               授权开发项 STD-010/STD-011/GC-011/GC-012/VM-010；
+               第 3 项远程/推送/tag/发布按用户明示暂缓）——
                Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
@@ -772,15 +776,26 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                失败面扩大/预算校准需求/interning 落地/raise-site 矩阵
                重走）；薄边际断言全套件分类落 gc-memory.md（九处逐条
                归属——薄边际面仅 gc.lua:201/:487，均 KI 登记）。
-               Next Action = **Phase 12**（Profiling、审计、文档/API、
-               构建、RC、最终验收；SEC-002/SEC-003 受限开销复测——
-               security.md 双模式声明承诺；待用户授权启动）。
-               Phase 9 BC-001..006 全 DONE，待复核签核（用户动作）；
-               Phase 8 同待签核。登记 follow-ups 维持（KI-028
-               funcnamefromcode——base/string/table/math/utf8 维持登记
-               策略，coroutine 已随 CLI-001 升级全 A1 通道 / io.popen
-               fd 放置——Phase 10）。
-               Phase 8 待复核签核（用户动作）；
+               Next Action = **Phase 12 进行中**（Profiling、审计、
+               文档/API、构建、RC、最终验收；SEC-002/SEC-003 受限开销
+               复测——security.md 双模式声明承诺；2026-12-20 用户授权
+               启动，任务行 FIN-001..007 + 授权开发项 STD-010/011、
+               GC-011/012、VM-010 已登记 TASKS «Phase 12» 节）。
+               Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
+               用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
+               Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
+               CONF/FZ/CI/DOC **已签核**（同批——签核状态此前未显式
+               记录，随本次用户授权补录）。登记 follow-ups 处置
+               （2026-12-20 用户授权开发启动）：KI-028
+               funcnamefromcode → **VM-010 任务化**（base/string/
+               table/math/utf8 Lua 帧臂闭合；coroutine 已随 CLI-001
+               升级全 A1 通道维持）/ io.popen fd 放置 → **STD-010
+               任务化**（进程级差分）；另登记 STD-011（TypeArgName
+               收敛）、GC-011（raise-site 矩阵复核——ADR-0012
+               触发器 4 落实：GC-010 计费面变化即触发）、GC-012
+               （interning 评估——触发器 3 前置）；触发器 1-3 复核
+               记录：现不活动（conformance unexpected FAIL 0 / 无预算
+               校准需求 / interning 未落地）。
                Phase 7 已签核（2026-12-15）；Phase 6 已签核（2026-12-15）；
                Phase 5 已签核（2026-12-14）。
 ```
@@ -796,6 +811,23 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 - go.mod 最低 Go：1.25。
 
 ## 最近完成
+
+- Phase 8/9/10/11 复核签核 + Phase 12 登记与授权开发项登记（文档批，
+  2026-12-20，**用户授权**）：签核复核证据 = TASKS.md 逐行核验
+  （Phase 8 STD-001..009 / Phase 9 BC-001..006 / Phase 10
+  API-001..004+CLI-001..002+SEC-001..003 / Phase 11
+  CONF-001+FZ-001+CI-001+DOC-001..002 全 DONE、零 TODO/IN_PROGRESS/
+  BLOCKED）+ 本会话全门复核（go build/vet/gofmt/CGO_ENABLED=0 CLI
+  清洁；go test ./... EXIT 0；conformance EXIT 0 unexpected FAIL 0；
+  bin/lua 重建后差分 md5 双侧一致）。Phase 12 任务行登记：
+  FIN-001（SEC-002/003 开销复测+回归带）/FIN-002（Profiling）/
+  FIN-003（最终验收审计）/FIN-004（docs/API 终审）/FIN-005（构建
+  验证）/FIN-006（RC）/FIN-007（最终验收）；授权开发项登记：
+  STD-010（io.popen fd 放置进程级差分）/STD-011（TypeArgName
+  收敛）/GC-011（raise-site 矩阵复核——ADR-0012 触发器 4 落实）/
+  GC-012（interning 评估）/VM-010（funcnamefromcode 调用点命名
+  通道——KI-028 Lua 帧臂闭合）。第 3 项（远程/推送/tag/发布）按
+  用户明示暂缓（git remote 空、无 tag）。
 
 - GC-010 字符串创建余站计费接线 + 口径分离研究（fd8de55 +
   16bed46 + dbf1095 + 文档批，2026-12-20，**GC-010 → DONE**）：

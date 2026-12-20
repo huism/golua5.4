@@ -390,6 +390,39 @@ coverage + reference-tests job。纪律：官方机制先捕获再钉扎（all.l
 | DOC-001 | 全部差异记录审计：KI 登记 ↔ compatibility 矩阵逐项对照（每条登记偏差有矩阵归宿；docs/compatibility/ 覆盖面检查：language/base/io/os/package/debug/gc-memory/platform/security/embedding/upstream）；SECURITY.md 声称核对（与 FZ-001 联动）；CLI 差异矩阵必要性评估（KI-044/KI-045 归宿确认） | P2 | FZ-001 | DONE | 审计记录落 PROGRESS/compatibility；无悬挂引用、无夸大表述 | 文档审查 | aa47999 + 文档批 |
 | DOC-002 | language.md 特性表陈旧行复核（CONF-001 发现）：行 12-14（语句/表达式/多重赋值全集）、17-19（for/算术/Table 语义）、21-23（Closure/尾调用/Coroutine）、27-28（CLI/REPL、Go 嵌入 API）状态仍 ⬜ 且证据 "—"——特性均已落地（PAR/VAL/TBL/Phase 5-6/CLI-001..002/API-001..004 DONE）；行 20 Metatable 🚧 需复核——逐行核对状态并补证据引用（测试/golden/commit），遵守「无证据不得标 ✅」纪律 | P2 | CONF-001 | DONE | 每行状态有证据引用；图例纪律维持 | 文档审查 | 文档批（本提交——language.md 13 行） |
 
+## Phase 12 — 最终验收（2026-12-20 登记，用户授权启动）
+
+设计基准 = ROADMAP v1.0 最终验收（「未验收不得宣称」）+ PROGRESS
+«Next Action» 承诺（Profiling、审计、文档/API、构建、RC、最终验收；
+SEC-002/SEC-003 受限开销复测——compatibility/security.md :23/:32/:223
+显式承诺）+ 用户授权（2026-12-20）：第 1 项（Phase 12 启动）与第 2 项
+（Phase 8/9/10/11 签核复核）授权；第 3 项（远程/推送/tag/发布）**暂不
+做**；第 4-8 项授权开发启动——登记为 STD-010（io.popen fd 放置进程级
+差分）/ STD-011（TypeArgName 收敛）/ GC-011（raise-site 矩阵复核——
+ADR-0012 触发器 4 落实：GC-010 计费面变化即触发）/ GC-012（interning
+评估）/ VM-010（funcnamefromcode 调用点命名通道）；触发器 1-3 现不
+活动（复核记录：conformance unexpected FAIL 0 → 触发器 1 不活动；无
+预算校准需求 → 触发器 2 不活动；interning 未落地 → 触发器 3 待
+GC-012 评估）。纪律：每任务走 CLAUDE.md §6 全环；开发报告 §8 格式
+（NOT RUN/NOT MEASURED/UNVERIFIED 诚实标注）；FIN-007 验收前开发项
+（STD-010/011、GC-011/012、VM-010）须先完成；v1.0 宣称动作随 RC
+完成状态（ROADMAP 规则——tag/push/发布仍按第 3 项暂缓）。
+
+| ID | 描述 | 优先级 | 依赖 | 状态 | 验收 | 测试 | Commit |
+|---|---|---|---|---|---|---|---|
+| STD-010 | io.popen fd 放置进程级差分：闭合 io.md「刻意跳过的钉」#1 + PROGRESS 登记 follow-up——i10/zz8 不入进程内差分（spawn 子进程 fd 1 骑测试二进制 stdout，harness 缓冲捕获不到），需两侧皆进程：CLI 级 popen 差分电池（官方 CLI vs bin/lua 同名文件，stdout/stderr/exit 字节级比较；子进程 fd 继承形态：stdout 管道回显 / 1>&2 stderr 继承 / stdin 继承可确定断言部分） | P2 | STD-007 | TODO | 官方 5.4.9 实测 golden 先捕获 + 两侧字节级一致 + KI-035 形态注记更新 | 差分电池 + CLI 双侧进程 | |
+| STD-011 | 类型名 helper 收敛：base/debug/coroutine 各包私有 type-name helper 统一委托 runtime.TypeArgName（消除词表漂移面——单一事实源；行为零变化） | P3 | — | TODO | 既有电池 golden 全不变 + 单一事实源 + gofmt/vet 清洁 | 单元 + 既有电池复核 | |
+| GC-011 | raise-site 矩阵全量复核（ADR-0012 触发器 4 落实——GC-010 计费面变化 → GC step 落点移动）：枚举 golua54 全部 CheckGC/step 站点（OP_VARARG/OP_CLOSURE/OP_CONCAT/OP_NEWTABLE/表增长 growStack/字符串计费点/stdlib native 入口）逐站点核验 top 纪律（官方 checkGC 宏 lvm.c:1139-1142 debt>0 前钩 + NEWTABLE 1380 无条件 + CONCAT 1591 后 top=ra+1 + CLOSURE 1881 + VARARG 1887 Protect/savestate + ldo.h:40-60 growStack 口径）；缺失站点补回归钉 | P1 | GC-010 | TODO | 站点矩阵文档化（gc-memory.md 或 ADR-0012 附注）+ 全站点有纪律或有登记豁免 + 电池绿 | 矩阵审计记录 + 定向回归钉 | |
+| GC-012 | interning 评估（TD-005(3)/KI-050 %p 族；ADR-0002 留待决定项处置）：官方 luaS_newlstr interning 机制逐字核实（stringtable/长短字符串 LUAI_MAXSHORTLEN=40/命中臂零计费/close 时 strt.nuse==0 断言）× golua54 影响面评估（计费口径/count 形状/%p 地址身份/键身份 TD-005(3)·KI-047/闭包常量表去重现状）→ ADR 级结论（采纳/拒绝/暂缓 + 理由；若采纳 → ADR-0012 触发器 3 联动 + 独立任务展开） | P2 | — | TODO | 评估记录落文档（PROGRESS 验证记录 + compatibility 归宿）+ ADR-0002 留待决定项处置（结论或维持暂缓+理由） | 调查记录（预期零代码变化——采纳结论则另行展开任务） | |
+| VM-010 | funcnamefromcode 调用点命名通道（KI-028 Lua 帧臂闭合）：官方 ldebug.c getfuncname/funcnamefromcall/funcnamefromcode 逐字核实 + 探针电池（goldens 先捕获——local 别名调用/调用点名/method arg--/"on bad self"/C 边界 '?' 形态矩阵）→ 实现调用指令跟踪命名通道（调用指令源寄存器 → getobjname：local/upvalue/global/field 臂）→ base/string/table/math/utf8 参数错误名 Lua 帧臂与官方一致 → KI-028 登记政策处置（闭合或残余登记）+ 电池语料扩充（u05/err1 Lua 帧臂入语料——KI-028(4) 政策解锁） | P1 | — | TODO | 官方探针 goldens 两侧字节级一致 + 既有电池名通道 golden 变化面记录（重捕获纪律）+ KI-028 状态更新 | 官方行为核实 + 探针电池 + 既有电池复核 + 差分 | |
+| FIN-001 | SEC-002/SEC-003 受限开销复测 + 回归带记录（security.md:23/:32/:223 承诺）：benchmark 多态对比（默认/SEC-001 预算/SEC-002 资源限制/SEC-003 能力裁剪）× VM 负载（vm_bench 三负载 + 扩展）+ count 纪律；结果落 security.md 双模式声明 + PROGRESS 验证记录（回归带） | P1 | — | TODO | 实测数字（不编造）+ 回归带记录 + security.md 更新 | tests/benchmark 复测 | |
+| FIN-002 | Profiling 性能画像记录：代表性负载 CPU/alloc profile（pprof）+ benchmark 对比表落文档；未测项诚实标注 NOT MEASURED | P2 | — | TODO | 画像记录落文档（docs/development 或 PROGRESS） | pprof + benchmark | |
+| FIN-003 | 最终验收审计：§7 覆盖率门逐项复核 + compatibility 矩阵完整性（README 索引全覆盖）+ KI/TD 归属零悬挂复核 + SECURITY.md 声称逐项核对（DOC-001 方法复用）+ ROADMAP 里程碑状态核对 | P1 | STD-010/011、GC-011/012、VM-010 | TODO | 审计记录落文档（零悬挂确认 + 门达标表） | 审计复核记录 | |
+| FIN-004 | docs/API 终审：docs/api 五文档 + README 中英双版 + examples 五族 + GoDoc 完整性终审（声称与实况逐项核对） | P2 | — | TODO | 终审记录落文档 | examples go run 复核 | |
+| FIN-005 | 构建发布构建验证：CGO_ENABLED=0 CLI（lua/luac）+ 跨编译矩阵（CI 平台面：windows/darwin 交叉核实）+ examples 五族 go run 全绿 + 构建记录落文档 | P1 | — | TODO | 构建记录落文档 + 全平台编译通过 | CI 矩阵复用 + 本地交叉编译 | |
+| FIN-006 | RC 发布候选态：CHANGELOG v1.0 条目 + 版本号策略记录（SemVer v1.0 里程碑）+ 验收矩阵终态记录；tag/push/发布维持暂缓（用户第 3 项明示暂不做） | P1 | FIN-001..005 | TODO | RC 状态记录落文档（CHANGELOG + PROGRESS） | — | |
+| FIN-007 | 最终验收：验收矩阵 = 全阶段签核齐 + 全门绿（build/vet/gofmt/test/race/coverage/conformance/differential/fuzz）+ 无意外失败 + 登记偏差终态清单 → v1.0 验收记录（ROADMAP「未验收不得宣称」——宣称动作随 RC 完成状态与用户确认） | P1 | FIN-006 + STD-010/011 + GC-011/012 + VM-010 | TODO | 验收记录落 PROGRESS + ROADMAP 里程碑状态更新 | 全门终态复核 | |
+
 ## Phase 5+（占位，随开发展开）
 
 COR/GC/LIB 等占位项随启动展开为具体任务行（Phase 5 剩余项已于上文
