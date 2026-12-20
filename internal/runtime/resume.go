@@ -274,7 +274,7 @@ func (L *State) Resume(from *State, nargs int) (ThreadStatus, int, error) {
 			// at oldtop-1 (the raise site's copy) and at oldtop. The library
 			// error xmove (lcorolib.c:50) removes only the TOP copy — leaving
 			// top-1 = the object for luaE_resetthread's top-1 read
-			// (lstate.c:342-343). Probe n09 pins the consequence:
+			// (lstate.c:341). Probe n09 pins the consequence:
 			// coroutine.close after a LIBRARY resume error returns the
 			// DECORATED object ("chunk:line: msg"), while COR-005's p4b
 			// (direct Resume, no xmove) never exercised the gap. golua54's
@@ -372,7 +372,7 @@ func errcodeOf(err error) ThreadStatus {
 // re-establishes that duplicate before this call (see resume.go's
 // invariant note), so the library error xmove (lcorolib.c:50 — the top
 // copy only) leaves top-1 = the object for luaE_resetthread's top-1 read
-// (lstate.c:342-343; probe n09: close after a library resume error
+// (lstate.c:341; probe n09: close after a library resume error
 // returns the decorated object). COR-006 originally registered the
 // duplicate as unread; n09 corrected that registration.
 func (L *State) seterrorobj(luaErr *Error) error {

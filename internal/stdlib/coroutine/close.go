@@ -1,8 +1,8 @@
 // Package coroutine mirrors the official coroutine library (lcorolib.c).
 //
 // COR-005 landed coroutine.close (luaB_close, lcorolib.c:170-189) and its
-// dependencies — getco's argument check (lcorolib.c:20-24) and the cross-
-// thread value move (runtime.XMove, lua_xmove lapi.c:128-139). COR-006
+// dependencies — getco's argument check (lcorolib.c:21-25) and the cross-
+// thread value move (runtime.XMove, lua_xmove lapi.c:128-141). COR-006
 // (library.go) lands the rest of the mirror — create/resume/wrap/yield/
 // status/running/isyieldable, the auxresume/auxwrap error branches, and the
 // luaopen_coroutine registration surface (NewLib, lcorolib.c:206-209) —

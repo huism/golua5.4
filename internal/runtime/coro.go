@@ -24,7 +24,7 @@ import (
 //	COS_* + statname (lcorolib.c:117-124) Cos*/CoStateName     status codes
 //	luaE_resetthread (lstate.c:330-347)   ResetThread          unwind base
 //	lua_closethread (lstate.c:350-357)    CloseThread          close entry
-//	lua_xmove (lapi.c:128-139)            XMove                cross-thread move
+//	lua_xmove (lapi.c:128-141)            XMove                cross-thread move
 //
 // Ground truth (verified 2026-12-14 against the official 5.4.9 reference
 // build): the status values and the errorstatus predicate (lua.h:48-54 +
@@ -260,7 +260,7 @@ func AsThread(v value.Value) (*State, bool) {
 //   - restore the nil 'function' entry at stack+0 and the base frame's
 //     func/CIST_C fields
 //   - normalize YIELD to OK, then set status=OK UNCONDITIONALLY — "so it
-//     can run __close metamethods" (lstate.c:339-340): the close chain may
+//     can run __close metamethods" (lstate.c:337): the close chain may
 //     itself yield or error
 //   - clear errfunc ("stack unwind can throw away the error function")
 //   - close the to-be-closed variables from level 1 (CloseProtected — the
@@ -271,15 +271,15 @@ func AsThread(v value.Value) (*State, bool) {
 //     — the official's prepcallclosemth reaches it via luaD_seterrorobj
 //     copying top-1, the dead-marking object (probe p4b: the __close runs,
 //     and the close still returns the ORIGINAL error). Only YIELD
-//     normalizes to OK; ERRRUN/ERRERR pass through (lstate.c:338-339).
-//   - error branch (lstate.c:342-343): luaD_seterrorobj(L, status, stack+1)
+//     normalizes to OK; ERRRUN/ERRERR pass through (lstate.c:335-336).
+//   - error branch (lstate.c:340-341): luaD_seterrorobj(L, status, stack+1)
 //     — the object lands at stack[1], top lifts to 2. The official's
 //     seterrorobj copies top-1; golua54 carries the object on *Error
 //     (ADR-0008), so the branch places the classified error's value.
 //     Status: no replacement -> the normalized INPUT status (closeprotected
 //     returns pcl.status = the passed status, preserving ERRERR distinctly
 //     from ERRRUN); replacement -> the replacement's errcode (errcodeOf).
-//   - success branch (lstate.c:344): top = stack+1, ci->top = top + LUA_MINSTACK
+//   - success branch (lstate.c:342-344): top = stack+1, ci->top = top + LUA_MINSTACK
 //
 // Registered deviations:
 //
@@ -325,7 +325,7 @@ func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 	passed := L.CloseProtected(1, closeErr)
 	var luaErr *Error
 	if errors.As(passed, &luaErr) {
-		// Error branch (lstate.c:342-343): place the object at stack[1],
+		// Error branch (lstate.c:340-341): place the object at stack[1],
 		// top = 2 (the official seterrorobj sets top = oldtop+1).
 		if e := L.SetTopUnfilled(2); e != nil {
 			return status, e
@@ -343,7 +343,7 @@ func (L *State) ResetThread(status ThreadStatus) (ThreadStatus, error) {
 		// to ErrRun — the errcode rides the TYPE).
 		return errcodeOf(passed), luaErr
 	}
-	// OK branch (lstate.c:344), or a Go-level failure (complete the unwind,
+	// OK branch (lstate.c:342-344), or a Go-level failure (complete the unwind,
 	// ride the diagnostic on the error channel — registered divergence).
 	L.top = 1
 	L.frames[0].Top = L.top + MinStack
@@ -365,14 +365,14 @@ func (L *State) CloseThread(from *State) (ThreadStatus, error) {
 	return L.ResetThread(L.status)
 }
 
-// XMove mirrors lua_xmove (lapi.c:128-139): moves the top n values from
+// XMove mirrors lua_xmove (lapi.c:128-141): moves the top n values from
 // `from`'s stack onto `to` (the receiver — the official's second argument).
-// from == to is a no-op (lapi.c:131). The official's debug asserts become
+// from == to is a no-op (lapi.c:130). The official's debug asserts become
 // explicit checks (ADR-0008): api_checknelems (from holds n values,
 // lapi.h:32-34 — n <= from's gettop) and the destination room (the official
-// api_checks to->ci->top - to->top >= n, lapi.c:135; golua54 grows via
+// api_checks to->ci->top - to->top >= n, lapi.c:134; golua54 grows via
 // CheckStack instead of assuming the reserved margin). The G(from)==G(to)
-// "independent states" check (lapi.c:134) has no golua54 counterpart: a
+// "independent states" check (lapi.c:133) has no golua54 counterpart: a
 // process is a single Lua state and NewThread always shares its creator's
 // (registered divergence).
 func (to *State) XMove(from *State, n int) error {
@@ -387,7 +387,7 @@ func (to *State) XMove(from *State, n int) error {
 	if err := to.CheckStack(n); err != nil {
 		return err
 	}
-	from.top -= n // lapi.c:136 — drop the moved values from the source first
+	from.top -= n // lapi.c:135 — drop the moved values from the source first
 	for i := 0; i < n; i++ {
 		to.Set(to.top+i, from.Get(from.top+i)) // setobjs2s + api_incr_top
 	}

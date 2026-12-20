@@ -163,7 +163,7 @@ func ResumeNative(L *runtime.State) (int, error) {
 //
 // The raw-status test (RawStatus, not CoroutineStatus) is load-bearing: a
 // coroutine that COMPLETED normally carries status OK (resetthread leaves
-// L->status = LUA_OK, lstate.c:339, and never restores it), so the second
+// L->status = LUA_OK, lstate.c:337, and never restores it), so the second
 // call on a wrap whose body errored skips the close pass and raises the
 // bare precheck message (probe case3: "cannot resume dead coroutine",
 // undecorated — the level-1 frame is the pcall C frame). Routing that case
