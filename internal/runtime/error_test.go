@@ -295,10 +295,11 @@ func TestErrfuncHandlerNoResultsYieldsNil(t *testing.T) {
 
 func TestErrfuncRecursionBounded(t *testing.T) {
 	// Probe p43 C full trace: a handler that always errors recurses through
-	// applyErrfunc -> Call (each level leaking its C-call count, faithful to
-	// the official longjmp) until MaxCCalls raises "C stack overflow", the
-	// overflow handling then leaks past MaxCCalls/10*11 and the official
-	// raises "error in error handling" directly (no further errfunc).
+	// applyErrfunc -> CallNoYield (each level leaking its C-call count,
+	// faithful to the official longjmp) until MaxCCalls raises "C stack
+	// overflow", the overflow handling then leaks past MaxCCalls/10*11 and
+	// the official raises "error in error handling" directly (no further
+	// errfunc).
 	L := NewState()
 	handler := pushNative(L, func(L *State) (int, error) {
 		return 0, L.Raise(value.Str("handler-failed"))
@@ -322,6 +323,38 @@ func TestErrfuncRecursionBounded(t *testing.T) {
 	}
 	if got := L.FrameCount(); got != 1 {
 		t.Errorf("frames = %d, want 1", got)
+	}
+}
+
+func TestErrfuncHandlerYieldBlocked(t *testing.T) {
+	// Official luaG_errormsg calls the handler with luaD_callnoyield
+	// (ldebug.c:843: `luaD_callnoyield(L, L->top.p - 2, 1)`) — the handler
+	// call is NEVER yieldable, on any thread. A coroutine handler that
+	// yields therefore hits the C-call boundary error (ldo.c:905-913), and
+	// the recursion runs to the ceiling exactly as the main-thread shape
+	// does. The divergent shape this pins: pre-fix golua54 called the
+	// handler with L.Call, so inside a coroutine (PcallK path 2, the
+	// yieldable xpcall shape) the handler's yield SUSPENDED and the
+	// *YieldError leaked out of the protected call as if it were a Go
+	// failure. Post-fix the blocked yield raises, the handler-recursion
+	// chain runs to "error in error handling", and the boundary sees
+	// ErrErrHandling — never a suspension.
+	L := NewThread(NewState())
+	body := pushNative(L, func(L *State) (int, error) {
+		return 0, L.Raise(value.Str("orig"))
+	})
+	handler := pushNative(L, func(L *State) (int, error) {
+		return 0, L.Yield(0) // yields: blocked by the callnoyield caliber
+	})
+	// k != nil on a yieldable thread -> path 2 (the coroutine xpcall shape).
+	k := func(L *State, status ThreadStatus, ctx KContext) (int, error) { return 0, nil }
+	_, err := L.PcallK(body, MultRet, handler, 0, k)
+	var eeh *ErrErrHandling
+	if !errors.As(err, &eeh) {
+		t.Fatalf("err = %v (%T), want *ErrErrHandling (the ceiling, not a suspension)", err, err)
+	}
+	if got := eeh.Error(); got != "error in error handling" {
+		t.Errorf("message = %q, want %q", got, "error in error handling")
 	}
 }
 

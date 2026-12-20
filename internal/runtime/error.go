@@ -175,15 +175,20 @@ func (L *State) checkCStack() error {
 	return nil
 }
 
-// applyErrfunc mirrors luaG_errormsg (ldebug.c:836-846): when an error
-// handler exists (errfunc, set by xpcall — Phase 8 builtin), it is called
-// with the error object via the call machinery, and its single result
-// replaces the error value (the official leaves it on top so the boundary's
-// luaD_seterrorobj copies it). An error raised by the handler itself
-// propagates instead — its own errfunc processing already happened at its
-// raise site — and the recursion is bounded by MaxCCalls because every
-// handler call goes through Call ("C stack overflow" at 200, "error in
-// error handling" at 220; probe p43 C traces exactly this path).
+// applyErrfunc mirrors luaG_errormsg (ldebug.c:835-846): when an error
+// handler exists (errfunc, set by xpcall), it is called with the error
+// object via luaD_callnoyield (ldebug.c:843: `luaD_callnoyield(L,
+// L->top.p - 2, 1)`) — the handler call is NEVER yieldable, on any
+// thread — and its single result replaces the error value (the official
+// leaves it on top so the boundary's luaD_seterrorobj copies it). An
+// error raised by the handler itself propagates instead — its own errfunc
+// processing already happened at its raise site — and the recursion is
+// bounded by MaxCCalls because every handler call leaks its C-call count
+// ("C stack overflow" at 200, "error in error handling" at 220; probe p43
+// C traces exactly this path). The callnoyield caliber is what makes a
+// coroutine handler that yield hit the C-call boundary error (ldo.c:905-913)
+// instead of suspending, so the recursion runs to the ceiling exactly as the
+// official does (TestErrfuncHandlerYieldBlocked).
 func (L *State) applyErrfunc(e *Error) error {
 	if L.errfunc == slotNone {
 		return e
@@ -198,7 +203,10 @@ func (L *State) applyErrfunc(e *Error) error {
 	if err := L.Push(e.Value); err != nil {
 		return err
 	}
-	if err := L.Call(funcIdx, 1); err != nil {
+	// luaD_callnoyield(L, L->top.p - 2, 1) (ldebug.c:843): the handler is
+	// never yieldable — a yielding handler hits the boundary error, not a
+	// suspension.
+	if err := L.CallNoYield(funcIdx, 1); err != nil {
 		return err // handler's error (already errfunc-processed) propagates
 	}
 	// The handler's single result sits at funcIdx (moveresults wanted=1;
