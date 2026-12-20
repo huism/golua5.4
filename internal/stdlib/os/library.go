@@ -48,7 +48,7 @@ type regEntry struct {
 	fn   runtime.NativeFunc
 }
 
-// osReg mirrors syslib[] (loslib.c:412-424) — registration order matters (the
+// osReg mirrors syslib[] (loslib.c:407-420) — registration order matters (the
 // official luaL_newlib inserts in this order; pairs() iteration walks the hash
 // layout, but the field set and insertion order are fidelity-relevant).
 var osReg = []regEntry{
@@ -65,7 +65,7 @@ var osReg = []regEntry{
 	{"tmpname", osTmpnameNative},
 }
 
-// NewLib is luaopen_os (loslib.c:428-431): the os table (syslib[] order). The
+// NewLib is luaopen_os (loslib.c:426-429): the os table (syslib[] order). The
 // host registers the table on the global table (the official luaL_openlibs /
 // the harness NewEnv). Unlike io there is no metatable family or registry slot.
 func NewLib(L *runtime.State) (value.Value, error) {

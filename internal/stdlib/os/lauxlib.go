@@ -2,10 +2,10 @@ package oslib
 
 // The lauxlib check/error helpers the os library mirrors (STD-008), with the
 // STD-007 A1 name channel shared with io: the official luaL_argerror
-// (lauxlib.c:176-192) derives the function name from lua_getinfo(L, "n") — the
+// (lauxlib.c:176-191) derives the function name from lua_getinfo(L, "n") — the
 // A1 resolver seam (L.ArgName) answers that query. The os functions are
 // reached as fields of the global `os` table, so the official's
-// pushglobalfuncname (lauxlib.c:79-100) resolves them to "os.<name>"; the NULL
+// pushglobalfuncname (lauxlib.c:79-98) resolves them to "os.<name>"; the NULL
 // arm takes that same qualified-name fallback here (the os library has no
 // method-style C functions, so the "method" arm of argerror is unreachable —
 // kept for structural fidelity with the io mirror).
@@ -30,7 +30,7 @@ func stackArg(L *runtime.State, arg int) (value.Value, bool) {
 }
 
 // raiseError raises with the official luaL_error decoration (lauxlib.c:
-// 226-234): luaL_where(L, 1) + message, concatenated. Where(1) from the
+// 235-243): luaL_where(L, 1) + message, concatenated. Where(1) from the
 // native's C frame resolves the caller frame — a Lua caller decorates
 // "src:line: ", a C caller (the pcall boundary) leaves it bare (the os error
 // captures: field/representation errors are bare under pcall).
@@ -38,7 +38,7 @@ func raiseError(L *runtime.State, msg string) error {
 	return L.RaiseRunError(L.Where(1) + msg)
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the name channel:
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the name channel:
 // the A1 seam for the method arm (arg-- / "on bad self"), the os topology
 // fallback for the NULL arm. The official's "no stack frame" arm
 // (lauxlib.c:178-179) is dead here — the base sentinel frame always exists.
@@ -102,7 +102,7 @@ func checkStringVal(L *runtime.State, arg int, fallback string, v value.Value) (
 	}
 }
 
-// optString mirrors luaL_optstring (lauxlib.c:417-421): a missing or nil
+// optString mirrors luaL_optstring (lauxlib.h:140 -> lauxlib.c:412-420): a missing or nil
 // argument takes the default; otherwise checkString. (os.date's format defaults
 // to "%c".)
 func optString(L *runtime.State, arg int, def, fallback string) (string, error) {
@@ -113,7 +113,7 @@ func optString(L *runtime.State, arg int, def, fallback string) (string, error) 
 	return checkString(L, arg, fallback)
 }
 
-// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-453): integers pass,
+// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-452): integers pass,
 // floats need an exact integral representation, numeric strings coerce. The os
 // time arguments (l_gettime, loslib.c:60) and difftime operands ride this.
 func checkInteger(L *runtime.State, arg int, fallback string) (int64, error) {
@@ -167,7 +167,7 @@ func checkTable(L *runtime.State, arg int, fallback string) (*table.Table, error
 	return nil, typeError(L, arg, fallback, "table")
 }
 
-// checkOption mirrors luaL_checkoption (lauxlib.c:361-373): with a default the
+// checkOption mirrors luaL_checkoption (lauxlib.c:363-373): with a default the
 // missing/nil argument takes it; otherwise checkstring. The match is
 // strcmp-exact; failure: "invalid option '<name>'" (os.setlocale's category).
 func checkOption(L *runtime.State, arg int, def string, hasDef bool, opts []string, fallback string) (int, error) {
@@ -189,7 +189,7 @@ func checkOption(L *runtime.State, arg int, def string, hasDef bool, opts []stri
 	return 0, argError(L, arg, fallback, fmt.Sprintf("invalid option '%s'", name))
 }
 
-// fileResult mirrors luaL_fileresult (lauxlib.c:245-262): success -> one result
+// fileResult mirrors luaL_fileresult (lauxlib.c:246-263): success -> one result
 // (true); failure -> three (nil, "fname: msg" or the bare msg when fname is
 // empty, errno). os.remove passes the filename; os.rename passes NULL (the
 // bare msg — probe o9: "No such file or directory" with no prefix). en == 0

@@ -5,7 +5,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// osClockNative mirrors os_clock (loslib.c:186-189): clock()/CLOCKS_PER_SEC
+// osClockNative mirrors os_clock (loslib.c:188-191): clock()/CLOCKS_PER_SEC
 // pushed as a lua_Number. cpuSeconds is the platform CPU-time source —
 // clock_unix.go (Getrusage, the faithful glibc clock() equivalent) or
 // clock_windows.go (GetProcessTimes). The value is process CPU time (user +

@@ -1,7 +1,7 @@
 package oslib
 
 // The date core mirrors loslib.c's struct-tm layer: os_date's strftime loop
-// (loslib.c:305-341), the C99 LUA_STRFTIMEOPTIONS specifier set, checkoption's
+// (loslib.c:323-341), the C99 LUA_STRFTIMEOPTIONS specifier set, checkoption's
 // validation, and the int32 tm_year representability boundary behind the
 // "date result cannot be represented in this installation" error. setAllFields
 // is shared with os_time's write-back (time.go).
@@ -35,12 +35,12 @@ var (
 // specifier (probe o16).
 const strftimeOpts1 = "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%"
 
-// strftimeOpts2 is the two-char E and O blocks (loslib.c:40-41). The official
+// strftimeOpts2 is the two-char E and O blocks (loslib.c:40). The official
 // scans them with oplen=2 once past the '|' separator; in the C locale the
 // modifier is the identity of its base (renderSpec strips the prefix).
 const strftimeOpts2 = "EcECExEXEyEY" + "OdOeOHOIOmOMOSOuOUOVOwOWOy"
 
-// osDateNative mirrors os_date (loslib.c:299-343): optlstring(1, "%c") format,
+// osDateNative mirrors os_date (loslib.c:304-343): optlstring(1, "%c") format,
 // opt(l_checktime, 2, time(NULL)) time, '!' selects UTC (gmtime), else localtime.
 // The "*t" form builds the nine-field table (setAllFields); any other format
 // runs the strftime loop. A NULL gmtime/localtime (int32 tm_year overflow) is
@@ -117,7 +117,7 @@ func dateRepresentable(t time.Time) bool {
 	return tmYear >= math.MinInt32 && tmYear <= math.MaxInt32
 }
 
-// formatStrftime mirrors os_date's strftime loop (loslib.c:322-340): literal
+// formatStrftime mirrors os_date's strftime loop (loslib.c:323-341): literal
 // chars copy through; each '%' validates + renders a conversion specifier.
 // isUTC selects %Z's rendering (the official's gmtime arm answers "GMT";
 // localtime answers the zone abbreviation).
@@ -142,7 +142,7 @@ func formatStrftime(L *runtime.State, format string, t time.Time, isUTC bool) (s
 	return b.String(), nil
 }
 
-// dateCheckOption mirrors checkoption (loslib.c:276-293): validate the
+// dateCheckOption mirrors checkoption (loslib.c:274-290): validate the
 // conversion specifier at format[i:] (i is the index after '%'). The official
 // scans the one-char block first (oplen=1), then the E/O two-char blocks
 // (oplen=2) once past the '|'. Returns the matched specifier and the index
@@ -281,7 +281,7 @@ func weekNumberW(t time.Time) int {
 	return (yday + 7 - monday) / 7
 }
 
-// setAllFields mirrors setallfields (loslib.c:236-246): write the nine tm fields
+// setAllFields mirrors setallfields (loslib.c:232-242): write the nine tm fields
 // into the table from t. The official's setboolfield skips isdst when tm_isdst
 // is negative (undefined); Go's time.Time always resolves DST, so isdst is
 // always set here (a registered edge for zones where DST is indeterminate).

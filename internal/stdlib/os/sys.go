@@ -1,7 +1,7 @@
 package oslib
 
 // The remaining loslib.c surface: os_execute/os_exit/os_getenv/os_setlocale/
-// os_remove/os_rename/os_tmpname (loslib.c:141-197, 382-410). os_execute spawns
+// os_remove/os_rename/os_tmpname (loslib.c:142-185, 382-404). os_execute spawns
 // "sh -c cmd" with the parent's stdio inherited (system(3) inherits; Go's exec
 // defaults the child's descriptors to /dev/null) and maps the wait status
 // through the same l_inspectstat/execresult channel io's popen uses. os.exit
@@ -19,7 +19,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// osExecuteNative mirrors os_execute (loslib.c:141-152): optstring(1, NULL) cmd,
+// osExecuteNative mirrors os_execute (loslib.c:142-153): optstring(1, NULL) cmd,
 // system(cmd). A NULL cmd probes shell availability (system(NULL)); a present cmd
 // runs "sh -c cmd" and maps the result through luaL_execresult.
 func osExecuteNative(L *runtime.State) (int, error) {
@@ -85,7 +85,7 @@ func execResultStat(L *runtime.State, stat int, what string) (int, error) {
 	return 3, L.Push(value.Int(int64(stat)))
 }
 
-// osExitNative mirrors os_exit (loslib.c:398-410): a boolean status maps to
+// osExitNative mirrors os_exit (loslib.c:394-404): a boolean status maps to
 // EXIT_SUCCESS/EXIT_FAILURE, otherwise optinteger (default EXIT_SUCCESS); a
 // truthy arg2 closes the State (lua_close) before exit.
 func osExitNative(L *runtime.State) (int, error) {
@@ -122,7 +122,7 @@ func luaTruthy(v value.Value) bool {
 	}
 }
 
-// osGetenvNative mirrors os_getenv (loslib.c:180-183): getenv(checkstring(1));
+// osGetenvNative mirrors os_getenv (loslib.c:182-185): getenv(checkstring(1));
 // a NULL result pushes nil.
 func osGetenvNative(L *runtime.State) (int, error) {
 	name, err := checkString(L, 1, "os.getenv")
@@ -135,10 +135,10 @@ func osGetenvNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Nil())
 }
 
-// localeCategories mirrors os_setlocale's catnames[] (loslib.c:384-387).
+// localeCategories mirrors os_setlocale's catnames[] (loslib.c:385-386).
 var localeCategories = []string{"all", "collate", "ctype", "monetary", "numeric", "time"}
 
-// osSetlocaleNative mirrors os_setlocale (loslib.c:382-396): optstring(1, NULL)
+// osSetlocaleNative mirrors os_setlocale (loslib.c:382-391): optstring(1, NULL)
 // locale + checkoption(2, "all") category. golua54 has no locale layer — only
 // the C locale exists — so a nil/"C" locale answers "C" and any other locale
 // string cannot be honored (answers nil, the official's setlocale-NULL arm). The
@@ -161,7 +161,7 @@ func osSetlocaleNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Nil())
 }
 
-// osRemoveNative mirrors os_remove (loslib.c:154-158): checkstring(1), remove,
+// osRemoveNative mirrors os_remove (loslib.c:156-160): checkstring(1), remove,
 // fileresult with the filename (the failure message is prefixed).
 func osRemoveNative(L *runtime.State) (int, error) {
 	filename, err := checkString(L, 1, "os.remove")
@@ -178,7 +178,7 @@ func osRemoveNative(L *runtime.State) (int, error) {
 	return fileResult(L, true, "", 0)
 }
 
-// osRenameNative mirrors os_rename (loslib.c:161-166): two checkstrings, rename,
+// osRenameNative mirrors os_rename (loslib.c:163-168): two checkstrings, rename,
 // fileresult with NULL (the failure message is the bare strerror, no prefix —
 // probe o9/o13).
 func osRenameNative(L *runtime.State) (int, error) {
@@ -204,7 +204,7 @@ func osRenameNative(L *runtime.State) (int, error) {
 	return fileResult(L, true, "", 0)
 }
 
-// osTmpnameNative mirrors os_tmpname (loslib.c:169-177): the POSIX mkstemp arm
+// osTmpnameNative mirrors os_tmpname (loslib.c:171-179): the POSIX mkstemp arm
 // creates "/tmp/lua_XXXXXX" and closes the fd (the file remains). golua54's
 // os.CreateTemp yields the same prefix + location with a longer random suffix
 // (a registered shape deviation); a failure raises the official's message.

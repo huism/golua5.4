@@ -1,12 +1,12 @@
 package oslib
 
-// os_time / os_difftime mirror loslib.c:346-380. os_time's table form reads the
+// os_time / os_difftime mirror loslib.c:346-377. os_time's table form reads the
 // nine fields through getfield/getboolfield (lua_tointegerx coercion: exact
 // integral values plus numeric strings), fills a struct-tm equivalent, runs the
 // mktime equivalent (Go's time.Date normalizes out-of-range fields exactly as
 // mktime does), and writes the normalized fields BACK into the input table
-// (setallfields, loslib.c:363) — probe o14 pins the mutation. os_difftime pushes
-// the difference as a lua_Number (float), loslib.c:377.
+// (setallfields, loslib.c:362) — probe o14 pins the mutation. os_difftime pushes
+// the difference as a lua_Number (float), loslib.c:375.
 
 import (
 	"fmt"
@@ -18,7 +18,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// osTimeNative mirrors os_time (loslib.c:346-372).
+// osTimeNative mirrors os_time (loslib.c:346-369).
 func osTimeNative(L *runtime.State) (int, error) {
 	v, ok := stackArg(L, 1)
 	if !ok || v.IsNil() {
@@ -84,7 +84,7 @@ func osTimeNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Int(t.Unix()))
 }
 
-// osDifftimeNative mirrors os_difftime (loslib.c:374-379): two l_checktime
+// osDifftimeNative mirrors os_difftime (loslib.c:372-377): two l_checktime
 // operands, the difference pushed as a lua_Number (float).
 func osDifftimeNative(L *runtime.State) (int, error) {
 	t1, err := checkInteger(L, 1, "os.difftime")
@@ -99,7 +99,7 @@ func osDifftimeNative(L *runtime.State) (int, error) {
 	return 1, L.Push(value.Float(float64(t1) - float64(t2)))
 }
 
-// getField mirrors getfield (loslib.c:254-273): read the field and coerce it
+// getField mirrors getfield (loslib.c:253-271): read the field and coerce it
 // with lua_tointegerx semantics (exact-integral floats + numeric strings), then
 // apply the default / missing / not-an-integer arms and the delta arithmetic
 // with the int32 out-of-bound check. The returned value is the tm field
@@ -129,7 +129,7 @@ func getField(L *runtime.State, tbl *table.Table, key string, d, delta int) (int
 	return int(res - int64(delta)), nil
 }
 
-// getBoolField mirrors getboolfield (loslib.c:249-253): a nil field reads -1
+// getBoolField mirrors getboolfield (loslib.c:245-250): a nil field reads -1
 // (DST undefined), otherwise lua_toboolean (only false and nil are falsy — but
 // nil is handled above, so any other value is truthy -> 1, false -> 0).
 func getBoolField(L *runtime.State, tbl *table.Table, key string) int {
