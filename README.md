@@ -1,4 +1,25 @@
 # golua54
+```
+All code in this project was written by AI — solely to test model
+capabilities, and just for fun:
+
+Environment: Windows 11 + RTX 5090 D v2 GPU + WSL2 Claude Code
+
+Models:
+    Strata  :  Qwen4-35B-A3B-Balanced
+    Basalt  :  Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt
+Context was set to 256K throughout; the models and the runtime
+framework were switched midway. Basalt is the faster one (~420 tok/s).
+Development was interrupted midway; the only input was the prompt
+"continue development until everything is complete" — or claude --continue
+
+The prompts were generated with ChatGPT 6.3 Astra; see
+[claude_go_lua5.4.md](./claude_go_lua5.4.md) for the master prompt.
+
+The prompt given to ChatGPT: `Give me a complete prompt: implement a
+Lua 5.4 replica in Go, including everything required for engineering
+development: git, test cases, documentation, etc.`
+```
 
 A from-scratch implementation of **Lua 5.4** in pure Go — no CGO, no
 embedded C, no dependency on an existing Lua interpreter at runtime.

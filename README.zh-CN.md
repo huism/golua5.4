@@ -1,4 +1,19 @@
 # golua54（中文说明）
+```
+本项目全部AI写代码，仅为了测试模型能力，and just fun：
+
+环境：WINDOWS11 + RTX 5090 D v2显卡 + WSL2 Claude Code
+
+模型：
+    Strata  :  Qwen4-35B-A3B-Balanced      
+    Basalt  :  Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt
+上下文都设置为256K，中途切换过模型和运行框架，Basalt是速度更快（~420tok/s)。
+中间中断过开发，仅输入提示词：继续开发，直到全部完成。或者 claude --continue
+
+提示词是用ChatGPT 6.3 Astra生成，具体可参见 [主提示词claude_go_lua5.4.md](./claude_go_lua5.4.md)
+
+提供给ChatGPT的提示词：`给我一份完整提示词： 用Go完成lua 5.4复刻实现。包含工程开发的所必须要求： git, 测试用例，文档等。`
+```
 
 用**纯 Go** 从零实现的 **Lua 5.4**：无 CGO、无内嵌 C、运行时不依赖任何现存
 Lua 解释器。
