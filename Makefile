@@ -28,7 +28,7 @@ build: ## Build all packages and CLI binaries
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/lua ./cmd/lua
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/luac ./cmd/luac
 
-test: test-unit ## Run unit + integration + regression tests
+test: test-unit ## Run all Go tests (./... superset: unit + integration; regression included when populated)
 
 test-unit: ## Run all Go tests (unit level)
 	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -count=1 $(PKG)
@@ -42,8 +42,12 @@ test-conformance: ## Run official Lua test suite (requires reference build; SKIP
 test-differential: ## Run differential tests against official Lua (requires reference; SKIPs otherwise)
 	@./scripts/test-differential.sh
 
-test-regression: ## Run regression tests
-	CGO_ENABLED=0 $(GO) test $(GOFLAGS) -count=1 ./tests/regression/...
+test-regression: ## Run regression tests (landing zone per workflow.md §5; tolerant while empty)
+	@if go list ./tests/regression/... 2>/dev/null | grep -q .; then \
+		CGO_ENABLED=0 $(GO) test $(GOFLAGS) -count=1 ./tests/regression/...; \
+	else \
+		echo "tests/regression: no packages yet — landing zone per workflow.md §5 (see tests/regression/README.md)"; \
+	fi
 
 test-race: ## Run tests with -race (CGO allowed for tooling, production stays pure Go)
 	$(GO) test $(GOFLAGS) -race -count=1 $(PKG)
