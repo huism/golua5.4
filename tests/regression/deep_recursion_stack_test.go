@@ -2,7 +2,7 @@
 
 package regression
 
-// KI-054 regression — parameterless deep recursion must surface the official
+// KI-056 regression — parameterless deep recursion must surface the official
 // catchable "stack overflow" (the slot-budget guard), never the Go runtime's
 // goroutine stack fatal.
 //

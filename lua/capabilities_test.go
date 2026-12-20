@@ -10,6 +10,7 @@ package lua
 import (
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 )
@@ -205,13 +206,30 @@ func TestProcessSpawnPosture(t *testing.T) {
 
 	// The opt-in re-enables spawning (a harmless command runs).
 	s2 := newCapped(t, Capabilities{AllowProcessSpawn: true})
-	if err := s2.DoString(`os.execute("true")`); err != nil {
-		t.Errorf("os.execute with AllowProcessSpawn: %v", err)
-	}
-	if err := s2.DoString(`result = io.popen("echo ok"):read("a")`); err != nil {
-		t.Errorf("io.popen with AllowProcessSpawn: %v", err)
-	} else if got := globalString(t, s2, "result"); !strings.Contains(got, "ok") {
-		t.Errorf("popen result = %q, want it to contain ok", got)
+	if stdruntime.GOOS == "windows" {
+		// KI-035/KI-039 (registered): golua always spawns "sh -c" and
+		// Windows hosts have no sh — the spawn itself fails: os.execute
+		// answers the falsy failure shape and io.popen returns nil
+		// (interop ground truth 2026-12-20). The opt-in's contract is
+		// that the gate lifts: neither call may raise "capability
+		// disabled" here.
+		if err := s2.DoString(`os.execute("true")`); err != nil &&
+			strings.Contains(err.Error(), "capability disabled") {
+			t.Errorf("os.execute with AllowProcessSpawn still gated on Windows: %v", err)
+		}
+		if err := s2.DoString(`result = io.popen("echo ok")`); err != nil &&
+			strings.Contains(err.Error(), "capability disabled") {
+			t.Errorf("io.popen with AllowProcessSpawn still gated on Windows: %v", err)
+		}
+	} else {
+		if err := s2.DoString(`os.execute("true")`); err != nil {
+			t.Errorf("os.execute with AllowProcessSpawn: %v", err)
+		}
+		if err := s2.DoString(`result = io.popen("echo ok"):read("a")`); err != nil {
+			t.Errorf("io.popen with AllowProcessSpawn: %v", err)
+		} else if got := globalString(t, s2, "result"); !strings.Contains(got, "ok") {
+			t.Errorf("popen result = %q, want it to contain ok", got)
+		}
 	}
 
 	// The env opt-out.
@@ -230,7 +248,7 @@ func TestPathJailEnforcement(t *testing.T) {
 	s := newCapped(t, Capabilities{FileRoots: []string{root}})
 
 	// Inside the root: the open succeeds.
-	if err := s.DoString(`f = io.open("` + root + `/inside.txt", "r") result = tostring(f ~= nil)`); err != nil {
+	if err := s.DoString(`f = io.open("` + filepath.ToSlash(root) + `/inside.txt", "r") result = tostring(f ~= nil)`); err != nil {
 		t.Fatalf("inside-root open: %v", err)
 	}
 	if got := globalString(t, s, "result"); got != "true" {
@@ -245,8 +263,8 @@ func TestPathJailEnforcement(t *testing.T) {
 		{"io.input", `pcall(io.input, "` + outside[0] + `")`},
 		{"io.output", `pcall(io.output, "` + outside[0] + `")`},
 		{"os.remove", `pcall(os.remove, "` + outside[0] + `")`},
-		{"os.rename from", `pcall(os.rename, "` + outside[0] + `", "` + root + `/x")`},
-		{"os.rename to", `pcall(os.rename, "` + root + `/inside.txt", "/tmp/cap-jail-target")`},
+		{"os.rename from", `pcall(os.rename, "` + outside[0] + `", "` + filepath.ToSlash(root) + `/x")`},
+		{"os.rename to", `pcall(os.rename, "` + filepath.ToSlash(root) + `/inside.txt", "/tmp/cap-jail-target")`},
 		{"dofile", `pcall(dofile, "` + outside[0] + `")`},
 		{"loadfile", `pcall(loadfile, "` + outside[0] + `")`},
 		// Relative paths resolve against the cwd (outside the root here).
@@ -280,7 +298,7 @@ func TestPathJailRequireArm(t *testing.T) {
 	s := newCapped(t, Capabilities{FileRoots: []string{root}})
 
 	// A module inside the root loads.
-	if err := s.DoString(`package.path = "` + root + `/?.lua;" .. package.path
+	if err := s.DoString(`package.path = "` + filepath.ToSlash(root) + `/?.lua;" .. package.path
 	result = require("jailmod")`); err != nil {
 		t.Fatalf("inside-root require: %v", err)
 	}
@@ -290,7 +308,7 @@ func TestPathJailRequireArm(t *testing.T) {
 
 	// A module outside the root: the resolved file path trips the jail.
 	s2 := newCapped(t, Capabilities{FileRoots: []string{root}})
-	if err := s2.DoString(`package.path = "` + other + `/?.lua;" .. package.path
+	if err := s2.DoString(`package.path = "` + filepath.ToSlash(other) + `/?.lua;" .. package.path
 	local ok, err = pcall(require, "outmod")
 	result = ok and "allowed" or err`); err != nil {
 		t.Fatalf("script: %v", err)
@@ -371,12 +389,32 @@ func TestDefaultModeUntrimmed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "free.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The os.execute arm asserts the default posture keeps process spawn
+	// functional. POSIX pins the spawn outright (sh is present on every
+	// POSIX host). On Windows the spawn outcome is environment-
+	// dependent: the GH runner carries sh on PATH (CI run 50631525508 —
+	// os.execute("true") succeeds and answers true) while the local
+	// interop host has no sh (falsy failure shape, interop ground truth
+	// 2026-12-20). Pin the environment-independent contract instead:
+	// default mode must not GATE the call (a raise would mean the stub
+	// fired); the spawn result itself is not pinned (KI-035/039 family,
+	// KI-053 registered boundary).
+	execArm := `assert(os.execute("true"))`
+	if stdruntime.GOOS == "windows" {
+		execArm = `assert(pcall(os.execute, "true"))`
+	}
+	// The io.open arm closes its handle in-script: the state's Close
+	// cleanup runs after the temp-dir cleanup (registration order), so
+	// the finalizer pass would fire too late for Windows' RemoveAll
+	// (interop ground truth 2026-12-20; the W4 handle-leak class).
 	if err := s.DoString(`
 		assert(type(io) == "table" and type(os) == "table")
 		assert(type(debug) == "table" and type(package) == "table")
 		assert(type(require) == "function")
-		assert(os.execute("true"))
-		assert(io.open("` + root + `/free.txt"))
+		` + execArm + `
+		local fh = io.open("` + filepath.ToSlash(root) + `/free.txt")
+		assert(fh)
+		fh:close()
 		assert(type(os.getenv("PATH")) == "string" or os.getenv("PATH") == nil)
 		result = "untrimmed"
 	`); err != nil {

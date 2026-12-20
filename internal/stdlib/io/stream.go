@@ -599,13 +599,19 @@ func errnoOf(err error) int {
 	return 0
 }
 
-// strerror renders the errno through the host C-locale strerror(3) table
-// (platform.StrError — ADR-0009): the captures pin ENOENT 2 "No such file
-// or directory", EISDIR 21 "Is a directory", EINVAL 22 "Invalid argument",
-// ESPIPE 29 "Illegal seek", EBADF 9 "Bad file descriptor" on the glibc
-// host; darwin's numbering and strings live in internal/platform. Entries
-// 5 (EIO) and 18 (EXDEV) carried musl-style strings until the KI-032 audit
-// corrected them; both are latent for io's file operations (EXDEV
-// unreachable, EIO device-only) but the table must not drift from the
-// official's rendering if they surface.
+// strerror renders the errno through platform.StrError — the per-OS table
+// of C strerror(3) strings the reference build produces on that host (the
+// captures pin ENOENT 2 "No such file or directory", EISDIR 21 "Is a
+// directory", EINVAL 22 "Invalid argument", ESPIPE 29 "Illegal seek",
+// EBADF 9 "Bad file descriptor"; ADR-0009 — darwin's numbering and its
+// BSD-divergent strings live in internal/platform). The table covers the
+// errnos a file operation can raise and is host-number-aware: darwin swaps
+// EDEADLK/EAGAIN to 11/35 and moves ELOOP/ENAMETOOLONG to 62/63 (mac CI
+// run 50625138111 — the former linux-only table rendered "Unknown error
+// 62/63" there). Unknown numbers take the host's own fallback
+// (platform.UnknownErrnoFormat — macOS renders it with a colon, C probe
+// 2026-12-20). Entries EIO/EXDEV carried musl-style strings until the
+// KI-032 audit corrected them; both are latent for io's file operations
+// (EXDEV unreachable, EIO device-only) but the table must not drift from
+// the official's rendering if they surface.
 func strerror(en int) string { return platform.StrError(en) }

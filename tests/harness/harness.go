@@ -135,6 +135,16 @@ func runChunk(chunkName, src string, stdin io.Reader, out *bytes.Buffer) error {
 	// createmetatable installs the string type's default metatable on it
 	// (NewLib(L), lstrlib.c:1868-1872).
 	L := runtime.NewState()
+	// Host lifecycle (the official mirror): lua.exe closes the state at
+	// exit, and lua_close's finalizer pass (GCSTPCLS + freeAllObjects,
+	// lgc.c:1515) runs every pending __gc — the io library's file-close
+	// finalizer included. The harness plays the host, so each Run closes
+	// its state: without this, a probe that leaves a handle unanchored
+	// (the official i13 fixture does; so does an io.input rebind) keeps
+	// the file open until the Go GC collects it, and Windows temp-dir
+	// cleanup fails on the live handle (interop ground truth 2026-12-20;
+	// POSIX tolerates unlinking open files, which hid this).
+	defer L.CloseState()
 	env, err := NewEnv(out, L)
 	if err != nil {
 		return err

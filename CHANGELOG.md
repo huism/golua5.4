@@ -2311,6 +2311,36 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- Examples/CI/Package — PRJ-019 (Windows native observation round,
+  2026-12-20): three Windows-compatibility fixes from the first
+  native Windows host replay. (1) examples/sandbox embedded the
+  jail path raw into a Lua string literal — a Windows backslash
+  path is an invalid escape (`\U` in C:\Users\...), failing the
+  self-verifying demo on every Windows host; the probe now embeds
+  the slash form (the jail gate normalizes through
+  filepath.Abs/Clean; the Windows file APIs accept "/";
+  6de09b4). (2) The package library hardcoded the Unix path
+  constants (LUA_DIRSEP "/", /usr/local .so defaults) with no
+  Windows branch — the official luaconf.h v5.4.9 splits on
+  _WIN32 (`\` + `!\`-root .dll templates) and loadlib.c
+  setprogdir expands "!" with the executable directory at
+  library open; both branches are now mirrored build-tagged
+  (paths_windows.go/paths_other.go + setprogdir_windows.go/
+  setprogdir_other.go, ADR-0009 discipline). The Windows branch
+  is pinned by source-derived tests (lua.org ships no Windows
+  binary — empirical capture UNVERIFIED; KI-054); POSIX golden
+  captures embedding default templates skip on Windows via
+  windowsHostPathSkip (0cf55a3). (3) ci.yml's test-job multi-line
+  steps ran under pwsh on windows-latest, where only the LAST
+  command's exit code decides the step — the examples step
+  masked the failing sandbox example; the job now defaults every
+  step to bash (the masking mechanism reproduced locally:
+  mid-failure rc=0, last-failure rc=5; f208f8a). Verified on two
+  hosts: native Windows (suite 30 pkgs, examples 9/9, cross ×6)
+  and WSL Linux (suite, race 0 reports, conformance EXIT 0
+  against the official 5.4.9 reference built in WSL, live
+  differential; §7 union global 93.0%, package 85.28%).
+
 - Compiler/Parser — CMP-009: line attribution now mirrors the
   official ls->lastline — the line the last consumed token's LEXING
   COMPLETED on. luaX_next captures ls->linenumber before advancing
@@ -2647,6 +2677,27 @@ Project versioning is independent from the Lua language version targeted
   listing verified byte-exact against the reference luac).
 
 ### Changed
+
+- Platform-compatibility code consolidated into `internal/platform`
+  (PRJ-020, user instruction 2026-12-20): the os.clock CPU channel moves
+  from the stdlib/os two-arm split to `platform/cpu_unix.go` /
+  `cpu_windows.go` / `cpu_other.go` (exported `CPUSeconds`), and the
+  package library's path constants + setprogdir mirror move from
+  `stdlib/package` to `platform/lua_paths_windows.go` /
+  `lua_paths_other.go` (`LuaDirSep` / `LuaPathDefault` /
+  `LuaCpathDefault`) + `platform/execdir_windows.go` /
+  `execdir_other.go` (`ExpandExecDir` / `ErrModuleFileName`);
+  `package.go` aliases the constants and calls `platform.ExpandExecDir`
+  at the setpath tail. Zero behavior change — values and mechanics move
+  verbatim (ADR-0009 discipline: platform branches live in
+  internal/platform only). The `cpu_other.go` arm (!unix && !windows → 0)
+  closes the latent GOOS=js build gap the two-arm split left
+  ("undefined: cpuSeconds"; js/wasm build verified rc=0 — plan9 keeps
+  its pre-existing lauxlib/sys/io syscall gap, registered in
+  compatibility/platform.md «矩阵外目标»). Verified on two hosts: native
+  Windows (suite 30 pkgs, cross ×6, platform unit tests) and WSL Linux
+  (suite 30 pkgs against the official 5.4.9 reference, unix-arm
+  platform tests).
 
 - Module path renamed to `github.com/huism/golua54` (PRJ-009, user
   instruction 2026-12-20): the go.mod module line and all 312 Go

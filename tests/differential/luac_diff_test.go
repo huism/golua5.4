@@ -88,7 +88,7 @@ func luacBin(t *testing.T) string {
 			luacBuildEr = err
 			return
 		}
-		cmd := exec.Command("go", "build", "-o", filepath.Join(cliBinDir, "luac"), "./cmd/luac")
+		cmd := exec.Command("go", "build", "-o", filepath.Join(cliBinDir, cliExe("luac")), "./cmd/luac")
 		cmd.Dir = repoRoot
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -98,7 +98,7 @@ func luacBin(t *testing.T) string {
 	if luacBuildEr != nil {
 		t.Fatalf("cmd/luac build: %v", luacBuildEr)
 	}
-	return filepath.Join(cliBinDir, "luac")
+	return filepath.Join(cliBinDir, cliExe("luac"))
 }
 
 // luacFixtureDir writes the fixture set into a fresh temp dir and

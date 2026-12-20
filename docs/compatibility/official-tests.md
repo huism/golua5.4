@@ -60,9 +60,9 @@
 | coroutine.lua | PASS | note: skipping coroutine API tests（T 守卫） |
 | cstack.lua | PASS | |
 | db.lua | PASS | |
-| errors.lua | PASS | note: skipping tests for messages in C；darwin/arm64 深递归臂经 KI-054 栈上限修复后 PASS（修复前该宿主 Go fatal rc=2） |
+| errors.lua | PASS | note: skipping tests for messages in C；darwin/arm64 深递归臂经 KI-056 栈上限修复后 PASS（修复前该宿主 Go fatal rc=2） |
 | events.lua | FAIL(expected) | events.lua:464（KI-042） |
-| files.lua | PASS（linux）/ FAIL(expected)（macOS） | macOS 宿主绑定 KI-053（:83-84 stdin seek 上下文依赖 + :762 sh 尾调用自杀信号形；官方参考构建同形，双侧对拍核实——非 golua54 分歧） |
+| files.lua | PASS（linux）/ FAIL(expected)（macOS） | macOS 宿主绑定 KI-055（:83-84 stdin seek 上下文依赖 + :762 sh 尾调用自杀信号形；官方参考构建同形，双侧对拍核实——非 golua54 分歧） |
 | gc.lua | FAIL(expected) | gc.lua:201（KI-048） |
 | gengc.lua | PASS | note: skipping some generational tests |
 | goto.lua | PASS | KI-008 已修复（§5.8） |
@@ -87,12 +87,12 @@ INFRA-ERROR 0 → EXIT 0**。
 bin/lua + bin/luac 并重跑 harness——逐文件结果与计数同下表逐项
 一致（EXIT 0）。
 
-macOS 复测（2026-12-20，darwin/arm64，PRJ-019）：scripts/test-conformance.sh
+macOS 复测（2026-12-20，darwin/arm64，PRJ-021）：scripts/test-conformance.sh
 可移植化修复后实跑——**EXIT 0**（PASS 22 / SKIP 2 / known-expected 8 /
 意外 FAIL 0 / INFRA-ERROR 0）。相对 linux 基线的两处移动：files.lua
-PASS → FAIL(expected)（宿主绑定，KI-053——官方 macosx 参考构建与
+PASS → FAIL(expected)（宿主绑定，KI-055——官方 macosx 参考构建与
 golua54 双侧对拍同形，非分歧）；errors.lua 深递归臂修复前该宿主为
-Go fatal rc=2（意外 FAIL），KI-054 栈上限修复后 PASS rc=0 与 linux
+Go fatal rc=2（意外 FAIL），KI-056 栈上限修复后 PASS rc=0 与 linux
 一致。其余计数与上表逐项一致；官方 C helper 经 `-undefined
 dynamic_lookup` CFLAGS 覆盖构建（makefile 源未改，§5 口径）。
 

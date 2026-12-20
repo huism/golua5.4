@@ -188,8 +188,8 @@ KNOWN=(
   # waitpid — where the suite expects the Linux form ("exit",129): :762.
   # golua54's io mirrors the official fd/system semantics case-by-case
   # (the stdin-seek fd caliber: stream.go seekHostChannel). On linux (pipe
-  # stdin, the CI caliber) the file passes on both builds. (KI-053)
-  "per-file|files.lua|FAIL|KI-053"
+  # stdin, the CI caliber) the file passes on both builds. (KI-055)
+  "per-file|files.lua|FAIL|KI-055"
 )
 
 known_hit () { # $1 scope, $2 file, $3 class -> prints KI ref, rc 0 when found
@@ -366,7 +366,7 @@ echo "  for its REPL echo assertion (main.lua:385); golua54's CLI mirrors"
 echo "  the official non-readline fallback, so that assertion is"
 echo "  environment-dependent for both builds (official-tests.md)."
 echo "- files.lua is host-bound for BOTH builds on macOS (verified: identical"
-echo "  failures, probe 2026-12-20; known-expected via KI-053): the stdin-seek"
+echo "  failures, probe 2026-12-20; known-expected via KI-055): the stdin-seek"
 echo "  assert (:84) depends on the ambient stdin's fd seekability (BSD lseek"
 echo "  accepts /dev/null and regular files; only pipes fail), and the"
 echo "  popen/execute table's self-kill case (sh -c running an inner HUP"

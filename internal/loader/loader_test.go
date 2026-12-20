@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -125,6 +126,23 @@ func TestLoadBinaryModeRejection(t *testing.T) {
 
 // TestLoadFileErrorArms covers the errfile shapes (lauxlib.c:750-759, 833) and
 // the strerror rendering for the open/read failure paths.
+// windowsErrnoSkip guards the arms whose goldens pin POSIX errno
+// renderings. Go surfaces raw win32 codes on Windows and the official
+// MSVC CRT caliber differs (no ENAMETOOLONG/EISDIR/ENOTDIR; divergent
+// message text) — no verifiable official Windows capture exists
+// (registered boundary: docs/compatibility/platform.md, KI-053).
+// Interop ground truth 2026-12-20 (windows builds under WSL interop):
+// dir-read fails at OPEN with win32 1, file-component 3, over-length
+// name 123, symlink-loop 1921 on the CI runner, a chmod-0 file opens
+// for reading (read-only does not block reads), geteuid is -1 — while
+// the ENOENT family coincidentally matches win32 2 and stays pinned.
+func windowsErrnoSkip(t *testing.T) {
+	t.Helper()
+	if stdruntime.GOOS == "windows" {
+		t.Skip("platform-specific error scenario pinned on linux/darwin (KI-053 registered boundary); Windows win32 caliber has no verifiable official capture")
+	}
+}
+
 func TestLoadFileErrorArms(t *testing.T) {
 	L := runtime.NewState()
 	env := L.Globals().Wrap()
@@ -145,6 +163,7 @@ func TestLoadFileErrorArms(t *testing.T) {
 	})
 
 	t.Run("directory-read-error", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		// os.Open on a directory SUCCEEDS on Linux; io.ReadAll then fails with
 		// EISDIR (a PathError-carrying syscall.Errno 21), hitting the
 		// errfile("read") arm (lauxlib.c:833) and the table's glibc string —
@@ -166,6 +185,7 @@ func TestLoadFileErrorArms(t *testing.T) {
 	})
 
 	t.Run("permission-denied", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		if os.Geteuid() == 0 {
 			t.Skip("root bypasses file permission bits")
 		}
@@ -195,6 +215,7 @@ func TestLoadFileErrorArms(t *testing.T) {
 	// The rare-errno errfile arms (KI-032 closure) pin the full official
 	// message shape end to end (reference-build captures 2026-12-18).
 	t.Run("symlink-loop", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		dir := t.TempDir()
 		loop := filepath.Join(dir, "loop")
 		if err := os.Symlink("loop", loop); err != nil {
@@ -214,6 +235,7 @@ func TestLoadFileErrorArms(t *testing.T) {
 	})
 
 	t.Run("not-dir-component", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		dir := t.TempDir()
 		regular := filepath.Join(dir, "regular")
 		if err := os.WriteFile(regular, []byte("x"), 0o644); err != nil {
@@ -234,6 +256,7 @@ func TestLoadFileErrorArms(t *testing.T) {
 	})
 
 	t.Run("name-too-long", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		name := filepath.Join(t.TempDir(), strings.Repeat("a", 300))
 		fn, errObj, gerr := LoadFile(L, name, ModeNil, env)
 		if gerr != nil {
@@ -258,6 +281,7 @@ func TestStrerror(t *testing.T) {
 	})
 
 	t.Run("is-dir", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		dir := t.TempDir()
 		f, err := os.Open(dir)
 		if err != nil {
@@ -274,6 +298,7 @@ func TestStrerror(t *testing.T) {
 	})
 
 	t.Run("permission", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		if os.Geteuid() == 0 {
 			t.Skip("root bypasses file permission bits")
 		}
@@ -300,6 +325,7 @@ func TestStrerror(t *testing.T) {
 	// file-component path / 300-char component) and the host glibc's C
 	// strerror(3) strings for the table range.
 	t.Run("eloop", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		dir := t.TempDir()
 		loop := filepath.Join(dir, "loop")
 		if err := os.Symlink("loop", loop); err != nil {
@@ -315,6 +341,7 @@ func TestStrerror(t *testing.T) {
 	})
 
 	t.Run("not-dir", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		dir := t.TempDir()
 		regular := filepath.Join(dir, "regular")
 		if err := os.WriteFile(regular, []byte("x"), 0o644); err != nil {
@@ -330,6 +357,7 @@ func TestStrerror(t *testing.T) {
 	})
 
 	t.Run("name-too-long", func(t *testing.T) {
+		windowsErrnoSkip(t)
 		_, err := os.Open(filepath.Join(t.TempDir(), strings.Repeat("a", 300)))
 		if err == nil {
 			t.Fatal("expected an open error on a 300-char component")

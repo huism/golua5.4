@@ -10,7 +10,8 @@
 //     default (LUAI_MAXALIGN, luaconf.h:782)
 //   - NativeLittleEndian  the nativeendian union probe (lstrlib.c:1408-1411)
 //   - StrError / UnknownErrnoFormat  the host C-locale strerror(3) table and
-//     its unknown-number fallback format (glibc vs darwin numbering/strings)
+//     its unknown-number fallback format (per-OS arms strerror_linux /
+//     strerror_darwin / strerror_other numbering and strings)
 //   - NaNPrintfHasSign  the host printf's NaN sign convention (glibc keeps
 //     the signbit's "-"; macOS strips the sign at every conversion)
 //   - DateGmtimeZoneName / DateGmtimeOffsetIsZero  the os.date "!" (gmtime)
@@ -26,4 +27,12 @@
 // the rest are LP64. GOOS/GOARCH combinations outside the matrix fall into
 // size_other.go / endian_big.go, which carry their assumptions in comments;
 // extending the matrix must revisit them.
+//
+// Beyond the data-model facts the package carries the stdlib platform
+// channels under the same discipline (PRJ-020): CPUSeconds (the os.clock
+// processor-time channel — cpu_unix/cpu_windows/cpu_other arms), ExpandExecDir
+// and ErrModuleFileName (the loadlib.c setprogdir "!" expansion — Windows
+// arm), and the luaconf.h path constants LuaDirSep / LuaPathDefault /
+// LuaCpathDefault (the package library). Registered in
+// docs/compatibility/platform.md «平台通道族».
 package platform

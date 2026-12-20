@@ -175,6 +175,22 @@ func TestStd007GoldenProbes(t *testing.T) {
 	}
 	for _, name := range probes {
 		t.Run(name, func(t *testing.T) {
+			// Windows divergences (interop ground truth 2026-12-20;
+			// KI-053 registered boundary) — each fixture below pins a
+			// POSIX-only arm:
+			//   i02_open: the directory arm fails at OPEN with win32 1
+			//     (no "Is a directory" read arm) and the write-only-file
+			//     mode arms carry win32 renderings;
+			//   i07_seek: the negative-offset arm surfaces win32 131
+			//     (not EINVAL 22 "Invalid argument");
+			//   i11_modes: the mismatched read/write-handle arms carry
+			//     win32 renderings (not the POSIX EBADF family).
+			// The ENOENT family coincides with win32 2 and stays pinned
+			// in the probes that only touch it.
+			switch name {
+			case "i02_open", "i07_seek", "i11_modes":
+				windowsErrnoSkip(t)
+			}
 			src, golden := readIOProbe(t, name)
 			var out bytes.Buffer
 			var err error
@@ -190,13 +206,13 @@ func TestStd007GoldenProbes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("harness error: %v", err)
 			}
-			// The golden is the x86-64+glibc capture; hosts where the NaN
-			// convention differs render "-nan" as "nan" (harness.HostNaN —
-			// byte-exact verified against the official macosx build for
-			// i06_write, 2026-12-20). The stored golden stays canonical.
-			wantHost := harness.HostNaN(golden)
-			if got := out.String(); got != wantHost {
-				diffLines(t, got, wantHost)
+			// The host-NaN sign fold (nanhost_test.go) applies to both sides:
+			// goldens are x86-64 official captures; an ARM host renders the
+			// ARM-native sign (the official on that host does the same).
+			got := adjustNaNForHost(out.String())
+			wantS := adjustNaNForHost(golden)
+			if got != wantS {
+				diffLines(t, got, wantS)
 			}
 		})
 	}

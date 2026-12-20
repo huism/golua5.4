@@ -5,11 +5,21 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **合并轮（2026-12-20）——origin/main Windows 兼容批
+               （PRJ-019/020，21 commits）与本机 macOS 兼容批（PRJ-021，
+               7 commits）已合并，冲突全解决（Windows 兼容代码全保留；
+               编号冲突裁决：本批 KI-053/054→KI-055/056、PRJ-019→PRJ-021；
+               平台事实归并以远端 strerror_* per-OS 族为基座叠加本批 C 探针
+               事实；NaN oracle 统一双因子）。门禁全量复测 ci-local all 重放
+               **42 ok / 0 FAIL exit 0**（conformance EXIT 0——PASS 22 / SKIP 2 /
+               known-expected 8 / unexpected 0 / INFRA 0）；推送 = 用户指示授权
+               （本合并单动作，tag/release 维持暂缓）——详见 «验证记录» 合并轮节。
+
 Current Phase: **macOS 兼容审查 + 全部修复完成（2026-12-20）——本地全量运行
                审查（用户指示「在本地运行所有测试/脚本等，观测是否成功。检查
                mac平台的兼容性。」）→「全部修复，平台兼容相关代码都归纳到
                internal/platform里。若需要的话，对应测试也需要兼容平台。」
-               ——PRJ-019 七 commit 全落地（9144ed7 基线红两处 / c6335fc
+               ——PRJ-021 七 commit 全落地（9144ed7 基线红两处 / c6335fc
                平台事实归纳 / 39aafff NaN 口径+fd seek / 34fa610 os gmtime
                quirk / f59599b 栈上限 / fc4c56d 脚本可移植 / 本批 docs），
                全门禁绿，Next Action = 无（见下 «Next Action»）**。
@@ -21,8 +31,8 @@ Current Phase: **macOS 兼容审查 + 全部修复完成（2026-12-20）——�
                标准句柄 seek 口径过度泛化 zz6 探针管道上下文 →
                files.lua:83-84 随调用上下文漂移，seekHostChannel 修复；
                goroutine 默认 1GB 栈上限先于 Lua 1M-slot 守卫触顶 → 深
-               递归进程级 fatal rc=2 违 ADR-0008，KI-054 修复）+ 官方套件
-               files.lua macOS 宿主绑定（两侧同形，KI-053 登记）+ 脚本
+               递归进程级 fatal rc=2 违 ADR-0008，KI-056 修复）+ 官方套件
+               files.lua macOS 宿主绑定（两侧同形，KI-055 登记）+ 脚本
                GNU-only 假设五处（timeout 缺失 / date %N 漂移 / bash 3.2
                无关联数组 / sha256sum 缺失 / windows zip 静默跳过掩盖真实
                失败）+ 官方 C helper gcc -shared macOS 链接失败
@@ -60,7 +70,7 @@ Current Phase: **macOS 兼容审查 + 全部修复完成（2026-12-20）——�
                -count=1）**93.0%** ≥85%（前值 92.7%）；官方一致性
                **EXIT 0**（PASS 22 / SKIP 2 / known-expected 8 /
                unexpected 0 / INFRA 0——errors.lua 栈上限修复后转 PASS
-               rc=0；files.lua known-expected KI-053）；差分电池复测绿
+               rc=0；files.lua known-expected KI-055）；差分电池复测绿
                （C1 边界 12.5s，全量重放 16s）；ci-local release job
                13 ok/0 FAIL（windows zip 产出 lua.exe/luac.exe）、
                SHA256SUMS.txt 18 行、host smoke cell darwin/arm64 绿；
@@ -71,12 +81,86 @@ Current Phase: **macOS 兼容审查 + 全部修复完成（2026-12-20）——�
                regression 1.5s）。
                Next Action: **无——macOS 兼容审查与全部修复完成**
                （2026-12-20）。七 commit 落地（9144ed7/c6335fc/39aafff/
-               34fa610/f59599b/fc4c56d/本批 docs），KI-053 登记（宿主绑定
-               两侧同形）/KI-054 已修复（KNOWN_ISSUES + compatibility/
+               34fa610/f59599b/fc4c56d/本批 docs），KI-055 登记（宿主绑定
+               两侧同形）/KI-056 已修复（KNOWN_ISSUES + compatibility/
                platform.md «宿主行为事实» 登记）。持续暂缓（用户明示）：
                第 3 项远程推送/tag/发布/gh-release——绝不执行对外动作。
                预存诊断（非本批引入，前快照登记族）不变，含 clock.go:14
                cpuSeconds [js,wasm]（ADR-0009 目标矩阵外）。
+
+Current Phase: **平台兼容代码归纳轮（2026-12-20）——PRJ-020，
+               提交本地就绪、推送待用户确认**。用户指令链：「review项目
+               并修复问题」→「完成PRJ17-18」→「推送远程+修CI」→「本地
+               运行所有测试/脚本等，观测是否成功。检查windows平台的兼容
+               性。」→「全部修复，本地测试，等我确认后再推送远程。」
+               （PRJ-019 三发现三修复——6de09b4/f208f8a/0cf55a3 + 文档批
+               e44589a）→ **当前：「git提交946ea5f之后进行多次提交，进行
+               了github CI的windows相关报错修复，查看是否为兼容性问题，
+               用当前的/兼容性的解决方案处理，如果可以的话将兼容性代码
+               归纳在internal/platform里。」**（PRJ-020：19 提交评估 =
+               真实缺陷 5 + 兼容性适配/登记 14；os.clock CPU 通道 +
+               package 路径常量/setprogdir 两族归纳至 internal/platform
+               ——cpu 三臂（cpu_other 闭合 GOOS=js 缺口，实测 rc=0）+
+               lua_paths 两臂 + execdir 两臂 + package.go 别名，零行为
+               变化；双宿主验证全绿——原生 Windows suite 30 包 + cross×6
+               + platform 单测 + js 构建，WSL Linux suite 30 包（参考
+               live 差分）+ unix 臂 platform 单测）。
+
+Next Action: **推送 origin/main（用户指示 2026-12-20：「再本地测试下CI
+               流程，没有问题后推送到远程。」）**——推送前本地 CI 重放零
+               新增失败：ci-local 全量 38 ok/4 FAIL（4 FAIL = 登记宿主
+               限制逐一日志核实；examples 步转绿——上轮唯一真实缺陷闭合）
+               + WSL 补充 race 30 包 0 DATA RACE + conformance EXIT 0 +
+               differential ok（详见 «验证记录» PRJ-020 条）→ PRJ-019+
+               PRJ-020 共 8 提交推送（6de09b4/f208f8a/0cf55a3/e44589a +
+               6cd6e03/8e046e5 + 文档批×2，本记录批随末位同推）。余留
+               （非阻塞）：win32→CRT errno 映射评估（KI-053，独立任务
+               候选）；Windows 臂官方二进制实证（KI-054——lua.org 无官方
+               Windows 二进制，源派生口径 UNVERIFIED）；plan9 构建缺口
+               （lauxlib/sys/io syscall——既有、矩阵外，platform.md
+               «矩阵外目标» 登记）；tag/release 未请求不触碰。
+
+Current Phase: **Windows 原生观测 + 修复轮（2026-12-20）——PRJ-019，
+提交本地就绪、推送待用户确认**。用户指令链：「review项目并修复问题」→
+「完成PRJ17-18」→「推送远程+修CI」→ **当前：「本地运行所有测试/脚本等，
+观测是否成功。检查windows平台的兼容性。」→「全部修复，本地测试，等我
+确认后再推送远程。」** 首个原生 Windows 宿主重放（MINGW64/go1.25.5
+windows/amd64 + WSL Ubuntu-24.04 go1.25.6 双宿主）：三发现三修复——
+F1 examples/sandbox 路径嵌入 `\U` 无效转义（6de09b4）/ F2 package 库
+Windows 路径常量族 = KI-054 登记修复（0cf55a3）/ F3 ci.yml pwsh 退出码
+掩盖（f208f8a，机制本地实证）；验证全绿（原生 suite 30 包 + examples
+9/9 + cross×6 + WSL suite/race/conformance/differential live + §7 union
+全局 93.0%、package 85.28% 门达标——首测 84.96% 范围外防御臂传播回退
+后复测）。
+
+Next Action: **推送确认待用户**——PRJ-019 提交本地（6de09b4/f208f8a/
+0cf55a3 + 文档批），远程推送经用户确认后执行（CLAUDE.md §5 未授权不
+推送）。余留（非阻塞）：win32→CRT errno 映射评估（KI-053，独立任务
+候选）；Windows 臂官方二进制实证（KI-054——lua.org 无官方 Windows
+二进制，源派生口径 UNVERIFIED）；tag/release 未请求不触碰。
+
+Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库已建
+               （huism/golua5.4，SSH origin，PUBLIC），CI 三轮失败系统性
+               诊断：run 50623293748/50625138111/50626493169。前五族已修复
+               推送（TZ 依赖 0e4a4e0、reference 解压 aa57ba2、Windows CRLF
+               7e45dc2、errno 分 OS 表 b39bfaf、NaN 符号 c0aed54、DoFile
+               截断 9ff782c）；Windows 口径族（W1-W7）适配批本地全量验证
+               完成（linux 双 TZ EXIT 0 + race 6 包 + vet 三平台 + windows
+               interop 7 包 exit 0 + differential C:\ 原生路径全量 PASS），
+               KI-053 登记；轮一批次四提交（68e7528）CI windows-only 残余 →
+               轮二 os 适配（c39c4d4）CI windows-only 残余 =
+               TestDefaultModeUntrimmed（GH runner sh 在 PATH——interop 宿主
+               无——spawn 结果不可钉；用户粘贴 run 50631525508 日志定位）。
+               轮三批次已推送（d6bc39c）：CI run 50632010360 **全绿闭合**
+               （test 矩阵 6 job + race + cross-compile×6 + coverage +
+               reference-tests 全 success）。Next Action = 无（见下
+               «Next Action»）**。
+               用户指令链：\"review项目并修复问题\" → \"完成PRJ17-18\" →
+               **当前：\"我已经创建github仓库:https://github.com/huism/golua5.4
+               将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁
+               推送。\"** + 持续约束：独自执行（不要用多 agent）、金板纪律
+               （期望值源自官方，禁止钉 golua 自身输出）、降低验收禁止
+               （Windows 矩阵保留）、每修复附回归测试。
 
 Current Phase: **review 项目全部完成（2026-12-20）——八波次全 DONE
                （runtime bulk + loader/bytecode + pattern core + stdlib 余项 +
@@ -415,7 +499,7 @@ Current Phase: **review 项目全部完成（2026-12-20）——八波次全 DON
                near ','/','/'in'/'='）。codegen 后备降为纯防御（statement.go/
                funcstate.go 注释同步）。KI-009 → 已修复，language.md 索引同步。
                全门禁：build/vet/gofmt/CGO=0/go test ./... 全绿。
-               Next Action: **无——review 项目全部完成**（2026-12-20）。
+               Next Action: **无——CI 修复轮闭合（2026-12-20）**：四轮推送（9ff782c 前五族 → 68e7528 轮一 → c39c4d4 轮二 → d6bc39c 轮三），CI run 50632010360 全绿。余留（非阻塞）：win32→CRT errno 映射评估（KI-053 登记，独立任务候选）；tag/release 未请求不触碰。
                八波次全闭合，PRJ-018 ledger DONE（TASKS «验收后验证»
                456 行）。既有诊断登记（非 review 引入）：rangeint
                main.go:616 + library.go:542（惯例拒绝——官方 C 形
@@ -1510,20 +1594,88 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
-- **PRJ-019 → DONE（2026-12-20）**：macOS 兼容审查 + 全部修复（用户指示
+- **合并轮（2026-12-20，merge origin/main）**：Windows 兼容批（PRJ-019/020，
+  21 commits，已推送）与本机 macOS 兼容批（PRJ-021，7 commits）合并——冲突
+  解决全保留 Windows 兼容代码；strerror 归并以远端 per-OS 族为基座、本批 C
+  探针事实叠加（errnoStringOverrides darwin 五串 + UnknownErrnoFormat per-OS
+  + StrError 统一口径，本地 errno*.go 删除、事实全数搬运）；NaN oracle 统一
+  双因子（hwNegNaN ×3 处重定义 + adjustNaNForHost 委托 harness.HostNaN——
+  GOARCH 单因子规则误判 darwin/amd64）；编号冲突裁决：本批 KI-053/054 →
+  KI-055/056、PRJ-019 → PRJ-021（远端先占）。门禁全量复测 ci-local all
+  重放 **42 ok / 0 FAIL exit 0**（详见 «验证记录» 合并轮节）；推送 = 本轮
+  用户指示授权，紧随本提交执行（tag/release 维持暂缓）。
+- **PRJ-021 → DONE（2026-12-20）**：macOS 兼容审查 + 全部修复（用户指示
   「在本地运行所有测试/脚本等，观测是否成功。检查mac平台的兼容性。」→
   「全部修复，平台兼容相关代码都归纳到internal/platform里。若需要的话，
   对应测试也需要兼容平台。」）：七 commit——9144ed7（test：基线红两处
   口径修复）、c6335fc（feat(platform)：errno/NaN/gmtime/栈上限四族事实
   build-tagged 归纳 + loader strerror 首消费方切换）、39aafff（fix：
   NaN printf 宿主口径全渲染族门控 + pow(-inf) 守卫 + io fd 语义
-  seekHostChannel（KI-053 修复面）+ harness.HostNaN golden 映射）、
+  seekHostChannel（KI-055 修复面）+ harness.HostNaN golden 映射）、
   34fa610（fix(os)：macOS gmtime strftime quirk 镜像 + strerror 归纳 +
   std008 golden 宿主变换）、f59599b（feat(lua)：VMGoStackCeiling 3GiB
-  应用（KI-054 修复）+ 双回归钉）、fc4c56d（fix(scripts)：四脚本
-  macOS 可移植）、本批 docs（KI-053/KI-054 登记 + platform.md
+  应用（KI-056 修复）+ 双回归钉）、fc4c56d（fix(scripts)：四脚本
+  macOS 可移植）、本批 docs（KI-055/KI-056 登记 + platform.md
   «宿主行为事实» + 本快照）。全门禁绿（race 28 包/六目标交叉/覆盖率
   union 93.0%/conformance EXIT 0/ci-local release 13 ok）。
+- **GitHub 推送 + CI 修复轮 · 轮三（default-mode spawn 契约，2026-12-20）**：
+  轮二推送（c39c4d4）CI run 50631525508 windows test ×2 残余——用户粘贴
+  run 日志定位：30 包全绿除 lua/TestDefaultModeUntrimmed
+  （capabilities_test.go:416，脚本第 5 行 = os.execute 断言臂）——轮一/轮二
+  修复全部实证确认（differential 2.949s ok = cliExe 端到端、os 0.361s ok =
+  轮二三项、loader/io/integration ok）。根因：**GH windows runner sh 在
+  PATH**（Git for Windows），os.execute("true") 真实 spawn 成功返回 true；
+  interop 宿主无 sh 呈 falsy 形——轮二 `assert(not os.execute("true"))` 在
+  CI 反向。修复：Windows 臂降级为环境无关契约级 `assert(pcall(os.execute,
+  "true"))`（default mode 不 gate = 门 idle；spawn 结果不钉——环境相关）；
+  POSIX 臂保留。KI-053 sh 可用性登记更正（环境相关双证据）。验证：linux lua
+  包 ok + gofmt/vet 净 + windows interop lua 复跑（无 sh 环境 pcall 臂过）。
+  **轮三结果：CI run 50632010360 全绿闭合**（四轮推送链 9ff782c→68e7528→
+  c39c4d4→d6bc39c；test 矩阵 6 job + race + cross-compile×6 + coverage +
+  reference-tests 全 success；本 docs 提交为收尾状态记录）。
+- **GitHub 推送 + CI 修复轮 · 轮二（os 包适配，2026-12-20）**：轮一
+  推送（68e7528 四提交）CI run 50628908208 除 windows test ×2（go test
+  步骤）全绿——30 包全覆盖 interop 复核（sweep 21 包 + 轮一 8 包 +
+  harness）定位残余 = internal/stdlib/os 三项：① TestOSRemoveRename
+  （W2——fixture 路径嵌入 Lua 源码 → ToSlash；rename 失败臂实证 win32 2
+  巧合，钉保留）② TestOSExecute（KI-035——无 sh，Windows 内联跳过）
+  ③ TestOSExitCodes（双 interop 伪影：WSL interop argv[0] 退化 basename
+  + 自定义环境变量丢弃——CI 原生进程链无此二 artifact；CLI os.exit
+  六形退出状态 Windows 实证 0/0/1/3/3/255 全对，无需代码修复）。
+  sweep 21 包余 20 全过。验证：linux 全套 EXIT 0、gofmt/vet（linux +
+  windows）净、os 包 linux ok + interop 复跑（仅伪影残余）。KI-053
+  证据节同步。
+- **GitHub 推送 + CI 修复轮 · Windows 适配批（2026-12-20）**：用户指令
+  「将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁推送」
+  ——远程 huism/golua5.4（SSH origin，PUBLIC；tag/release 未请求，不
+  触碰）。CI 三轮失败系统性诊断（无日志权限：jobs/steps API + 本地
+  复现 + 用户粘贴片段）：run 50623293748/50625138111 前五族已修复
+  推送（std008 TZ pinLocalZone + TestMain UTC 0e4a4e0、reference
+  解压 aa57ba2、Windows CRLF .gitattributes 7e45dc2、errno 分 OS 表
+  b39bfaf、NaN 符号宿主自适应 c0aed54、DoFile 长路径截断钉 9ff782c）；
+  run 50626493169 Windows 口径族 W1-W7 本批适配：W1 errno 口径
+  （windowsErrnoSkip 族——loader/io/integration golden Windows 跳过，
+  机制断言宿主常量或平台条件：stream errnoOf/seek、TestIOSeekErrno、
+  behaviors popen 族）、W2 Lua 源码路径嵌入（withFixture/bufPath/
+  std006_core/lua capabilities → ToSlash；Go Windows API 接受 \"/\"）、
+  W3 CLI .exe 后缀（cliExe——cli_diff/luac_diff）、W4 句柄泄漏
+  （harness runChunk defer CloseState——镜像官方 lua_close finalizer
+  通道 lgc.c:1515；回归钉 tests/harness TestRunClosesStateFileHandles
+  /proc/self/fd 观察；stream 单测 defer Close；TestDefaultModeUntrimmed
+  脚本内 close）、W5 pack 宽度推导（platform.SizeLong/SizeSizeT——
+  LLP64 long=4 忠实镜像）、W6 capability 根路径原生化（windows
+  C:\\srv\\app\\data；outside POSIX 字面量两侧同拒——CheckPath Abs
+  语义核实 capability.go:249-266）、W7 随 W3 消失；SIGINT（Signal
+  (Interrupt) 未实现——KI-044(5) 族）/popen（sh 缺失——KI-035 族）
+  Windows 跳过。登记 KI-053 + platform.md「已知平台边界」节。验证
+  （全实际执行）：linux 全套 EXIT 0 ×2（默认 TZ + TZ=Asia/Shanghai）、
+  race 6 包 ok、gofmt 净、vet linux/windows/darwin 三平台净、windows
+  interop 7 包 exit 0（交叉编译测试二进制经 WSL interop 实跑；
+  differential 4 项 CLI 电池 UNC RLock 伪影经 C:\\ 原生路径复跑全量
+  PASS——cliExe 修复端到端实证）、harness 回归钉 linux ok、探针实证
+  Go windows errno 组合值（EBADF=536870921 等，KI-053 登记依据）。
+  待办：批次提交（fix(harness) / test(windows) 适配 / docs 三粒度）
+  + 单次推送 + CI 观察。
 - **PRJ-017 → DONE（2026-12-20）**：语义分析 MAXVARS 隐藏计数对齐（KI-009
   闭合）——语义层 ndecl 声明计数口径 + DeclareForHead/ActivateForVar 两阶段
   （官方 lparser.c:1574-1577/1601-1610/311-321），for 头 MAXVARS 报告与官方
@@ -3219,7 +3371,68 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 验证记录（均为实际执行；各节标注日期）
 
-验收后验证（PRJ-019 macOS 兼容审查 + 全部修复，2026-12-20）：
+验收后验证（合并轮——origin/main Windows 兼容批 × 本机 macOS 兼容批合并，2026-12-20）：
+
+- 环境事实（实测）：darwin/arm64（Darwin 25.6.0）、go1.27.4；合并拓扑 =
+  merge-base aa57ba2 × 本机 7 commits（PRJ-021）× 远端 21 commits
+  （PRJ-019/020 + 推送轮）——origin/main = c6ab5c7 经 git fetch 复核无漂移
+  （MERGE_HEAD 同值）；合并提交 = 本轮末提交，推送按用户指示授权于记录后
+  执行。
+- 双侧修改交集 17 文件逐件复核：10 硬冲突人工解决（docs×3 / loader.go /
+  io stream+stream_test+smoke_test / e2e / std004 / std007）+ 7 自动合并
+  union 复核（platform.md / platform.go / loader_test / library_test /
+  load_test / os smoke_test / std008）；树-wide grep 标记零残留；go build /
+  vet / gofmt 全绿；远端新增 nanhost_test.go 本批改写委托 harness.HostNaN
+  （双因子 oracle——GOARCH 单因子误判 darwin/amd64）。
+- Windows 兼容代码保留复核（用户指示「不能随意删除」）：merge delta vs
+  origin/main 逐文件复核 = 仅本批增量（编号重裁 + 注释一致性修正），远端
+  内容零丢失——strerror per-OS 族 / cpu 三臂 / lua_paths+execdir（Windows）
+  / hostadapt_test / windowsErrnoSkip 族 / std006 四源派生钉 / differential
+  CLI skip 族 / ci.yml bash defaults / .gitattributes eol=lf 全数在位。
+- 平台事实归并复核：远端 strerror_* per-OS 族为基座 + 本批 C 探针事实叠加
+  ——errnoStringOverrides（darwin 五串 ENXIO/EBUSY/EXDEV/ENODEV/ERANGE）+
+  UnknownErrnoFormat per-OS（glibc "Unknown error %d" / darwin 带冒号）+
+  StrError 统一口径（loader/io/os 三通道共享）；本地 errno.go/errno_glibc/
+  errno_darwin 删除（git rm），事实全数搬运；NaN oracle 统一双因子
+  （math.Signbit(0/0) && platform.NaNPrintfHasSign；hwNegNaN 三处重定义）。
+- 编号冲突裁决落地复核（远端先占）：本批 KI-053→KI-055、KI-054→KI-056、
+  PRJ-019→PRJ-021——树-wide grep 复核：残余 KI-053/054 全部为 Windows
+  口径族语境（远端登记），KI-055/056 全部指 macOS 宿主绑定/栈上限；落地
+  面 = KNOWN_ISSUES/TASKS/PROGRESS 三文档 + official-tests.md 四处 +
+  platform.md «宿主行为事实» 两处 + test-conformance.sh KNOWN 条目三处
+  （conformance 实测输出 "known-expected via KI-055"）+
+  deep_recursion_stack_test.go 头注释。
+- PROGRESS.md 快照区布局修复：远端快照插入误删 review-project 块 11 行头
+  （风险序/波次收尾记录/用户指令链——树-wide grep 核实无第二副本），按
+  merge-base 文本重建；远端侧有意更新（Next Action「CI 修复轮闭合」）
+  保留；尾段 union-merge insert-only 复核（vs 远端 = 仅本批两处插入；
+  vs 本机 = 仅重裁 + 远端插入——零内容丢失）。
+- ci-local 全量重放（scripts/ci-local.sh all，host darwin/arm64 go1.27.4，
+  logs /tmp/ci-local-20261220-075524）：**42 ok / 0 FAIL exit 0**——test
+  job gofmt/vet/pure-Go build/go test 31 包 ok（29s）/examples 9/9（7s）；
+  race 30 包 0 DATA RACE（39s）；cross ADR-0009 六目标 6/6；coverage
+  自口径 total 80.3%；reference job 官方 5.4.9 幂等（0s）+ conformance
+  **EXIT 0**（PASS 22 / SKIP 2 / known-expected 8 / unexpected FAIL 0 /
+  INFRA-ERROR 0——files.lua known-expected KI-055、errors.lua 深递归臂
+  PASS rc=0）+ differential ok（30s）；fuzz 10/10 靶干净（并行 wall
+  146s）；benchmark ok（142s）；release 六目标构建 + SHA256SUMS.txt
+  18 行 + 四 tar.gz listing + windows zip（lua.exe/luac.exe 二件）+
+  host smoke lua/luac 全过。
+- js/wasm 缺口闭合复测：GOOS=js GOARCH=wasm go build ./... **rc=0**——
+  远端 cpu_other.go 臂（!unix && !windows）闭合既有诊断「clock.go:14
+  cpuSeconds [js,wasm]」（基线 aa57ba2 同形失败此前登记为预存诊断、非
+  两批引入；闭合登记见 KNOWN_ISSUES / platform.md «矩阵外目标» 远端侧）。
+- 注释一致性修正（合并伴随）：platform.go strerror bullet per-OS 化
+  （strerror_linux/darwin/other）；load_test.go chunkid 注释适配远端
+  chdir fixture（镜像保留 = 纵深防御，截断臂由
+  TestDoFileLongPathTruncation 端到端钉）；nanhost_test.go 尾 newline
+  （gofmt）。
+- 对外动作边界：本轮推送 = 用户指示明确授权（「确保main最新HEAD，然后
+  本地执行CI流程，确保没有问题后再推送远程。」）——仅覆盖本合并推送
+  单动作，覆写此前「绝不执行对外动作」暂缓；tag/release/gh-release
+  维持暂缓。
+
+验收后验证（PRJ-021 macOS 兼容审查 + 全部修复，2026-12-20）：
 
 - 环境事实（实测）：darwin/arm64（Darwin 25.6.0）、go1.27.4、
   CGO_ENABLED=0 纯 Go 构建；/bin/bash 3.2.57（无关联数组）；timeout/
@@ -3228,7 +3441,7 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   /usr/bin/shasum、/usr/bin/zip、/usr/bin/perl 均存在（shasum -a 256
   与 sha256sum 同输入同摘要——两 tarball 核实）；官方参考
   ~/code/lua-ref/lua-5.4.9-src/.../lua（make macosx 构建）。
-- 栈上限机制实测（KI-054）：无参 Lua 帧 1 slot/层（被调 R[0] 骑
+- 栈上限机制实测（KI-056）：无参 Lua 帧 1 slot/层（被调 R[0] 骑
   caller 寄存器窗，top += 1）→ MaxStack 1M 守卫 ~1M 层触顶；
   darwin/arm64 每层 Go 消耗二分探针 ∈ (1.0, 1.25] KB（bail@800K
   存活、bail@1M Go fatal）→ 最坏 ~1.25GB > 默认 1GB 上限；
@@ -3236,7 +3449,7 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   官方 errors.lua conformance PASS（rc=0，修复前 Go fatal rc=2）；
   tests/regression 深递归 e2e PASS 1.0s（GUARD@ 捕获断言，资源
   ~1.15GB arm64，!race）。
-- files.lua 宿主绑定对拍（KI-053）：官方 macosx 构建 vs golua54
+- files.lua 宿主绑定对拍（KI-055）：官方 macosx 构建 vs golua54
   双侧 table 用例 7/7 + 自 spawn 用例 3/3 三结组字节一致
   （2026-12-20 探针）；stdin seek 官方探针——管道 ESPIPE(29)、
   /dev/null 与普通文件 seek("set",1000) 两侧均答 1000（BSD lseek
@@ -3254,7 +3467,7 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   口径（TD-004 union：-coverpkg=./internal/... -count=1）**93.0%**
   ≥85% 全局目标（前记录 92.7%）。
 - 官方一致性（scripts/test-conformance.sh，macOS 实跑）：**EXIT 0**
-  ——PASS 22 / SKIP 2 / known-expected 8（含 files.lua KI-053、
+  ——PASS 22 / SKIP 2 / known-expected 8（含 files.lua KI-055、
   literals/strings KI-050 等既有登记）/ unexpected 0 / INFRA 0；
   官方 C helper 五 .so 经 -undefined dynamic_lookup CFLAGS 覆盖构建
   成功（makefile 源未改）。
@@ -3264,6 +3477,128 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   darwin/arm64 绿；setup-reference.sh 幂等重跑；examples 十族全
   rc=0；差分电池（tests/differential）复测绿（C1 边界 12.5s，
   全量重放 16s）。
+验收后验证（PRJ-020 平台兼容代码归纳轮，2026-12-20）：
+
+- 用户指示：「git提交946ea5f1937eed71c674c074cf7df00a3a8e81d0之后进行
+  多次提交，进行了github CI的windows相关报错修复，查看是否为兼容性
+  问题，用当前的/兼容性的解决方案处理，如果可以的话将兼容性代码
+  归纳在internal/platform里。」
+- 19 提交评估（946ea5f..HEAD，git rev-list 实测 19）：真实非平台缺陷 5
+  ——aa57ba2（参考 tarball 解压脚本缺陷）/ d2f7a89（harness per-Run 状态
+  闭合——lua_close finalizer 镜像）/ 6de09b4（F1 sandbox 路径嵌入 `\U`
+  转义）/ f208f8a（F3 pwsh 退出码掩盖）/ 0cf55a3（F2 package 库 Windows
+  常量忠实性）；兼容性适配/登记 14——测试/CI 适配 9（0e4a4e0 TZ /
+  7e45dc2 CRLF / b39bfaf errno 分 OS 表 / c0aed54 NaN 符号 / 9ff782c
+  DoFile 长路径 / 045db32+c31b8fc+1555a77+b6441bd 宿主钉族）+ 文档登记 5
+  （fd67fd1/d6bc39c/c39c4d4/68e7528/e44589a）。结论：Windows CI 报错族 =
+  兼容性问题主导（14/19），均按 ADR-0009 口径处置；真实缺陷 5 各有修复
+  + 回归测试或钉板（PRJ-016..019 链）。
+- 归纳实现（零行为变化——值/机制逐字迁移）：① os.clock CPU 通道
+  stdlib/os 两臂（clock_unix/clock_windows）→ platform/cpu_unix.go
+  （Getrusage user+system 秒）/ cpu_windows.go（GetProcessTimes 原始
+  100ns 计数和 /1e7）/ cpu_other.go（!unix && !windows → 0 best-effort
+  臂），CPUSeconds 导出 + cpu_test.go 形态钉；② package 路径常量 +
+  setprogdir stdlib/package 四文件（PRJ-019 F2 实现）→
+  platform/lua_paths_windows.go / lua_paths_other.go（LuaDirSep/
+  LuaPathDefault/LuaCpathDefault）+ execdir_windows.go / execdir_other.go
+  （ExpandExecDir + ErrModuleFileName），package.go 别名 + setPath 尾
+  platform.ExpandExecDir + platform.go doc 注释三通道族清单；③ execdir
+  两臂钉（windows "A"+exeDir+"B" / other 字面 "A!B"）。
+- js/wasm 缺口闭合：既有诊断登记「clock.go:14 cpuSeconds [js,wasm]」项
+  （仅 clock_unix/clock_windows 两臂有定义——PROGRESS review 波次记录）
+  ——cpu_other 臂闭合：GOOS=js GOARCH=wasm go build ./... 实测 rc=0。
+  plan9 余既有缺口照实：lauxlib.go:223 syscall.Errno / sys.go:59 +
+  io/handle.go:128 syscall.WaitStatus 未定义（支持矩阵之外——
+  platform.md «矩阵外目标» 登记，不声称构建成功）。
+- 原生 Windows 验证：gofmt/vet/build clean；全套件 30 包 ok 0 FAIL；
+  platform 单测 PASS（TestCPUSecondsShape / TestExpandExecDirWindows /
+  TestErrnoTableNameConsistency）；std006 integration ok；cross×6 全过
+  （构建标签全目标编译）；GOOS=js 构建 rc=0。
+- WSL Linux 验证（go1.25.6 linux/amd64，官方 5.4.9 参考在位
+  ~/code/lua-5.4.9——差分 live）：全套件 30 包 ok 0 FAIL；unix 臂
+  platform 单测 PASS（TestCPUSecondsShape / TestExpandExecDirNoop /
+  TestErrnoTableNameConsistency）。
+- CI 流程本地重放（用户指示 2026-12-20：「再本地测试下CI流程，没有问题后
+  推送到远程。」）：ci-local 全量重放（8 jobs，logs
+  /tmp/ci-local-20261220-231017）**38 ok/4 FAIL**——对照上轮观测轮
+  （37 ok/5 FAIL）：[test] examples 步转绿（F1 修复 6de09b4 于 CI 流程
+  生效——唯一真实缺陷闭合）；4 FAIL 逐一日志核实均为登记宿主限制
+  （race "-race requires cgo"——宿主无 gcc；reference GnuWin32 make 含
+  空格/括号路径 shell 语法错误；release smoke×2 linux ELF "Exec format
+  error"；另 note：zip 缺失 windows 归档 fallback 文档化触发）。ok 面：
+  test 五步（gofmt/vet/build/test/examples）、cross×6、coverage、
+  reference conformance/differential 诚实 SKIP（无参考）、fuzz 10/10 干净
+  （124s/靶）、benchmark 81 项（135s）、release 六目标构建+checksums+
+  4 归档 listing、对外步骤未执行（授权暂缓纪律）。WSL 补充（原生不可
+  重放格）：race 30 包 0 DATA RACE rc=0（CGO=1 + gcc 13.3）+
+  conformance EXIT 0（PASS 23/SKIP 2/known-expected 7/unexpected 0/
+  INFRA-ERROR 0——与 FIN-007/PRJ-019 计数一致）+ differential ok 14.9s
+  （参考 live）。结论：零新增失败，推送条件满足。
+- 提交口径：6cd6e03（CPU 通道——树 worktree 独立 build+vet+platform/os
+  定向测试过，§5 每提交可构建可测试）+ 8e046e5（路径常量+展开）+
+  文档批×2（归纳登记 + CI 重放记录）——推送 origin/main 依用户指示
+  「再本地测试下CI流程，没有问题后推送到远程。」（CI 重放零新增失败后
+  执行，本批随末位同推）。
+
+验收后验证（PRJ-019 Windows 原生观测 + 修复轮，2026-12-20）：
+
+- 观测轮（首个原生 Windows 宿主重放——宿主 MINGW64_NT-10.0-22631
+  x86_64 / go1.25.5 windows/amd64 / commit fd67fd1）：gofmt/vet/build
+  clean；全套件 21 测试包 ok EXIT 0（差分无参考诚实 SKIP——refLua/
+  refLuac t.Skipf 核实）；CLI 冒烟 bin/lua 脚本+退出码、luac -l
+  listing、os.getenv("OS")=Windows_NT、正斜杠 io.open/os.remove 实测
+  可用；examples 8/9（sandbox 失败）；ci-local 全量重放 37 ok/5 FAIL
+  （logs /tmp/ci-local-20261220-215629）：examples=F1、race=宿主无
+  cgo（-race requires cgo）、reference=下载+SHA256+解压全过后 make
+  linux 败（GnuWin32 make 把含空格/括号路径传 shell 语法错误 + 无
+  gcc）、release smoke×2=linux ELF Exec format error——四宿主限制 +
+  一真实缺陷；cross×6 全过；fuzz 10 靶×120s 并行 10/10 干净（execs
+  合计 ~10.06M：FuzzNumeric 2.52M/FuzzChunkLoad 2.31M/FuzzCompiler
+  1.43M/FuzzLexer 954K/FuzzParser 1.12M/FuzzUTF8 323K/FuzzPattern
+  185K/FuzzTable 185K/FuzzBudget 1.00M/FuzzPack 24.8K 守卫形态——
+  0 崩溃，STD-013 守卫本宿主有效）；benchmark 81 项 wall 129s；
+  release 6 目标构建+SHA256SUMS+4 归档 listing 全过（无 zip→windows
+  归档 fallback 文档化触发）。
+- 三发现实证：F1 sandbox main.go:149-151 路径嵌入 `\U` 无效转义
+  （确定性——temp 路径恒盘符+`\` 开头）；F2 package 库 Unix 常量
+  硬编码未登记（官方 luaconf.h v5.4.9 _WIN32 臂逐字核实：
+  LUA_DIRSEP="\"、LUA_PATH/CPATH_DEFAULT `!\` 根 .dll 模板、
+  setprogdir `!`→exe 目录展开、LUA_LSUBSEP=LUA_CSUBSEP=LUA_DIRSEP；
+  lua.org 下载页仅指向第三方 LuaBinaries → 无官方 Windows 二进制）；
+  F3 pwsh 多行退出码掩盖（Windows PowerShell 实证：中间失败
+  cmd exit 3/4/0 → rc=0 吞；末条 exit 5 → rc=5 传播；sandbox 居
+  examples 链第 5、loading 居末 → CI windows 格绿而实际失败——
+  GHA 包装层推断未经 run 日志核实，gh 不可用）。
+- 修复验证（原生 Windows）：gofmt/vet/build clean；全套件 30 包 ok
+  0 FAIL；examples 9/9 全过（sandbox F1 修复）；跳过集触发核实
+  （p01/p04/p06/p17/p26/p33/p23 + p35 既有 = 7+1 探针带登记原因
+  SKIP）；cross×6 全过（构建标签 linux/darwin/windows × amd64/arm64
+  全目标编译）；平台钉四测试首跑暴露常量转写错误（SHRDIR 条目
+  `!\..` vs CDIR 条目 `!..` 拼接差异 + raw 串双反斜杠）→ 更正后
+  全过（测试捕获实现侧错误 = 金板纪律有效性的实例）。
+- WSL Linux 侧验证（go1.25.6 linux/amd64 + 官方 5.4.9 参考 WSL 内
+  构建——gcc 13.3 + make，~/code/lua-5.4.9，tarball 复用 ci-local
+  reference job 下载）：build/vet OK；全套件 30 包 ok（tests/
+  differential live 15.8s 参考在位；skip=1 = TestOSExitSubprocess
+  子进程助手设计内 SKIP——GOLUA54_OS_EXIT_SCRIPT 未 re-exec）；
+  conformance EXIT 0（PASS 23/SKIP 2/known-expected 7/unexpected
+  FAIL 0/INFRA-ERROR 0——与 FIN-007 记录计数一致）；race 回退后
+  复测 30 包 0 DATA RACE（首跑 RACE-FAIL = 验证脚本 CGO_ENABLED=0
+  全局导出失误非项目缺陷——CI race job 同形）；§7 union 口径
+  （-count=1 + cover-union.py 去重 + 按包聚合）：全局 13332/14334 =
+  93.0% ≥85%、lexer 98.41/parser 97.26/compiler 93.89/vm 90.30
+  （1481/1640 与 VM-011 记录一致）/value 97.34/table 98.83/gc 100
+  全达标；package 库首测 84.96%（226/266）低于 85% 门 0.04%——根因
+  = setPath pkg.Set 范围外错误传播新增不可达防御臂；处置 = 回退该
+  传播（恢复既有 `_ =` 风格，保 F2 最小 diff + setProgDir 错误链
+  保留——官方语义必需），复测 **85.28%（226/265）门达标**。
+- 宿主限制登记（照实）：原生宿主无 gcc（race/参考构建不可行——
+  WSL 侧覆盖）、无 zip（release fallback 文档化）、linux ELF 宿主
+  smoke 不可执行（Exec format error）；~/code/lua-ref 现部分状态
+  （tarball 已解压未构建——Windows 侧构建需编译器，WSL 侧构建在
+  ~/code/lua-5.4.9）。
+- 零对外动作：提交本地（6de09b4/f208f8a/0cf55a3 + 文档批），推送待
+  用户确认（CLAUDE.md §5）。
 
 验收后验证（PRJ-018 review 波次 3（部分），2026-12-20）：
 

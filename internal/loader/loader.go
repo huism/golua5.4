@@ -632,15 +632,19 @@ func initialPortion(data []byte) []byte {
 // rendering used by errfile (lauxlib.c:754): the syscall.Errno rides the Go
 // error chain (errors.As — every open/read failure os.ReadFile-style carries
 // one, verified for ENOENT/EISDIR/ELOOP/ENOTDIR/ENAMETOOLONG/EACCES), and
-// platform.StrError renders it through the host's C-locale strerror(3) table
-// (ADR-0009: the glibc and darwin tables and their fallback formats live in
-// internal/platform, captured authoritatively through host C probes,
-// 2026-12-18/2026-12-20). A synthetic Go error (no Errno) has no official
-// counterpart — the loader's file operations always carry one — and keeps
-// its Go text (documented caliber, docs/compatibility/package.md).
-// This closes the KI-032 rare-errno deviation: the reachable set (ELOOP,
-// ENOTDIR, ENAMETOOLONG, EISDIR, EMFILE, EROFS, ...) renders the official
-// strings on every host, pinned by the loader unit battery and the p35
+// platform.StrError renders it through the per-OS table of C strerror(3)
+// strings the official C build calls on that host (the glibc range was
+// captured authoritatively via a host gcc probe, 2026-12-18; the darwin
+// numbering comes from Go's zerrors_darwin — mac CI run 50625138111 pinned
+// the reachable arms — and its BSD-divergent strings plus the colon'd
+// unknown-number fallback from host C probes, 2026-12-20; ADR-0009: the
+// tables live in internal/platform). A synthetic Go error (no Errno) has
+// no official counterpart — the loader's file operations always carry one
+// — and keeps its Go text (documented caliber,
+// docs/compatibility/package.md). This closes the KI-032 rare-errno
+// deviation: the reachable set (ELOOP, ENOTDIR, ENAMETOOLONG, EISDIR,
+// EMFILE, EROFS, ...) renders the official strings on every host, pinned
+// by the loader unit battery and the p35
 // differential probe.
 func strerror(err error) string {
 	var errno syscall.Errno

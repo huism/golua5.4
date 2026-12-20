@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"testing"
 
 	"github.com/huism/golua54/internal/platform"
@@ -124,9 +125,13 @@ print(os.getenv(42) == nil)  -- 42 coerces to "42", unset -> nil
 // RETURN (they do not raise), so the locals capture nil/msg/errno directly.
 func TestOSRemoveRename(t *testing.T) {
 	dir := t.TempDir()
-	a := filepath.Join(dir, "a.txt")
-	b := filepath.Join(dir, "b.txt")
-	missing := filepath.Join(dir, "no_such_dir", "z.txt")
+	// Slash form: the paths are embedded into Lua source strings below —
+	// a Windows backslash path breaks the Lua literal (invalid escape
+	// `\U`; CI windows run 50628908208). Go's Windows file APIs accept
+	// "/" as well, so the write side is safe.
+	a := filepath.ToSlash(filepath.Join(dir, "a.txt"))
+	b := filepath.ToSlash(filepath.Join(dir, "b.txt"))
+	missing := filepath.ToSlash(filepath.Join(dir, "no_such_dir", "z.txt"))
 	if err := os.WriteFile(a, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +174,15 @@ func TestOSClock(t *testing.T) {
 }
 
 func TestOSExecute(t *testing.T) {
+	if stdruntime.GOOS == "windows" {
+		// KI-035/KI-039 (registered): golua's os.execute always spawns
+		// "sh -c" — Windows hosts have no sh on PATH, so every command
+		// fails the spawn (interop ground truth 2026-12-20: the falsy
+		// failure shape). The official Windows build spawns via the CRT
+		// (cmd.exe); that caliber has no verifiable local capture
+		// (KI-053 registered boundary).
+		t.Skip("KI-035: no sh on Windows hosts (registered os.execute deviation)")
+	}
 	// Silent commands (true/false/exit N): the child inherits stdio but prints
 	// nothing, so the harness buffer is unaffected. The 3-result execresult
 	// channel: (true|nil, what, code).

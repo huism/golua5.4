@@ -36,18 +36,27 @@ import (
 	"strings"
 
 	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/table"
 	"github.com/huism/golua54/internal/value"
 )
 
 // Official constants (luaconf.h / loadlib.c / lauxlib.h / lualib.h).
+// The platform-dependent path constants (LUA_DIRSEP / LUA_PATH_DEFAULT /
+// LUA_CPATH_DEFAULT — the official splits them on _WIN32) live in
+// internal/platform (lua_paths_windows.go / lua_paths_other.go, ADR-0009
+// discipline; KI-054) — aliased here so the library body keeps the
+// official-name localities and a branch-free common path.
 const (
-	dirSep   = "/" // LUA_DIRSEP (luaconf.h, Unix build)
 	pathSep  = ";" // LUA_PATH_SEP
 	pathMark = "?" // LUA_PATH_MARK
 	execDir  = "!" // LUA_EXEC_DIR
 	igMark   = "-" // LUA_IGMARK
+
+	dirSep       = platform.LuaDirSep       // LUA_DIRSEP (platform/lua_paths_*.go)
+	pathDefault  = platform.LuaPathDefault  // LUA_PATH_DEFAULT
+	cpathDefault = platform.LuaCpathDefault // LUA_CPATH_DEFAULT
 
 	pathVar  = "LUA_PATH"  // LUA_PATH_VAR (loadlib.c:264)
 	cpathVar = "LUA_CPATH" // LUA_CPATH_VAR (loadlib.c:268)
@@ -61,12 +70,6 @@ const (
 	// official would dlopen/LoadLibrary here; golua54 reports this instead of
 	// faking success (docs/compatibility/package.md).
 	cBoundaryMsg = "C extension loading is not supported in pure-Go golua54"
-
-	// Default search paths (luaconf.h, Unix build; verified against the
-	// reference's package.path/package.cpath — probe p01).
-	pathDefault = "/usr/local/share/lua/5.4/?.lua;/usr/local/share/lua/5.4/?/init.lua;" +
-		"/usr/local/lib/lua/5.4/?.lua;/usr/local/lib/lua/5.4/?/init.lua;./?.lua;./?/init.lua"
-	cpathDefault = "/usr/local/lib/lua/5.4/?.so;/usr/local/lib/lua/5.4/loadall.so;./?.so"
 )
 
 // NewLib is the luaopen_package mirror (loadlib.c:735-757): build the package
@@ -104,14 +107,22 @@ func NewLib(L *runtime.State) (value.Value, error) {
 	// in order (preload, Lua, C, Croot), each capturing the package table.
 	createSearcherTable(L, pkg)
 
-	// setpath (loadlib.c:740-741): package.path / package.cpath from the
-	// versioned-then-unversioned environment variable, else the default, with
-	// the ";;" default-insertion rule.
-	setPath(L, pkg, "path", pathVar, pathDefault)
-	setPath(L, pkg, "cpath", cpathVar, cpathDefault)
+	// setpath (loadlib.c:740-741 + the setprogdir call at the setpath tail):
+	// package.path / package.cpath from the versioned-then-unversioned
+	// environment variable, else the default, with the ";;"
+	// default-insertion rule; the resolved value passes through
+	// platform.ExpandExecDir (the official's per-branch LUA_EXEC_DIR
+	// expansion — loadlib.c setprogdir) before storing.
+	if err := setPath(L, pkg, "path", pathVar, pathDefault); err != nil {
+		return value.Nil(), err
+	}
+	if err := setPath(L, pkg, "cpath", cpathVar, cpathDefault); err != nil {
+		return value.Nil(), err
+	}
 
 	// config (loadlib.c:743-745): LUA_DIRSEP "\n" LUA_PATH_SEP "\n"
-	// LUA_PATH_MARK "\n" LUA_EXEC_DIR "\n" LUA_IGMARK "\n".
+	// LUA_PATH_MARK "\n" LUA_EXEC_DIR "\n" LUA_IGMARK "\n" — LUA_DIRSEP is
+	// the platform-dependent constant (lua_paths_windows.go / lua_paths_other.go).
 	config := dirSep + "\n" + pathSep + "\n" + pathMark + "\n" + execDir + "\n" + igMark + "\n"
 	if err := pkg.Set(L.NewString("config"), L.NewString(config)); err != nil {
 		return value.Nil(), err
@@ -505,7 +516,11 @@ func makeSearchpath() runtime.NativeFunc {
 // (LUA_PATH), else the default; the registry "LUA_NOENV" boolean suppresses the
 // environment entirely. A ";;" in the chosen path splices the default in at
 // that point (the official's luaL_Buffer prefix/default/suffix construction).
-func setPath(L *runtime.State, pkg *table.Table, fieldname, envname, dft string) {
+// The resolved value then passes through platform.ExpandExecDir — the
+// official's setprogdir call at the setpath tail (the Windows arm expands
+// LUA_EXEC_DIR with the executable's directory; the other branches are the
+// no-op stub) — before lua_setfield stores it.
+func setPath(L *runtime.State, pkg *table.Table, fieldname, envname, dft string) error {
 	nver := envname + verSuff
 	path, found := os.LookupEnv(nver) // try the versioned name first
 	if !found {
@@ -533,7 +548,15 @@ func setPath(L *runtime.State, pkg *table.Table, fieldname, envname, dft string)
 			result = b.String()
 		}
 	}
+	// setprogdir (loadlib.c setpath tail → platform.ExpandExecDir): the
+	// official expands LUA_EXEC_DIR in the resolved value before storing —
+	// environment-supplied values too, not just the defaults.
+	result, err := platform.ExpandExecDir(result)
+	if err != nil {
+		return err
+	}
 	_ = pkg.Set(L.NewString(fieldname), L.NewString(result))
+	return nil
 }
 
 // noenv mirrors noenv (loadlib.c:276-282): the registry "LUA_NOENV" boolean.

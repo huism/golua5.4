@@ -332,14 +332,15 @@ func TestPackNilMarkerRendering(t *testing.T) {
 // ---- string.pack integer edges (golden 63-71, 81, 85-87) ----
 
 func TestPackIntegerEdges(t *testing.T) {
-	longHex := "feff"
-	if platform.SizeLong == 8 {
-		longHex = "feffffffffffffff"
-	}
-	sizeTHex := "ffff"
-	if platform.SizeSizeT == 8 {
-		sizeTHex = "ffffffffffffffff"
-	}
+	// "<l"/"<T" pack sizeof(long)/sizeof(size_t) bytes: derive the hex
+	// from the platform widths ('l'/'L' width is registered in
+	// docs/compatibility/platform.md as a faithful mirror — 8 on LP64,
+	// 4 on Windows LLP64). The former two-way defaults ("feff"/"ffff")
+	// were 2-byte widths no matrix platform uses — the windows CI run
+	// 50626493169 exposed it: golua faithfully packed 4 bytes for "<l",
+	// the helper lagged behind its own platform matrix.
+	longHex := "fe" + strings.Repeat("ff", platform.SizeLong-1)
+	sizeTHex := strings.Repeat("ff", platform.SizeSizeT)
 	cases := []struct {
 		format string
 		args   []value.Value

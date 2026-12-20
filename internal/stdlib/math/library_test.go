@@ -42,6 +42,26 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
+// hwNegNaN is the expected rendering sign of a hardware invalid-operation
+// NaN on this host: two host factors combine — the architecture's NaN
+// sign bit (x86's QNaN indefinite carries it; ARM's default NaN does not;
+// IEEE 754 leaves the payload implementation-defined, not language-
+// defined) AND the host printf's sign convention (glibc keeps the
+// signbit's "-", macOS strips it — platform.NaNPrintfHasSign, C probe
+// 2026-12-20; a GOARCH-only rule mispredicts darwin/amd64, where the
+// hardware sets the sign but the printf strips it). Cases fed vNegNaN
+// (explicit -nan bits) are host-independent; a case that manufactures the
+// NaN from a hardware operation (sqrt(-1)) renders through both factors —
+// an official build on the same host does the same. CI evidence 2026-12-20
+// (run 50625138111): linux/amd64 "-nan", macos/arm64 "nan".
+func hwNegNaN() string {
+	z := 0.0
+	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
+		return "-nan"
+	}
+	return "nan"
+}
+
 // ---- harness helpers ----
 
 // callRuns runs the native on a fresh bare state with the given arguments and
@@ -442,7 +462,7 @@ func TestTrigSqrtLogExpDegRad(t *testing.T) {
 		{"sqrt(2)", MathSqrtNative, []value.Value{value.Int(2)}, "1.4142135623731"},
 		{"sqrt(0)", MathSqrtNative, []value.Value{value.Int(0)}, "0.0"},
 		{"sqrt(-0.0)", MathSqrtNative, []value.Value{vNegZero}, "-0.0"},
-		{"sqrt(-1)", MathSqrtNative, []value.Value{value.Int(-1)}, "-nan"},
+		{"sqrt(-1)", MathSqrtNative, []value.Value{value.Int(-1)}, hwNegNaN()}, // hardware NaN: host sign
 		{"sqrt(huge)", MathSqrtNative, []value.Value{vInf}, "inf"},
 		{"sqrt(0/0)", MathSqrtNative, []value.Value{vNegNaN}, "-nan"},
 		{"exp(0)", MathExpNative, []value.Value{value.Int(0)}, "1.0"},

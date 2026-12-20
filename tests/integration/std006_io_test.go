@@ -23,6 +23,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
@@ -132,7 +133,24 @@ func TestStd006EnvPath(t *testing.T) {
 		if !strings.HasPrefix(got, envPattern+";") {
 			t.Errorf("package.path = %q, want the env prefix %q first", got, envPattern+";")
 		}
-		if !strings.Contains(got, "/usr/local/share/lua/5.4/?.lua") {
+		// The spliced default is platform-dependent (KI-054): the POSIX
+		// branch carries the "/usr/local/..." templates verbatim; the
+		// Windows branch expands the "!" markers with the executable's
+		// directory (setprogdir) — the marker below is the first Windows
+		// template entry post-expansion.
+		defaultMarker := "/usr/local/share/lua/5.4/?.lua"
+		if stdruntime.GOOS == "windows" {
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatalf("executable path: %v", err)
+			}
+			i := strings.LastIndex(exe, `\`)
+			if i < 0 {
+				t.Fatalf("executable path %q has no directory separator", exe)
+			}
+			defaultMarker = exe[:i] + `\lua\?.lua`
+		}
+		if !strings.Contains(got, defaultMarker) {
 			t.Errorf("package.path = %q, want the default path spliced in at the \";;\"", got)
 		}
 		if strings.Contains(got, ";;") {

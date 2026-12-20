@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -22,6 +23,26 @@ import (
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
+
+// hwNegNaN is the expected rendering sign of a hardware invalid-operation
+// NaN on this host: two host factors combine — the architecture's 0/0 NaN
+// sign bit (x86/x86-64's QNaN indefinite carries the sign; ARM's default
+// NaN does not; IEEE 754 leaves quiet-NaN payloads implementation-defined
+// and the Lua manual is silent) AND the host printf's sign convention
+// (glibc renders the signbit's "-", macOS strips it at every conversion —
+// platform.NaNPrintfHasSign, C probe 2026-12-20). So the token is "-nan"
+// on x86-linux, "nan" on arm64-linux, and "nan" on macOS even where the
+// hardware sets the sign bit (darwin/amd64 — a GOARCH-only rule
+// mispredicts that cell). golua54 mirrors both factors faithfully (an
+// official build on the same host does the same); CI evidence 2026-12-20
+// (run 50625138111): linux/amd64 "-nan", macos/arm64 "nan".
+func hwNegNaN() string {
+	z := 0.0
+	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
+		return "-nan"
+	}
+	return "nan"
+}
 
 // nopWriter is an io.Writer that discards (for host-channel tests).
 type nopWriter struct{}
@@ -101,6 +122,13 @@ func TestFormatFloat(t *testing.T) {
 	if got := formatFloat(negNaN); got != wantNaN {
 		t.Errorf("formatFloat(-nan) = %q, want %q", got, wantNaN)
 	}
+	// 0/0 renders through the same two-factor oracle (hwNegNaN — hardware
+	// sign AND host printf convention; architecture-defined, not
+	// language-defined).
+	zz := 0.0
+	if got := formatFloat(zz / zz); got != hwNegNaN() {
+		t.Errorf("formatFloat(0/0) = %q, want %q", got, hwNegNaN())
+	}
 	// 2^62 as a float takes %.14g (probe zz5: "4.6116860184274e+18").
 	if got := formatFloat(math.Pow(2, 62)); got != "4.6116860184274e+18" {
 		t.Errorf("formatFloat(2^62) = %q", got)
@@ -145,13 +173,15 @@ func TestStrerrorAndErrnoOf(t *testing.T) {
 	if got := errnoOf(nil); got != 0 {
 		t.Errorf("errnoOf(nil) = %d", got)
 	}
-	if got := errnoOf(syscall.ENOENT); got != 2 {
-		t.Errorf("errnoOf(ENOENT) = %d", got)
+	if got := errnoOf(syscall.ENOENT); got != int(syscall.ENOENT) {
+		t.Errorf("errnoOf(ENOENT) = %d, want %d", got, int(syscall.ENOENT))
 	}
-	// A *fs.PathError wrapping an errno unwraps through errors.As.
+	// A *fs.PathError wrapping an errno unwraps through errors.As —
+	// host-constant expectation (Windows EISDIR is a win32 code; the
+	// numeric caliber is a registered boundary, KI-053).
 	pe := &os.PathError{Op: "open", Path: "x", Err: syscall.EISDIR}
-	if got := errnoOf(pe); got != 21 {
-		t.Errorf("errnoOf(PathError EISDIR) = %d", got)
+	if got := errnoOf(pe); got != int(syscall.EISDIR) {
+		t.Errorf("errnoOf(PathError EISDIR) = %d, want %d", got, int(syscall.EISDIR))
 	}
 }
 
@@ -180,6 +210,7 @@ func TestStreamGetcUngetc(t *testing.T) {
 		t.Fatal(en)
 	}
 	s := &Stream{file: f, closeKind: closeFile}
+	defer f.Close() // Windows: TempDir cleanup cannot unlink an open file
 	if b, ok := s.getc(); !ok || b != 'a' {
 		t.Errorf("getc = (%q, %v), want ('a', true)", b, ok)
 	}
@@ -271,8 +302,18 @@ func TestStreamSeekNegativeEINVAL(t *testing.T) {
 		t.Fatal(en)
 	}
 	s := &Stream{file: f, closeKind: closeFile}
-	if _, en := s.seek(-1, 0); en != int(syscall.EINVAL) {
-		t.Errorf("seek(-1) errno = %d, want EINVAL", en)
+	defer f.Close() // Windows: TempDir cleanup cannot unlink an open file
+	if _, en := s.seek(-1, 0); en == 0 {
+		t.Error("seek(-1) returned no errno; want a propagated failure")
+	} else if stdruntime.GOOS != "windows" {
+		// The EINVAL caliber is POSIX-only: Windows surfaces win32 131
+		// ("An attempt was made to move the file pointer before the
+		// beginning" — interop ground truth 2026-12-20; registered
+		// boundary KI-053). The propagation mechanism is pinned on
+		// every host.
+		if en != int(syscall.EINVAL) {
+			t.Errorf("seek(-1) errno = %d, want EINVAL", en)
+		}
 	}
 	// Valid seek + ftell semantics.
 	if pos, en := s.seek(6, 0); en != 0 || pos != 6 {

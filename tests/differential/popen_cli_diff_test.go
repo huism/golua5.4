@@ -3,6 +3,7 @@ package differential
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -156,6 +157,12 @@ func refLuaPath() string {
 // (when present) the official interpreter, comparing stdout/stderr/exit
 // against the embedded official goldens on both sides.
 func TestPopenCLIDifferential(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// KI-035 (registered): golua's io.popen always spawns "sh -c" —
+		// Windows hosts have no sh on PATH (interop ground truth
+		// 2026-12-20), so the fd-placement shapes cannot run there.
+		t.Skip("KI-035: no sh on Windows hosts (registered popen deviation)")
+	}
 	bin := cliLuaBin(t)
 	ref := refLuaPath()
 

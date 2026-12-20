@@ -17,6 +17,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
@@ -24,7 +25,33 @@ import (
 	"github.com/huism/golua54/tests/harness"
 )
 
-// withFixture writes content to a temp file and returns its absolute path.
+// hwNegNaN is the expected rendering sign of a hardware invalid-operation
+// NaN on this host: two host factors combine — the architecture's 0/0 NaN
+// sign bit (x86/x86-64's QNaN indefinite carries the sign; ARM's default
+// NaN does not; IEEE 754 leaves quiet-NaN payloads implementation-defined
+// and the Lua manual is silent) AND the host printf's sign convention
+// (glibc renders the signbit's "-", macOS strips it at every conversion —
+// platform.NaNPrintfHasSign, C probe 2026-12-20). The token is "-nan" on
+// x86-linux, "nan" on arm64-linux, and "nan" on macOS even where the
+// hardware sets the sign bit (darwin/amd64 — a GOARCH-only rule
+// mispredicts that cell). golua54 mirrors both factors faithfully, as an
+// official build on the same host does. CI evidence 2026-12-20 (run
+// 50625138111): linux/amd64 "-nan", macos/arm64 "nan". This external test
+// package cannot reference the sibling helper in stream_test.go (package
+// iolib) — the two copies are deliberate and carry the same rationale.
+func hwNegNaN() string {
+	z := 0.0
+	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
+		return "-nan"
+	}
+	return "nan"
+}
+
+// withFixture writes content to a temp file and returns its absolute path
+// in slash form: the path is embedded into Lua source strings, and a
+// Windows backslash path breaks the Lua literal (invalid escape `\U` — CI
+// windows run 50626493169). Go's Windows file APIs accept "/" as well, so
+// the slash form is safe on every consumer.
 func withFixture(t *testing.T, content string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -32,7 +59,7 @@ func withFixture(t *testing.T, content string) string {
 	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return filepath.ToSlash(p)
 }
 
 func runIOLib(t *testing.T, src string) string {
@@ -155,16 +182,10 @@ func TestIOWriteFormats(t *testing.T) {
 io.write(-0.0, "|", 1/0, "|", 0/0, "|", -1/0, "|", 42, "|", 3.0, "|", 100/3, "|")
 print()
 `)
-	// The 0/0 token: its sign is hardware-dependent (x86-64: -nan, arm64:
-	// +nan) and the render follows the host printf convention
-	// (platform.NaNPrintfHasSign — C probe 2026-12-20) — the "-nan" token
-	// appears only when both factors carry it.
-	z := 0.0
-	nanTok := "nan"
-	if math.Signbit(z/z) && platform.NaNPrintfHasSign {
-		nanTok = "-nan"
-	}
-	want := "-0|inf|" + nanTok + "|-inf|42|3|33.333333333333|\n"
+	// 0/0 renders through the two-factor oracle (hwNegNaN — hardware sign
+	// AND host printf convention; this file's copy, rationale above);
+	// every other field of this line is sign-stable.
+	want := "-0|inf|" + hwNegNaN() + "|-inf|42|3|33.333333333333|\n"
 	if got != want {
 		t.Errorf("write formats mismatch:\ngot:\n%q\nwant:\n%q", got, want)
 	}
@@ -205,6 +226,13 @@ print(pcall(io.type))
 func TestIOSeekErrno(t *testing.T) {
 	// i07/zz5/zz6: negative offset -> EINVAL; a non-seekable (host) channel
 	// -> ESPIPE. Both under a C-boundary pcall (bare 3-result fileresult).
+	if stdruntime.GOOS == "windows" {
+		// Windows surfaces win32 seek codes (interop ground truth
+		// 2026-12-20: negative seek = 131, rendered "Unknown error 131");
+		// the MSVC CRT caliber has no verifiable official capture
+		// (KI-053 registered boundary).
+		t.Skip("POSIX seek errno caliber (KI-053)")
+	}
 	p := withFixture(t, "0123456789")
 	got := runIOLib(t, `
 local f = io.open("`+p+`")

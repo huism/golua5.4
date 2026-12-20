@@ -215,6 +215,16 @@ func TestStd008GoldenProbes(t *testing.T) {
 	}
 	for _, name := range probes {
 		t.Run(name, func(t *testing.T) {
+			if name == "o9_misc" {
+				// Windows divergences (interop ground truth 2026-12-20;
+				// KI-053): the rename-into-missing-directory arm
+				// surfaces win32 3 ("No such process", not ENOENT), and
+				// the os.execute family needs sh (KI-035 — no sh on
+				// Windows hosts). The remove-missing arms coincide with
+				// win32 2, but the golden is one file per probe, so the
+				// probe skips as a whole.
+				windowsErrnoSkip(t)
+			}
 			src, golden := readOSProbe(t, name)
 			golden = gmtimeGoldensForHost(t, golden)
 			var out bytes.Buffer
