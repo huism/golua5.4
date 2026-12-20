@@ -409,7 +409,9 @@ func isKint(e *ExpDesc) bool {
 
 // isCint reports whether e is a literal integer fitting the C field as an
 // UNSIGNED value (official isCint: l_castS2U(ival) <= l_castS2U(MAXARG_C),
-// lcode.c:1243-1246 — unsigned comparison, so -1 qualifies as 255).
+// lcode.c:1239-1241). The unsigned comparison admits exactly 0..MAXARG_C:
+// a negative literal does NOT qualify — l_castS2U sign-extends it to a huge
+// unsigned value (uint64(-1) = 2^64-1 > 255).
 func isCint(e *ExpDesc) bool {
 	return isKint(e) && uint64(e.IVal) <= uint64(bytecode.MaxArgC)
 }
