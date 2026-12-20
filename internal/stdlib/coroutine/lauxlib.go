@@ -17,8 +17,8 @@ package coroutine
 import (
 	"fmt"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // stackArg reads argument arg (1-based, official C-API indexing relative to

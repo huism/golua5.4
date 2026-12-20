@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // TestTableDifferential compares golua54's table implementation

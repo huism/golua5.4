@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
-	_ "golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
+	_ "github.com/huism/golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
 )
 
 // callStr runs the native on a fresh bare state and returns the first result

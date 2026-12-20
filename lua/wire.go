@@ -15,4 +15,4 @@ package lua
 // own, because the host cannot reach for it (the runtime's contract:
 // "an embedder that links internal/runtime without internal/vm keeps
 // the explicit ErrUnimplemented boundary").
-import _ "golua54/internal/vm"
+import _ "github.com/huism/golua54/internal/vm"

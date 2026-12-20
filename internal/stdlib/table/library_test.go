@@ -22,12 +22,12 @@ import (
 	"errors"
 	"testing"
 
-	_ "golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
+	_ "github.com/huism/golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
 
-	"golua54/internal/runtime"
-	strlib "golua54/internal/stdlib/string"
-	luaTable "golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	strlib "github.com/huism/golua54/internal/stdlib/string"
+	luaTable "github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // ---- harness helpers ----

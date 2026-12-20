@@ -12,9 +12,9 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // callGC runs the native on a fresh bare state with the given arguments

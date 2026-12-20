@@ -4,8 +4,8 @@ import (
 	"math"
 	"math/bits"
 
-	"golua54/internal/ast"
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // Expression code generation driven by the AST (official lparser.c

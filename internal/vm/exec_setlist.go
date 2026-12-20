@@ -16,9 +16,9 @@ package vm
 // loop; lvm.c:1868-1869).
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // execSetlist runs OP_SETLIST.

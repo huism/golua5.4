@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"golua54/internal/lexer"
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/token"
 )
 
 // FuzzLexer asserts the lexer never panics and never lies:

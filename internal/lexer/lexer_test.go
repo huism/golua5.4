@@ -3,7 +3,7 @@ package lexer
 import (
 	"testing"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // tokExp describes an expected token in a stream.

@@ -37,7 +37,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 func std006Run(t *testing.T, src string) (string, error) {

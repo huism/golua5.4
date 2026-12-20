@@ -22,9 +22,9 @@ import (
 	"strconv"
 	"testing"
 
-	"golua54/internal/runtime"
-	luaTable "golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	luaTable "github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // rngCall runs an RNG native on a fresh bare state with the given arguments

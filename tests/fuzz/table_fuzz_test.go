@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // FuzzTable asserts the table implementation never panics and never lies

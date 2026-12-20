@@ -3,7 +3,7 @@ package lua
 import (
 	"errors"
 
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // Hook event numbers — the official LUA_HOOK* constants (lua.h:441-446).

@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC-005 engine tests: the official weak-table / ephemeron behaviors pinned by

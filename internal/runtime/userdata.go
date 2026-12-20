@@ -18,8 +18,8 @@ package runtime
 // not the payload bytes.
 
 import (
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // UserDataObj is the Go-side body of a userdata object: the official

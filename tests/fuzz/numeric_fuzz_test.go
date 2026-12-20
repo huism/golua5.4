@@ -27,7 +27,7 @@ import (
 	"math"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 func FuzzNumeric(f *testing.F) {

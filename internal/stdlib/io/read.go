@@ -6,8 +6,8 @@ package iolib
 // 623-654).
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // eofC is the getc EOF sentinel (the official's getc returns EOF == -1).

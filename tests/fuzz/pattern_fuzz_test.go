@@ -35,7 +35,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 // patternBudget bounds one matcher operation (SEC-002 PatternBudget):

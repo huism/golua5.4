@@ -1,7 +1,7 @@
 package table
 
 import (
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // keyTag identifies the Lua type class of a table key. The official

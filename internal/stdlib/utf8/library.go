@@ -77,9 +77,9 @@
 package utf8
 
 import (
-	"golua54/internal/runtime"
-	luaTable "golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	luaTable "github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // maxUnicode is MAXUNICODE (lutf8lib.c:24): the largest valid Unicode code

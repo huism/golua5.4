@@ -10,9 +10,9 @@ package string
 // (("abc").upper == string.upper).
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // tonum mirrors tonum (lstrlib.c:265-276): an operand that is already a

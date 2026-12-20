@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // fakeSource is a scripted TokenSource for core-primitive tests.

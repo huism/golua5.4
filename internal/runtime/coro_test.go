@@ -3,7 +3,7 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // COR-001 — coroutine state model and thread object.

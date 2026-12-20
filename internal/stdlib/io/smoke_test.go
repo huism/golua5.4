@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // withFixture writes content to a temp file and returns its absolute path.

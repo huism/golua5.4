@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/value"
 )
 
 // CMP-002 disassembly differential.

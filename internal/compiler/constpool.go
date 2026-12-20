@@ -3,7 +3,7 @@ package compiler
 import (
 	"math"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Constant pool (official lcode.c:544-654: addk + the typed adders).

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Property tests: randomized operation sequences against an independent

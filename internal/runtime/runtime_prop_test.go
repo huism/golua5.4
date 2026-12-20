@@ -6,7 +6,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // This file implements the RTB-005 property test: random Push/SetTop/Call/

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // The goldens below were derived by reading the official PrintCode /

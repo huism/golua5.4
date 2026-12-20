@@ -77,8 +77,8 @@ package compiler
 import (
 	"fmt"
 
-	"golua54/internal/ast"
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // Error is a compile-time (code-generation) error.

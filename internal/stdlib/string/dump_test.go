@@ -27,11 +27,11 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"golua54/internal/loader"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 
-	_ "golua54/internal/vm" // wire the VM seams: the round-trip arms execute loaded clones
+	_ "github.com/huism/golua54/internal/vm" // wire the VM seams: the round-trip arms execute loaded clones
 )
 
 // loadFn builds f = load(src[, chunkname]) through the real loader path —

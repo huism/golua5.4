@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // TestNumeralTokens checks numeral lexing end-to-end (collection pattern +

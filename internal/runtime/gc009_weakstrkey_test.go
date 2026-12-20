@@ -26,8 +26,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // gc009LinkedKey builds a charged+linked string key through L.NewString —

@@ -26,9 +26,9 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/stdlib/coroutine"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/stdlib/coroutine"
+	"github.com/huism/golua54/internal/value"
 )
 
 // closeViaCaller pushes the target coroutine's thread value onto a fresh

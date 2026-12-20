@@ -57,15 +57,15 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/compiler"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
-	"golua54/internal/runtime"
-	"golua54/internal/stdlib/base"
-	"golua54/internal/stdlib/coroutine"
-	"golua54/internal/table"
-	"golua54/internal/value"
-	"golua54/tests/harness"
+	"github.com/huism/golua54/internal/compiler"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/stdlib/base"
+	"github.com/huism/golua54/internal/stdlib/coroutine"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
+	"github.com/huism/golua54/tests/harness"
 )
 
 func TestVarargOutsideVarargFunction(t *testing.T) {

@@ -35,9 +35,9 @@ import (
 	"math"
 	"strconv"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // execFor runs the for family: the numeric-for and generic-for opcodes.

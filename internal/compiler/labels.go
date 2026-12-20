@@ -3,7 +3,7 @@ package compiler
 import (
 	"fmt"
 
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // Label machinery (CMP-005) — official Labeldesc/Labellist and the

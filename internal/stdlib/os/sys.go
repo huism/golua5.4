@@ -15,8 +15,8 @@ import (
 	"os/exec"
 	"syscall"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // osExecuteNative mirrors os_execute (loslib.c:141-152): optstring(1, NULL) cmd,

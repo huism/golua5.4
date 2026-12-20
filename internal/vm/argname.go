@@ -37,8 +37,8 @@ package vm
 //     applies here as well.
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // argNameResolver implements the runtime seam for an arbitrary frame (ci):

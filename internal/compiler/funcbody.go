@@ -1,8 +1,8 @@
 package compiler
 
 import (
-	"golua54/internal/ast"
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // ---------------------------------------------------------------------------

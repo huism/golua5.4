@@ -52,7 +52,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // gc010BillingScript is the differential probe battery (embedded — see the

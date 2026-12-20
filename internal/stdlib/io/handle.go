@@ -13,8 +13,8 @@ import (
 	"os/exec"
 	"syscall"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // ioTypeNative mirrors io_type (liolib.c:163-175): checkany, then the

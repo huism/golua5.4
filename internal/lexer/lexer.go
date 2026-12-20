@@ -40,7 +40,7 @@ package lexer
 import (
 	"fmt"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // eof is the end-of-input sentinel returned by curr, mirroring EOZ.

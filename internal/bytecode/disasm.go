@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // EventNames lists the metamethod event names in official TMS enum

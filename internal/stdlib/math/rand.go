@@ -24,8 +24,8 @@ import (
 	"reflect"
 	"time"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // RanState is the official RanState: four Rand64 words. It lives in the

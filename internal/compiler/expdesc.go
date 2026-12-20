@@ -1,7 +1,7 @@
 package compiler
 
 import (
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Expression descriptions (official expdesc, lparser.h:68-86).

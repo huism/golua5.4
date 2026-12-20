@@ -50,7 +50,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // t03ScriptMD5 pins the canonical adapted capture script: the md5 gen3

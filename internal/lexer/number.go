@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // maxSigDig mirrors official MAXSIGDIG (lobject.c): maximum number of

@@ -49,11 +49,11 @@ import (
 	"os"
 	"strings"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/loader"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
-	"golua54/lua"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
+	"github.com/huism/golua54/lua"
 )
 
 const (

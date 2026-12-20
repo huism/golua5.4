@@ -37,9 +37,9 @@ package base
 import (
 	"fmt"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // luaVersion is the official LUA_VERSION literal (lua.h: "Lua 5.4"), the

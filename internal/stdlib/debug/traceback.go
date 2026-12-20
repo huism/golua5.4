@@ -17,9 +17,9 @@ import (
 	"fmt"
 	"strings"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // levels1/levels2 mirror lauxlib.c:43-44.

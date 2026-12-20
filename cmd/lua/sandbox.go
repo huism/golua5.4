@@ -22,7 +22,7 @@ package main
 // The usage block stays verbatim official (printUsage's contract): the
 // option is documented in SECURITY.md, not in the help text.
 
-import "golua54/internal/runtime"
+import "github.com/huism/golua54/internal/runtime"
 
 // The curated budget constants (SEC-003 registration).
 const (

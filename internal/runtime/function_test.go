@@ -3,7 +3,7 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // --- UpvalueValue (VM-002 read channel for GETTABUP/SETTABUP) -------------

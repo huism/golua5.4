@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // refLua returns the official Lua 5.4.9 interpreter binary, skipping the

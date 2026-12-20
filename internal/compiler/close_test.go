@@ -37,8 +37,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/ast"
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // protoInstructionLines extracts the instruction lines of proto p itself.

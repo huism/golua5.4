@@ -66,9 +66,9 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/loader"
-	"golua54/internal/runtime"
-	"golua54/tests/harness"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // pkgLibDir is the canonical battery location (the testdata/scripts/<lib>_lib

@@ -56,13 +56,13 @@ import (
 	"os"
 	"strings"
 
-	"golua54/internal/loader"
-	"golua54/internal/platform"
-	"golua54/internal/runtime"
-	"golua54/internal/stdlib/debug"
-	"golua54/internal/table"
-	"golua54/internal/value"
-	"golua54/lua"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/platform"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/stdlib/debug"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
+	"github.com/huism/golua54/lua"
 )
 
 // progname and prognameNull mirror the official static progname

@@ -63,9 +63,9 @@ import (
 	"os"
 	"sync/atomic"
 
-	"golua54/internal/gc"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Stack and call-depth budgets mirror the official defaults

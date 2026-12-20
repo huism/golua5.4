@@ -3,8 +3,8 @@ package vm
 import (
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // Regression (2026-12-19): the bare-return form legitimately places A

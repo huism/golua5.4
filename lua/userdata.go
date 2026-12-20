@@ -3,9 +3,9 @@ package lua
 import (
 	"fmt"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // NewUserdata creates a userdata value carrying the host payload — the

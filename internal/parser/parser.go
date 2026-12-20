@@ -20,9 +20,9 @@ package parser
 import (
 	"fmt"
 
-	"golua54/internal/ast"
-	"golua54/internal/semantic"
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/semantic"
+	"github.com/huism/golua54/internal/token"
 )
 
 // DefaultMaxDepth is LUAI_MAXCCALLS (llimits.h): the parser

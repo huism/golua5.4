@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // mainLineSeq returns the source-line attribution of each MAIN-chunk

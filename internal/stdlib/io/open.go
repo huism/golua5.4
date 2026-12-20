@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // ioOpenNative mirrors io_open (liolib.c:270-276): checkstring(1) +

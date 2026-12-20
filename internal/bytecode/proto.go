@@ -3,8 +3,8 @@ package bytecode
 import (
 	"sort"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // AbslineInfoSentinel marks a lineinfo entry as "absolute line info at

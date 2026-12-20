@@ -31,7 +31,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 // budgetFuzzLimits is the tight-but-coherent ceiling set for the target:

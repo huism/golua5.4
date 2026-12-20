@@ -29,9 +29,9 @@ package vm
 // overflow" at the same point the official luaD_growstack does (ldo.c:289-294).
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // execCall runs the call family: OP_CALL and OP_TAILCALL.

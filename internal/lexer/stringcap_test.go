@@ -3,7 +3,7 @@ package lexer
 import (
 	"testing"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // SEC-002 string-ceiling battery (LimitStringLen): the single-string

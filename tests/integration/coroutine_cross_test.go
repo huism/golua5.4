@@ -29,9 +29,9 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
-	"golua54/tests/harness"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // resumeStep pushes the resume arguments (the auxresume xmove shape,

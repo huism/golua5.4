@@ -67,28 +67,28 @@ import (
 	"io"
 	"strings"
 
-	"golua54/internal/compiler"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
-	"golua54/internal/runtime"
-	"golua54/internal/stdlib/base"
-	"golua54/internal/stdlib/coroutine"
-	dbglib "golua54/internal/stdlib/debug"
-	iolib "golua54/internal/stdlib/io"
-	mathlib "golua54/internal/stdlib/math"
-	oslib "golua54/internal/stdlib/os"
-	pkglib "golua54/internal/stdlib/package"
-	strlib "golua54/internal/stdlib/string"
-	tblib "golua54/internal/stdlib/table"
-	utf8lib "golua54/internal/stdlib/utf8"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/compiler"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/stdlib/base"
+	"github.com/huism/golua54/internal/stdlib/coroutine"
+	dbglib "github.com/huism/golua54/internal/stdlib/debug"
+	iolib "github.com/huism/golua54/internal/stdlib/io"
+	mathlib "github.com/huism/golua54/internal/stdlib/math"
+	oslib "github.com/huism/golua54/internal/stdlib/os"
+	pkglib "github.com/huism/golua54/internal/stdlib/package"
+	strlib "github.com/huism/golua54/internal/stdlib/string"
+	tblib "github.com/huism/golua54/internal/stdlib/table"
+	utf8lib "github.com/huism/golua54/internal/stdlib/utf8"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 	// The harness runs Lua programs, so the VM must be linked: its init
 	// registers the frame-prep/execute/namer seams that runtime.Call and
 	// runtime.Precall dispatch through (vm/wire.go). The chunk call itself
 	// travels the runtime seams (runChunk's runner -> L.Call), not the vm
 	// API directly.
-	_ "golua54/internal/vm"
+	_ "github.com/huism/golua54/internal/vm"
 )
 
 // Run compiles src as the main chunk named chunkName (official chunk-name

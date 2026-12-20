@@ -20,9 +20,9 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 func TestNewUserdataChainsAndCarriesPayload(t *testing.T) {

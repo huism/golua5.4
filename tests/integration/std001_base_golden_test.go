@@ -51,7 +51,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // baseLibDir is the canonical battery location (the testdata/scripts/<lib>_lib

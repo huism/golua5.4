@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"golua54/internal/platform"
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/platform"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // Stream is the file-handle payload — the official LStream (typedef

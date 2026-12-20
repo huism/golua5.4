@@ -60,13 +60,13 @@ package integration
 import (
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/runtime"
-	"golua54/internal/stdlib/base"
-	mathlib "golua54/internal/stdlib/math"
-	"golua54/internal/stdlib/utf8"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/stdlib/base"
+	mathlib "github.com/huism/golua54/internal/stdlib/math"
+	"github.com/huism/golua54/internal/stdlib/utf8"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 const (

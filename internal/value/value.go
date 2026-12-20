@@ -18,7 +18,7 @@
 // metatable (lstrlib.c), so it belongs to the runtime/stdlib layer.
 package value
 
-import "golua54/internal/gc"
+import "github.com/huism/golua54/internal/gc"
 
 // Kind enumerates the Lua basic types. Number is split into KindInt and
 // KindFloat (the official LUA_VNUMINT/LUA_VNUMFLT variants); both report

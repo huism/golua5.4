@@ -1,6 +1,6 @@
 package compiler
 
-import "golua54/internal/bytecode"
+import "github.com/huism/golua54/internal/bytecode"
 
 // Line-info emission rules (official lcode.c:317-396 + ldebug.h:27-35).
 //

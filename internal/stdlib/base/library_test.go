@@ -13,13 +13,13 @@ import (
 	"math"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 	// ipairsaux reads through runtime.GetIndexed, whose metamethod-aware
 	// implementation the vm package registers at init (wire.go STD-003
 	// seams) — the blank import wires the hook for the bare-state tests.
-	_ "golua54/internal/vm"
+	_ "github.com/huism/golua54/internal/vm"
 )
 
 // callBase runs the native on a fresh bare state with the given arguments and

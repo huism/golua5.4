@@ -15,8 +15,8 @@ import (
 	"io"
 	"math"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // vecPrealloc caps the up-front slice capacity for file-declared counts.

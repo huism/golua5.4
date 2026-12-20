@@ -7,9 +7,9 @@ package string
 // GetOneCapture/CaptureCount (the push_captures mirror).
 
 import (
-	"golua54/internal/pattern"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/pattern"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // pushCaptures mirrors push_captures/push_onecapture (lstrlib.c:735-745,

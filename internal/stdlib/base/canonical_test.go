@@ -22,13 +22,13 @@ package base
 import (
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 	// IpairsAuxNative reads through runtime.GetIndexed, whose
 	// metamethod-aware implementation the vm package registers at init
 	// (same blank import as library_test.go).
-	_ "golua54/internal/vm"
+	_ "github.com/huism/golua54/internal/vm"
 )
 
 // TestCanonicalWithinGroupIdentity pins the within-group identity

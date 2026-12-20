@@ -30,7 +30,7 @@ import (
 	"bytes"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 func TestStd006ReaderRaiseStackBalance(t *testing.T) {

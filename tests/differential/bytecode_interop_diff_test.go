@@ -59,12 +59,12 @@ import (
 	"strings"
 	"testing"
 
-	strlib "golua54/internal/stdlib/string"
-	"golua54/tests/harness"
+	strlib "github.com/huism/golua54/internal/stdlib/string"
+	"github.com/huism/golua54/tests/harness"
 
-	"golua54/internal/loader"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // interopProgram is one corpus chunk: name (the file base, also the

@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // capErrOf extracts the typed capability cause from a gate error (the

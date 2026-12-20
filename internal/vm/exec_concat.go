@@ -38,8 +38,8 @@ package vm
 import (
 	"strings"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/value"
 )
 
 // execConcat runs OP_CONCAT (lvm.c:1588-1595).

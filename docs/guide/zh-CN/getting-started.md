@@ -11,7 +11,7 @@ golua54 是**纯 Go** 实现的 Lua 5.4（基准版本 Lua 5.4.9）：无 CGO、
 运行时不依赖任何现存 Lua 解释器。两种用法：
 
 - **独立使用**：`lua` 解释器与 `luac` 编译器 CLI，命令行与选项和官方一致。
-- **嵌入使用**：作为 Go 库——`golua54/lua` 包提供宿主嵌入 API。
+- **嵌入使用**：作为 Go 库——`github.com/huism/golua54/lua` 包提供宿主嵌入 API。
 
 ## 构建
 
@@ -58,7 +58,7 @@ import (
 	"fmt"
 	"log"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 func main() {

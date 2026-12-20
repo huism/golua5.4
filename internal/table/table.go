@@ -60,8 +60,8 @@ import (
 	"math"
 	"math/bits"
 
-	"golua54/internal/gc"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC size estimates for a table object (GC-001, design D in

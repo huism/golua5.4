@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // --- findpcall (ldo.c:780-787) ------------------------------------------------

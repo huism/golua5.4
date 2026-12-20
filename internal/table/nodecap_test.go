@@ -3,8 +3,8 @@ package table
 import (
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/value"
 )
 
 // SEC-002 table-capacity battery (growFor/setHash enforcement): the

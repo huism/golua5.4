@@ -3,8 +3,8 @@ package vm
 import (
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC-001 end-to-end checks through the real VM: tables created by

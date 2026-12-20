@@ -3,9 +3,9 @@ package lua
 import (
 	"io"
 
-	"golua54/internal/loader"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Mode constants for the load family — the official lua_load mode-string

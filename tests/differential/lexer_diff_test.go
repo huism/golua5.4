@@ -30,7 +30,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/lexer"
+	"github.com/huism/golua54/internal/lexer"
 )
 
 // refLuac locates the official luac binary or skips the test.

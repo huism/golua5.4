@@ -17,10 +17,10 @@ package vm
 // official's remaining per-type mt[] slots are empty in the bare core.
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // getTMByObj looks up the metamethod for object o (official

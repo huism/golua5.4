@@ -3,8 +3,8 @@ package vm
 import (
 	"strconv"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // COR-002/COR-003 — the yield re-entry instruction completion (official

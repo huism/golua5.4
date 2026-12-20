@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"golua54/internal/gc"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC-006 — the finalizer (__gc) engine: the official lgc.c finalization

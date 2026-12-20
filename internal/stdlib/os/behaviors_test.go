@@ -16,7 +16,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 func runOSB(t *testing.T, src string) string {

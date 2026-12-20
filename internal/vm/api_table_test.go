@@ -15,9 +15,9 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // pushNativeFrame builds the frame shape precallC creates for a native call

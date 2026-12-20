@@ -1,6 +1,6 @@
 package runtime
 
-import "golua54/internal/gc"
+import "github.com/huism/golua54/internal/gc"
 
 // GC-003 — the lua_gc mirror: the C API's garbage-collector control
 // surface (lapi.c:1134-1229, read verbatim 2026-12-15). The library

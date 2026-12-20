@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // TestRuntimeDifferential compares golua54's runtime foundation

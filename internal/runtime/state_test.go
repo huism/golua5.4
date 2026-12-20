@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // --- construction / base sentinel ------------------------------------------

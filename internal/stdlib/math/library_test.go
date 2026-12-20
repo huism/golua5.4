@@ -34,11 +34,11 @@ import (
 	"strings"
 	"testing"
 
-	_ "golua54/internal/vm" // wires the Compare seam for min/max (init side effect)
+	_ "github.com/huism/golua54/internal/vm" // wires the Compare seam for min/max (init side effect)
 
-	"golua54/internal/runtime"
-	luaTable "golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	luaTable "github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // ---- harness helpers ----

@@ -1,9 +1,9 @@
 package parser
 
 import (
-	"golua54/internal/ast"
-	"golua54/internal/semantic"
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/semantic"
+	"github.com/huism/golua54/internal/token"
 )
 
 // Parse parses a complete Lua chunk from src and returns its AST.

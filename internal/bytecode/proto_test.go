@@ -3,8 +3,8 @@ package bytecode
 import (
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Compile-time wiring: bytecode.Proto is the runtime's ProtoInfo

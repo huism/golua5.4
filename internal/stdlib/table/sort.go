@@ -32,8 +32,8 @@ import (
 	"math"
 	"time"
 
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // IdxT is the official array-index type (ltablib.c:222: unsigned int).

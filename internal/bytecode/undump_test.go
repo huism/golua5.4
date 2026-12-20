@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // BC-003 undump tests. Every error string below is the EXACT official

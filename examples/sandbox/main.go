@@ -25,7 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 // The demo budgets are DEMO-SCALE — chosen to run the whole battery in a

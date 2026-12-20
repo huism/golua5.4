@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/tests/harness"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // STD-007 A1 name-channel battery — the coroutine library (CLI-001 session's

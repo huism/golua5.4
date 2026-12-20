@@ -3,9 +3,9 @@ package compiler
 import (
 	"math"
 
-	"golua54/internal/ast"
-	"golua54/internal/bytecode"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Binary/unary operator code selection (official lcode.c:1200-1830:

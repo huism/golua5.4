@@ -28,7 +28,7 @@ package runtime
 // where the official pushes do (precallC's MinStack margin, ldo.c:542-561).
 
 import (
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Comparison operations for Compare (official LUA_OPEQ/LUA_OPLT/LUA_OPLE,

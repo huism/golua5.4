@@ -69,8 +69,8 @@ import (
 	stdruntime "runtime"
 	"testing"
 
-	"golua54/internal/platform"
-	"golua54/tests/harness"
+	"github.com/huism/golua54/internal/platform"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // stringProgram is one STD-002 end-to-end entry: a Lua program run through

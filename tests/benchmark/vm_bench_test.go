@@ -24,7 +24,7 @@ package benchmark
 import (
 	"testing"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 // fibSrc defines the recursive workload: CALL/RETURN/test/arith-heavy

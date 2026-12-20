@@ -1,6 +1,6 @@
 package compiler
 
-import "golua54/internal/bytecode"
+import "github.com/huism/golua54/internal/bytecode"
 
 // luaKFinish is the final pass over a finished function's code
 // (official luaK_finish, lcode.c:1847-1885 + finaltarget, lcode.c:1830-1843).

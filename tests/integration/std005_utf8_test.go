@@ -55,7 +55,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // utf8LibDir is the canonical battery location.

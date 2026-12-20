@@ -34,7 +34,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // mathDiffDir is the canonical battery location (twin of the integration

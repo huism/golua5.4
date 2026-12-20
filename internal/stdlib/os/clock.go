@@ -1,8 +1,8 @@
 package oslib
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // osClockNative mirrors os_clock (loslib.c:186-189): clock()/CLOCKS_PER_SEC

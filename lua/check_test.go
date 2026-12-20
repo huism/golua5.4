@@ -5,8 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // The Check* expectations below pin the official Lua 5.4.9 message bodies

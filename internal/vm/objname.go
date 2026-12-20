@@ -23,9 +23,9 @@ package vm
 //     binary (CONF-001).
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // filterPC is filterpc (ldebug.c:426-430): a write inside a conditional

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/ast"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
 )
 
 // FuzzParser asserts the parser never panics and never lies (PAR-007):

@@ -30,9 +30,9 @@ import (
 	"math"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // callError invokes ErrorNative with the given arguments through a real

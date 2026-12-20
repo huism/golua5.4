@@ -1,8 +1,8 @@
 package bytecode
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC-001: *Proto is the runtime's GC-facing prototype view (runtime.GCProto).

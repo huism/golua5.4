@@ -3,7 +3,7 @@ package lexer
 import (
 	"testing"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // expectString checks a string-literal token. Raw (the official lexer

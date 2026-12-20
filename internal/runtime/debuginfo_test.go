@@ -9,8 +9,8 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // dbgProto is a configurable ProtoInfo for the debug-introspection tests: the

@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"sync/atomic"
 
-	"golua54/internal/gc"
+	"github.com/huism/golua54/internal/gc"
 )
 
 // Limits is the runtime mirror of the public lua.Limits (SEC-001/SEC-002,

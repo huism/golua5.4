@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/token"
+	"github.com/huism/golua54/internal/token"
 )
 
 // expectLongString checks a long-string token. Raw is the official lexer

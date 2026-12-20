@@ -30,11 +30,11 @@ import (
 	"strings"
 	"testing"
 
-	_ "golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
+	_ "github.com/huism/golua54/internal/vm" // wires the STD-003 C-API seams (init side effect)
 
-	"golua54/internal/runtime"
-	luaTable "golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	luaTable "github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // ---- tb07 golden constants (byte-exact from /tmp/std003/tb07.out lines

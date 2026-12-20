@@ -3,8 +3,8 @@ package lua
 import (
 	"errors"
 
-	"golua54/internal/runtime"
-	dbglib "golua54/internal/stdlib/debug"
+	"github.com/huism/golua54/internal/runtime"
+	dbglib "github.com/huism/golua54/internal/stdlib/debug"
 )
 
 // The protection boundary (ADR-0008) shared by every host-facing execution

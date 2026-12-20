@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"golua54/internal/gc"
+	"github.com/huism/golua54/internal/gc"
 )
 
 // GC-007 — state close: the official lua_close -> close_state ->

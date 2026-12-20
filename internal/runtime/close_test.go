@@ -11,8 +11,8 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // yieldingClose builds a closable table whose __close attempts a yield —

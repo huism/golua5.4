@@ -16,8 +16,8 @@ package vm
 import (
 	"strconv"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/value"
 )
 
 // execVararg runs the vararg family.

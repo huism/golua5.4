@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // The library-surface batteries pin the official luaL_openlibs /

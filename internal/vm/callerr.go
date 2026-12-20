@@ -9,9 +9,9 @@ package vm
 // bare form from a C-frame context).
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // callExtraNamer resolves the operand description for a call error raised

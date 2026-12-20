@@ -1,8 +1,8 @@
 package runtime
 
 import (
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // MultRet mirrors LUA_MULTRET (lua.h:87): a request for all results. The

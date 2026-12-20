@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // CLI-001 / API-003 interrupt-mechanism battery (interrupt.go's

@@ -61,7 +61,7 @@ package vm
 import (
 	"strconv"
 
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // Execute runs the Lua frame at ci — the official luaV_execute skeleton

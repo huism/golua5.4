@@ -21,8 +21,8 @@ package vm
 import (
 	"strconv"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/value"
 )
 
 // arithReg runs a register-form binary arithmetic fast path (windows A->B->C,

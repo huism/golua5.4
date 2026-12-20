@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // ThreadStatus reports a coroutine's run outcome — the official L->status

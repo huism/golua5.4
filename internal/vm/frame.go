@@ -3,9 +3,9 @@ package vm
 import (
 	"fmt"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // PrecallLua prepares the call of the Lua closure at stack index funcIdx —

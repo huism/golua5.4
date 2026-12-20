@@ -37,15 +37,15 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 	// The VM wiring seam (vm/wire.go init): the execution arms below run
 	// the loaded closures for real, exactly as the harness links it
 	// (harness.go:91). vm imports neither loader nor the stdlib, so there
 	// is no cycle.
-	_ "golua54/internal/vm"
+	_ "github.com/huism/golua54/internal/vm"
 )
 
 const (

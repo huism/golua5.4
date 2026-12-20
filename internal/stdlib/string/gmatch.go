@@ -12,9 +12,9 @@ package string
 // see all three — official closure.lua:262).
 
 import (
-	"golua54/internal/pattern"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/pattern"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // gmatchState mirrors the C GMatchState struct (lstrlib.c:827-832). Indices

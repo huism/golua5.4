@@ -18,7 +18,7 @@ package semantic
 import (
 	"strconv"
 
-	"golua54/internal/ast"
+	"github.com/huism/golua54/internal/ast"
 )
 
 // VarKind mirrors the official Vardesc kind (lparser.c VDKREG/VDKCONST/

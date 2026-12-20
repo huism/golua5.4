@@ -39,7 +39,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // CapabilityKind classifies a *CapabilityError — the registered message

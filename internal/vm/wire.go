@@ -1,7 +1,7 @@
 package vm
 
 import (
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // VM wiring (VM-003): the official call machinery is one binary —

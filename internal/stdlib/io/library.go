@@ -55,9 +55,9 @@
 package iolib
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Official constants (lauxlib.h:242 / liolib.c:149-152).

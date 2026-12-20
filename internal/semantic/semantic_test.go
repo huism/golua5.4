@@ -3,7 +3,7 @@ package semantic
 import (
 	"testing"
 
-	"golua54/internal/ast"
+	"github.com/huism/golua54/internal/ast"
 )
 
 // name builds a bare-name assignment target expression.

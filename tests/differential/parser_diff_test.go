@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
 )
 
 // Phase 2 scope (PAR-007): PARSER-level differential. For every case in

@@ -17,9 +17,9 @@ import (
 	"math"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // callArith runs an arith native on a fresh bare state with the given

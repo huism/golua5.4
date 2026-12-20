@@ -31,7 +31,7 @@ import (
 	"errors"
 	"strconv"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Close statuses (official lfunc.h:47 CLOSEKTOP = -1; LUA_OK = 0).

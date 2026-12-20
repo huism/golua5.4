@@ -10,9 +10,9 @@ package coroutine
 import (
 	"errors"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // auxresume mirrors the static auxresume helper (lcorolib.c:32-53), shared

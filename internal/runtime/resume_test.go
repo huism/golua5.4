@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // COR-002 — yield/resume core tests (task line docs/TASKS.md «Phase 6»:

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // VM-003 SetList tests (official OP_SETLIST table side, lvm.c:1866-1874 +

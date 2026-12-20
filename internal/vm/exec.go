@@ -19,9 +19,9 @@ package vm
 import (
 	"strconv"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // execCtx is the per-frame execution state (official luaV_execute locals:

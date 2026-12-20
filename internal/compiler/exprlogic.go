@@ -1,7 +1,7 @@
 package compiler
 
 import (
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // Condition and short-circuit machinery (official lcode.c:1101-1218:

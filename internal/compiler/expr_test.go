@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/ast"
-	"golua54/internal/bytecode"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
+	"github.com/huism/golua54/internal/value"
 )
 
 // CMP-004 expression codegen unit tests.

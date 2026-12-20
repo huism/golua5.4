@@ -11,8 +11,8 @@
 package base
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // ErrorNative is the luaB_error mirror (lbaselib.c:114-124) with the

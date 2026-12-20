@@ -9,9 +9,9 @@ package string
 import (
 	"strings"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // maxSize mirrors MAXSIZE for a 64-bit size_t (lstrlib.c:49-51): INT_MAX —

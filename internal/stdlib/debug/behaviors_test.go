@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // runBehaviors runs src as chunk "debug_behaviors.lua" and returns stdout.

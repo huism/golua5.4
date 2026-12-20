@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/lexer"
+	"github.com/huism/golua54/internal/lexer"
 )
 
 // Semantic-analysis integration tests (PAR-006, ADR-0011): the parser drives

@@ -4,9 +4,9 @@ import (
 	"math"
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Comparison/jump execution tests (VM-002). Official sources: lvm.c:1096-1111

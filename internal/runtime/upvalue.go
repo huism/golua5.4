@@ -1,8 +1,8 @@
 package runtime
 
 import (
-	"golua54/internal/gc"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Open-upvalue machinery (VM-003): the official lfunc.c UpVal lifecycle —

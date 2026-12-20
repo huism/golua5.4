@@ -30,7 +30,7 @@ package runtime
 // only GCTM's genuine disable (the __gc arm, gcfin.go) is mirrored. The
 // CIST_OAH bit (lstate.h:210) therefore has no golua54 counterpart.
 
-import "golua54/internal/value"
+import "github.com/huism/golua54/internal/value"
 
 // Hook event numbers — the official LUA_HOOK* constants (lua.h:441-446).
 const (

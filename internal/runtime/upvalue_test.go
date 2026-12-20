@@ -3,7 +3,7 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // VM-003 open-upvalue machinery tests (official lfunc.c: newupval lfunc.c:

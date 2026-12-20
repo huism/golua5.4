@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 // luaQuoted renders b as the body of a Lua short-string literal:

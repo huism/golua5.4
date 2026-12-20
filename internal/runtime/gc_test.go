@@ -3,9 +3,9 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC-001 engine tests: the official behaviors pinned by the 2026-12-15

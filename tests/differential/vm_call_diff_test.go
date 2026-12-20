@@ -32,13 +32,13 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/compiler"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
-	"golua54/internal/vm"
+	"github.com/huism/golua54/internal/compiler"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
+	"github.com/huism/golua54/internal/vm"
 )
 
 // callProgram is one corpus entry: the global-free statement body plus

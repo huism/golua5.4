@@ -49,7 +49,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/tests/harness"
+	"github.com/huism/golua54/tests/harness"
 )
 
 // ioLibDir is the canonical battery location (the testdata/scripts/<lib>_lib

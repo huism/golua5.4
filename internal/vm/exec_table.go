@@ -51,9 +51,9 @@ package vm
 import (
 	"strconv"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // rawSet is the official luaH_finishset / luaV_finishfastset raw store: no

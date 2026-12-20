@@ -5,8 +5,8 @@ import (
 	"os/signal"
 	"sync"
 
-	"golua54/internal/runtime"
-	"golua54/lua"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/lua"
 )
 
 // installInterrupt mirrors docall's setsignal(SIGINT, laction) pair

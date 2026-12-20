@@ -13,9 +13,9 @@
 package base
 
 import (
-	"golua54/internal/loader"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // luaTolstring mirrors lua_tolstring (lapi.c:1350-1360) for the load family's

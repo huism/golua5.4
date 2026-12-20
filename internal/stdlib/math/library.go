@@ -84,9 +84,9 @@ package mathlib
 import (
 	"math"
 
-	"golua54/internal/runtime"
-	luaTable "golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	luaTable "github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // LUA_MAXINTEGER / LUA_MININTEGER (llimits.h): the int64 range bounds, stored

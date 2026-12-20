@@ -16,8 +16,8 @@ runtime. Two ways to use it:
 
 - **Standalone**: the `lua` interpreter and `luac` compiler CLIs, with
   officially-compatible command lines and options.
-- **Embedded**: as a Go library — the `golua54/lua` package provides the
-  host embedding API.
+- **Embedded**: as a Go library — the `github.com/huism/golua54/lua`
+  package provides the host embedding API.
 
 ## Build
 
@@ -67,7 +67,7 @@ import (
 	"fmt"
 	"log"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 func main() {

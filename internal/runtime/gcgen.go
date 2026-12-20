@@ -1,8 +1,8 @@
 package runtime
 
 import (
-	"golua54/internal/gc"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/value"
 )
 
 // GC-004 — the generational engine (ADR-0004): the official lgc.c

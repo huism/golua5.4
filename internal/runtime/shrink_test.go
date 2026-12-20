@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Stack-shrink regressions (CONF-001/B2, resolving the former KI-017

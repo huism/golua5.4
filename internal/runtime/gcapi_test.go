@@ -11,8 +11,8 @@ package runtime
 import (
 	"testing"
 
-	"golua54/internal/gc"
-	"golua54/internal/table"
+	"github.com/huism/golua54/internal/gc"
+	"github.com/huism/golua54/internal/table"
 )
 
 func TestGCStopRestartIsRunning(t *testing.T) {

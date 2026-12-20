@@ -3,9 +3,9 @@ package vm
 import (
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // VM-003 vararg opcode tests (docs/TASKS.md VM-003 acceptance: "call

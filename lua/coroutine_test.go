@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // The coroutine battery pins the public surface against the official C

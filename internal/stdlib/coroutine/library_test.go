@@ -13,9 +13,9 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // noopFunc is a placeholder body function for the create/wrap geometry tests.

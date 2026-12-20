@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/compiler"
-	"golua54/internal/lexer"
-	"golua54/internal/loader"
-	"golua54/internal/parser"
-	"golua54/internal/runtime"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/compiler"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/parser"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/value"
 )
 
 // seedDump compiles src and returns the complete binary chunk (signature

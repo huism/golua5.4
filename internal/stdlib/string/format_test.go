@@ -18,9 +18,9 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // negNaN builds the signbit NaN the way the t02 script does (0/0): on amd64

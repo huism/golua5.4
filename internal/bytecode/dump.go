@@ -15,7 +15,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Format constants — official ldump.h / lundump.h / llimits.h (Lua 5.4.9).

@@ -23,9 +23,9 @@ package vm
 // tb05: table.unpack(42)).
 
 import (
-	"golua54/internal/runtime"
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/runtime"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // apiCtx builds the stack-level execution context for the C-API seams. The

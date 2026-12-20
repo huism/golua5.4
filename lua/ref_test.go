@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // The reference battery pins the public Ref/Unref/GetRef surface against

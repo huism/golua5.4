@@ -3,7 +3,7 @@ package compiler
 import (
 	"testing"
 
-	"golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/bytecode"
 )
 
 // CMP-005 statement codegen unit tests.

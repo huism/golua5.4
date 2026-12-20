@@ -19,7 +19,7 @@ import (
 	"os"
 	"strings"
 
-	"golua54/lua"
+	"github.com/huism/golua54/lua"
 )
 
 var failures int

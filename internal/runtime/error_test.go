@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // fakeProto is a test ProtoInfo: a fixed source name and line for every pc.

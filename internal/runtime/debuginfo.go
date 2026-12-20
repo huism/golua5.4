@@ -36,8 +36,8 @@ package runtime
 import (
 	"strings"
 
-	"golua54/internal/table"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/table"
+	"github.com/huism/golua54/internal/value"
 )
 
 // --- frame walk (lua_getstack, ldebug.c:163-177) ----------------------------

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/ast"
-	"golua54/internal/lexer"
+	"github.com/huism/golua54/internal/ast"
+	"github.com/huism/golua54/internal/lexer"
 )
 
 // The grammar tests parse with the real lexer (test-only dependency: the

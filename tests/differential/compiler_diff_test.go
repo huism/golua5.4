@@ -29,10 +29,10 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/bytecode"
-	"golua54/internal/compiler"
-	"golua54/internal/lexer"
-	"golua54/internal/parser"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/compiler"
+	"github.com/huism/golua54/internal/lexer"
+	"github.com/huism/golua54/internal/parser"
 )
 
 // protoHeaderRe matches an official proto header line (luac.c:677-680):

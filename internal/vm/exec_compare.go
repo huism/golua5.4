@@ -16,8 +16,8 @@ package vm
 // comment: "basic types do not use '__eq'").
 
 import (
-	"golua54/internal/bytecode"
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/bytecode"
+	"github.com/huism/golua54/internal/value"
 )
 
 // relOp selects the relation of an immediate-form comparison (op_orderI).

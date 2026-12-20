@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // Error is a Lua error value in flight (ADR-0008). The official carries

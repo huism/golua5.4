@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"golua54/internal/value"
+	"github.com/huism/golua54/internal/value"
 )
 
 // pushNative pushes a native function and returns its stack index.

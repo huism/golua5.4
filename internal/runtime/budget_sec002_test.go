@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golua54/internal/gc"
+	"github.com/huism/golua54/internal/gc"
 )
 
 // SEC-002 resource-budget machinery battery (budget.go + the gc.Group

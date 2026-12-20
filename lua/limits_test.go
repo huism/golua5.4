@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"golua54/internal/runtime"
+	"github.com/huism/golua54/internal/runtime"
 )
 
 // SEC-001 restricted-mode battery (limits.go, ADR-0010's budget table):
