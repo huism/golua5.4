@@ -13,8 +13,10 @@ Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库�
                截断 9ff782c）；Windows 口径族（W1-W7）适配批本地全量验证
                完成（linux 双 TZ EXIT 0 + race 6 包 + vet 三平台 + windows
                interop 7 包 exit 0 + differential C:\ 原生路径全量 PASS），
-               KI-053 登记，提交/推送待执行。Next Action = 批次提交 +
-               单次推送 + 观察 CI（见下 «Next Action»）**。
+               KI-053 登记；轮一批次四提交已推送（68e7528），CI run
+               50628908208 windows test ×2 残余 → os 包轮二批次（见
+               «最近完成»轮二条目）。Next Action = 轮二提交 + 推送 +
+               观察 CI（见下 «Next Action»）**。
                用户指令链：\"review项目并修复问题\" → \"完成PRJ17-18\" →
                **当前：\"我已经创建github仓库:https://github.com/huism/golua5.4
                将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁
@@ -347,7 +349,7 @@ Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库�
                near ','/','/'in'/'='）。codegen 后备降为纯防御（statement.go/
                funcstate.go 注释同步）。KI-009 → 已修复，language.md 索引同步。
                全门禁：build/vet/gofmt/CGO=0/go test ./... 全绿。
-               Next Action: **执行批次提交（三粒度）+ 单次推送 + 观察 CI run**（2026-12-20）——Windows 适配批本地验证全绿（见«最近完成»首条）；遵守「不要频繁推送」：单批单推。
+               Next Action: **执行轮二提交（os 适配 + docs 同步）+ 单次推送 + 观察 CI run**（2026-12-20——轮一推送 68e7528 CI windows-only 残余；os 三项定位：两真实修复 + 一双 interop 伪影 CLI 实证闭合；遵守「不要频繁推送」：单批单推）。
                八波次全闭合，PRJ-018 ledger DONE（TASKS «验收后验证»
                456 行）。既有诊断登记（非 review 引入）：rangeint
                main.go:616 + library.go:542（惯例拒绝——官方 C 形
@@ -1442,6 +1444,18 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **GitHub 推送 + CI 修复轮 · 轮二（os 包适配，2026-12-20）**：轮一
+  推送（68e7528 四提交）CI run 50628908208 除 windows test ×2（go test
+  步骤）全绿——30 包全覆盖 interop 复核（sweep 21 包 + 轮一 8 包 +
+  harness）定位残余 = internal/stdlib/os 三项：① TestOSRemoveRename
+  （W2——fixture 路径嵌入 Lua 源码 → ToSlash；rename 失败臂实证 win32 2
+  巧合，钉保留）② TestOSExecute（KI-035——无 sh，Windows 内联跳过）
+  ③ TestOSExitCodes（双 interop 伪影：WSL interop argv[0] 退化 basename
+  + 自定义环境变量丢弃——CI 原生进程链无此二 artifact；CLI os.exit
+  六形退出状态 Windows 实证 0/0/1/3/3/255 全对，无需代码修复）。
+  sweep 21 包余 20 全过。验证：linux 全套 EXIT 0、gofmt/vet（linux +
+  windows）净、os 包 linux ok + interop 复跑（仅伪影残余）。KI-053
+  证据节同步。
 - **GitHub 推送 + CI 修复轮 · Windows 适配批（2026-12-20）**：用户指令
   「将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁推送」
   ——远程 huism/golua5.4（SSH origin，PUBLIC；tag/release 未请求，不
