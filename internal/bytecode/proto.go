@@ -10,8 +10,8 @@ import (
 // AbslineInfoSentinel marks a lineinfo entry as "absolute line info at
 // this instruction" (official ABSLINEINFO = -0x80, ldebug.h:27). The
 // compiler stores it where the line delta does not fit in a byte and at
-// the periodic MAXIWTHABS (128) anchor points that make line lookup fast
-// (lobject.h:532-541 comment).
+// the periodic MAXIWTHABS (128, ldebug.h:35) anchor points that make line
+// lookup fast (lobject.h:532-541 comment).
 const AbslineInfoSentinel int8 = -0x80
 
 // Upvaldesc describes one upvalue of a prototype (official Upvaldesc,
@@ -70,8 +70,8 @@ type Proto struct {
 	SourceName string
 
 	// sourceNil mirrors the official p->source == NULL (a TString* the
-	// renderers substitute "=?" for: ldebug.c:269-276 funcinfo,
-	// ldebug.c:827-828 addinfo, luac.c:670 PrintHeader). It is NOT the
+	// renderers substitute for (funcinfo "=?" ldebug.c:269-276, addinfo
+	// bare "?" ldebug.c:828-829, PrintHeader "=?" luac.c:670). It is NOT the
 	// empty-string source — "" is a valid (interned) TString the official
 	// renders as [string ""] (lobject.c luaO_chunkid's string arm with
 	// srclen 0; probe dbprobe2 case 5: short_src and the error decoration
@@ -131,8 +131,9 @@ func (p *Proto) LineAt(pc int) int {
 // when there is no anchor at or before pc. The official estimate
 // (i = pc/MAXIWTHABS - 1, then a forward walk) is an optimization that
 // relies on compiler-placed anchor density; anchors are sorted by pc,
-// so binary search computes the identical result (the official comment
-// at ldebug.c:57-62 itself notes binary search is valid).
+// so binary search computes the identical result (the official
+// AbsLineInfo comment at lobject.h:537-540 itself notes binary search
+// is valid on the absolute-line array).
 func (p *Proto) getBaseline(pc int) (basePc, baseline int) {
 	if len(p.AbsLineInfo) == 0 || pc < p.AbsLineInfo[0].Pc {
 		return -1, p.Linedefined
@@ -148,16 +149,16 @@ func (p *Proto) getBaseline(pc int) (basePc, baseline int) {
 // error decoration since Phase 4) ---
 
 // SizeCode implements runtime.ProtoInfo: the official p->sizecode
-// (luaG_traceexec's oldpc-validity bound, ldebug.c:955).
+// (luaG_traceexec's oldpc-validity bound, ldebug.c:954).
 func (p *Proto) SizeCode() int { return len(p.Code) }
 
 // ParamCount implements runtime.ProtoInfo: the official p->numparams —
-// the call hook's ntransfer (ldo.c:404) and rethook's vararg correction
+// the call hook's ntransfer (ldo.c:402) and rethook's vararg correction
 // (ldo.c:418-421).
 func (p *Proto) ParamCount() int { return p.NumParams }
 
 // HasVararg implements runtime.ProtoInfo: the official p->is_vararg
-// (lobject.h:557: lu_byte, 0/1).
+// (lobject.h:553: lu_byte, 0/1).
 func (p *Proto) HasVararg() bool { return p.IsVararg != 0 }
 
 // NumUpvalues implements runtime.ProtoInfo: the official p->sizeupvalues
@@ -175,8 +176,8 @@ func (p *Proto) UpvalueName(n int) string {
 }
 
 // FirstLineDefined implements runtime.ProtoInfo: p->linedefined (0 marks a
-// main chunk — auxgetinfo 'S' maps linedefined == 0 to what "main",
-// ldebug.c:340-343).
+// main chunk — funcinfo, called by auxgetinfo's 'S' arm (ldebug.c:337-
+// 340), maps linedefined == 0 to what "main", ldebug.c:279).
 func (p *Proto) FirstLineDefined() int { return p.Linedefined }
 
 // LastLineDefined implements runtime.ProtoInfo: p->lastlinedefined.
