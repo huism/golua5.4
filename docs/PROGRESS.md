@@ -900,6 +900,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                worker 预算 ≈ 逻辑核数——公式实测：显式 N → N
                workers）——全量 120s 并行 10/10 干净 wall 119s vs
                串行 ~21min ≈ 10.6×（2348664）→ DONE。
+               API-005（examples 补充完善，用户指示 2026-12-20）：
+               覆盖缺口审计（WithContext/SetHook/LoadFile·LoadReader/
+               DoFile/PCall 五族零覆盖、WithLimits 仅 sandbox）→ 四新
+               自验证族：limits（全十个 Limits 字段预算 + 负值 panic +
+               默认模式对照，19 探针）/ context（取消·deadline·原生
+               边界·协程挂起·预算组合，9）/ hook（事件词表·Debug 视图·
+               错误通道双口径·继承·移除·关闭后，18）/ loading（加载族
+               全口径·chunkname·mode·dump 往返·PCall·错误对象，22）；
+               接线 ci.yml + ci-local 5→9 族；examples/README.md 索引 +
+               docs/api/README 清单 → 九族 115 探针 0 失配 → DONE
+               （1fbba5c + 文档批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -931,6 +942,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **API-005 → DONE（2026-12-20）**：examples 补充完善（用户指示）——
+  覆盖缺口审计（WithContext/SetHook/LoadFile·LoadReader/DoFile/PCall
+  五族零覆盖、WithLimits 仅 sandbox）→ 四新自验证族（API-004 harness
+  模式，探针登记预期、失配非零退出）：limits 全十个 Limits 字段预算
+  + 持续性/豁免口径 + 负值 panic + 默认对照（19 探针）；context
+  取消/deadline/原生边界/协程挂起/预算组合（9）；hook 事件词表 +
+  错误通道双口径（首跑探针失配——原预期与登记口径不符，按 hook_test
+  重构为脚本 pcall 捕获 + chunk 级宿主边界双覆盖，非放宽断言）+
+  继承/移除/关闭后（18）；loading 加载族全口径 + mode + dump 往返 +
+  PCall MULTRET/错误对象（22）。接线：ci.yml examples 步 + ci-local
+  test job 链 5→9；examples/README.md 索引（自验证契约 + 族表）+
+  docs/api/README 清单。实测：九族 go run 链 rc=0、115 探针 0 失配；
+  gofmt/vet 干净；ci-local test job 重放 5/5 ok。Commits:
+  1fbba5c + 文档批。
 - **CI-003 → DONE（2026-12-20）**：fuzz 执行提速（用户指示）——
   fuzz.yml 串行 10×120s 循环 → matrix 10 单元并行（wall ≈ 单单元
   ~3-4min；fail-fast: false 修复旧循环首败中止信号缺陷；runner
@@ -2475,6 +2500,27 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（API-005 examples 补充完善，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，WSL2）；CGO_ENABLED=0。
+- 九族 go run 链（与 ci.yml examples 步同构）：rc=0；[ok] 探针
+  总数 115、FAIL 0（新四族 limits 19 / context 9 / hook 18 /
+  loading 22 = 68；既有五族 47）。
+- gofmt -l . 空（首轮四新文件缺尾换行 → gofmt -w 修正）；
+  go vet ./... 干净。
+- ci-local test job 重放：5/5 ok（gofmt / vet / build / test
+  28 包 / examples 步九族）。
+- hook 错误通道口径核对：首跑探针失配（恒错 hook 预期脚本可
+  捕获，实际 err=boom 达宿主边界）——登记口径为双口径（hook_test
+  TestHookErrorChannel：chunk 级触发 → 宿主边界 *Error 且
+  Value.Str() 逐字；TestHookScriptCatches：line-targeted 触发
+  → 脚本 pcall 捕获）。实现行为与登记一致、探针预期修正并双
+  口径覆盖——非放宽断言（CLAUDE.md §6 流程：失配先核对登记）。
+- context 时基探针（cancel@30ms / deadline@30ms / GoFunc sleep
+  60ms + cancel@20ms）两次全链观察均稳定命中（首跑 + 九族链）；
+  其余族单次链内观察。runner 实测 UNVERIFIED（无远程——第 3 项
+  暂缓）。
 
 验收后验证（CI-003 fuzz 执行提速，2026-12-20）：
 

@@ -19,6 +19,23 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: examples — API-005 DONE (1fbba5c + docs batch):
+  four new self-verifying example families close the coverage gaps
+  found by audit (WithContext/SetHook/LoadFile·LoadReader/DoFile/PCall
+  had zero coverage across the five existing families; WithLimits
+  appeared only in sandbox): limits (all ten WithLimits budget fields —
+  exhaustion messages, the persistence rule, registered exemptions,
+  the negative-field panic, default-mode contrast), context
+  (cancellation/deadline semantics, the non-blocking polling caliber,
+  the native boundary, coroutine suspension across cancellation),
+  hook (event vocabulary, Debug record, both registered error-channel
+  calibers, coroutine inheritance, removal, closed-state contract),
+  loading (LoadString/LoadFile/LoadReader chunkname and mode calibers,
+  BOM/first-line-comment stripping, string.dump binary round-trip,
+  PCall MULTRET caliber, error-object pass-through). Wired into the
+  CI examples step (5→9 families) and the ci-local replay chain;
+  examples/README.md index added. Nine families, 115 probes, 0
+  mismatches.
 - Post-acceptance: CI — CI-002 DONE (376e5b2 + 79c0673 + docs
   batch): local CI replay runner (`scripts/ci-local.sh` +
   `make ci-local` + docs/development/ci-local.md) replays the four
