@@ -10,10 +10,12 @@ Current Phase: Phase 8/9/10/11 全 DONE 且已签核（2026-12-20 用户授权
                **Phase 11 全 DONE**（2026-12-19 登记，docs/TASKS.md
                «Phase 11» 节：CONF-001/FZ-001/CI-001/DOC-001 全 DONE——
                CONF-001 于 2026-12-20 完成，详见下方快照；follow-up
-               DOC-002 已登记）→ **Next = Phase 12 进行中**（2026-12-20
-               用户授权启动：FIN-001..007 登记于 TASKS «Phase 12» 节 +
-               授权开发项 STD-010/STD-011/GC-011/GC-012/VM-010；
-               第 3 项远程/推送/tag/发布按用户明示暂缓）——
+               DOC-002 已登记）→ **Next = Phase 12 已完成**（FIN-001..007 全 DONE，v1.0 验收
+               签核 d039040；验收后验证 CI-002/STD-013 DONE——块尾与
+               «最近完成» 详见；剩余 = 第 3 项远程/推送/tag/发布按
+               用户明示暂缓，本地无可执行 Next。Phase 12 于
+               2026-12-20 登记启动：FIN-001..007 + 授权开发项
+               STD-010/STD-011/GC-011/GC-012/VM-010）——
                Phase 10 成果（嵌入 API / CLI / 资源限制）：
                **API-004 examples 五族 + docs/api + 兼容矩阵 DONE**
                （2026-12-19，cd91182 + e798eba + a0b3768 + 文档批）：
