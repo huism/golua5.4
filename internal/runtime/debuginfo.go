@@ -194,13 +194,13 @@ func (L *State) SetLocal(ar *Debug, n int) (name string, err error) {
 	return name, nil
 }
 
-// --- upvalues (aux_upvalue et al., lapi.c:1356-1462) ------------------------
+// --- upvalues (aux_upvalue et al., lapi.c:1358-1462) ------------------------
 
-// auxUpvalue mirrors aux_upvalue (lapi.c:1356-1380): resolve upvalue n of the
+// auxUpvalue mirrors aux_upvalue (lapi.c:1358-1382): resolve upvalue n of the
 // function at stack index funcindex. Returns the name ("" = the official "" /
 // "(no name)" / NULL distinctions collapsed — see below), the *Upvalue, and
 // ok. The VLCL arm returns the closure's upvalue and its proto debug name
-// ("(no name)" for a NULL name, lapi.c:1374-1377); the VCCL arm (C closure)
+// ("(no name)" for a NULL name, lapi.c:1375-1378); the VCCL arm (C closure)
 // and every other value report NULL — the C-closure slot read lives in
 // GetUpvalue/SetUpvalue/UpvalueID's own f.Closure == nil arms (Function.
 // Upvals, KI-030), which do not produce an *Upvalue box.
@@ -212,7 +212,7 @@ func (L *State) SetLocal(ar *Debug, n int) (name string, err error) {
 func (L *State) auxUpvalue(funcindex, n int) (name string, uv *Upvalue, ok bool) {
 	f, isFunc := AsFunction(L.Get(funcindex))
 	if !isFunc {
-		return "", nil, false // default: not a closure (lapi.c:1379)
+		return "", nil, false // default: not a closure (lapi.c:1380)
 	}
 	if f.Closure == nil {
 		// VCCL / VLCF: golua54 natives have no upvalue array (KI-030), so the
@@ -220,7 +220,7 @@ func (L *State) auxUpvalue(funcindex, n int) (name string, uv *Upvalue, ok bool)
 		return "", nil, false
 	}
 	if n < 1 || n > len(f.Closure.Upvalues) {
-		return "", nil, false // 'n' not in [1, sizeupvalues] (lapi.c:1369-1371)
+		return "", nil, false // 'n' not in [1, sizeupvalues] (lapi.c:1373-1374)
 	}
 	uv = f.Closure.Upvalues[n-1]
 	if p := f.Closure.Proto; p != nil {
@@ -228,14 +228,14 @@ func (L *State) auxUpvalue(funcindex, n int) (name string, uv *Upvalue, ok bool)
 			return upname, uv, true
 		}
 	}
-	return "(no name)", uv, true // VLCL with a NULL proto name (lapi.c:1377)
+	return "(no name)", uv, true // VLCL with a NULL proto name (lapi.c:1378)
 }
 
-// GetUpvalue mirrors lua_getupvalue (lapi.c:1383-1392): resolve upvalue n of
+// GetUpvalue mirrors lua_getupvalue (lapi.c:1385-1395): resolve upvalue n of
 // the function at funcindex and push its current value. found=false is the
 // official NULL arm (out of range / not a closure — aux_upvalue, lapi.c:
-// 1356-1380); found=true carries the name: "" = the VCCL arm (the C closure
-// has no debug names, lapi.c:1365), "(no name)" = a VLCL with a NULL proto
+// 1358-1382); found=true carries the name: "" = the VCCL arm (the C closure
+// has no debug names, lapi.c:1367), "(no name)" = a VLCL with a NULL proto
 // name, otherwise the proto's name. The VLCL value read follows the
 // open/closed distinction (UpvalueValue: open upvalues dereference the
 // OWNING thread's slot, closed ones the stored value); the VCCL value is
@@ -246,7 +246,7 @@ func (L *State) GetUpvalue(funcindex, n int) (name string, found bool, err error
 		return "", false, nil // default: not a closure (lapi.c:1379)
 	}
 	if f.Closure == nil {
-		// VCCL arm (lapi.c:1359-1365): the plain slot, name "".
+		// VCCL arm (lapi.c:1361-1368): the plain slot, name "".
 		if n < 1 || n > len(f.Upvals) {
 			return "", false, nil // 'n' not in [1, f->nupvalues]
 		}
@@ -265,13 +265,13 @@ func (L *State) GetUpvalue(funcindex, n int) (name string, found bool, err error
 	return name, true, nil
 }
 
-// SetUpvalue mirrors lua_setupvalue (lapi.c:1395-1408): pop the value on top
+// SetUpvalue mirrors lua_setupvalue (lapi.c:1399-1415): pop the value on top
 // of the stack and write it through upvalue n of the function at funcindex.
 // found=false is the NULL arm — the value stays on the stack (the official
-// pops only when aux_upvalue found the slot, lapi.c:1400-1403; see ldblib.c
+// pops only when aux_upvalue found the slot, lapi.c:1408-1409; see ldblib.c
 // auxupvalue). found=true carries the name ("" = VCCL). The writes ride the
 // official barriers: the VLCL write the Upvalue box's (luaC_barrier(L, owner,
-// val), lapi.c:1404-1405), the VCCL write the CLOSURE's (obj2gco(f)).
+// val), lapi.c:1411), the VCCL write the CLOSURE's (obj2gco(f)).
 func (L *State) SetUpvalue(funcindex, n int) (name string, found bool, err error) {
 	fv := L.Get(funcindex)
 	f, isFunc := AsFunction(fv)
@@ -283,9 +283,9 @@ func (L *State) SetUpvalue(funcindex, n int) (name string, found bool, err error
 		if n < 1 || n > len(f.Upvals) {
 			return "", false, nil
 		}
-		L.Pop(1) // L->top.p-- (lapi.c:1403)
+		L.Pop(1) // L->top.p-- (lapi.c:1409)
 		val := L.Get(L.top)
-		f.Upvals[n-1] = val // setobj (lapi.c:1404)
+		f.Upvals[n-1] = val // setobj (lapi.c:1410)
 		if obj := fv.Object(); obj != nil {
 			L.barrierForward(&obj.GC, val) // luaC_barrier(L, obj2gco(f), val)
 		}
@@ -295,8 +295,8 @@ func (L *State) SetUpvalue(funcindex, n int) (name string, found bool, err error
 	if !ok {
 		return "", false, nil
 	}
-	L.Pop(1)                         // L->top.p-- (lapi.c:1403)
-	L.WriteUpvalue(uv, L.Get(L.top)) // setobj + luaC_barrier (lapi.c:1404-1405)
+	L.Pop(1)                         // L->top.p-- (lapi.c:1409)
+	L.WriteUpvalue(uv, L.Get(L.top)) // setobj + luaC_barrier (lapi.c:1410-1411)
 	return name, true, nil
 }
 
@@ -332,7 +332,7 @@ func (L *State) UpvalueID(funcindex, n int) (id value.Value, ok bool) {
 		return f.upvalIDs[n-1], true
 	}
 	if n < 1 || n > len(f.Closure.Upvalues) {
-		return value.Nil(), false // getupvalref's nullup arm (lapi.c:1424-1427)
+		return value.Nil(), false // getupvalref's nullup arm (lapi.c:1425-1428)
 	}
 	uv := f.Closure.Upvalues[n-1]
 	if uv.idObj.IsNil() { // not yet created: mint the stable token
@@ -341,7 +341,7 @@ func (L *State) UpvalueID(funcindex, n int) (id value.Value, ok bool) {
 	return uv.idObj, true
 }
 
-// UpvalueJoin mirrors lua_upvaluejoin (lapi.c:1455-1462): make upvalue n1 of
+// UpvalueJoin mirrors lua_upvaluejoin (lapi.c:1454-1462): make upvalue n1 of
 // the Lua closure at fidx1 refer to the same UpVal as upvalue n2 of the Lua
 // closure at fidx2 ('*up1 = *up2'), then barrier the closure object (the
 // official luaC_objbarrier(L, f1, *up1), lapi.c:1461). Both arguments must be
