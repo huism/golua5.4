@@ -84,6 +84,14 @@ func (c *Compiler) parList(fs *FuncState, fe *ast.FuncExpr) {
 	c.adjustLocalVars(len(fe.Params))
 	fs.f.NumParams = fs.nactvar // official: f->numparams = fs->nactvar
 	if fe.VarParam {
+		// Official parlist consumes TK_DOTS (luaX_next → lastline = the
+		// '...' line) BEFORE setvararg emits VARARGPREP — the entry opcode
+		// stamps with that line (lparser.c parlist/setvararg; CLI-003
+		// fn-method-vararg family). The guard keeps hand-built ASTs on the
+		// inherited line.
+		if fe.VarLine != 0 {
+			c.line = fe.VarLine
+		}
 		c.setVararg(fs, fs.f.NumParams)
 	}
 	c.reserveregs(fs, fs.nactvar)

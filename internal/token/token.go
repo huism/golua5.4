@@ -233,6 +233,16 @@ type Position struct {
 type Token struct {
 	Kind Kind
 	Pos  Position // start position of the token
+	// EndLine is the source line at which the token's lexing COMPLETED —
+	// for a multi-line long string, the line of its closing bracket. The
+	// official lexer advances ls->linenumber per embedded newline
+	// (read_long_string -> inclinenumber, llex.c), and luaX_next captures
+	// that value into ls->lastline when the token is consumed, so the
+	// "line" of a multi-line long string for line-attribution purposes is
+	// its END line (CLI-003 K family, 2026-12-20). Only long strings set
+	// it; every other kind is single-line and leaves it 0, so
+	// EndLineOrStart falls back to Pos.Line.
+	EndLine int
 
 	// Payload (valid per Kind):
 	Int   int64   // Kind == Int
@@ -242,6 +252,19 @@ type Token struct {
 	// Kind == String: the full literal text between and including
 	// delimiters, with decoded content (official lexer buffer), e.g.
 	// `"a\nb"` or `[==[a]==]`. Used for official-style error rendering.
+}
+
+// EndLineOrStart returns the line the official ls->linenumber rests on
+// once the token has been lexed: EndLine for multi-line long strings,
+// Pos.Line for every other token. This is the value luaX_next records
+// into ls->lastline when the token is consumed (llex.c:566), and the
+// line official Lua reports for errors raised while the token is
+// current (luaX_syntaxerror).
+func (t Token) EndLineOrStart() int {
+	if t.EndLine != 0 {
+		return t.EndLine
+	}
+	return t.Pos.Line
 }
 
 // Near renders the token the way official Lua renders it inside error

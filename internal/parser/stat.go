@@ -319,7 +319,7 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	// may span lines; 'for' and the explist need not share one). forbody
 	// attributes TFORCALL/TFORLOOP to it (luaK_fixline).
 	explistLine := p.tok.Pos.Line
-	exprs := p.explist()
+	exprs, seps := p.explist()
 	for _, n := range names { // control variables: body scope
 		p.analyzer.DeclareLocal(n, semantic.KindReg, p.spos(), p.tok.Near())
 	}
@@ -332,7 +332,7 @@ func (p *Parser) forList(pos ast.Pos, firstName string) ast.Stmt {
 	// loop-scope CLOSE is stamped with that line (ForInStmt.EndLine).
 	endLine := p.tok.Pos.Line
 	return &ast.ForInStmt{Pos: pos, Names: names, Explist: exprs, Body: body, ExplistLine: explistLine,
-		DoLine: doLine, EndLine: endLine}
+		SepLines: seps, DoLine: doLine, EndLine: endLine}
 }
 
 // ifStat -> IF cond THEN block {ELSEIF cond THEN block} [ELSE block] END.
@@ -457,10 +457,17 @@ func (p *Parser) localAssign(pos ast.Pos) ast.Stmt {
 		}
 	}
 	var values []ast.Expr
+	var seps []int
+	eqLine := 0
 	if p.testNext(token.Assign) {
-		values = p.explist()
+		// Official localstat's testnext('=') advances lastline to the '='
+		// line before the explist runs — a value constructor's NEWTABLE
+		// entry carries that line (ast.LocalAssignStmt.EqLine; probe H9
+		// family).
+		eqLine = p.lastLine
+		values, seps = p.explist()
 	}
-	return &ast.LocalAssignStmt{Pos: pos, Vars: vars, Values: values}
+	return &ast.LocalAssignStmt{Pos: pos, Vars: vars, Values: values, EqLine: eqLine, SepLines: seps}
 }
 
 // localAttr -> ['<' NAME '>']  (official getlocalattribute). It does NOT
@@ -519,6 +526,12 @@ func (p *Parser) funcStat() ast.Stmt {
 // and ':' produce SelectorExpr; Method records the ':' form (the
 // implicit self parameter is a semantic/compiler concern — see
 // ast.FuncStmt).
+//
+// Official funcname runs the SAME fieldsel per '.'/':' (lparser.c
+// funcname), whose codename advances lastline to the NAME line — the
+// SelectorExpr records it (EndLine), so the compiler's c.line after the
+// funcname equals the official lastline (the body's VARARGPREP and the
+// CLOSURE chain inherit from it).
 func (p *Parser) funcName() (ast.Expr, bool) {
 	if p.err != nil {
 		return nil, false
@@ -528,7 +541,7 @@ func (p *Parser) funcName() (ast.Expr, bool) {
 		pos := ast.Pos(p.tok.Pos)
 		p.next()
 		name, _ := p.strCheckname()
-		v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name}
+		v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name, EndLine: p.lastLine}
 	}
 	method := false
 	if p.err == nil && p.tok.Kind == token.Colon {
@@ -536,7 +549,7 @@ func (p *Parser) funcName() (ast.Expr, bool) {
 		pos := ast.Pos(p.tok.Pos)
 		p.next()
 		name, _ := p.strCheckname()
-		v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name}
+		v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name, EndLine: p.lastLine}
 	}
 	return v, method
 }
@@ -620,11 +633,15 @@ func (p *Parser) retStat() ast.Stmt {
 	pos := ast.Pos(p.tok.Pos) // RETURN
 	p.next()
 	var values []ast.Expr
+	var seps []int
 	if !p.blockFollow(true) && p.tok.Kind != token.Semicolon {
-		values = p.explist()
+		values, seps = p.explist()
 	}
+	// Official retstat runs luaK_ret BEFORE testnext(';') — the RETURN
+	// stamp is the last value's end line, not a ';' line (verified:
+	// lparser.c retstat). The ';' consumption here is parse-side only.
 	p.testNext(token.Semicolon) // optional trailing ';'
-	return &ast.ReturnStmt{Pos: pos, Values: values}
+	return &ast.ReturnStmt{Pos: pos, Values: values, SepLines: seps}
 }
 
 // exprStat -> suffixedexp {',' suffixedexp} '=' explist | call
@@ -636,11 +653,12 @@ func (p *Parser) exprStat() ast.Stmt {
 		return nil
 	}
 	if p.tok.Kind == token.Assign || p.tok.Kind == token.Comma {
-		targets, values := p.restAssign(e)
+		tail := p.restAssign(e)
 		if p.err != nil {
 			return nil
 		}
-		return &ast.AssignStmt{Pos: pos, Targets: targets, Values: values}
+		return &ast.AssignStmt{Pos: pos, Targets: tail.targets, Values: tail.values,
+			EqLine: tail.eqLine, SepLines: tail.seps}
 	}
 	// Bare expression statement: must be a call (official
 	// check_condition(v.v.k == VCALL, "syntax error")). Method calls are
@@ -668,13 +686,23 @@ func (p *Parser) exprStat() ast.Stmt {
 // turns the parenthesized value into a non-variable ("(a) = 2" is a
 // syntax error — verified). check_readonly on targets is semantic
 // analysis (PAR-006); check_conflict is a compiler concern.
-func (p *Parser) restAssign(first ast.Expr) ([]ast.Expr, []ast.Expr) {
+// assignTail carries the result of restAssign: the full target/value
+// lists plus the lines the official parser's lastline reached at the
+// emission points the compiler needs (ast.AssignStmt.EqLine/SepLines).
+type assignTail struct {
+	targets []ast.Expr
+	values  []ast.Expr
+	eqLine  int
+	seps    []int
+}
+
+func (p *Parser) restAssign(first ast.Expr) assignTail {
 	if p.err != nil {
-		return nil, nil
+		return assignTail{}
 	}
 	if !isLvalue(first) {
 		p.syntaxError("syntax error")
-		return nil, nil
+		return assignTail{}
 	}
 	// official restassign: check_readonly per target, with the current
 	// token (after the target) supplying the error line.
@@ -682,21 +710,27 @@ func (p *Parser) restAssign(first ast.Expr) ([]ast.Expr, []ast.Expr) {
 	if p.testNext(token.Comma) {
 		next := p.suffixedExpr()
 		if p.err != nil {
-			return nil, nil
+			return assignTail{}
 		}
 		// official: check_conflict (compiler); enterlevel around the
 		// recursion; the recursive call re-checks its own target.
 		p.enterLevel()
-		targets, values := p.restAssign(next)
+		tail := p.restAssign(next)
 		p.leaveLevel()
 		if p.err != nil {
-			return nil, nil
+			return assignTail{}
 		}
-		return append([]ast.Expr{first}, targets...), values
+		tail.targets = append([]ast.Expr{first}, tail.targets...)
+		return tail
 	}
 	p.checkNext(token.Assign)
-	values := p.explist()
-	return []ast.Expr{first}, values
+	// official restassign's checknext('=') advances lastline to the '='
+	// line before the RHS explist runs — a RHS constructor's NEWTABLE
+	// entry carries that line (ast.AssignStmt.EqLine; CLI-003 probe
+	// H9/P20).
+	eqLine := p.lastLine
+	values, seps := p.explist()
+	return assignTail{targets: []ast.Expr{first}, values: values, eqLine: eqLine, seps: seps}
 }
 
 // isLvalue reports whether e is a valid assignment target (official

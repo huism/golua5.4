@@ -266,6 +266,17 @@ func TestParseErrors(t *testing.T) {
 		{"f(\n1", "')' expected (to close '(' at line 1)", "<eof>", 2},
 		{"function f()\nreturn 1",
 			"'end' expected (to close 'function' at line 1)", "<eof>", 2},
+		// Multi-line long-string tokens (CLI-003 K family, 2026-12-20):
+		// the official error line is ls->linenumber — the line the current
+		// token's lexing COMPLETED on. For a multi-line long string that
+		// is the CLOSING line (verified against reference lua: "unexpected
+		// symbol" reported at line 4 for a string spanning lines 3-4;
+		// check_match mismatch reported at the string's closing line).
+		{"x = [[a\nb]]\n[[c\nd]]\n", "unexpected symbol", "'[[c\nd]]'", 4},
+		{"f(1\n[[a\nb]])\n", "')' expected (to close '(' at line 1)", "'[[a\nb]]'", 3},
+		// Regression: EOF after a multi-line string keeps the lexer's
+		// trailing-newline count (already matched before the fix).
+		{"x = 1\ny = [[a\nb]] z\n", "syntax error", "<eof>", 4},
 	}
 	for _, tt := range tests {
 		t.Run(tt.src, func(t *testing.T) {

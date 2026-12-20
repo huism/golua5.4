@@ -178,7 +178,7 @@ func (p *Parser) simpleExpr() ast.Expr {
 		p.next()
 		return e
 	case token.String:
-		e := &ast.StringExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Str}
+		e := &ast.StringExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Str, EndLine: p.tok.EndLine}
 		p.next()
 		return e
 	case token.Nil:
@@ -228,7 +228,10 @@ func (p *Parser) primaryExpr() ast.Expr {
 		p.next()
 		e := p.expr()
 		p.checkMatch(token.RParen, token.LParen, line)
-		return &ast.ParenExpr{Pos: open, X: e}
+		// Official primaryexp discharges the inner value AFTER consuming
+		// ')' (check_match advances lastline to the ')' line), so a
+		// deferred discharge carries that line (CLI-003 probe H10).
+		return &ast.ParenExpr{Pos: open, X: e, EndLine: p.lastLine}
 	case token.Name:
 		return p.singleVar()
 	default:
@@ -258,23 +261,46 @@ func (p *Parser) suffixedExpr() ast.Expr {
 			pos := ast.Pos(p.tok.Pos)
 			p.next()
 			name, _ := p.strCheckname()
-			v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name}
+			// Official fieldsel's codename advances lastline past the
+			// base (to the NAME line) before luaK_indexed — the deferred
+			// field emission carries that line (CLI-003 probe H6/P9).
+			v = &ast.SelectorExpr{Pos: pos, X: v, Sel: name, EndLine: p.lastLine}
 		case token.LBracket: // '[' exp ']' (official yindex)
 			pos := ast.Pos(p.tok.Pos)
 			p.next()
 			key := p.expr()
 			p.checkNext(token.RBracket)
-			v = &ast.IndexExpr{Pos: pos, X: v, Key: key}
+			// Official yindex consumes ']' after fixing the key, so the
+			// indexed-form emission carries that line (probe H11/P13).
+			v = &ast.IndexExpr{Pos: pos, X: v, Key: key, EndLine: p.lastLine}
 		case token.Colon: // ':' NAME funcargs (method call)
 			pos := ast.Pos(p.tok.Pos)
 			p.next()
 			name, _ := p.strCheckname()
-			args := p.funcArgsList()
-			v = &ast.MethodCallExpr{Pos: pos, Obj: v, Name: name, Args: args}
+			// Official codename advances lastline to the NAME line before
+			// luaK_self — SELF stamps there (probe H7). p.tok is now the
+			// funcargs opener: official funcargs captures `line =
+			// ls->linenumber` at entry — the opener line, NOT the ':'
+			// line — for the CALL fixline. A multi-line long-string
+			// opener is already lexed, so ls->linenumber is its END line
+			// (probe K12).
+			nameLine := p.lastLine
+			openLine := p.tok.EndLineOrStart()
+			args, seps := p.funcArgsList()
+			// After funcargs the lastline is the closer line (check_match
+			// consumed it) — the trailing lastline for the statement.
+			v = &ast.MethodCallExpr{Pos: pos, Obj: v, Name: name, Args: args,
+				NameLine: nameLine, OpenLine: openLine, SepLines: seps, EndLine: p.lastLine}
 		case token.LParen, token.String, token.LBrace: // funcargs
 			pos := ast.Pos(p.tok.Pos)
-			args := p.funcArgsList()
-			v = &ast.CallExpr{Pos: pos, Fn: v, Args: args}
+			// Official funcargs captures `line = ls->linenumber` at entry
+			// with the opener current — for the STRING sugar an
+			// already-lexed multi-line long string, that is its END line
+			// (the CALL fixline; probe K11).
+			openLine := p.tok.EndLineOrStart()
+			args, seps := p.funcArgsList()
+			v = &ast.CallExpr{Pos: pos, Fn: v, Args: args, OpenLine: openLine,
+				SepLines: seps, EndLine: p.lastLine}
 		default:
 			return v
 		}
@@ -289,43 +315,54 @@ func (p *Parser) suffixedExpr() ast.Expr {
 // sugar forms become single-element argument lists — the AST does not
 // record the sugar (see ast.CallExpr docs).
 //
-// The returned list is nil for the empty-paren form.
-func (p *Parser) funcArgsList() []ast.Expr {
+// The returned list is nil for the empty-paren form. The separator
+// lines follow explist's contract: seps[i] is the line of the ','
+// separating args[i] from args[i+1] (len == len(args)-1).
+func (p *Parser) funcArgsList() ([]ast.Expr, []int) {
 	if p.err != nil {
-		return nil
+		return nil, nil
 	}
 	line := p.tok.Pos.Line // official: check_match uses the '(' line
 	switch p.tok.Kind {
 	case token.LParen:
 		p.next()
 		var args []ast.Expr
+		var seps []int
 		if p.tok.Kind != token.RParen {
-			args = p.explist()
+			args, seps = p.explist()
 		}
 		// official: check_match(')', '(', line) sits OUTSIDE the
 		// empty/non-empty branch — ')' is consumed in both paths.
 		p.checkMatch(token.RParen, token.LParen, line)
-		return args
+		return args, seps
 	case token.LBrace:
 		e := p.constructor()
-		return []ast.Expr{e}
+		return []ast.Expr{e}, nil
 	case token.String:
-		e := &ast.StringExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Str}
+		e := &ast.StringExpr{Pos: ast.Pos(p.tok.Pos), Value: p.tok.Str, EndLine: p.tok.EndLine}
 		p.next() // official comment: must use seminfo before next
-		return []ast.Expr{e}
+		return []ast.Expr{e}, nil
 	default:
 		// Official raises "function arguments expected" here. The
 		// suffixedexp/funcname dispatch only routes '(' / STRING / '{'
 		// into funcArgs, so the branch is unreachable — kept for
 		// message-parity with the official default case.
 		p.syntaxError("function arguments expected")
-		return nil
+		return nil, nil
 	}
 }
 
 // constructor -> '{' [ field { sep field } [sep] ] '}', sep -> ',' | ';'
 // (official constructor). The check_match line is the '{' line (official
 // reads ls->linenumber before consuming '{').
+//
+// FieldSeps[i] is the line of the separator following Fields[i]; a
+// trailing separator records one extra entry (len == len(Fields) then).
+// The official do-while consumes the separator BEFORE the next '}' test
+// and closelistfield places the previous field after that consumption,
+// so an intermediate placement carries the separator line; the last
+// placement falls to lastlistfield after check_match('}') — the '}'
+// line (CLI-003 probes P4/P14/P19, H4).
 func (p *Parser) constructor() ast.Expr {
 	if p.err != nil {
 		return nil
@@ -348,8 +385,14 @@ func (p *Parser) constructor() ast.Expr {
 		if !(p.testNext(token.Comma) || p.testNext(token.Semicolon)) {
 			break
 		}
+		// The separator was consumed: lastline is its line, which is
+		// where the previous field's placement is stamped.
+		node.FieldSeps = append(node.FieldSeps, p.lastLine)
 	}
 	p.checkMatch(token.RBrace, token.LBrace, line)
+	// check_match consumed '}': the last placement + SETLIST (lastlistfield,
+	// official, runs after it) carry that line (ast.TableExpr.EndLine).
+	node.EndLine = p.lastLine
 	return node
 }
 
@@ -396,16 +439,22 @@ func (p *Parser) recField(pos ast.Pos) ast.Field {
 	return ast.Field{Pos: pos, Key: key, Val: val}
 }
 
-// explist -> expr { ',' expr }  (official explist).
-func (p *Parser) explist() []ast.Expr {
+// explist -> expr { ',' expr }  (official explist). The separator lines
+// follow the official mechanism: explist fixes expression i to the next
+// register AFTER consuming the ',' that follows it, so seps[i] is the
+// line of that ',' — where the placement of expression i is stamped
+// (lparser.c explist; CLI-003 probe H3/P18).
+func (p *Parser) explist() ([]ast.Expr, []int) {
 	if p.err != nil {
-		return nil
+		return nil, nil
 	}
 	list := []ast.Expr{p.expr()}
+	var seps []int
 	for p.testNext(token.Comma) {
+		seps = append(seps, p.lastLine)
 		list = append(list, p.expr())
 	}
-	return list
+	return list, seps
 }
 
 // funcBody -> '(' parlist ')' statlist END  (official body).
@@ -440,9 +489,10 @@ func (p *Parser) funcBody(funcPos ast.Pos, where int, ismethod bool) *ast.FuncEx
 		// official body(): new_localvarliteral(ls, "self") before parlist.
 		p.analyzer.DeclareLocal("self", semantic.KindReg, p.spos(), p.tok.Near())
 	}
-	params, varParam := p.parlist()
+	params, varParam, varLine := p.parlist()
 	node.Params = params
 	node.VarParam = varParam
+	node.VarLine = varLine
 	p.checkNext(token.RParen)
 	// '...' inside the body is valid iff THIS function is vararg
 	// (official simpleexp TK_DOTS checks fs->f->is_vararg, set by
@@ -465,16 +515,21 @@ func (p *Parser) funcBody(funcPos ast.Pos, where int, ismethod bool) *ast.FuncEx
 }
 
 // parlist -> [ {NAME ','} (NAME | '...') ]  (official parlist).
-// Returns the parameters and whether the list ends with '...'.
+// Returns the parameters, whether the list ends with '...', and the line
+// of that '...' (0 when absent). Official parlist consumes TK_DOTS
+// (luaX_next) BEFORE setvararg emits VARARGPREP, so the entry opcode is
+// stamped with that line (lparser.c parlist/setvararg; CLI-003 probe
+// fn-method-vararg family).
 //
 // The official MAXVARS limit on parameters (new_localvar checklimit)
 // belongs to semantic analysis (PAR-006): it needs scope tracking.
-func (p *Parser) parlist() ([]*ast.Param, bool) {
+func (p *Parser) parlist() ([]*ast.Param, bool, int) {
 	if p.err != nil {
-		return nil, false
+		return nil, false, 0
 	}
 	var params []*ast.Param
 	varParam := false
+	varLine := 0
 	if p.tok.Kind != token.RParen {
 		for {
 			switch p.tok.Kind {
@@ -489,9 +544,10 @@ func (p *Parser) parlist() ([]*ast.Param, bool) {
 			case token.Dots:
 				p.next()
 				varParam = true
+				varLine = p.lastLine
 			default:
 				p.syntaxError("<name> or '...' expected")
-				return nil, false
+				return nil, false, 0
 			}
 			// official: while (!isvararg && testnext(','))
 			if varParam || !p.testNext(token.Comma) {
@@ -499,7 +555,7 @@ func (p *Parser) parlist() ([]*ast.Param, bool) {
 			}
 		}
 	}
-	return params, varParam
+	return params, varParam, varLine
 }
 
 // strCheckname -> NAME (official str_checkname: check, take, skip).

@@ -61,7 +61,17 @@ func (c *Compiler) compileExpr(fs *FuncState, e ast.Expr, out *ExpDesc) {
 		initExp(out, VKFlt, 0)
 		out.NVal = n.Value
 	case *ast.StringExpr:
-		c.line = n.Pos.Line
+		// Official simpleexp: codestring + the trailing luaX_next — the
+		// consumption records ls->linenumber, which for a multi-line
+		// long string is its END line (read_long_string's inclinenumber
+		// already advanced it). The deferred LOADK materialization and
+		// every later stamp inherit it (CLI-003 K family). Hand-built
+		// trees without EndLine keep Pos.Line.
+		if n.EndLine != 0 {
+			c.line = n.EndLine
+		} else {
+			c.line = n.Pos.Line
+		}
 		codeString(out, n.Value)
 	case *ast.VarargExpr:
 		c.line = n.Pos.Line
@@ -70,9 +80,12 @@ func (c *Compiler) compileExpr(fs *FuncState, e ast.Expr, out *ExpDesc) {
 		c.line = n.Pos.Line
 		c.singleVar(fs, n.Name, out)
 	case *ast.ParenExpr:
-		c.line = n.Pos.Line
-		// official primaryexp '(' exp ')': compile + dischargevars
+		// official primaryexp '(' exp ')': compile the inner expression,
+		// consume ')' (check_match advances lastline to the ')' line),
+		// THEN dischargevars — the deferred discharge carries that line
+		// (CLI-003 probe H10, 2026-12-20).
 		c.compileExpr(fs, n.X, out)
+		c.line = n.EndLine
 		c.dischargeVars(fs, out)
 	case *ast.UnaryExpr:
 		c.line = n.Pos.Line
@@ -89,7 +102,13 @@ func (c *Compiler) compileExpr(fs *FuncState, e ast.Expr, out *ExpDesc) {
 	case *ast.MethodCallExpr:
 		c.compileMethodCall(fs, n, out)
 	case *ast.TableExpr:
-		c.line = n.Pos.Line
+		// Entry-line inheritance: official constructor emits NEWTABLE + the
+		// extra-arg slot BEFORE checknext('{'), so both carry the lastline
+		// of the token preceding '{' ('=' / ',' / '(' / the callee ...) —
+		// NOT the '{' line (lparser.c constructor; CLI-003 probes
+		// P1-P4/P14/P20, H1/H9, 2026-12-20). The inherited c.line is
+		// exactly that lastline under the node-exit invariant (every
+		// compileExpr case leaves c.line at the official lastline).
 		c.constructor(fs, n, out)
 	case *ast.FuncExpr:
 		c.line = n.Pos.Line
@@ -283,6 +302,11 @@ func (c *Compiler) compileFieldSel(fs *FuncState, n *ast.SelectorExpr, out *ExpD
 	var base ExpDesc
 	c.compileExpr(fs, n.X, &base)
 	c.exp2anyregup(fs, &base)
+	// Official codename advances lastline to the NAME line before
+	// luaK_indexed — the deferred GETFIELD/SETFIELD discharge and any
+	// indexed-form emission carry that line, and the node's trailing
+	// lastline is the NAME line (lparser.c fieldsel; CLI-003 probe H6/P9).
+	c.line = n.EndLine
 	var key ExpDesc
 	codeString(&key, n.Sel) // codename: the field name as a string constant
 	c.indexed(fs, &base, &key)
@@ -300,6 +324,11 @@ func (c *Compiler) compileIndex(fs *FuncState, n *ast.IndexExpr, out *ExpDesc) {
 	var key ExpDesc
 	c.compileExpr(fs, n.Key, &key) // yindex: expr
 	c.exp2val(fs, &key)
+	// Official yindex consumes ']' (checknext) after fixing the key, so the
+	// indexed-form emission (GETI/GETTABLE/GETUPVAL, whenever discharged)
+	// carries that line, and the node's trailing lastline is the ']' line
+	// (lparser.c yindex/suffixedexp; CLI-003 probe H11/P13).
+	c.line = n.EndLine
 	c.indexed(fs, &base, &key)
 	*out = base
 }
@@ -313,7 +342,15 @@ func (c *Compiler) compileCall(fs *FuncState, n *ast.CallExpr, out *ExpDesc) {
 	var fn ExpDesc
 	c.compileExpr(fs, n.Fn, &fn)
 	c.exp2nextReg(fs, &fn) // suffixedexp: callee must be on the stack
-	c.funcArgs(fs, &fn, n.Args, n.Pos.Line)
+	// Official funcargs fixline: the entry `line = ls->linenumber` with
+	// the opener current — for the STRING sugar that is the string's END
+	// line (the parser records it as OpenLine; probe K11). Hand-built
+	// trees without OpenLine keep the pre-K callee-Pos fallback.
+	fixline := n.OpenLine
+	if fixline == 0 {
+		fixline = n.Pos.Line
+	}
+	c.funcArgs(fs, &fn, n.Args, n.SepLines, fixline, n.EndLine)
 	*out = fn
 }
 
@@ -324,10 +361,22 @@ func (c *Compiler) compileMethodCall(fs *FuncState, n *ast.MethodCallExpr, out *
 	c.line = n.Pos.Line
 	var obj ExpDesc
 	c.compileExpr(fs, n.Obj, &obj)
+	// Official codename advances lastline to the NAME line before
+	// luaK_self — SELF and the base materialization carry that line
+	// (lparser.c suffixedexp case ':'; CLI-003 probe H7).
+	c.line = n.NameLine
 	var key ExpDesc
 	codeString(&key, n.Name)
 	c.luaKSelf(fs, &obj, &key)
-	c.funcArgs(fs, &obj, n.Args, n.Pos.Line)
+	// The CALL fixline is the funcargs OPENER line (official funcargs entry
+	// `line = ls->linenumber` with the opener current) — NOT the ':' line.
+	// A multi-line long-string opener carries its END line there (probe
+	// K12); hand-built trees without OpenLine fall back to Pos.
+	fixline := n.OpenLine
+	if fixline == 0 {
+		fixline = n.Pos.Line
+	}
+	c.funcArgs(fs, &obj, n.Args, n.SepLines, fixline, n.EndLine)
 	*out = obj
 }
 
@@ -337,10 +386,18 @@ func (c *Compiler) compileMethodCall(fs *FuncState, n *ast.MethodCallExpr, out *
 // funcargs/retstat to detect. Returns the number of expressions — the
 // grammar guarantees at least one at every call site (an empty list is
 // handled by the caller before reaching here).
-func (c *Compiler) explist(fs *FuncState, exprs []ast.Expr, out *ExpDesc) int {
+//
+// seps[i] is the line of the ',' following exprs[i] (parser-recorded):
+// official explist fixes expression i to the next register AFTER
+// consuming that ',', so the placement stamps with the separator line
+// (lparser.c explist; CLI-003 probe H3/P18).
+func (c *Compiler) explist(fs *FuncState, exprs []ast.Expr, seps []int, out *ExpDesc) int {
 	c.compileExpr(fs, exprs[0], out)
 	n := 1
-	for _, e := range exprs[1:] {
+	for j, e := range exprs[1:] {
+		if j < len(seps) {
+			c.line = seps[j]
+		}
 		c.exp2nextReg(fs, out)
 		c.compileExpr(fs, e, out)
 		n++
@@ -353,13 +410,18 @@ func (c *Compiler) explist(fs *FuncState, exprs []ast.Expr, out *ExpDesc) int {
 // it); arguments occupy the registers above it. The result count is fixed
 // to 1 (C=2) unless the last argument is a multi-ret expression — then the
 // call stays open (B=0, "all results to the stack top").
-func (c *Compiler) funcArgs(fs *FuncState, f *ExpDesc, args []ast.Expr, line int) {
+//
+// Line handling (CLI-003 probe H3/P5/P12/P16): fixline is the opener
+// line; the last argument's placement happens after the closer was
+// consumed, so it carries endLine; and after funcargs the trailing
+// lastline is endLine (the node-exit invariant).
+func (c *Compiler) funcArgs(fs *FuncState, f *ExpDesc, args []ast.Expr, seps []int, fixline, endLine int) {
 	// official: lua_assert(f->k == VNONRELOC);
 	var argsDesc ExpDesc
 	if len(args) == 0 {
 		initExp(&argsDesc, VVoid, 0) // arg list is empty
 	} else {
-		c.explist(fs, args, &argsDesc)
+		c.explist(fs, args, seps, &argsDesc)
 		if hasmultret(argsDesc.Kind) {
 			c.setMultRet(fs, &argsDesc) // open call
 		}
@@ -370,12 +432,20 @@ func (c *Compiler) funcArgs(fs *FuncState, f *ExpDesc, args []ast.Expr, line int
 		nparams = multRet // open call
 	} else {
 		if argsDesc.Kind != VVoid {
-			c.exp2nextReg(fs, &argsDesc) // close last argument
+			// official: check_match(')') consumed the closer BEFORE the
+			// last argument is closed to the next register — the placement
+			// stamps with that line (lparser.c funcargs; probe H3).
+			c.line = endLine
+			c.exp2nextReg(fs, &argsDesc)
 		}
 		nparams = fs.freereg - (base + 1)
 	}
 	initExp(f, VCall, c.codeABC(fs, bytecode.OpCall, base, nparams+1, 2))
-	c.fixLine(fs, line)
+	c.fixLine(fs, fixline)
+	// Node-exit invariant: after funcargs the official lastline is the
+	// closer line — later emissions (RETURN, TBC, the enclosing
+	// storevar...) carry it (probe H8).
+	c.line = endLine
 	fs.freereg = base + 1 // call removes function and arguments and leaves
 	// one result (unless changed later)
 }
@@ -408,14 +478,27 @@ func (c *Compiler) constructor(fs *FuncState, t *ast.TableExpr, out *ExpDesc) {
 	initExp(out, VNonreloc, fs.freereg) // table will be at stack top
 	c.reserveregs(fs, 1)
 	initExp(&cc.v, VVoid, 0) // no value (yet)
-	for _, field := range t.Fields {
-		// official loop: '}' breaks, separators are parser concerns; the
-		// AST carries the resolved field list.
+	for i, field := range t.Fields {
+		// Official do-while: the separator is consumed BEFORE the next
+		// field is parsed, and closelistfield places the previous field
+		// after that consumption — so an intermediate placement (and any
+		// nested constructor's NEWTABLE entry, which inherits the line)
+		// stamps with the separator line (lparser.c constructor; CLI-003
+		// probes P4/P14/P19, H4).
+		if i > 0 && i-1 < len(t.FieldSeps) {
+			c.line = t.FieldSeps[i-1]
+		}
 		c.closeListField(fs, &cc)
 		c.field(fs, &cc, field)
 		c.checkLimit(fs, cc.tostore+cc.na+cc.nh, math.MaxInt32/2,
 			"items in a constructor")
 	}
+	// Official lastlistfield + luaK_settablesize run after
+	// check_match('}'): the final placement + SETLIST stamp with that
+	// line, and the node's trailing lastline is the '}' line (probes
+	// P19/H1/H4; the trailing-separator case falls here too — the
+	// do-while breaks on '}' after consuming the sep).
+	c.line = t.EndLine
 	c.lastListField(fs, &cc)
 	c.setTableSize(fs, pc, out.Info, cc.na, cc.nh)
 }

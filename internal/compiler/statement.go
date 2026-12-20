@@ -186,7 +186,7 @@ type lhsAssign struct {
 func (c *Compiler) assignStat(fs *FuncState, n *ast.AssignStmt) {
 	var first lhsAssign // official: v.prev = NULL
 	c.compileExpr(fs, n.Targets[0], &first.v)
-	c.restAssign(fs, &first, 1, 0, n.Targets, n.Values)
+	c.restAssign(fs, &first, 1, 0, n)
 }
 
 // restAssign compiles the remainder of a multiple assignment
@@ -199,7 +199,7 @@ func (c *Compiler) assignStat(fs *FuncState, n *ast.AssignStmt) {
 // after its recursive call returns): explist/adjust_assign place the
 // values on the stack, and every level stores the top register into its
 // target and frees it — the multi-assignment rotation.
-func (c *Compiler) restAssign(fs *FuncState, lh *lhsAssign, nvars, idx int, targets []ast.Expr, values []ast.Expr) {
+func (c *Compiler) restAssign(fs *FuncState, lh *lhsAssign, nvars, idx int, n *ast.AssignStmt) {
 	if c.err != nil {
 		return
 	}
@@ -212,20 +212,28 @@ func (c *Compiler) restAssign(fs *FuncState, lh *lhsAssign, nvars, idx int, targ
 	if c.err != nil {
 		return
 	}
-	if idx+1 < len(targets) {
+	if idx+1 < len(n.Targets) {
 		// restassign -> ',' suffixedexp restassign
 		var nv lhsAssign
 		nv.prev = lh
-		c.compileExpr(fs, targets[idx+1], &nv.v)
+		c.compileExpr(fs, n.Targets[idx+1], &nv.v)
 		if !vkisindexed(nv.v.Kind) {
 			c.checkConflict(fs, lh, &nv.v)
 		}
 		// enterlevel/leavelevel: C-stack recursion guard — none needed.
-		c.restAssign(fs, &nv, nvars+1, idx+1, targets, values)
+		c.restAssign(fs, &nv, nvars+1, idx+1, n)
 		// fall through to the default assignment below
 	} else {
-		// restassign -> '=' explist
-		nexps := c.explist(fs, values, &e)
+		// restassign -> '=' explist. Official checknext('=') advances
+		// lastline to the '=' line BEFORE the RHS explist runs — a RHS
+		// constructor's NEWTABLE entry (emitted before checknext('{'))
+		// carries that line, not the statement-start line (lparser.c
+		// restassign; CLI-003 probe H9/P20). The guard keeps hand-built
+		// ASTs (EqLine unset) on the inherited line.
+		if n.EqLine != 0 {
+			c.line = n.EqLine
+		}
+		nexps := c.explist(fs, n.Values, n.SepLines, &e)
 		if nexps != nvars {
 			c.adjustAssign(fs, nvars, nexps, &e)
 		} else {
@@ -408,7 +416,14 @@ func (c *Compiler) localStat(fs *FuncState, n *ast.LocalAssignStmt) {
 	var e ExpDesc
 	nexps := 0
 	if len(n.Values) > 0 {
-		nexps = c.explist(fs, n.Values, &e)
+		// Official localstat's testnext('=') advances lastline to the '='
+		// line before the explist — a value constructor's NEWTABLE entry
+		// carries that line (lparser.c localstat; CLI-003 probe H9
+		// family). The guard keeps hand-built ASTs on the inherited line.
+		if n.EqLine != 0 {
+			c.line = n.EqLine
+		}
+		nexps = c.explist(fs, n.Values, n.SepLines, &e)
 	} else {
 		initExp(&e, VVoid, 0) // e.k = VVOID; nexps = 0
 	}
@@ -704,7 +719,11 @@ func (c *Compiler) forList(fs *FuncState, n *ast.ForInStmt) {
 		nvars++
 	}
 	var e ExpDesc
-	nexps := c.explist(fs, n.Explist, &e)
+	// Official forlist runs the SAME explist as calls/returns
+	// (lparser.c forlist: `adjust_assign(ls, 4, explist(ls, &e), &e)`),
+	// so an intermediate iterator placement carries its ',' line
+	// (CLI-003 probe mechanism H3).
+	nexps := c.explist(fs, n.Explist, n.SepLines, &e)
 	c.adjustAssign(fs, 4, nexps, &e)
 	c.adjustLocalVars(4) // control variables
 	c.markToBeClosed(fs) // last control var. must be closed
@@ -801,7 +820,10 @@ func (c *Compiler) retStat(fs *FuncState, n *ast.ReturnStmt) {
 	if len(n.Values) == 0 {
 		nret = 0 // return no values
 	} else {
-		nret = c.explist(fs, n.Values, &e) // optional return values
+		// Official retstat explist: an intermediate value's placement
+		// carries its ',' line; the RETURN itself carries the last value's
+		// end line (CLI-003 probe H2).
+		nret = c.explist(fs, n.Values, n.SepLines, &e) // optional return values
 		if hasmultret(e.Kind) {
 			c.setMultRet(fs, &e)
 			if e.Kind == VCall && nret == 1 && !fs.bl.InsideTbc { // tail call?

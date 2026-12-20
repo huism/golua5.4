@@ -90,9 +90,12 @@ type Parser struct {
 }
 
 // spos returns the current token position as a semantic.Pos — the position
-// the official Lua would have current when a check fires.
+// the official Lua would have current when a check fires. The line is
+// ls->linenumber: the lexing-completion line (the END line for a
+// multi-line long string). Col stays the start column — a tooling-only
+// extension (official reporting has no columns).
 func (p *Parser) spos() semantic.Pos {
-	return semantic.Pos{Line: p.tok.Pos.Line, Col: p.tok.Pos.Col}
+	return semantic.Pos{Line: p.tok.EndLineOrStart(), Col: p.tok.Pos.Col}
 }
 
 // setErr stores err unless an error is already set (first error wins,
@@ -116,8 +119,13 @@ func (p *Parser) next() {
 	// lastLine keeps its initialization value then (llex.c:176). A raw
 	// NUL byte (Kind 0) never reaches code generation — the statement
 	// dispatch rejects it as an unexpected symbol before any emission.
+	// ls->linenumber is the line the token's lexing COMPLETED on: a
+	// multi-line long string advances it per embedded newline
+	// (read_long_string -> inclinenumber), so its END line becomes
+	// lastline (CLI-003 K family); EndLineOrStart == Pos.Line for every
+	// single-line token.
 	if p.tok.Kind != 0 {
-		p.lastLine = p.tok.Pos.Line
+		p.lastLine = p.tok.EndLineOrStart()
 	}
 	tok, err := p.src.Next()
 	if err != nil {
@@ -178,7 +186,9 @@ func (p *Parser) lookahead() token.Token {
 
 // syntaxError raises an error attached to the current token (official
 // luaX_syntaxerror: lexerror with ls->t.token, so the message gets a
-// "near X" suffix rendering the current token).
+// "near X" suffix rendering the current token). The reported line is
+// ls->linenumber — the line the current token's lexing COMPLETED on, so
+// a multi-line long string reports its END line (CLI-003 K family).
 func (p *Parser) syntaxError(msg string) {
 	if p.err != nil {
 		return
@@ -186,7 +196,7 @@ func (p *Parser) syntaxError(msg string) {
 	p.setErr(&Error{
 		Msg:  msg,
 		Near: p.tok.Near(),
-		Line: p.tok.Pos.Line,
+		Line: p.tok.EndLineOrStart(),
 		Col:  p.tok.Pos.Col,
 	})
 }
@@ -200,7 +210,7 @@ func (p *Parser) semError(msg string) {
 	if p.err != nil {
 		return
 	}
-	p.setErr(&Error{Msg: msg, Line: p.tok.Pos.Line, Col: p.tok.Pos.Col})
+	p.setErr(&Error{Msg: msg, Line: p.tok.EndLineOrStart(), Col: p.tok.Pos.Col})
 }
 
 // errorExpected raises "'k' expected" (official error_expected).
@@ -222,7 +232,9 @@ func (p *Parser) checkCondition(cond bool, msg string) {
 // the official check_match error. When 'where' — the line the opening
 // token appeared on — differs from the current line, the message takes
 // the complex form: "'what' expected (to close 'who' at line N)".
-// The comparison uses the current token's line (official ls->linenumber).
+// The comparison uses the current token's line (official ls->linenumber:
+// the lexing-completion line, the END line for a multi-line long string;
+// CLI-003 K family probe km).
 func (p *Parser) checkMatch(what, who token.Kind, where int) {
 	if p.err != nil {
 		return
@@ -230,7 +242,7 @@ func (p *Parser) checkMatch(what, who token.Kind, where int) {
 	if p.testNext(what) {
 		return
 	}
-	if where == p.tok.Pos.Line {
+	if where == p.tok.EndLineOrStart() {
 		p.errorExpected(what)
 	} else {
 		p.syntaxError(fmt.Sprintf("%s expected (to close %s at line %d)",

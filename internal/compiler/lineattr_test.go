@@ -48,6 +48,38 @@ func mainLineSeq(p *bytecode.Proto) string {
 //	   before luaK_infix -> luaK_dischargevars emits it.
 //	F  minimal if-end repro: the while back jump carries the if's 'end' line.
 //	G  do-end repro: the while back jump carries the do's 'end' line.
+//
+// The H family pins the closing-delimiter / entry-line attribution rules
+// (CLI-003 corpus probe 2026-12-20): every emission point stamps with the
+// lastline the official lexer had reached there, so for multi-line
+// expressions the DELIMITER lines decide —
+//
+//	H1 constructor entry: NEWTABLE/EXTRAARG are emitted before
+//	   checknext('{'), so they carry the line of the token preceding '{'
+//	   (here the '=' line), not the '{' line; the last list item's
+//	   placement + SETLIST carry the '}' line (lastlistfield runs after
+//	   check_match('}')).
+//	H2 return-constructor: RETURN carries the last value's end ('}' line).
+//	H3 call arguments: an intermediate argument's placement carries the ','
+//	   line after it (explist: exp2nextreg after testnext(',')), the last
+//	   argument's placement the ')' line (funcargs closes it after
+//	   check_match(')')), CALL is fixline'd to the opener line.
+//	H4 table list fields: field i's placement carries the separator line
+//	   after it (closelistfield runs after the do-while's testnext(sep)),
+//	   the last field's placement + SETLIST the '}' line.
+//	H6 fieldsel: the deferred GETFIELD (discharged by storevar) carries
+//	   the NAME line — fieldsel's codename advances lastline past the base.
+//	H7 method call: SELF carries the NAME line (codename before luaK_self),
+//	   the last argument the ')' line, CALL the opener line.
+//	H8 to-be-closed: TBC and the block-exit CLOSE carry the value's end
+//	   (the ')' line); CLOSE runs in leaveblock before check_match(END).
+//	H9 assignment '=' line: restassign's checknext('=') advances lastline,
+//	   so the RHS constructor's NEWTABLE entry carries the '=' line (not
+//	   the statement-start line); SETI carries the RHS end.
+//	H10 parenthesized expression: primaryexp discharges after
+//	   check_match(')'), so the GETI carries the ')' line.
+//	H11 index in return: the GETI discharge (retstat's exp2anyreg) carries
+//	   the ']' line.
 func TestMultiLineLineAttribution(t *testing.T) {
 	cases := []struct {
 		name string
@@ -61,6 +93,47 @@ func TestMultiLineLineAttribution(t *testing.T) {
 		{"E-binop-operator-line", "local b = {1}\nlocal c = b[1]\n+\nb[1]\n", "1,1,1,1,1,3,4,3,3,4"},
 		{"F-if-end-backjump", "while true do\nif x then\na = 1\nend\nend\n", "1,2,2,2,3,4,5"},
 		{"G-do-end-backjump", "while true do\ndo\na = 1\nend\nend\n", "1,3,4,5"},
+		// H family: closing-delimiter / entry-line attribution (official
+		// sequences extracted from `luac -l -l` of the standalone probes
+		// /tmp/lineattr/h*.lua, 2026-12-20).
+		{"H1-newtable-entry-eqline", "local x =\n{\n1\n}\n", "1,1,1,4,4,4"},
+		{"H2-return-constructor-endline", "local t = {}\nreturn {\n1\n}\n", "1,1,1,2,2,4,4,4,4"},
+		{"H3-call-arg-sep-lines", "local function f() end\nf(\n1\n,\n2\n)\n", "1,1,2,4,6,2,6"},
+		{"H4-table-list-sep-lines", "local t = {\n1\n,\n2\n}\n", "1,1,1,3,5,5,5"},
+		{"H6-fieldsel-name-line", "local t = {}\nt = t\n.x\n", "1,1,1,3,3"},
+		{"H7-method-self-name-line", "local o = {}\nfunction o:m() end\no\n:m(\n1\n)\n", "1,1,1,2,2,4,6,4,6"},
+		{"H8-tbc-value-endline", "local s = {}\ndo\nlocal x <close> = s.g(\n1\n)\nend\n", "1,1,1,3,5,3,5,5,6"},
+		{"H9-assign-eqline-newtable", "local a, b = {}, {}\na[\n1\n] =\n{2}\n", "1,1,1,1,1,4,4,5,5,5,5"},
+		{"H10-paren-discharge-endline", "local t = {}\nlocal v = (t[\n1\n]\n)\n", "1,1,1,5,5"},
+		{"H11-return-index-endline", "local t = {}\nreturn t\n[\n1\n]\n", "1,1,1,5,5,5"},
+		// K family: multi-line long-string tokens (CLI-003 defect family,
+		// 2026-12-20). The official lastline after luaX_next consumes a
+		// token is the line its lexing COMPLETED on: read_long_string
+		// advances ls->linenumber per embedded newline (inclinenumber,
+		// llex.c), so a multi-line long string carries its END line into
+		// every stamp that follows — the LOADK materialization, the
+		// funcargs entry `line` capture (CALL fixline for the string
+		// sugar), and the block-exit RETURN. Sequences extracted from
+		// official `luac -l -p` (main chunk only).
+		{"K1-loadk-string-endline", "local s = [[a\nb]]\n", "1,2,2"},
+		{"K2-second-loadk-endline", "local s = 5\nlocal t = [[a\nb]]\n", "1,1,3,3"},
+		{"K3-call-arg-string-endline", "local function f() end\nf([[a\nb]])\n", "1,1,2,3,2,3"},
+		{"K4-constructor-string-endline", "local t = {}\nt = {[[a\nb]]}\n", "1,1,1,2,2,3,3,3,3"},
+		{"K5-return-string-endline", "local t = {}\nreturn [[a\nb]]\n", "1,1,1,3,3,3"},
+		{"K6-method-arg-string-endline", "local o = {}\nfunction o:m() end\no:m([[a\nb]])\n", "1,1,1,2,2,3,4,3,4"},
+		{"K7-assign-string-endline", "local t = {}\nt[\n1\n] =\n[[a\nb]]\n", "1,1,1,6,6"},
+		{"K8-leading-newline-endline", "local s = [[\na\nb]]\n", "1,3,3"},
+		{"K9-level2-bracket-endline", "local s = [==[a\nb]==]\n", "1,2,2"},
+		{"K10-following-statement-lines", "local s = [[a\nb]]\nlocal u = s\nprint(u)\n", "1,2,3,4,4,4,4"},
+		{"K11-sugar-fixline-endline", "local function f() end\nf[[a\nb]]\n", "1,1,2,3,3,3"},
+		{"K12-method-sugar-fixline-endline", "local o = {}\nfunction o:m() end\no:m[[a\nb]]\n", "1,1,1,2,2,3,4,4,4"},
+		// Regressions pinned alongside the K family: these already matched
+		// before the end-line fix (single-line openers, or no long string
+		// involved) and must stay byte-exact.
+		{"KO-call-opener-nextline", "local function f() end\nf\n(1)\n", "1,1,2,3,3,3"},
+		{"KM2-method-opener-nextline", "local o = {}\nfunction o:m() end\no:m\n(1)\n", "1,1,1,2,2,3,4,4,4"},
+		{"KN-literal-nextline", "local x =\n1\n", "1,2,2"},
+		{"KN2-recfield-lookahead", "local t = {\nx\n= 1\n}\n", "1,1,1,3,4"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

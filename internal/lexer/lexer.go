@@ -532,8 +532,15 @@ loop:
 	return token.Token{
 		Kind: token.String,
 		Pos:  pos,
-		Str:  string(l.buff[sep : len(l.buff)-sep]),
-		Raw:  string(l.buff),
+		// EndLine: the closing bracket's line. inclineNumber already
+		// advanced l.line per embedded newline (and for the skipped
+		// leading one), mirroring official read_long_string — so this is
+		// the line ls->linenumber rests on when the token finishes
+		// lexing, and the value luaX_next captures into lastline
+		// (CLI-003 K family, 2026-12-20).
+		EndLine: l.line,
+		Str:     string(l.buff[sep : len(l.buff)-sep]),
+		Raw:     string(l.buff),
 	}, nil
 }
 

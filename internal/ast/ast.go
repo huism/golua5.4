@@ -292,6 +292,14 @@ type FloatExpr struct {
 type StringExpr struct {
 	Pos   Pos
 	Value string
+	// EndLine is the line the string token's lexing completed on: the
+	// closing bracket line for a multi-line long string, 0 otherwise
+	// (then Pos.Line applies). Official simpleexp consumes the token
+	// (codestring + the trailing luaX_next), and luaX_next records
+	// ls->linenumber — which read_long_string already advanced to the
+	// closing line — into lastline, so every stamp after a multi-line
+	// long string carries that end line (llex.c; CLI-003 K family).
+	EndLine int
 }
 
 // VarargExpr is the "..." expression inside a vararg function.
@@ -311,6 +319,11 @@ type NameExpr struct {
 type ParenExpr struct {
 	Pos Pos
 	X   Expr
+	// EndLine is the line of the closing ')'. Official primaryexp consumes
+	// ')' (check_match) BEFORE luaK_dischargevars, so a discharge emission
+	// (GETI/GETFIELD/... for a deferred inner value) carries that line
+	// (lparser.c primaryexp case '('; CLI-003 probe H10, 2026-12-20).
+	EndLine int
 }
 
 // UnaryExpr is a unary operation: not, - , # or ~ applied to X.
@@ -337,6 +350,12 @@ type IndexExpr struct {
 	Pos Pos
 	X   Expr
 	Key Expr
+	// EndLine is the line of the closing ']'. Official yindex consumes ']'
+	// (checknext) after fixing the key, so the indexed-form emissions
+	// (GETI/GETTABLE/GETUPVAL, whenever discharged) and the node's trailing
+	// lastline carry that line (lparser.c yindex/suffixedexp; CLI-003
+	// probe H11/P13, 2026-12-20).
+	EndLine int
 }
 
 // SelectorExpr is a field selection: X.Sel. It is both an expression and a
@@ -345,6 +364,12 @@ type SelectorExpr struct {
 	Pos Pos
 	X   Expr
 	Sel string
+	// EndLine is the line of the NAME token. Official fieldsel advances
+	// lastline past the base (codename consumes NAME before luaK_indexed),
+	// so the deferred field emission (GETFIELD/SETFIELD, whenever
+	// discharged) and the node's trailing lastline carry that line
+	// (lparser.c fieldsel; CLI-003 probe H6/P9, 2026-12-20).
+	EndLine int
 }
 
 // Field is one field of a table constructor. Key == nil marks a positional
@@ -363,6 +388,20 @@ func (*Field) astNode() {}
 type TableExpr struct {
 	Pos    Pos
 	Fields []Field
+	// FieldSeps[i] is the line of the separator (',' or ';') following
+	// Fields[i] (len == len(Fields)-1, or len(Fields) when a trailing
+	// separator was consumed — the official do-while consumes it before the
+	// '}' break). Official closelistfield places the previous field AFTER
+	// that consumption, so an intermediate placement carries that line
+	// (lparser.c constructor; CLI-003 probe H4/P19, 2026-12-20).
+	FieldSeps []int
+	// EndLine is the line of the closing '}'. Official lastlistfield runs
+	// after check_match('}'), so the final placement + SETLIST carry that
+	// line, and the node's trailing lastline is that line too (lparser.c
+	// constructor; CLI-003 probe H1/H4, 2026-12-20). Note NEWTABLE/EXTRAARG
+	// are emitted BEFORE checknext('{'): they carry the lastline of the
+	// token preceding '{' (the inherited line), NOT EndLine.
+	EndLine int
 }
 
 // CallExpr is a function call: Fn(Args...). Argument sugar (f"str",
@@ -371,6 +410,27 @@ type CallExpr struct {
 	Pos  Pos
 	Fn   Expr
 	Args []Expr
+	// SepLines[i] is the line of the ',' separating Args[i] from Args[i+1]
+	// (len == len(Args)-1). Official explist fixes argument i to the next
+	// register AFTER consuming that ',' (lparser.c explist), so an
+	// intermediate placement carries that line (CLI-003 probe H3/P18).
+	SepLines []int
+	// OpenLine is the funcargs entry line: official funcargs captures
+	// `line = ls->linenumber` with the opener token current
+	// (lparser.c funcargs), and luaK_fixline stamps CALL with it. For the
+	// '(' and '{' openers that is the token's line; for the STRING sugar
+	// the opener is already lexed, so a multi-line long string carries
+	// its END line (ls->linenumber = the closing line; CLI-003 probes
+	// K11/K12). 0 falls back to Pos.Line for hand-built trees.
+	OpenLine int
+	// EndLine is the line of the closing token: ')' for the paren form, '}'
+	// for the table sugar, the STRING token's END line for the string
+	// sugar (a multi-line long string closes on its last line).
+	// Official funcargs closes the last argument after consuming it
+	// (check_match / luaX_next), so the last placement and the node's
+	// trailing lastline carry that line (lparser.c funcargs; CLI-003 probe
+	// H3/P12).
+	EndLine int
 }
 
 // MethodCallExpr is a method call: Obj:Name(Args...). The official parser
@@ -381,6 +441,22 @@ type MethodCallExpr struct {
 	Obj  Expr
 	Name string
 	Args []Expr
+	// NameLine is the line of the method NAME token (after ':'). Official
+	// codename advances lastline before luaK_self, so SELF and the base
+	// materialization carry that line (lparser.c suffixedexp case ':';
+	// CLI-003 probe H7).
+	NameLine int
+	// OpenLine is the line of the funcargs opener ('(' / STRING / '{').
+	// Official funcargs captures `line = ls->linenumber` at entry — with
+	// the opener current — and luaK_fixline's the CALL to it; that is the
+	// opener line, NOT the ':' line (lparser.c funcargs; CLI-003 probe
+	// H7 / suffixedexp case ':'). For a multi-line long-string opener
+	// ls->linenumber is already the string's END line (probe K12).
+	OpenLine int
+	// SepLines/EndLine: as CallExpr (the closer is the funcargs opener's
+	// matching ')' / '}' / STRING line).
+	SepLines []int
+	EndLine  int
 }
 
 // Param is one named parameter of a function. Parameters may repeat names
@@ -411,7 +487,12 @@ type FuncExpr struct {
 	End      Pos
 	Params   []*Param
 	VarParam bool
-	Body     *Block
+	// VarLine is the line of the '...' token (0 when VarParam is false).
+	// Official parlist consumes TK_DOTS (luaX_next) before setvararg emits
+	// the entry VARARGPREP, so that opcode carries this line
+	// (lparser.c parlist/setvararg; CLI-003 fn-method-vararg family).
+	VarLine int
+	Body    *Block
 }
 
 // Marker methods use pointer receivers exclusively: nodes always circulate
@@ -465,6 +546,17 @@ type AssignStmt struct {
 	Pos     Pos
 	Targets []Expr
 	Values  []Expr
+	// EqLine is the line of the '=' token. Official restassign's
+	// checknext('=') advances lastline before the RHS explist runs, so a
+	// RHS constructor's NEWTABLE entry (emitted before checknext('{'))
+	// carries that line — not the statement-start line (lparser.c
+	// restassign; CLI-003 probe H9/P20, 2026-12-20).
+	EqLine int
+	// SepLines[i] is the line of the ',' separating Values[i] from
+	// Values[i+1] (len == len(Values)-1) — the official explist fixes the
+	// previous value AFTER consuming that ',' (same mechanism as
+	// CallExpr.SepLines; CLI-003 probe P8).
+	SepLines []int
 }
 
 // LocalVar is one declared variable of a local statement, with its
@@ -483,6 +575,13 @@ type LocalAssignStmt struct {
 	Pos    Pos
 	Vars   []LocalVar
 	Values []Expr // empty => declaration without initialization
+	// EqLine is the line of the '=' token (0 when Values is empty):
+	// official localstat's testnext('=') advances lastline before the
+	// explist, so a value constructor's NEWTABLE entry carries that line
+	// (lparser.c localstat; CLI-003 probe H9 family, 2026-12-20).
+	EqLine int
+	// SepLines: as AssignStmt.SepLines (official localstat explist commas).
+	SepLines []int
 }
 
 // LocalFuncStmt is "local function Name Func". Local functions carry no
@@ -581,6 +680,12 @@ type ForInStmt struct {
 	// via luaK_fixline (lparser.c:1561-1566), so a runtime error at the
 	// iterator call reports that line (errors.lua lineerror, CONF-001/B2).
 	ExplistLine int
+	// SepLines[i] is the line of the ',' separating Explist[i] from
+	// Explist[i+1] (len == len(Explist)-1). Official forlist runs the SAME
+	// explist as calls/returns (lparser.c forlist:
+	// `adjust_assign(ls, 4, explist(ls, &e), &e)`), so an intermediate
+	// iterator placement carries that line (CLI-003 probe mechanism H3).
+	SepLines []int
 	// DoLine is the line of the 'do' token (TFORPREP is stamped with it —
 	// official forbody consumes 'do' right before emitting the prep opcode;
 	// same mechanism as ForNumStmt.DoLine).
@@ -671,6 +776,13 @@ type BreakStmt struct {
 type ReturnStmt struct {
 	Pos    Pos
 	Values []Expr // empty => bare return
+	// SepLines[i] is the line of the ',' separating Values[i] from
+	// Values[i+1] (len == len(Values)-1) — the official retstat explist
+	// fixes the previous value AFTER consuming that ',' (same mechanism as
+	// CallExpr.SepLines). The RETURN itself carries the last value's end
+	// line (luaK_ret runs after the explist; bare return: the 'return'
+	// keyword line); CLI-003 probe H2.
+	SepLines []int
 }
 
 // Stmt embeds Node, so every statement carries both markers.

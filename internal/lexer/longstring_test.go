@@ -142,3 +142,54 @@ func TestLongStringLevels(t *testing.T) {
 		expectErr(t, bad, "unfinished long string (starting at line 1)", "<eof>", 1)
 	}
 }
+
+// TestLongStringEndLine pins Token.EndLine: the line the official lexer's
+// ls->linenumber rests on when the token's lexing completes.
+// read_long_string advances the line counter per embedded newline
+// (inclinenumber, llex.c), so a multi-line long string carries its
+// CLOSING line; luaX_next captures that into ls->lastline (CLI-003 K
+// family, 2026-12-20). Pos.Line stays the START line for diagnostics;
+// only long strings set EndLine (every other kind is single-line and
+// leaves it 0, so EndLineOrStart falls back to Pos.Line).
+func TestLongStringEndLine(t *testing.T) {
+	// multi-line: Pos.Line is the start, EndLine the closing line
+	toks := lexAll(t, "x = [[a\nb]]\n")
+	if toks[2].Kind != token.String {
+		t.Fatalf("token 2 = %v, want String", lastKind(toks))
+	}
+	if toks[2].Pos.Line != 1 {
+		t.Errorf("Pos.Line = %d, want 1 (start line)", toks[2].Pos.Line)
+	}
+	if toks[2].EndLine != 2 {
+		t.Errorf("EndLine = %d, want 2 (closing line)", toks[2].EndLine)
+	}
+	if got := toks[2].EndLineOrStart(); got != 2 {
+		t.Errorf("EndLineOrStart = %d, want 2", got)
+	}
+	// a leading newline is skipped but still counts toward the line
+	toks = lexAll(t, "[[\n\nab\ncd]]\n")
+	if toks[0].Pos.Line != 1 || toks[0].EndLine != 4 {
+		t.Errorf("leading-newline string: Pos.Line=%d EndLine=%d, want 1/4",
+			toks[0].Pos.Line, toks[0].EndLine)
+	}
+	// \r\n counts as ONE line (official inclinenumber pairs the break)
+	toks = lexAll(t, "[[a\r\nb]]")
+	if toks[0].EndLine != 2 {
+		t.Errorf("CRLF EndLine = %d, want 2", toks[0].EndLine)
+	}
+	// single-line long string: EndLine equals the start line
+	toks = lexAll(t, "[[abc]]")
+	if toks[0].EndLine != toks[0].Pos.Line {
+		t.Errorf("single-line EndLine = %d, want Pos.Line = %d",
+			toks[0].EndLine, toks[0].Pos.Line)
+	}
+	// non-long-string tokens leave EndLine zero
+	toks = lexAll(t, `"s" xyz`)
+	if toks[0].EndLine != 0 || toks[1].EndLine != 0 {
+		t.Errorf("short string/name EndLine = %d/%d, want 0/0",
+			toks[0].EndLine, toks[1].EndLine)
+	}
+	if got := toks[0].EndLineOrStart(); got != toks[0].Pos.Line {
+		t.Errorf("EndLineOrStart = %d, want Pos.Line = %d", got, toks[0].Pos.Line)
+	}
+}
