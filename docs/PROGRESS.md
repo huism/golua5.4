@@ -13,10 +13,12 @@ Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库�
                截断 9ff782c）；Windows 口径族（W1-W7）适配批本地全量验证
                完成（linux 双 TZ EXIT 0 + race 6 包 + vet 三平台 + windows
                interop 7 包 exit 0 + differential C:\ 原生路径全量 PASS），
-               KI-053 登记；轮一批次四提交已推送（68e7528），CI run
-               50628908208 windows test ×2 残余 → os 包轮二批次（见
-               «最近完成»轮二条目）。Next Action = 轮二提交 + 推送 +
-               观察 CI（见下 «Next Action»）**。
+               KI-053 登记；轮一批次四提交（68e7528）CI windows-only 残余 →
+               轮二 os 适配（c39c4d4）CI windows-only 残余 =
+               TestDefaultModeUntrimmed（GH runner sh 在 PATH——interop 宿主
+               无——spawn 结果不可钉；用户粘贴 run 50631525508 日志定位）。
+               轮三批次：default-mode 契约降级为不 raised pcall 臂。
+               Next Action = 轮三提交 + 推送 + 观察 CI（见下 «Next Action»）**。
                用户指令链：\"review项目并修复问题\" → \"完成PRJ17-18\" →
                **当前：\"我已经创建github仓库:https://github.com/huism/golua5.4
                将本项目推送到远程github仓库中。如有ci错误则解决，不要频繁
@@ -349,7 +351,7 @@ Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库�
                near ','/','/'in'/'='）。codegen 后备降为纯防御（statement.go/
                funcstate.go 注释同步）。KI-009 → 已修复，language.md 索引同步。
                全门禁：build/vet/gofmt/CGO=0/go test ./... 全绿。
-               Next Action: **执行轮二提交（os 适配 + docs 同步）+ 单次推送 + 观察 CI run**（2026-12-20——轮一推送 68e7528 CI windows-only 残余；os 三项定位：两真实修复 + 一双 interop 伪影 CLI 实证闭合；遵守「不要频繁推送」：单批单推）。
+               Next Action: **执行轮三提交（default-mode spawn 契约 + docs 同步）+ 单次推送 + 观察 CI run**（2026-12-20——轮二推送 c39c4d4 CI 残余 = lua/TestDefaultModeUntrimmed 单点（用户粘贴日志定位）；GH runner sh 环境差异闭合；遵守「不要频繁推送」：单批单推）。
                八波次全闭合，PRJ-018 ledger DONE（TASKS «验收后验证»
                456 行）。既有诊断登记（非 review 引入）：rangeint
                main.go:616 + library.go:542（惯例拒绝——官方 C 形
@@ -1444,6 +1446,18 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **GitHub 推送 + CI 修复轮 · 轮三（default-mode spawn 契约，2026-12-20）**：
+  轮二推送（c39c4d4）CI run 50631525508 windows test ×2 残余——用户粘贴
+  run 日志定位：30 包全绿除 lua/TestDefaultModeUntrimmed
+  （capabilities_test.go:416，脚本第 5 行 = os.execute 断言臂）——轮一/轮二
+  修复全部实证确认（differential 2.949s ok = cliExe 端到端、os 0.361s ok =
+  轮二三项、loader/io/integration ok）。根因：**GH windows runner sh 在
+  PATH**（Git for Windows），os.execute("true") 真实 spawn 成功返回 true；
+  interop 宿主无 sh 呈 falsy 形——轮二 `assert(not os.execute("true"))` 在
+  CI 反向。修复：Windows 臂降级为环境无关契约级 `assert(pcall(os.execute,
+  "true"))`（default mode 不 gate = 门 idle；spawn 结果不钉——环境相关）；
+  POSIX 臂保留。KI-053 sh 可用性登记更正（环境相关双证据）。验证：linux lua
+  包 ok + gofmt/vet 净 + windows interop lua 复跑（无 sh 环境 pcall 臂过）。
 - **GitHub 推送 + CI 修复轮 · 轮二（os 包适配，2026-12-20）**：轮一
   推送（68e7528 四提交）CI run 50628908208 除 windows test ×2（go test
   步骤）全绿——30 包全覆盖 interop 复核（sweep 21 包 + 轮一 8 包 +
