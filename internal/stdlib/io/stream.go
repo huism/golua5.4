@@ -510,16 +510,21 @@ func lPopen(cmd, mode string) (*os.File, *exec.Cmd, int) {
 	if err != nil {
 		return nil, nil, errnoOf(err)
 	}
-	// POSIX popen's stdio inheritance: the child's stderr always rides the
-	// parent's (fd 2), and a "w"-mode child's stdout rides the parent's too
-	// (only its stdin is the pipe). Go's exec discards unset ends, so both
-	// inherit explicitly — probe: files.lua's "Hangup" and the shell's
-	// "not found" message reach the terminal under the official, and were
-	// lost under the discard. The process fds are the faithful mirror (the
-	// official's popen child inherits fd 1/2 regardless of any Lua-level
-	// stream swap).
+	// POSIX popen's stdio inheritance: the child's fd 0/1/2 ride the
+	// parent's except for the pipe end — an r-mode child's stdout is the
+	// pipe while its fd 0 still rides the parent's stdin, a w-mode child's
+	// stdin is the pipe while its fd 1 rides the parent's stdout, and fd 2
+	// always rides the parent's. Go's exec discards unset ends (the r-mode
+	// stdin used to read /dev/null — the CLI battery's stdin-inherit golden
+	// caught it, STD-010, 2026-12-20), so every inherited end is wired
+	// explicitly — probe: files.lua's "Hangup" and the shell's "not found"
+	// message reach the terminal under the official, and were lost under
+	// the discard. The process fds are the faithful mirror (the official's
+	// popen child inherits fd 0/1/2 regardless of any Lua-level stream
+	// swap).
 	c.Stderr = os.Stderr
 	if mode == "r" {
+		c.Stdin = os.Stdin
 		c.Stdout = w
 	} else {
 		c.Stdin = r

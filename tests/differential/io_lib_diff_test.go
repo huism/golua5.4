@@ -31,9 +31,10 @@ package differential
 //     descriptor — "cat" echoes "piped" into the golden). The popen shapes
 //     are pinned by TestIOPopen/TestIOPopenEdges (capture-derived, expected
 //     values fixed BEFORE the A3 implementation ran); the fd-placement
-//     question needs both sides as processes — the CLI runner lands with
-//     Phase 10 (the lua CLI is a registered TODO; cmd/lua currently reports
-//     the Phase 10 boundary).
+//     question is closed by STD-010 (2026-12-20): TestPopenCLIDifferential
+//     (tests/differential/popen_cli_diff_test.go) runs both sides as CLI
+//     processes against official goldens — and caught the r-mode stdin
+//     inheritance divergence (fixed with the battery, stream.go lPopen).
 //   - zz5: the official's pairs order over the FILE* metatable is
 //     nondeterministic (Lua 5.4 randomizes the string-hash seed per state —
 //     two capture runs disagree), and its huge-n "not enough memory" line is

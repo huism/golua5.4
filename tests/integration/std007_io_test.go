@@ -21,9 +21,11 @@ package integration
 //     not the harness buffer (the official capture shares one descriptor —
 //     e.g. "cat" echoes "piped" into the golden). The popen semantics are
 //     pinned byte-exactly-against-shape by TestIOPopen/TestIOPopenEdges
-//     (internal/stdlib/io, capture-derived); the fd-placement question
-//     belongs to the commit-C differential, which controls both processes'
-//     descriptors.
+//     (internal/stdlib/io, capture-derived); the fd-placement question is
+//     closed by STD-010 (2026-12-20): TestPopenCLIDifferential (the CLI
+//     differential battery) controls both processes' descriptors against
+//     official goldens — it caught the r-mode stdin inheritance divergence
+//     (fixed with the battery, stream.go lPopen).
 //   - zz5: the official's pairs order over the FILE* metatable is
 //     non-deterministic (Lua 5.4 randomizes the string-hash seed per state —
 //     the two capture runs disagree), and its huge-n "not enough memory"
