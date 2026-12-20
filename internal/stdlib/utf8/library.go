@@ -52,8 +52,10 @@
 //
 // Error decoration follows the official two-channel rule through the same
 // lauxlib mirrors as the math/string/table libraries (see lauxlib.go): a Lua
-// caller frame yields "file:line: " + the bare registered name; any other
-// caller yields the undecorated "utf8.<name>" package.loaded-scan fallback
+// caller frame yields "file:line: " + the call-site name (the STD-007
+// resolver — equal to the registered name for direct utf8.X calls; VM-010
+// closed the local-alias arm, err1 (D) 'it2'/'len2' pin); any other caller
+// yields the undecorated "utf8.<name>" package.loaded-scan fallback
 // (deterministic here — each function is a distinct value under exactly one
 // field, unlike math's dual-registered atan2/atan, KI-028). luaL_error paths
 // (MSGInvalid, the continuation-byte error, "string slice too long") carry
@@ -61,16 +63,17 @@
 //
 // Registered deviations:
 //
-//   - The official luaL_argerror method-self arm ("calling '%s' on bad
-//     self", lauxlib.c:180-184) is not reproduced: utf8 functions are never
-//     invoked as methods in practice, and the arm needs the call-site naming
-//     channel (KI-026 family, Phase 10 — local aliases: the official reports
-//     the local's name, golua54 the registered name; probed shape recorded
-//     in u08 line 3).
-//   - The codes iterator closure reports "?" for argument-check errors in
-//     both channels: the official gives the call-site name from a Lua frame
-//     (not reproducible until Phase 10) and the bare "?" at the C boundary
-//     (the transient closure is in no loaded module — reproduced).
+//   - (Closed 2026-12-20, VM-010) The method-self arm ("calling '%s' on bad
+//     self", lauxlib.c:180-184) and the local-alias call-site names: the
+//     STD-007 seam reproduces both (lauxlib.go argError; n05/n06 battery;
+//     err1 (D) segment pins 'it2'/'len2' — the earlier u08 line 3 probe
+//     shape is superseded). utf8 functions are still never invoked as
+//     methods in practice.
+//   - The codes iterator closure reports "?" at the C boundary (the
+//     transient closure is in no loaded module — the scan fails,
+//     lauxlib.c:186-188; n09/err1 (C) pin) and the call-site binding name
+//     from a Lua frame (reproduced since VM-010 — the resolver's local
+//     arm, err1 (D) 'it2').
 package utf8
 
 import (
@@ -447,8 +450,8 @@ func OffsetNative(L *runtime.State) (int, error) {
 // structural).
 func iterAux(L *runtime.State, strict bool) (int, error) {
 	// The official checkString error name here is the unnamed-closure "?"
-	// (see funcName); the Lua-frame call-site name is not reproducible
-	// until Phase 10 (KI-026 family).
+	// at the C boundary (see funcName); from a Lua frame the resolver names
+	// the call-site binding instead (VM-010 — err1 (D) 'it2' pin).
 	s, err := checkString(L, 1, "?")
 	if err != nil {
 		return 0, err

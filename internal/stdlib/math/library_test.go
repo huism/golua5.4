@@ -351,6 +351,12 @@ func TestM02Errors(t *testing.T) {
 		{"fmod(5,0)", MathFmodNative, []value.Value{value.Int(5), value.Int(0)}, "bad argument #2 to 'math.fmod' (zero)"},
 		{"fmod(0,0)", MathFmodNative, []value.Value{value.Int(0), value.Int(0)}, "bad argument #2 to 'math.fmod' (zero)"},
 		{"fmod(-3,0)", MathFmodNative, []value.Value{value.Int(-3), value.Int(0)}, "bad argument #2 to 'math.fmod' (zero)"},
+		// KI-052 (VM-010 probe, 2026-12-20): the zero-argument check-order
+		// residual — the official's single-expression checks evaluate
+		// right-to-left under gcc x86-64 ("#2" at the CLI); golua54 checks
+		// sequentially (Go left-to-right) and pins its deterministic "#1"
+		// shape here. One-or-more-argument shapes match both sides.
+		{"fmod()", MathFmodNative, []value.Value{}, "bad argument #1 to 'math.fmod' (number expected, got no value)"},
 	})
 }
 

@@ -65,7 +65,7 @@ var gcOptsNum = [...]int{
 // cg07 family (the invalid-option / optstring / intererror message
 // vocabulary), cg09 (the caught error object is BARE — the "file:line: "
 // decoration on the official's uncaught output comes from the CLI
-// msghandler, lua.c:135, a Phase 10 registration; KI-026 family).
+// msghandler, lua.c:135 — landed with CLI-001, 2026-12-19; KI-026 family).
 func CollectgarbageNative(L *runtime.State) (int, error) {
 	i, err := checkOption(L, 1, "collect", gcOpts[:])
 	if err != nil {

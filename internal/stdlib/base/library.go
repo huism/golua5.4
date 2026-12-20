@@ -9,13 +9,14 @@
 // raised through luaError — the luaL_error caliber (Where(1) caller-frame
 // decoration + Raise).
 //
-// Function names in messages are the registered global name as a literal
-// (the official derives it from lua_getinfo "n" with a pushglobalfuncname
-// fallback; golua54's native has no frame-name channel — the same policy
-// as collectgarbage's gcFuncName and the coroutine library's name
-// parameters). Calling a base global through a local alias therefore still
-// reports the registered name (the common case; funcnamefromcode is the
-// full-derivation machinery, Phase 10).
+// Function names in messages: the STD-007 seam (L.ArgName — vm/argname.go
+// mirrors the official getfuncname → funcnamefromcall → funcnamefromcode →
+// getobjname chain) resolves the call-site name from a Lua caller frame (a
+// local alias reports the alias name; VM-010 closed KI-028(2) — the argname
+// battery n01-n10 pins the arm matrix); the NULL arm takes the registered
+// global name literal — the official pushglobalfuncname scan finds base
+// globals under loaded._G and strips the "_G." prefix to the same string
+// (single-registration values, deterministic).
 //
 // Registered deviations:
 //   - tostring's reference-kind pointer arm renders v.Object() (ADR-0002's

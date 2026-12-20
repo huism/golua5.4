@@ -56,7 +56,7 @@ buf==NULL 时忽略 size——官方恒用该形，liolib.c:731）；glibc 探�
 | KI-034 | 缓冲残余（文件句柄已忠实落地） | 文件句柄现忠实镜像 glibc 缓冲（mode/宽度 st_blksize→BUFSIZ/flush 点/ro 方向 EBADF/错误浮现点——CONF-001，glibc 探针 + 官方 golden 先验证；官方 files.lua :669-694 缓冲段端到端通过）。残余（三）：缓冲分配失败不模拟（Go process-fatal——KI-051 同族，仅资源枯竭路径）；popen 前置 fflush(NULL) 不追踪全局打开流列表（其他句柄 pending 跨 spawn 保持——官方套件不测此）；标准宿主通道写直通（经宿主自有通道不可观测）。 |
 | KI-035 | popen 平台形态 | "sh -c cmd" spawn（官方 POSIX popen(3) 臂）；无 sh 宿主经 fileresult 明确失败（不模拟 ISO C 臂 "'popen' not supported"——平台不适用即明确报错）。Windows mode 语法 [rw][bt]? 未镜像（POSIX l_checkmodep 处处生效）。 |
 | KI-011（增补） | readNum 小数点 | 官方经 lua_getlocaledecpoint 读 locale；golua54 恒 '.'（无 locale 层）。官方 CLI 同 C locale——两侧字节一致（i04 + 差分钉）。 |
-| KI-028（族内一致） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（i13 + z9 隔离探针钉）；调用点局部名通道维持 Phase 10 边界（funcnamefromcode）——io 电池仅探 C 边界/方法/全局拓扑形态，无局部名分歧。 |
+| KI-028（部分闭合） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（i13 + z9 隔离探针钉）；调用点名通道已由 seam 复现——VM-010 处置（2026-12-20）：(1)(2)(4) 闭合（n01-n10 电池），残余 (3)(6) 登记 KNOWN_ISSUES——io 电池仅探 C 边界/方法/全局拓扑形态，无局部名分歧。 |
 
 ## 刻意跳过的钉（登记原因，非掩盖）
 

@@ -6,11 +6,13 @@ package mathlib
 // luaL_opt* message construction and the lvm.h tonumber/tointeger coercion
 // macros, so the natives and rand.go report argument errors with exactly the
 // official wording and the official two-channel decoration rule (a Lua caller
-// frame yields "file:line: " + the bare registered name; any other caller — a C
-// boundary or the bare-state test harness — yields the undecorated
-// "math.<name>" package.loaded-scan fallback shape). The string and table
-// libraries carry identical mirrors; they are factored here so the RNG engine
-// (rand.go) and the natives (library.go) share one verified implementation.
+// frame yields "file:line: " + the call-site name the STD-007 resolver
+// derives — equal to the registered name for direct calls; any other caller —
+// a C boundary, the bare-state test harness, or a failed-name chain — yields
+// the undecorated "math.<name>" package.loaded-scan fallback shape). The
+// string and table libraries carry identical mirrors; they are factored here
+// so the RNG engine (rand.go) and the natives (library.go) share one verified
+// implementation.
 
 import (
 	"fmt"
@@ -29,9 +31,11 @@ func libError(L *runtime.State, format string, args ...any) error {
 	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
-// funcName derives the official argument-error name from the caller frame (see
-// the package doc): a Lua caller frame traces to the bare registered name; any
-// other caller takes the package.loaded-scan fallback shape "math.<name>".
+// funcName is the NULL-arm name fallback (argError consults the STD-007
+// resolver first — see the package doc): a present-but-unnamed Lua caller
+// frame (the funcnamefromcode chain failed — the KI-028(6) residual topology)
+// traces to the bare registered name; any other caller takes the
+// package.loaded-scan fallback shape "math.<name>".
 func funcName(L *runtime.State, registered string) string {
 	if L.Where(1) != "" {
 		return registered

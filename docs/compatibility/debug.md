@@ -74,7 +74,7 @@ debug 库的可观测行为依赖两个宿主结构，harness 均镜像官方：
 | KI-041 | setcstacklimit 无可增长栈 | 官方 debug.setcstacklimit 调整可增长 C 栈并报告有效限额（实测恒 LUAI_MAXCCALLS=200——10/0/1000/3.0/"42" 全→200）；golua54 C 调用预算为编译期 MaxCCalls（=200），setter 报告当前限额而非调整（不存在可增长栈）。两侧输出字节一致（任意输入→200）；差异在内部机制。 |
 | KI-042 | setmetatable 默认类型臂 | 官方 debug.setmetatable 对 number/bool/function/thread 静默存入 per-type 槽 G(L)->mt[ttype]（返回首参）；golua54 不建模 string 槽之外的 per-type 默认元表，故为这些类型设元表明确 raise（"cannot set a metatable for this type"，funcs.go dbSetMetaTable）。table/userdata/string 臂忠实；C 调用者通道留消息裸（无装饰）。 |
 | KI-030 | C 闭包上值观测（已闭合）+ 损坏形态分歧 | 观测缺口闭合（3e5c968，2026-12-18）：Function.Upvals（官方 CClosure.upvalue[] plain slots）承载 RanState userdata——getupvalue/setupvalue/upvalueid/getinfo 'u' VCCL 臂对齐（m09 双电池 + TestUpvalueVCCLArms + math 结构/流/损坏三电池）；随机流位级不变（m06/m07 golden 字节不变）。剩余登记分歧（UB crusade）：debug.setupvalue 损坏 RNG upvalue 后官方解引用 lua_touserdata 的 NULL → SEGFAULT（exit 139，2026-12-18 实测，无官方消息存在）；外型 userdata 被 reinterpret 为 RanState（UB）——golua54 对一切损坏形态 raise 清晰 Lua 错误（消息为 golua54 自有，math 包文档登记）。 |
-| KI-028（族内一致） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（behaviors 错误双通道钉）；调用点局部名通道维持 Phase 10 边界——debug 电池探 pcall 包装/直接/method 臂形态，无局部名分歧。 |
+| KI-028（部分闭合） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（behaviors 错误双通道钉）；调用点名通道已由 seam 复现——VM-010 处置（2026-12-20）：(1)(2)(4) 闭合（n01-n10 电池），残余 (3)(6) 登记 KNOWN_ISSUES——debug 电池探 pcall 包装/直接/method 臂形态，无局部名分歧。 |
 
 ## 刻意跳过的钉（登记原因，非掩盖）
 

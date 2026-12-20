@@ -139,7 +139,7 @@ platform.md（本次新增）+ main.go 头注；KI-016 → platform.md
 | KI-025 | 已解决 | 仅登记（历史） |
 | KI-026 | 偏差 | language.md 索引（本次新增；package.md 交叉引用既有） |
 | KI-027 | 偏差（闭合） | language.md 历史引用（既有） |
-| KI-028 | 偏差 | base/debug/io/language/os/package（6 矩阵，既有） |
+| KI-028 | 偏差（部分闭合） | base/debug/io/language/os/package（6 矩阵）——VM-010 处置 2026-12-20：(1)(2)(4) 闭合；残余 (3)（双注册过程非确定性，golua54 取确定选择）与 (6)（无名寄存器 Lua 帧拓扑）；新登记 KI-052（参数检查求值序） |
 | KI-029 | 偏差（闭合） | language.md 引用（既有；KI-010 同族） |
 | KI-030 | 偏差（闭合） | language.md + debug.md（既有） |
 | KI-031 | 偏差（闭合） | language.md + package.md（既有） |
@@ -158,7 +158,7 @@ platform.md（本次新增）+ main.go 头注；KI-016 → platform.md
 | KI-044 | 偏差 | platform.md（既有 KI-044(3)）+ main.go 头注；CLI 族 bullet 本次新增 |
 | KI-045 | 偏差 | platform.md 已知平台边界（本次新增）+ main.go 头注 |
 
-### 增补归属（KI-046..051，登记 2026-12-19）
+### 增补归属（KI-046..052，KI-046..051 登记 2026-12-19；KI-052 登记 2026-12-20）
 
 | KI | 类型 | 矩阵归属 |
 |---|---|---|
@@ -168,6 +168,7 @@ platform.md（本次新增）+ main.go 头注；KI-016 → platform.md
 | KI-049 | 偏差 | gc-memory.md（TD-005 表项 7 调查增补既有引用）+ official-tests.md §5.6（gc.lua:487 残差容差） |
 | KI-050 | 偏差 | language.md 登记偏差索引（2026-12-20 新增行——interning 属语言/值表示域）+ official-tests.md §5.7（%p 可观测面） |
 | KI-051 | 偏差（边界模型） | 仅登记——official-tests.md §5.1（heavy.lua SKIP 分析承载）；内存边界族指向 security.md KI-002（ADR-0004/ADR-0010 同族）。security.md 不新增行：KI-051 为分配失败错误模型偏差，非能力裁剪边界 |
+| KI-052 | 偏差 | 仅登记——KNOWN_ISSUES（VM-010 探针 2026-12-20：单表达式多检查点参数求值序，gcc x86-64 右到左 vs Go 左到右）+ package.md KI-028(5) 行交叉引用 |
 
 ### 更新规则
 

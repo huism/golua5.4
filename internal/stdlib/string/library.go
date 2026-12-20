@@ -23,20 +23,19 @@
 //     to 'name' (extra)" through libError. The official reads the name from
 //     lua_getinfo "n" (instruction tracing, funcnamefromcode) with a
 //     package.loaded scan fallback (pushglobalfuncname) and a method
-//     arg-- adjustment. golua54 has no name channel on CallInfo yet, so
-//     funcName derives it from the caller frame: a Lua caller yields the
-//     bare registered name ("sub" — what the instruction trace produces for
-//     field/global access), any other caller yields "string."+registered
-//     (the loaded-scan fallback). Probed shapes (t11/t12): from-Lua calls
-//     and methods match; pcall-direct matches; from-Lua LOCAL aliases and
-//     the method arg-- index do NOT (registered deviations,
-//     docs/KNOWN_ISSUES.md KI-026 family; funcnamefromcode lands with the
-//     Phase 10 debug library).
+//     arg-- adjustment. The STD-007 seam (L.ArgName) resolves the
+//     caller-frame name: a Lua caller yields the call-site name (field/
+//     global/local/upvalue arms — equal to the registered name for direct
+//     calls), the NULL arm falls back to funcName ("string."+registered —
+//     the loaded-scan shape). VM-010 (2026-12-20) closed KI-028(1)(2): the
+//     method arg-- index and from-Lua local aliases now match (n05/n06
+//     battery; probe ("abc"):sub(1.5) → #1 'sub' both sides).
 //
 // Registered deviations of this increment (docs/KNOWN_ISSUES.md):
 //
-//   - Method-call arg--: ("abc"):sub(1.5) reports #2 where the official
-//     reports #1 (no namewhat channel; same KI-026 family as above).
+//   - (Closed 2026-12-20, VM-010) Method-call arg--: ("abc"):sub(1.5) once
+//     reported #2 (no namewhat channel); the STD-007 seam reproduces the
+//     official #1 (n06 battery; probe verified both sides).
 //   - gsub table replacement uses a raw table Get (the official lua_gettable
 //     would dispatch the replacement table's __index; a metamethod-aware get
 //     is VM/runtime machinery the stdlib layer has no API for yet).
@@ -44,10 +43,10 @@
 //     lua_tolstring converts only numbers — cvt2str, lapi.c; probed: a table
 //     with __tostring returning "5" still fails tonum, so the deviation is
 //     faithful, not a gap).
-//   - The base library's argError stays bare (registered in the base
-//     package doc); this package is faithful. The two policies differ
-//     because the base goldens (b01-b09) were pinned bare — reconciling
-//     them needs its own golden re-validation pass, out of STD-002 scope.
+//   - (Closed) The base library's argError once stayed bare while this
+//     package was faithful — the base goldens (b01-b09) pinned the bare
+//     shapes. Reconciled: base now consumes the STD-007 seam like every
+//     other library (base/library.go argError).
 package string
 
 import (
@@ -69,10 +68,12 @@ func libError(L *runtime.State, format string, args ...any) error {
 	return L.Raise(L.NewString(L.Where(1) + msg)) // GC-008
 }
 
-// funcName derives the official ar.name for argument errors from the caller
-// frame (see the package doc): a Lua caller frame traces to the bare
-// registered name; anything else (C frame, pcall boundary, bare state) takes
-// the package.loaded-scan fallback shape "string.<name>".
+// funcName is the NULL-arm name fallback (argError consults the STD-007
+// resolver first — see the package doc): a present-but-unnamed Lua caller
+// frame (the funcnamefromcode chain failed — the KI-028(6) residual
+// topology) traces to the bare registered name; anything else (C frame,
+// pcall boundary, bare state) takes the package.loaded-scan fallback shape
+// "string.<name>".
 func funcName(L *runtime.State, registered string) string {
 	if L.Where(1) != "" {
 		return registered

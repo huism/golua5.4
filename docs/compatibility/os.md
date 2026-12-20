@@ -54,7 +54,7 @@ getfield 字段错误为裸 luaL_error（无参数装饰）。
 | KI-038 | os.tmpname 后缀形态 | 官方 POSIX mkstemp "/tmp/lua_XXXXXX"（**硬编码 /tmp**，6 随机字符）+ close（文件留）；golua54 os.CreateTemp("","lua_") → os.TempDir()（**尊重 TMPDIR**，默认 /tmp）+ "lua_" + 更长随机后缀。前缀 + 位置 + 存在性钉（o9/o13）；确切后缀长度 + TMPDIR 兑现不钉（形态类匹配）。 |
 | KI-039 | os.execute 平台形态 | 官方 system(3)（POSIX shell = /bin/sh）；golua54 exec.Command("sh","-c",cmd) + 继承 stdio（POSIX 镜像 system(3)）。无 sh 宿主经 fileresult 明确失败（不伪造成功）。**Windows 分歧**：官方 Windows system() 用 cmd.exe /c，golua54 恒 "sh -c"（Windows 目标上模式面窄于官方——同 KI-035 popen 族；测试宿主 Linux/WSL2，Windows 交叉编译核实无 build tag）。 |
 | KI-011（族内一致） | locale 渲染 | os 库 locale 相关渲染（strftime 名/小数点）恒 C locale——官方 CLI 同 C locale 时两侧字节一致（o2-o5/o17 + 差分钉）；KI-036 为其 os.setlocale 观测点。 |
-| KI-028（族内一致） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（o13 + 差分钉）；调用点局部名通道维持 Phase 10 边界——os 电池仅探 C 边界/全局拓扑形态，无局部名分歧。 |
+| KI-028（部分闭合） | 参数错误名 | A1 seam 与官方 getfuncname 模型字节一致（o13 + 差分钉）；调用点名通道已由 seam 复现——VM-010 处置（2026-12-20）：(1)(2)(4) 闭合（n01-n10 电池），残余 (3)(6) 登记 KNOWN_ISSUES——os 电池仅探 C 边界/全局拓扑形态，无局部名分歧。 |
 
 ## 刻意跳过的钉（登记原因，非掩盖）
 

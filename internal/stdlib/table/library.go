@@ -27,13 +27,13 @@
 //     the goldens pin both shapes (tb01-tb05 bare; the decorated shapes
 //     arrive with the harness runs).
 //   - argError/typeError mirror luaL_argerror/luaL_typeerror
-//     (lauxlib.c:176-205). funcName derives the official ar.name from the
-//     caller frame: a Lua caller yields the bare registered name; any other
-//     caller yields "table."+registered (the package.loaded-scan fallback
-//     shape the goldens pin: "bad argument #1 to 'table.insert' (table
-//     expected, got number)"). The method arg-- adjustment has no golua54
-//     counterpart yet (KI-026 family — the same registered deviation as the
-//     string library).
+//     (lauxlib.c:176-205). The STD-007 seam (L.ArgName) resolves the name:
+//     a Lua caller yields the call-site name (equal to the registered name
+//     for direct calls), the method kind drives the official arg--
+//     adjustment (VM-010 closed the KI-028(1)(2) arms — n05/n06 battery);
+//     the NULL arm takes funcName: "table."+registered (the
+//     package.loaded-scan fallback shape the goldens pin: "bad argument #1
+//     to 'table.insert' (table expected, got number)").
 //
 // Registered deviations / convergence notes:
 //
@@ -90,10 +90,12 @@ func libError(L *runtime.State, format string, args ...any) error {
 	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
-// funcName derives the official ar.name for argument errors from the caller
-// frame (see the package doc): a Lua caller frame traces to the bare
-// registered name; anything else (C frame, pcall boundary, bare state) takes
-// the package.loaded-scan fallback shape "table.<name>".
+// funcName is the NULL-arm name fallback (argError consults the STD-007
+// resolver first — see the package doc): a present-but-unnamed Lua caller
+// frame (the funcnamefromcode chain failed — the KI-028(6) residual
+// topology) traces to the bare registered name; anything else (C frame,
+// pcall boundary, bare state) takes the package.loaded-scan fallback shape
+// "table.<name>".
 func funcName(L *runtime.State, registered string) string {
 	if L.Where(1) != "" {
 		return registered

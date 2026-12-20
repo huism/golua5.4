@@ -461,7 +461,10 @@ func makeLoadlib() runtime.NativeFunc {
 
 // makeSearchpath mirrors ll_searchpath (loadlib.c:499-510): search path for
 // name with the optional separator and directory separator; a hit returns the
-// filename, a miss returns (nil, "no file ..." message).
+// filename, a miss returns (nil, "no file ..." message). Checks run
+// sequentially (Go left-to-right); the official's single-expression checks
+// evaluate right-to-left under gcc x86-64, so a zero-argument call reports
+// #2 officially vs #1 here (KI-052).
 func makeSearchpath() runtime.NativeFunc {
 	return func(L *runtime.State) (int, error) {
 		fname := pkgFuncName(L, "searchpath")
@@ -616,11 +619,13 @@ func libError(L *runtime.State, format string, args ...any) error {
 	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
-// pkgFuncName derives the argument-error name for a package FIELD function
-// (loadlib/searchpath): the bare registered name when a Lua caller frame is
-// present (the official funcnamefromcode caller-context arm), else "package."
-// prefixed (the pushglobalfuncname-failure fallback; probe p24). require is a
-// global and uses the literal "require" instead (pushglobalfuncname finds it).
+// pkgFuncName is the NULL-arm name fallback for a package FIELD function
+// (loadlib/searchpath — argError consults the STD-007 resolver first): the
+// bare registered name when a present-but-unnamed Lua caller frame remains
+// (the funcnamefromcode chain failed — the KI-028(6) residual topology), else
+// "package." prefixed (the pushglobalfuncname-scan shape the official
+// produces for single-registration fields; probe p24). require is a global
+// and uses the literal "require" instead (pushglobalfuncname finds it).
 func pkgFuncName(L *runtime.State, registered string) string {
 	if L.Where(1) != "" {
 		return registered

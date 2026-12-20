@@ -52,20 +52,21 @@
 //
 // Follows the official two-channel rule (ADR-0008), identical to the string and
 // table libraries: libError mirrors luaL_error (the "file:line: " prefix from
-// the immediate caller frame; a C caller yields the bare message), and funcName
-// derives the argument-error name from the caller frame (a Lua caller yields the
-// bare registered name; any other caller yields "math."+registered — the
-// package.loaded-scan fallback). The method arg-- and from-Lua-local-alias
-// shapes are not reproduced (registered deviation, KI-028); atan2 shares
-// math_atan's body — the official registers the SAME C function under both
-// names (lmathlib.c:726/745) — so a math.atan2 argument error reports 'atan'.
-// The official name is caller-dependent and PROCESS-NONDETERMINISTIC at the C
-// boundary: from a Lua frame it is the call-site name ('atan2' when called as
-// math.atan2), while the C-boundary fallback scans package.loaded for the
-// function value and returns whichever of the two identical-value keys the
-// per-process lua_next order hits first — probes measured 'math.atan' in 6/8
-// runs and 'math.atan2' in 2/8 (the raw pairs(math) order itself varies
-// across processes). golua54's deterministic "math.atan" is one of the two
+// the immediate caller frame; a C caller yields the bare message). The name
+// channel: the STD-007 seam (L.ArgName) resolves the call-site name from a Lua
+// caller — the method arg-- and from-Lua-local-alias shapes are reproduced
+// (VM-010 closed the KI-028(1)(2) arms, n01-n10 battery); the NULL arm takes
+// funcName ("math."+registered — or the bare registered name for a
+// present-but-unnamed frame, the KI-028(6) residual topology). atan2 shares
+// math_atan's body (fname 'atan'), so its C-boundary fallback reports
+// 'math.atan'; the official registers the SAME C function under both names
+// (lmathlib.c:726/745) and its C-boundary scan is PROCESS-NONDETERMINISTIC —
+// whichever of the two identical-value keys the per-process lua_next order
+// hits first (probes measured 'math.atan' in 6/8 runs and 'math.atan2' in
+// 2/8; the raw pairs(math) order itself varies across processes — KI-028(3),
+// expanded evidence 2026-12-20). From a Lua frame the official gets the
+// call-site name ('atan2' when called as math.atan2) — reproduced by the
+// resolver's field arm. golua54's deterministic "math.atan" is one of the two
 // valid official outputs; no deterministic mirror can match both.
 //
 // # Registered deviations

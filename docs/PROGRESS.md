@@ -788,8 +788,12 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                进程级差分电池落地（d2e8938）+ r-mode fd 0 继承修复；
                **STD-011 DONE（2026-12-20）**——类型名 helper 收敛：
                五副本委托 runtime.TypeArgName（1657c98）+ io/os
-               light-userdata 臂缺失分歧随批修复；执行序列下一项
-               = VM-010 funcnamefromcode 调用点命名通道）。
+               light-userdata 臂缺失分歧随批修复；
+               **VM-010 DONE（2026-12-20）**——funcnamefromcode 调用点命名
+               通道：n01-n10 电池 + err1 (D)/u05 语料（874498c），KI-028
+               (1)(2)(4) 闭合 / (3)(6) 残余 + KI-052 登记 + ~20 处注释收敛
+               （Commit B）；执行序列下一项
+               = GC-012 字符串 interning 评估）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -821,6 +825,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **VM-010 → DONE（2026-12-20）**：funcnamefromcode 调用点命名通道处置——
+  n01-n10 差分电池（10/10 两侧字节级一致，runCLI argv[0]=lua；Commit A
+  874498c）+ 语料 err1 (D)/u05 解锁（KI-028(4) 政策作废）+ KI-028 处置
+  （(1)(2)(4) 闭合——resolver 核实十库 argError 全接 L.ArgName()；(3) 残余
+  扩证——c5 {'atan'×5,'math.abs'×1}/n10 双值，机制 = loaded 扫描序 + _G
+  可达性 + 双注册；(6) 新残余登记——无名寄存器 Lua 帧拓扑，s3/f5/f6 探针
+  3/3 确定，未修复 = 扫描机制下沉 runtime 层受循环依赖约束）+ KI-052 登记
+  （math.fmod/package.searchpath 零参检查序——gcc x86-64 右到左 vs Go
+  左到右，register-not-mirror）+ ~20 处注释/文档收敛（KI-026 误归属纠正为
+  KI-028、陈旧政策声明作废）+ TestM02Errors fmod() 钉（Commit B）。
 - **STD-011 → DONE（2026-12-20）**：类型名 helper 收敛——五私有副本
   （base typeArgName / debug typeName / coroutine typeName / io check.go
   typeName / os lauxlib.go typeName）统一委托 runtime.TypeArgName
@@ -2153,6 +2167,34 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（VM-010 funcnamefromcode 命名通道验证，2026-12-20）：
+
+- 官方命名族逐字复核：luaL_argerror（lauxlib.c:176-191）——
+  lua_getstack(0) 失败 → 裸 "bad argument #%d (%s)"；
+  lua_getinfo(L,"n",&ar)；method 臂（strcmp(ar.namewhat,"method")==0 →
+  arg--，索引 0 → "calling '%s' on bad self"）；NULL 臂
+  ar.name = pushglobalfuncname ? lua_tostring : "?"（lauxlib.c:79-97——
+  lua_getinfo "f" → loaded 表 → findfield 深度 2 扫描 → "_G." 前缀剥离，
+  name+3）；ldebug.c 命名链（324-329/575-611/617-660/664-678 区段）逐字。
+- resolver 核实（grep 证据）：STD-007 A1 seam（fee16cf）+ 0ee02e5
+  （uvIdx upvalue 链）+ d1e6b56（varinfo blamed register）后，十库 argError
+  全接 L.ArgName()——utf8/coroutine/string/debug/base/io/math/package/
+  table/os。KI-028(1)(2)(4) 政策声明（seam 前登记）判定陈旧作废。
+- n01-n10 电池：官方 CLI 先捕获（runCLI argv[0]=lua），10/10 两侧字节级
+  一致；确定性复跑 2-3 次；n10 仅 message 行（traceback 扫描非确定性
+  {'abs','math.abs'}——KI-028(3) 族）。
+- S1 探针：("abc"):sub(1.5) → 两侧 "#1 to 'sub'"（method arg-- 闭合确认）。
+- 尾调用语义：CIST_TAIL guard 在被检查 C 帧上不触发（ldebug.c 路径核实）。
+- 语料：err1 (D) 'it2'/'len2' + u05 md5 四处守卫；零行为 golden 变化
+  （u05.out 哈希未变）。
+- 残余探针：s3/f5/f6（无名寄存器 Lua 帧——官方 funcnamefromcode 失败后
+  扫描得 canonical 名，golua 裸注册名；3/3 确定）→ KI-028(6) 登记；
+  f0/f4（math.fmod/package.searchpath 零参——官方单表达式检查 gcc x86-64
+  右到左 "#2" vs golua 顺序检查 "#1"）+ f1-f3/f7/f8（顺序检查位点两侧
+  一致）→ KI-052 登记（register-not-mirror，先例 KI-028(3)/KI-037/KI-039）。
+- 门：gofmt -l 空、go vet、go build、CGO_ENABLED=0 CLI 构建、
+  go test ./... 全绿（Commit B 批次实际执行）。
 
 Phase 8（STD-011 类型名 helper 收敛验证，2026-12-20）：
 

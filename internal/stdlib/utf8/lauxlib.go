@@ -6,9 +6,11 @@ package utf8
 // lua_toboolean message construction and lutf8lib.c's u_posrelat, so the
 // natives report argument errors with exactly the official wording and the
 // official two-channel decoration rule (verified against the reference on
-// 2026-12-16, /tmp/std005p u08): a Lua caller frame yields the "file:line: "
-// prefix (luaL_where(L,1), lauxlib.c:235-243) plus the bare registered name;
-// any other caller — a C boundary or the bare-state test harness — yields the
+// 2026-12-16, /tmp/std005p u08; call-site arms re-verified 2026-12-20,
+// VM-010): a Lua caller frame yields the "file:line: " prefix (luaL_where(L,1),
+// lauxlib.c:235-243) plus the call-site name (the STD-007 resolver — equal to
+// the registered name for direct utf8.X calls); any other caller — a C
+// boundary, the bare-state test harness, or a failed-name chain — yields the
 // undecorated "utf8.<name>" package.loaded-scan fallback shape. The string,
 // table and math libraries carry identical mirrors; they are factored here so
 // the natives share one verified implementation.
@@ -30,9 +32,11 @@ func libError(L *runtime.State, format string, args ...any) error {
 	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
-// funcName derives the official argument-error name from the caller frame (see
-// the package doc): a Lua caller frame traces to the bare registered name; any
-// other caller takes the package.loaded-scan fallback shape "utf8.<name>".
+// funcName is the NULL-arm name fallback (argError consults the STD-007
+// resolver first — see the package doc): a present-but-unnamed Lua caller
+// frame (the funcnamefromcode chain failed — the KI-028(6) residual topology)
+// traces to the bare registered name; any other caller takes the
+// package.loaded-scan fallback shape "utf8.<name>".
 // The official C-boundary name comes from pushglobalfuncname/findfield
 // (lauxlib.c:52-98): a scan of package.loaded comparing function values with
 // lua_rawequal, joining "module.field". Every utf8 function is a distinct
@@ -43,8 +47,9 @@ func libError(L *runtime.State, format string, args ...any) error {
 // The registered name "?" marks an unnamed closure the scan cannot find (the
 // codes iterator): the official falls back to the bare "?" (lauxlib.c:186-188)
 // with NO package prefix. From a Lua frame the official instead reports the
-// call-site name (funcnamefromcode) — not reproduced until Phase 10
-// (KI-026 family); golua54 reports "?" in both channels there.
+// call-site name (funcnamefromcode) — reproduced since VM-010: the resolver
+// names the binding (err1 (D) segment pins 'it2', 2026-12-20); the bare "?"
+// arm stays for the C boundary (n09 pin).
 func funcName(L *runtime.State, registered string) string {
 	if registered == "?" {
 		return "?" // unnamed closure: the package.loaded scan fails (lauxlib.c:186-188)

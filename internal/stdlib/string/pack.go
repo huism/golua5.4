@@ -82,8 +82,8 @@ const (
 
 // packHeader mirrors the C Header (lstrlib.c:1417-1421). The official Header
 // carries only L (for luaL_error/argerror through the stack); golua54's
-// argError takes the registered name explicitly (funcName, library.go —
-// the KI-026 family), so the header carries fname too.
+// argError takes the registered name explicitly (the funcName NULL-arm
+// fallback, library.go), so the header carries fname too.
 type packHeader struct {
 	L        *runtime.State
 	fname    string // registered name: "pack" / "packsize" / "unpack"
