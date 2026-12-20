@@ -1030,6 +1030,23 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                代理负载下——计时膨胀环境性、B/op/allocs 与记录跑一致，
                §3 数字 = 原空闲宿主记录跑不变）。零生产代码变化 → DONE
                （本批）。
+               PRJ-016（项目 review 修复批·波次 2——用户指示 2026-12-20
+               「直接由你main继续子agent的工作吧，子agent的工作进度同步给你
+               然后由你接手」——波次 1 余三域代理同步后停止，主会话接手）：
+               findings 全部独立复现后修复、附回归测试——F1 [major] compiler
+               MAXVARS 后备 panic/Vardesc 损坏（三重防护：newLocalVar 触发后
+               不 append + localStat/fornum/forlist 粘性错误停 + adjustLocalVars
+               防御；panic1/panic2 → 干净错误，行号与官方一致，near 后缀缺失 =
+               KI-009 族偏差、措辞本批更正）；F2 [minor] forlist explist 行归属
+               （EndLineOrStart；fl.lua TFORCALL/TFORLOOP [2] = 官方）；L1
+               [minor] 短字符串反斜杠续行/\z EndLine 捕获（cont2/4/6 LOADK [2]
+               = 官方）；F3/F4 注释更正；C1 [minor] package findLoader 数字
+               searcher 消息臂（lua_isstring 口径）；C2 [minor] string gsub
+               参数检查顺序（官方 C 声明序）。运行时域零确认缺陷；S1/S2 table
+               疑点经修复后差分 fuzz 50 种子 0 失配裁决（首轮生成器语法错误
+               空转已诚实记录）。全套测试 EXIT 0 + 前端四包 race ok +
+               gofmt/vet/build 全绿 → DONE（本批）。余未复核域登记 PRJ-018；
+               语义对齐登记 PRJ-017。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -1063,6 +1080,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **PRJ-016 → DONE（2026-12-20，波次 2）**：项目 review 修复批·波次 2——主
+  会话接手波次 1 三域代理（前端管线/运行时核心/stdlib·API）的进度同步，
+  findings 全部独立复现后修复、每修复附回归测试：F1 [major] compiler
+  MAXVARS 后备 panic/Vardesc 损坏（cbbcf99，三重防护）；L1 [minor] 短字符串
+  续行线号捕获（3793ce4）；F2/F3 [minor/nit] forlist 行归属 + 陈旧注释
+  （384b923）；K13-K15 行归属回归钉板（fbe8b86）；C1/C2 [minor] stdlib 数字
+  searcher 消息臂 + gsub 参数检查顺序（6464dac）；F4 [nit] isCint 注释更正
+  （479c6b8）。运行时域零确认缺陷；S1/S2 table 疑点差分 fuzz 50 种子 0 失配
+  裁决（首轮生成器语法错误空转已诚实记录）；全套测试 EXIT 0 + 前端四包
+  race ok。余未复核域 → PRJ-018；语义 MAXVARS 对齐 → PRJ-017（本批）。
 - **PRJ-015 → DONE（2026-12-20，波次 1）**：项目 review 修复批·波次 1
   （用户指示：「review项目并修复问题。可多个agent并行。」——四 review
   代理并行：前端管线/运行时核心/stdlib·API/基础设施·docs）：基础设施·
@@ -2736,6 +2763,32 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-016 review 修复批·波次 2，2026-12-20）：
+
+- review 接手：波次 1 三域代理按用户指示停止于 PROGRESS SYNC；主会话对全部
+  findings 独立复现后修复（代理输出 = 未复核模型结论——findings 全部实证
+  核验，"clean" 结论未逐行复核）。实证证据：panic1/panic2（golua internal
+  error index out of range [-1]/[203] vs 官方 too many local variables ...
+  near ','）；fl.lua（TFORCALL/TFORLOOP [1] vs 官方 [2]）；cont2/cont4/
+  cont6（LOADK [1] vs 官方 [2]，含 \z zap 内容 "ab"）；numsearcher.lua
+  （官方 tab-42 消息行 golua 缺失）；gsuborder.lua（官方先报 #4 number 错、
+  golua 先报 #3 类型错）。
+- 修复验证：重建 CLI 复跑探针——panic1/panic2 → 干净错误（行号与官方一致；
+  near 后缀缺失 = 编译器后备 AST 驱动偏差，KI-009 措辞本批更正、语义对齐
+  登记 PRJ-017）；fl/cont 探针与官方字节一致；定向六包全 ok（compiler 含
+  maxvars 4 臂 + K13-K15；string 含 gsub 顺序 2 臂；integration 含
+  numeric-searcher 子测试）；全套 go test ./... EXIT 0（零回归）；前端四包
+  -race ok；gofmt/vet/build 全绿。
+- 差分 fuzz 裁决（运行时域 S1/S2 table 疑点）：首轮 50/50 "失配" 全为空转
+  ——生成器用 Python ** 语法（于 Lua 无效，脚本全部死于语法错误行）+ 二进制
+  路径前缀差异；诚实记录后修复（Lua 整数字面量/^ + 前缀归一），复跑 50
+  种子 × 60 ops 0 失配（密集播种/大键 2^31..2^63-1/getn/全遍历排序比对/
+  浮点归一键/NaN·nil 键错误臂）——S1（Next 扫描窗口）/S2（getInt 提示更新）
+  无可观测分歧。
+- 提交：cbbcf99（compiler F1）+ 3793ce4（lexer L1）+ 384b923（parser
+  F2/F3）+ fbe8b86（test K13-K15）+ 6464dac（stdlib C1/C2）+ 479c6b8
+  （docs F4）+ 本批（记录 + KI-009 更正 + PRJ-017/018 登记）。
 
 验收后验证（PRJ-015 review 修复批·波次 1，2026-12-20）：
 
