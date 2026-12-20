@@ -799,8 +799,14 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                **FIN-001 DONE（2026-12-20）**——受限开销复测：4 模式 ×
                4 负载矩阵 + 回归带落 security.md «性能记录»（9be8bbb）；
                SEC-002 cell 常驻机制观察登记（优化候选，本批不实施）；
+               **FIN-002 DONE（2026-12-20）**——Profiling 性能画像：
+               四默认模式负载 CPU/alloc profile 采集 + pprof 归因落
+               docs/development/profiling.md（零代码变化——画像记录为
+               文档交付物；profiler 开销带 fib +8.1% / loop +2.0% /
+               table −1.4% / strwork +16.6%；CallInfo 144B/帧精确
+               闭合；优化候选三项登记 + NOT MEASURED 八项）；
                执行序列下一项
-               = FIN-002 Profiling 性能画像）。
+               = FIN-003 最终验收审计）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -832,6 +838,21 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-002 → DONE（2026-12-20）**：Profiling 性能画像记录——四默认
+  模式负载（fib/sumloop/tabloop/strwork）逐一采集 CPU/alloc profile
+  （-benchtime=5s -benchmem，串行单跑；profile 文件 /tmp 不入库）+
+  go tool pprof -top/-peek 归因，记录 = docs/development/profiling.md。
+  要点：CallInfo 144B/帧精确闭合（fib 57,313 调用 = 2·F(23)−1，
+  8,253,690/57,313 = 144.0B）；fib 全局名解析 GETTABUP→map 哈希
+  ≈31.7% CPU（语义与官方等价，非缺陷）；loop 紧分派 CheckInterrupt
+  门 10.9% flat + regIdx 15.0% flat；strwork 分配面 = findAux
+  []byte 主题复制 39.0% + luaVConcat→strings.Join 堆缓冲 46.3% cum +
+  Go GC 税（futex 15.5%）；profiler 开销带量化（strwork +16.6% 分配
+  密集税最显著）；绝对 ns/分派（fib ≈25.7 / loop ≈8.6 / table ≈14.5）
+  与 security.md 边际门成本（1.4-2.0）两口径区分；优化候选三项登记
+  （CheckInterrupt 可内联门化 / findAux 转换复制 / concat 栈式缓冲
+  ——本批不实施，实施须 ADR 复评 + 全矩阵重验）；NOT MEASURED 八项
+  诚实标注。零代码变化 ✓。
 - **FIN-001 → DONE（2026-12-20）**：SEC-002/SEC-003 受限开销复测 +
   回归带——4 模式 × 4 负载矩阵（新增 strwork 扩展负载：concat 门 +
   matcher 步计费 + os.getenv 门触碰；9be8bbb）实测：SEC-001 与首测
@@ -2199,6 +2220,49 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-002 Profiling 性能画像验证，2026-12-20）：
+
+- 采集环境（诚实标注）：AMD Ryzen 7 9800X3D / WSL2 / go1.25.6 /
+  四负载串行单跑（-benchtime=5s -benchmem + -cpuprofile/-memprofile；
+  profile 文件 /tmp/fin002_*_{cpu,mem}.out 不入库——构建产物）；
+  分析 = go tool pprof -top / -peek 调用方归因。
+- profiler 开销带（profile 跑 vs FIN-001 清洁均值）：fib +8.1% /
+  loop +2.0% / table −1.4%（噪声带）/ strwork +16.6%——分配密集
+  负载采样税最显著；画像结论以站点归因为准，绝对性能以 FIN-001 带
+  为准（profiling.md §1/§3）。
+- CPU 归因：fib = Execute cum 81.2% + 全局名解析（execTable cum
+  31.7% ← Table.Get 26.7% ← mapaccess2 21.7% + aeshashbody 14.2%
+  flat）——GETTABUP 每递归调用解析全局 fib 两次，语义与官方等价
+  （每访问一次哈希查找），非缺陷；loop = Execute cum 99.2% 纯分派
+  + regIdx 15.0% flat + CheckInterrupt 门 10.9% flat
+  （interrupt.go:68 atomic fn.Load 非内联路径——security.md
+  CheckBudget 观察同族）；table = execTable cum 49.2% + memclr
+  11.9%/madvise 3.3%（Go runtime 页面管理）；strwork = futex 15.5%
+  + GC 扫描机器 ~15% cum（Go GC 税首次 pprof 量化）+ memmove 6.4%。
+- alloc 归因：CallInfo = 每 Lua 帧一个堆分配（frame.go:75；字段
+  合计 136B → 144B size class）——fib 平均 8,253,690/57,313 =
+  144.0B 精确闭合（调用数 = 2·F(23)−1 = 57,313 算术核对，
+  F(23)=28657）；strwork = findAux []byte(s) 主题转换复制 39.0%
+  （find.go:101；官方 C char* 零复制——Go 转换复制语义）+
+  luaVConcat→strings.Join→Builder.Grow 46.3% cum（官方 concat 缓冲
+  策略 UNVERIFIED——实施前置核验）+ precallC 14.6% flat +
+  value.Str→NewString 6.3%；table = growFor 99.88%（数组倍增）；
+  loop = PrecallLua 主站点（小总量 pprof 对象级估算噪声——绝对值
+  以 benchmem 为准，诚实标注 profiling.md §1/§4.2）。
+- inuse 复核：fib 跑毕 Close 后仅 runtime 残留（allocm/
+  acquireSudog——无 Lua 对象驻留；GC-007 close 拆毁口径复认）。
+- ns/分派两口径区分：本记录 = 绝对分派成本（fib ≈25.7 / loop
+  ≈8.6 / table ≈14.5 ns，含全部机器）；security.md «FIN-001» =
+  受限门边际成本（1.4-2.0 ns = SEC-001 − 默认差值/分派数）。
+  strwork 分派数未单独实测（不编造——维持 security.md 口径）。
+- 优化候选登记（本批不实施——测量任务边界；实施须相应 ADR 复评 +
+  benchmark 全矩阵重验，与 FIN-001 SEC-002 登记同纪律）：(a)
+  CheckInterrupt 可内联门化（hook 安装竞态 CAS 语义须保持）；(b)
+  findAux 主题转换复制消除（pattern 包接口波及）；(c) luaVConcat
+  小 concat 栈式缓冲（官方 lvm.c 核验前置）。
+- 门：零代码变化（build/vet/gofmt 无涉）；记录 =
+  docs/development/profiling.md §1-9 全节。
 
 Phase 12（FIN-001 受限开销复测验证，2026-12-20）：
 
