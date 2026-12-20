@@ -78,7 +78,16 @@ if command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1 \
   H="$SCRATCH/helpers"
   mkdir -p "$H"
   cp -a "$REF_TESTS/libs/." "$H/"
-  if (cd "$H" && make LUA_DIR="$REF_SRC" >/dev/null 2>&1); then
+  # Helper link flags: mirror libs/makefile's CFLAGS with one platform
+  # addition. Linux `gcc -shared` tolerates undefined lua_* symbols (the
+  # host executable resolves them at dlopen time); macOS ld refuses them
+  # unless told to defer resolution — `-undefined dynamic_lookup`
+  # (official README: "You may need to adjust small details"). The
+  # command-line CFLAGS override is the makefile's own knob; sources stay
+  # unmodified.
+  HELPER_CFLAGS="-Wall -std=gnu99 -O2 -I$REF_SRC -fPIC -shared"
+  [ "$(uname -s)" = "Darwin" ] && HELPER_CFLAGS="$HELPER_CFLAGS -undefined dynamic_lookup"
+  if (cd "$H" && make LUA_DIR="$REF_SRC" CFLAGS="$HELPER_CFLAGS" >/dev/null 2>&1); then
     HELPERS_OK=1
   fi
 fi
@@ -98,41 +107,94 @@ first_loc () { grep -oE "[A-Za-z0-9_./-]+\.lua:[0-9]+" "$1" | head -1; }
 
 elapsed_s () { awk "BEGIN{printf \"%.1f\", ($2-$1)/1000000000}"; }
 
+# Portable nanosecond clock: GNU date honors +%s%N; BSD date (macOS) varies
+# by version — this host's prints real nanoseconds (verified 2026-12-20,
+# Darwin 25.6), older ones print a literal "N" (which awk would silently
+# truncate to whole seconds). Detect once; fall back to perl Time::HiRes
+# (core perl since 5.7, present on macOS) when %N is not honored.
+if printf '%s' "$(date +%s%N)" | grep -q '[0-9]N'; then
+  now_ns () { perl -MTime::HiRes -e 'printf "%.0f\n", Time::HiRes::time() * 1e9'; }
+else
+  now_ns () { date +%s%N; }
+fi
+
+# timeout(1) is GNU coreutils — absent on macOS (no gtimeout without
+# Homebrew). Fall back to perl: `alarm N; exec ...` — SIGALRM's default
+# disposition kills the exec'd child and the shell reports 128+14=142;
+# normalize that to timeout(1)'s 124 so the INFRA-ERROR classification
+# below is host-independent. Like plain timeout(1), the fallback kills
+# only the direct child (no grandchild process-group kill); no suite test
+# relies on killing grandchildren.
+if command -v timeout >/dev/null 2>&1; then
+  TIMEOUT_CMD=(timeout)
+elif command -v gtimeout >/dev/null 2>&1; then
+  TIMEOUT_CMD=(gtimeout)
+else
+  TIMEOUT_CMD=()
+fi
+
+run_timed () { # seconds command-vector...
+  local secs="$1"; shift
+  if [ "${#TIMEOUT_CMD[@]}" -gt 0 ]; then
+    "${TIMEOUT_CMD[@]}" "$secs" "$@"
+    return $?
+  fi
+  perl -e 'alarm shift @ARGV; exec @ARGV' "$secs" "$@"
+  local rc=$?
+  [ "$rc" = 142 ] && rc=124
+  return "$rc"
+}
+
 BOUNDARY_MSG="C extension loading is not supported in pure-Go golua54"
 
-# Known-expected outcomes (docs/KNOWN_ISSUES.md references). Keys:
-#   scope|file|class  values: KI ref.  scope: suite-basic/suite-complete/per-file
-declare -A KNOWN=(
+# Known-expected outcomes (docs/KNOWN_ISSUES.md references). Entries:
+#   "scope|file|class|KI-ref"   scope: suite-basic/suite-complete/per-file.
+# Indexed array, not `declare -A`: macOS ships bash 3.2, which has no
+# associative arrays (the script's shebang resolves to it).
+KNOWN=(
   # dosteps pacing thin window: golua54 structural table charge (~367B/table)
   # vs official C sizeof(Table); step engine arithmetic verified a faithful
   # mirror via C-harness ground truth. Guarded by `if not _port` => fires
   # only in standalone default context. (KI-048)
-  ["per-file|gc.lua|FAIL|KI-048"]=1
+  "per-file|gc.lua|FAIL|KI-048"
   # residual tolerance collectgarbage("count") <= m+1 KB: golua54
   # structural-estimate caliber leaves the residual ~0.03KB over; official
   # itself is host-context sensitive (CLI 0.68 vs harness 1.93). (KI-049)
-  ["suite-basic|gc.lua|FAIL|KI-049"]=1
+  "suite-basic|gc.lua|FAIL|KI-049"
   # native C extension loading is a declared boundary (KI-001): with C
   # helpers built the complete suite stops at main.lua:230 with the
   # boundary error. Standalone main.lua likewise.
-  ["suite-complete|main.lua|UNSUPPORTED|KI-001"]=1
-  ["per-file|main.lua|UNSUPPORTED|KI-001"]=1
+  "suite-complete|main.lua|UNSUPPORTED|KI-001"
+  "per-file|main.lua|UNSUPPORTED|KI-001"
   # events.lua:464 debug.setmetatable(10, mt): golua54 does not model the
   # per-type default metatable slots (number/bool/function/thread) the
   # official keeps in G(L)->mt[ttype], so it raises explicitly. (KI-042)
-  ["per-file|events.lua|FAIL|KI-042"]=1
+  "per-file|events.lua|FAIL|KI-042"
   # literals.lua:225-228 / strings.lua:189: string.format("%p") ADDRESS
   # identity. golua54 has no interning (TD-005(3)): constants dedup only
   # within one function's table, so equal-content strings across functions
   # (long-string constants) or runtime short strings do not share an
   # address. Content equality (==) is faithful; only %p diverges. (KI-050)
-  ["per-file|literals.lua|FAIL|KI-050"]=1
-  ["per-file|strings.lua|FAIL|KI-050"]=1
+  "per-file|literals.lua|FAIL|KI-050"
+  "per-file|strings.lua|FAIL|KI-050"
+  # files.lua on macOS — the official suite itself is host-bound there and
+  # BOTH builds fail identically (probe 2026-12-20; not a golua54
+  # divergence): (1) with a seekable ambient stdin the official's
+  # io.stdin:seek succeeds (BSD lseek accepts /dev/null and regular files;
+  # only pipes fail ESPIPE) where the suite's not-seekable assert at :84
+  # expects failure; (2) the popen/execute table's "sh -c 'kill -s HUP $$'"
+  # case answers (nil,signal,1) — macOS sh exec-tail-calls the single
+  # command, so the self-kill surfaces as signal death to system()'s
+  # waitpid — where the suite expects the Linux form ("exit",129): :762.
+  # golua54's io mirrors the official fd/system semantics case-by-case
+  # (the stdin-seek fd caliber: stream.go seekHostChannel). On linux (pipe
+  # stdin, the CI caliber) the file passes on both builds. (KI-053)
+  "per-file|files.lua|FAIL|KI-053"
 )
 
 known_hit () { # $1 scope, $2 file, $3 class -> prints KI ref, rc 0 when found
   local k s f c ki
-  for k in "${!KNOWN[@]}"; do
+  for k in "${KNOWN[@]}"; do
     IFS='|' read -r s f c ki <<< "$k"
     if [ "$s" = "$1" ] && [ "$f" = "$2" ] && [ "$c" = "$3" ]; then
       echo "$ki"; return 0
@@ -224,24 +286,24 @@ echo "== suite runs =="
 
 D="$SCRATCH/suite-basic"
 fresh_copy "$D"
-start=$(date +%s%N)
-(cd "$D" && timeout "$SUITE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" -e "_U=true" all.lua) \
+start=$(now_ns)
+(cd "$D" && run_timed "$SUITE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" -e "_U=true" all.lua) \
   > "$D/log.txt" 2>&1
-rc=$?; end=$(date +%s%N); el=$(elapsed_s "$start" "$end")
+rc=$?; end=$(now_ns); el=$(elapsed_s "$start" "$end")
 classify_and_report "suite-basic" "all.lua basic" "$D/log.txt" "$rc" "$el"
 
 D="$SCRATCH/suite-complete"
 fresh_copy "$D"
 if [ "$HELPERS_OK" = 1 ]; then install_helpers "$D"; fi
-start=$(date +%s%N)
+start=$(now_ns)
 if [ "$HELPERS_OK" = 1 ]; then
-  (cd "$D" && timeout "$SUITE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" all.lua) \
+  (cd "$D" && run_timed "$SUITE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" all.lua) \
     > "$D/log.txt" 2>&1
   rc=$?
 else
   rc=97  # helpers unavailable — infrastructure, not a conformance result
 fi
-end=$(date +%s%N); el=$(elapsed_s "$start" "$end")
+end=$(now_ns); el=$(elapsed_s "$start" "$end")
 if [ "$rc" = 97 ]; then
   printf '%-14s %-24s %-58s [%ss, rc=%s]\n' "all.lua complete" "INFRA-ERROR" \
     "C helpers not built (gcc/make/headers unavailable)" "$el" "$rc"
@@ -261,19 +323,19 @@ for c in $CASES; do
   D="$SCRATCH/case-$c"
   fresh_copy "$D"
   if [ "$c" = "main" ] && [ "$HELPERS_OK" = 1 ]; then install_helpers "$D"; fi
-  start=$(date +%s%N)
+  start=$(now_ns)
   if [ "$c" = "big" ]; then
     # Official all.lua:176-180 drives big.lua with coroutine.wrap(loadfile):
     # big.lua yields 'b' at top level, so a bare `lua big.lua` fails
     # identically on BOTH binaries ("yield outside coroutine"). Mirror the
     # official driver exactly.
-    (cd "$D" && timeout "$CASE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" \
+    (cd "$D" && run_timed "$CASE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" \
       -e 'local f = coroutine.wrap(assert(loadfile("big.lua"))); assert(f() == "b"); assert(f() == "a")' \
       > "$D/log.txt" 2>&1)
   else
-    (cd "$D" && timeout "$CASE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" "$c.lua" > "$D/log.txt" 2>&1)
+    (cd "$D" && run_timed "$CASE_TIMEOUT" "${CLEANENV[@]}" "$GOLUA_BIN" "$c.lua" > "$D/log.txt" 2>&1)
   fi
-  rc=$?; end=$(date +%s%N); el=$(elapsed_s "$start" "$end")
+  rc=$?; end=$(now_ns); el=$(elapsed_s "$start" "$end")
   classify_and_report "per-file" "$c.lua" "$D/log.txt" "$rc" "$el"
   rm -rf "$D"
 done
@@ -303,6 +365,15 @@ echo "- standalone main.lua additionally expects a readline-built reference"
 echo "  for its REPL echo assertion (main.lua:385); golua54's CLI mirrors"
 echo "  the official non-readline fallback, so that assertion is"
 echo "  environment-dependent for both builds (official-tests.md)."
+echo "- files.lua is host-bound for BOTH builds on macOS (verified: identical"
+echo "  failures, probe 2026-12-20; known-expected via KI-053): the stdin-seek"
+echo "  assert (:84) depends on the ambient stdin's fd seekability (BSD lseek"
+echo "  accepts /dev/null and regular files; only pipes fail), and the"
+echo "  popen/execute table's self-kill case (sh -c running an inner HUP"
+echo "  signal) answers (nil,signal,1) where the suite expects the Linux"
+echo "  form (exit 129) — macOS sh exec-tail-calls the single command, so"
+echo "  the self-kill surfaces as signal death. On linux (pipe stdin) both"
+echo "  builds pass."
 echo "- attrib.lua's loadlib section is environment-dependent for BOTH"
 echo "  builds: the official's 'if not st' branch (:270-274) asserts the"
 echo "  NO-DL caliber ('absent'), which a dlopen-enabled official build"

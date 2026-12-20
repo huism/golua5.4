@@ -28,13 +28,21 @@ while [ $# -gt 0 ]; do
 done
 
 command -v curl >/dev/null || { echo "curl required" >&2; exit 1; }
-command -v sha256sum >/dev/null || { echo "sha256sum required" >&2; exit 1; }
+# Portable SHA-256: GNU coreutils sha256sum, else the POSIX-shipped
+# shasum -a 256 (macOS; same "hash  path" output format).
+if command -v sha256sum >/dev/null 2>&1; then
+  SHA_BIN=(sha256sum)
+elif command -v shasum >/dev/null 2>&1; then
+  SHA_BIN=(shasum -a 256)
+else
+  echo "sha256sum (or shasum) required" >&2; exit 1
+fi
 
 mkdir -p "$REF_DIR/lua-5.4.9-src" "$REF_DIR/lua-5.4.9-tests"
 
 verify() { # file expected-sha
   local actual
-  actual=$(sha256sum "$1" | awk '{print $1}')
+  actual=$("${SHA_BIN[@]}" "$1" | awk '{print $1}')
   if [ "$actual" != "$2" ]; then
     echo "SHA256 MISMATCH for $1" >&2
     echo "  expected: $2" >&2
@@ -74,8 +82,18 @@ if [ ! -d "$REF_DIR/lua-5.4.9-tests/lua-5.4.9-tests" ]; then
 fi
 
 if [ ! -x "$REF_DIR/lua-5.4.9-src/lua-5.4.9/src/lua" ]; then
-  echo "building official Lua 5.4.9 reference (make linux)"
-  make -C "$REF_DIR/lua-5.4.9-src/lua-5.4.9" linux -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+  # The official Makefile's platform targets (src/Makefile): linux for the
+  # glibc hosts, macosx for Darwin. Anything else has no official target —
+  # fail explicitly rather than guessing (project rule: no fabricated
+  # build paths). Windows reference builds are out of scope here (the
+  # differential harness consumes the ELF/Mach-O build only).
+  case "$(uname -s)" in
+    Linux)  REF_TARGET=linux ;;
+    Darwin) REF_TARGET=macosx ;;
+    *) echo "unsupported reference-build host: $(uname -s) (official Makefile targets: linux, macosx)" >&2; exit 1 ;;
+  esac
+  echo "building official Lua 5.4.9 reference (make $REF_TARGET)"
+  make -C "$REF_DIR/lua-5.4.9-src/lua-5.4.9" "$REF_TARGET" -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 fi
 
 "$REF_DIR/lua-5.4.9-src/lua-5.4.9/src/lua" -v

@@ -231,9 +231,12 @@ job_release() {
   done
   # The publish job's checksums step (mirror of the fixed workflow —
   # CI-002 376e5b2: files only; the bare glob fails on the per-target
-  # directories the merge-multiple download leaves in dist/).
-  step release "checksums (publish-job mirror)" bash -c \
-    'cd dist && find . -type f ! -name SHA256SUMS.txt -printf "%P\n" | sort | xargs -d "\n" sha256sum > SHA256SUMS.txt && cat SHA256SUMS.txt'
+  # directories the merge-multiple download leaves in dist/). Portable
+  # form for the dev host: the workflow's `find -printf` / `xargs -d`
+  # are GNU-only (BSD find/xargs on macOS reject them), and sha256sum
+  # may be absent where shasum -a 256 ships (same output format).
+  step release "checksums (publish-job mirror, portable)" bash -c \
+    'cd dist && if command -v sha256sum >/dev/null 2>&1; then SHA=sha256sum; elif command -v shasum >/dev/null 2>&1; then SHA="shasum -a 256"; else echo "sha256sum or shasum required" >&2; exit 1; fi; find . -type f ! -name SHA256SUMS.txt | sort | while read -r f; do $SHA "${f#./}"; done > SHA256SUMS.txt && cat SHA256SUMS.txt'
   # Archive integrity: list every tar.gz produced. (windows zip depends on
   # host tooling — release.sh's documented fallback fires without `zip`.)
   for f in dist/*.tar.gz; do
@@ -245,13 +248,18 @@ job_release() {
   else
     log "note [release] host has no \`zip\` binary — release.sh's documented fallback fired for the windows targets (binaries left unarchived; ubuntu runners preinstall zip)"
   fi
-  # Host smoke: run the linux/amd64 artifact (the only cell matching the
-  # host platform; the other cells stay compile-only).
-  d="dist/golua54_${ver}_linux_amd64"
+  # Host smoke: run the artifact of the cell matching the host platform
+  # (linux/amd64 on the CI-faithful ubuntu replay; darwin/arm64 etc. on a
+  # dev host — the old hardcoded linux cell cannot execute on macOS). The
+  # other cells stay compile-only.
+  host_os="$(go env GOOS)"; host_arch="$(go env GOARCH)"
+  host_exe="lua"; host_comp="luac"
+  [ "$host_os" = "windows" ] && { host_exe="lua.exe"; host_comp="luac.exe"; }
+  d="dist/golua54_${ver}_${host_os}_${host_arch}"
   printf 'print(1+1)\n' > "$LOG_DIR/smoke.lua"
-  step release "host smoke: lua artifact runs a script" env BIN="$d/lua" SRC="$LOG_DIR/smoke.lua" \
+  step release "host smoke: lua artifact runs a script" env BIN="$d/$host_exe" SRC="$LOG_DIR/smoke.lua" \
     bash -c 'out=$("$BIN" "$SRC"); [ "$out" = "2" ] || { echo "unexpected output: $out"; exit 1; }'
-  step release "host smoke: luac artifact lists bytecode" env BIN="$d/luac" SRC="$LOG_DIR/smoke.lua" \
+  step release "host smoke: luac artifact lists bytecode" env BIN="$d/$host_comp" SRC="$LOG_DIR/smoke.lua" \
     bash -c '"$BIN" -l "$SRC" > /dev/null'
   log "note [release] outward-facing steps (tag push, gh-release creation) NOT executed — deferred per user authorization"
 }
