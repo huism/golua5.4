@@ -25,6 +25,9 @@ type OpError struct {
 	Size int    // the stack size (lua_gettop) at the check
 }
 
+// Error implements the error interface. Message shape: "lua: <op>:
+// argument <n> out of range (stack size <s>)" — the validated report of
+// the type doc above (the official release builds leave the check out).
 func (e *OpError) Error() string {
 	return fmt.Sprintf("lua: %s: argument %d out of range (stack size %d)",
 		e.Op, e.Arg, e.Size)
@@ -41,6 +44,10 @@ type TypeError struct {
 	Msg   string // the official message body verbatim
 }
 
+// Error implements the error interface. Message shape: "lua: index <n>:
+// <Msg>" — the index prefix ahead of the official message body verbatim
+// (the type doc above; a host-level call has no C function context to
+// name, ADR-0006 revision).
 func (e *TypeError) Error() string {
 	return "lua: index " + strconv.Itoa(e.Index) + ": " + e.Msg
 }

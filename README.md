@@ -3,10 +3,13 @@
 A from-scratch implementation of **Lua 5.4** in pure Go — no CGO, no
 embedded C, no dependency on an existing Lua interpreter at runtime.
 
-> **Status: early development (Phase 0/1).** The project skeleton, engineering
-> standards, and upstream verification are in place; the Lexer is being built.
-> Nothing is production-ready yet. See [docs/ROADMAP.md](docs/ROADMAP.md) and
-> [docs/PROGRESS.md](docs/PROGRESS.md) for the real, evidence-backed state.
+> **Status: feature-complete; final acceptance in progress (Phase 12).**
+> Phases 0–11 (lexer → parser → VM → GC → stdlib → API/CLI → bytecode
+> interop → compatibility) are DONE and signed off; the release batch
+> (profiling, acceptance audit, docs/API review, build verification, RC,
+> final acceptance) is running. Nothing is declared released or
+> production-ready before acceptance. See [docs/ROADMAP.md](docs/ROADMAP.md)
+> and [docs/PROGRESS.md](docs/PROGRESS.md) for the real, evidence-backed state.
 
 ## Goals
 
@@ -43,24 +46,34 @@ git clone <this repo> && cd lua-go
 CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac   # binaries land in ./
 ```
 
-## Quick start (planned API — not yet functional)
+## Quick start
 
-The embedding API shape is fixed by ADR; implementation lands in later phases:
+The embedding API is implemented (GoDoc overview: `lua/doc.go`; guides:
+[docs/api/](docs/api/)). The snippet below is verified runnable against
+the current tree:
 
 ```go
 L := lua.NewState()
 defer L.Close()
-L.OpenLibs()
+if err := L.OpenLibs(); err != nil {
+    log.Fatal(err)
+}
 if err := L.DoString(`function add(a,b) return a+b end`); err != nil {
     log.Fatal(err)
 }
-result, err := L.Call("add", 10, 20)
+result, err := L.Call("add", lua.Int(10), lua.Int(20))
 if err != nil { log.Fatal(err) }
-fmt.Println(result) // 30
+fmt.Println(result[0].Int()) // 30
 ```
 
-CLI usage (planned): `lua script.lua`, `lua -e 'print(1+1)'`, REPL via
-`lua -i`; `luac -l -l script.lua` to compile/disassemble.
+Runnable walkthroughs live in [examples/](examples/): embedding,
+native_function, userdata, coroutine, sandbox (each `go run`-verified
+in CI).
+
+CLI usage (official-compatible): `lua script.lua`, `lua -e 'print(1+1)'`,
+REPL via `lua -i` (or `lua` alone on a TTY); `luac -l -l script.lua` to
+compile/disassemble. The golua54 extension `--sandbox` installs a
+curated strict posture ([SECURITY.md](SECURITY.md)).
 
 ## Testing
 
@@ -77,15 +90,31 @@ built **outside** this repository (dev-only, per project rules):
 
 ## Performance
 
-NOT MEASURED yet. Benchmarks land with the VM phase; results will record Go
-version, OS, CPU, and scripts, and will not promise official-C performance
-levels without verification.
+Measured (every record states Go version, OS, CPU and the exact command;
+no official-C performance levels are promised without verification):
+
+- Restricted-mode overhead regression band + the 4×4 benchmark matrix
+  (default / SEC-001 / SEC-002 / SEC-003 × fib/loop/table/strwork):
+  [docs/compatibility/security.md](docs/compatibility/security.md)
+  «性能记录» (FIN-001, count=3).
+- CPU/alloc profiling of the representative workloads (pprof attribution):
+  [docs/development/profiling.md](docs/development/profiling.md) (FIN-002).
+
+Run: `go test ./tests/benchmark -bench . -benchmem`.
 
 ## Limitations (current)
 
-- Early phase: most of the language is not implemented yet. Unimplemented
-  features fail loudly and are tracked in [docs/TASKS.md](docs/TASKS.md).
-- No C extension loading (by design). See [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+- The language, standard library, bytecode interop, and API/CLI are
+  complete; conformance/differential batteries run against official
+  Lua 5.4.9. Registered deviations live in
+  [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) and
+  [docs/compatibility/](docs/compatibility/).
+- No C extension loading (by design — a clear registered error, never
+  faked). Resource limits and capability trimming are in-process
+  defenses, not isolation ([SECURITY.md](SECURITY.md)).
+- Open engineering-gate items (e.g. the coverage-gate gap VM-011) are
+  tracked in [docs/TASKS.md](docs/TASKS.md); final acceptance (FIN-007)
+  closes them or records them as registered deviations.
 
 ## License
 

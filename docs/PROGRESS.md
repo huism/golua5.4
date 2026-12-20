@@ -815,8 +815,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                双向零悬挂）；KI·TD 零悬挂（52=52 + 归属列全非空）；
                SECURITY.md 声称十二项全背书无夸大；ROADMAP Phase 12
                行 TODO 陈旧 → IN_PROGRESS 更新；零代码变化；
+               **FIN-004 DONE（2026-12-20）**——docs/API 终审：
+               examples 五族 go run 复核全绿（各 EXIT=0）；根
+               README 中英双版五簇 Phase 0/1 陈旧声称更新为
+               证据背书现状（quickstart 片段实测可运行——/tmp
+               临时模块输出 30）；GoDoc 完整性扫描 101 导出
+               声明 → OpError.Error/TypeError.Error 两方法注释
+               补齐（复扫 0 缺失）；docs/api 五文档符号/字段/
+               签名抽查全可解析；零行为变化（注释 + 文档）；
                执行序列下一项
-               = FIN-004 文档/API 终审；VM-011 = FIN-007 全门绿前置
+               = FIN-005 构建验证；VM-011 = FIN-007 全门绿前置
                项（排定 FIN-005 后执行））。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
@@ -849,6 +857,23 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **FIN-004 → DONE（2026-12-20）**：docs/API 终审——examples 五族
+  go run 复核全绿（coroutine/embedding/native_function/userdata/
+  sandbox 各 EXIT=0）；**根 README 中英双版五簇陈旧声称更新**（Status
+  «early development/Lexer 正在开发» → 功能完整 + Phase 12 验收进行
+  中不宣称发布；Quick start «planned API» → 实测片段（Call 实参
+  lua.Int / result[0].Int()——/tmp 临时模块实测输出 30 EXIT=0）；CLI
+  «planned» → 官方兼容现状 + --sandbox；Performance «NOT MEASURED
+  yet» → security.md «性能记录»（FIN-001）+ profiling.md（FIN-002）
+  指向；Limitations «语言大部分未实现» → 完整 + 登记偏差 + VM-011
+  追踪）；GoDoc 完整性终审（lua 包 101 导出声明脚本扫描）= OpError.
+  Error/TypeError.Error 两方法缺注释 → 补齐（docs/api/README «各
+  公开符号带口径注释» 声称成立；复扫 0 缺失）；docs/api 五文档声称
+  抽查：15 个 lua.X 符号引用全可解析（MaskLine = hook.go const 组
+  成员——提取正则瑕疵核实非文档偏差）、limits.md 十字段 + 能力字段
+  全在、SetHook 签名与 hook.go:73 一致（HookFn = func(s *State,
+  *Debug) error）、doc.go 总览在案。门：build/vet/gofmt 全绿 +
+  go test ./lua ok。零行为变化（注释 + 文档）。
 - **FIN-003 → DONE（2026-12-20）**：最终验收审计——五项全闭合，记录
   = docs/development/acceptance-audit.md。§7 覆盖率门复核（TD-004
   union 口径：-count=1 + cover-union.py + vm.go 位置数核对 23=23）：
@@ -2248,6 +2273,45 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+Phase 12（FIN-004 docs/API 终审验证，2026-12-20）：
+
+- examples 五族 go run 复核（验收测试项）：coroutine / embedding /
+  native_function / userdata / sandbox 逐一 `go run ./examples/<族>`
+  **全 EXIT=0**（sandbox 与 FIN-003 审计内复跑互证）。
+- 根 README 中英双版声称核对（声称与实况逐项）：发现五簇 Phase 0/1
+  时代陈旧声称——Status «early development (Phase 0/1) / Lexer is
+  being built»、Quick start «planned API — not yet functional»、CLI
+  «planned»、Performance «NOT MEASURED yet»、Limitations «most of
+  the language is not implemented»——与实况（Phase 0-11 DONE 签核、
+  API/CLI 落地、FIN-001/002 测量记录在案）不符 → **双版同步更新**：
+  状态行 = 功能完整 + 验收进行中 + 验收前不宣称发布/生产可用；
+  quickstart 片段更新为真实 API 形态并实测（/tmp 临时模块 replace
+  指向仓库：NewState/OpenLibs（err 检查）/DoString/Call("add",
+  lua.Int(10), lua.Int(20))/result[0].Int() → 输出 30，EXIT=0）；
+  CLI = 官方兼容（-i REPL 官方核实 lua.c:657-658 has_i → doREPL；
+  TTY 裸 lua 同）+ --sandbox 扩展指向；Performance = security.md
+  «性能记录» + profiling.md 指向（不承诺官方 C 水平纪律保留）；
+  Limitations = 完整现状 + 登记偏差指向 + VM-011 门项追踪。
+- GoDoc 完整性终审：lua 包导出声明脚本扫描（顶层 func/type/var/const
+  + 方法，Go 惯例 = 注释组紧邻声明）101 项 → **2 项缺失**
+  （errors.go OpError.Error :28 / TypeError.Error :44——类型文档
+  在案但方法本体无注释）→ 补齐两方法注释（消息形 + 类型文档指向，
+  英文）→ 复扫 **0 缺失**——docs/api/README «各公开符号带口径注释»
+  声称成立。doc.go 总览在案。
+- docs/api 五文档声称抽查（对照实现面）：lua.X 符号引用 15 个唯一
+  → 全可解析（14 直接 + MaskLine = hook.go:25 const 组成员——
+  go doc 提取正则只匹配组首行的工具瑕疵，人工核实非偏差）；
+  limits.md 字段引用（InstructionBudget/MaxStackSlots/MaxCCalls/
+  MaxCoroutines/MemoryBudget/MaxStringLen/MaxTableNodes/MaxChunkSize/
+  MaxParseDepth/PatternBudget + WithCapabilities/DisabledLibs/
+  DisabledFuncs/AllowProcessSpawn/DisableEnvRead/FileRoots）↔
+  limits.go/capabilities.go 全在；calling.md SetHook 签名 ↔
+  hook.go:73 `SetHook(fn HookFn, mask, count int) error` +
+  HookFn = func(s *State, ar *Debug) error + Debug{Event,
+  Currentline} 一致。
+- 门：go build ./... / go vet ./... / gofmt -l 全绿；go test
+  ./lua ok（0.176s）。零行为变化（两注释 + 文档更新）。
 
 Phase 12（FIN-003 最终验收审计验证，2026-12-20）：
 

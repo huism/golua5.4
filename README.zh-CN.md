@@ -3,9 +3,12 @@
 用**纯 Go** 从零实现的 **Lua 5.4**：无 CGO、无内嵌 C、运行时不依赖任何现存
 Lua 解释器。
 
-> **状态：早期开发（Phase 0/1）。** 工程骨架、工程规范与上游核验已完成，
-> Lexer 正在开发。尚无可用于生产的版本。真实、有证据的状态请见
-> [docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/PROGRESS.md](docs/PROGRESS.md)。
+> **状态：功能完整；最终验收进行中（Phase 12）。** Phase 0–11（词法 →
+> 语法 → VM → GC → 标准库 → API/CLI → 字节码互操作 → 兼容性）全 DONE
+> 并签核；发布批（profiling、验收审计、文档/API 终审、构建验证、RC、
+> 最终验收）进行中。验收完成前不宣称发布、不宣称可用于生产。真实、
+> 有证据的状态请见 [docs/ROADMAP.md](docs/ROADMAP.md) 与
+> [docs/PROGRESS.md](docs/PROGRESS.md)。
 
 ## 目标
 
@@ -38,22 +41,32 @@ git clone <this repo> && cd lua-go
 CGO_ENABLED=0 go build ./cmd/lua ./cmd/luac
 ```
 
-## 快速开始（规划中的 API，尚不可用）
+## 快速开始
+
+嵌入 API 已实现（GoDoc 总览：`lua/doc.go`；指南：[docs/api/](docs/api/)）。
+下方代码已在当前树上实测可运行：
 
 ```go
 L := lua.NewState()
 defer L.Close()
-L.OpenLibs()
+if err := L.OpenLibs(); err != nil {
+    log.Fatal(err)
+}
 if err := L.DoString(`function add(a,b) return a+b end`); err != nil {
     log.Fatal(err)
 }
-result, err := L.Call("add", 10, 20)
+result, err := L.Call("add", lua.Int(10), lua.Int(20))
 if err != nil { log.Fatal(err) }
-fmt.Println(result) // 30
+fmt.Println(result[0].Int()) // 30
 ```
 
-CLI（规划中）：`lua script.lua`、`lua -e 'print(1+1)'`、`lua -i` 进入 REPL；
-`luac -l -l script.lua` 编译并反汇编。
+可运行走查见 [examples/](examples/)：embedding、native_function、
+userdata、coroutine、sandbox（每族 CI go run 验证）。
+
+CLI（官方兼容）：`lua script.lua`、`lua -e 'print(1+1)'`、`lua -i` 进入
+REPL（TTY 下裸 `lua` 同）；`luac -l -l script.lua` 编译并反汇编。
+golua54 扩展 `--sandbox` 安装 curated 严格姿态
+（[SECURITY.md](SECURITY.md)）。
 
 ## 测试
 
@@ -69,14 +82,28 @@ make test-conformance test-differential        # 官方套件 + 差分测试
 
 ## 性能
 
-NOT MEASURED（尚未测量）。Benchmark 随 VM 阶段落地；结果将记录 Go 版本、
-OS、CPU 与脚本，不会在未经验证的情况下承诺官方 C 的性能水平。
+已测量（每条记录注明 Go 版本、OS、CPU 与确切命令；不在未经验证的
+情况下承诺官方 C 的性能水平）：
+
+- 受限开销回归带 + 4×4 benchmark 矩阵（默认 / SEC-001 / SEC-002 /
+  SEC-003 × fib/loop/table/strwork）：
+  [docs/compatibility/security.md](docs/compatibility/security.md)
+  «性能记录»（FIN-001，count=3）。
+- 代表性负载 CPU/alloc 画像（pprof 归因）：
+  [docs/development/profiling.md](docs/development/profiling.md)（FIN-002）。
+
+运行：`go test ./tests/benchmark -bench . -benchmem`。
 
 ## 当前限制
 
-- 早期阶段：语言大部分尚未实现。未实现功能会明确报错，并在
-  [docs/TASKS.md](docs/TASKS.md) 中登记。
-- 不支持 C 扩展加载（设计边界）。见 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
+- 语言、标准库、字节码互操作与 API/CLI 已完整；一致性/差分电池对照
+  官方 Lua 5.4.9 运行。登记偏差见 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
+  与 [docs/compatibility/](docs/compatibility/)。
+- 不支持 C 扩展加载（设计边界——明确登记错误，绝不伪造）。资源限制
+  与能力裁剪是进程内防御，不是隔离（[SECURITY.md](SECURITY.md)）。
+- 未闭合的工程门项（如覆盖率门缺口 VM-011）在
+  [docs/TASKS.md](docs/TASKS.md) 追踪；最终验收（FIN-007）闭合或按
+  登记偏差记录。
 
 ## 许可证
 
