@@ -80,8 +80,12 @@ func BenchmarkAPISetsGets(b *testing.B) {
 			if err := s.Sets("bench_global", lua.Int(int64(k))); err != nil {
 				b.Fatal(err)
 			}
-			if _, err := s.Gets("bench_global"); err != nil {
+			got, err := s.Gets("bench_global")
+			if err != nil {
 				b.Fatal(err)
+			}
+			if got.Int() != int64(k) {
+				b.Fatalf("SetsGets round-trip: got %d, want %d", got.Int(), int64(k))
 			}
 		}
 	}

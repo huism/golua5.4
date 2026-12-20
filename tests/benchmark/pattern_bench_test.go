@@ -104,7 +104,7 @@ func BenchmarkPatternPlainFind(b *testing.B) {
 	}
 }
 
-// BenchmarkPatternGmatch measures gmatch iteration (%w+ over a 500-char
+// BenchmarkPatternGmatch measures gmatch iteration (%w+ over a 600-char
 // subject — 300 tokens per pass).
 func BenchmarkPatternGmatch(b *testing.B) {
 	s := patternState(b)

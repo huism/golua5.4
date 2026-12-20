@@ -19,12 +19,11 @@ const (
 	gcCollN  = 50000
 )
 
-// gcBookSrc is not needed here; the public-API workloads live in gcSrc
-// below. The internal bookkeeping benchmark allocates fresh headers per
-// iteration inside the timer — object creation is part of the real
-// Link→Sweep cycle, and stale-state reuse across iterations is avoided.
 // BenchmarkGCLinkSweep measures the group bookkeeping cycle: Link
-// gcBookN headers into a fresh group, then Sweep them all dead.
+// gcBookN headers into a fresh group, then Sweep them all dead. Fresh
+// headers are allocated per iteration inside the timer — object
+// creation is part of the real cycle, and stale-state reuse across
+// iterations is avoided.
 func BenchmarkGCLinkSweep(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -82,8 +81,12 @@ func BenchmarkGCChurn(b *testing.B) {
 	s := gcState(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.Call("gcchurn", lua.Int(gcChurnN)); err != nil {
+		got, err := s.Call("gcchurn", lua.Int(gcChurnN))
+		if err != nil {
 			b.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Int() != gcChurnN {
+			b.Fatalf("gcchurn returned %v, want %d", got, gcChurnN)
 		}
 	}
 }
@@ -94,8 +97,12 @@ func BenchmarkGCCollect(b *testing.B) {
 	s := gcState(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.Call("gccoll", lua.Int(gcCollN)); err != nil {
+		got, err := s.Call("gccoll", lua.Int(gcCollN))
+		if err != nil {
 			b.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Int() != gcCollN {
+			b.Fatalf("gccoll returned %v, want %d", got, gcCollN)
 		}
 	}
 }

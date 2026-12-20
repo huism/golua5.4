@@ -10,14 +10,23 @@
 
 - 权威测量 = CI 形态 `go test -run='^$' -bench=. -benchmem -count=1 ./...`
   （默认 benchtime 1s）：**exit 0，wall 123s，81 项全 PASS**（§3 数字表）。
+  复核（PRJ-015 review 修复后——SetsGets/gcchurn/gccoll 增结果断言，
+  每迭代一次比较、测量路径无实质变化）：冒烟 10x 81/81 PASS + 全量跑
+  exit 0 81/81；全量复跑发生于三个 review 代理并行之下——计时膨胀
+  ~20-36%（fib 10.2ms vs 记录 7.48ms）而 B/op/allocs 与记录一致
+  （8253338 vs 8253362）——环境性非回归。§3 数字 = 原记录跑（空闲
+  宿主，带一致）保持不变。
 - 环境：go1.25.6 linux/amd64，WSL2，16 逻辑核，基线 005961a 工作树
   （本批新增文件未提交时测量；测量后入库）。
 - 定位：本记录 = **覆盖记录 + 单次运行快照**，不是权威性能带——权威带
   纪律 = FIN-001/security.md（count=3 清洁均值）；周 CI benchmark.yml
   按 workflow 纪律记录环境。
-- 负载纪律：每 timed op < 100ms（默认 benchtime 下 b.N 稳定）；全部
-  benchmark 带结果断言（精确值或语义校验）——负载错误会 loudly 失败，
-  不会静默降级。冒烟（`-benchtime=10x`）+ 权威跑（1s）双轮验证全中。
+- 负载纪律：每 timed op < 100ms（例外：StdlibTable/Sort ≈115ms/op——
+  重载排序负载，b.N 低但覆盖信号足够，见 §4）；新增 65 项全部带结果
+  断言（精确值或语义校验）——负载错误会 loudly 失败，不会静默降级
+  （例外注记：platform——环境依赖无断言，见 §4；既有 VM 16 项——
+  错误通道校验、返回值弃用，FIN-001 口径原样保留）。冒烟
+  （`-benchtime=10x`）+ 权威跑（1s）双轮验证全中。
 
 ## 2. 套件地图（模块 → benchmark）
 
