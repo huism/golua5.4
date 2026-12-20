@@ -39,7 +39,9 @@ func ioOpenNative(L *runtime.State) (int, error) {
 	}
 	f, en := openFile(fname, mode)
 	if f == nil {
-		return fileResult(L, false, fname, en)
+		// The official's arm always passes the filename (liolib.c:277) —
+		// an empty one still takes the "%s: " prefix (probe 2026-12-21).
+		return fileResultNamed(L, false, fname, en)
 	}
 	return 1, L.Push(newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode)}))
 }
@@ -227,7 +229,9 @@ func ioPopenNative(L *runtime.State) (int, error) {
 	}
 	f, proc, en := lPopen(filename, mode)
 	if f == nil {
-		return fileResult(L, false, filename, en)
+		// The official's arm always passes the filename (liolib.c:299) —
+		// an empty one still takes the "%s: " prefix (fileResult's note).
+		return fileResultNamed(L, false, filename, en)
 	}
 	s := &Stream{file: f, proc: proc, closeKind: closePopen, ro: mode == "r"}
 	return 1, L.Push(newFileHandle(L, s))

@@ -9,7 +9,6 @@ package iolib
 // here; the implementation was matched to them, never the reverse.
 
 import (
-	"fmt"
 	"io"
 	"math"
 	"os"
@@ -158,16 +157,24 @@ func TestStrerrorAndErrnoOf(t *testing.T) {
 	if got := strerror(22); got != "Invalid argument" {
 		t.Errorf("strerror(22) = %q", got)
 	}
-	if got := strerror(29); got != "Illegal seek" {
-		t.Errorf("strerror(29) = %q", got)
+	// ESPIPE renders host-caliber: glibc "Illegal seek" vs the UCRT's
+	// "Invalid seek" (the number 29 coincides; C probes 2026-12-18/21 —
+	// the UCRT text rides errnoStringOverrides, strerror_windows.go).
+	espipeMsg := "Illegal seek"
+	if stdruntime.GOOS == "windows" {
+		espipeMsg = "Invalid seek"
+	}
+	if got := strerror(29); got != espipeMsg {
+		t.Errorf("strerror(29) = %q, want %q", got, espipeMsg)
 	}
 	if got := strerror(9); got != "Bad file descriptor" {
 		t.Errorf("strerror(9) = %q", got)
 	}
-	// The unknown-number fallback is the host's own format (platform
-	// .UnknownErrnoFormat: glibc "Unknown error %d", macOS "Unknown error:
-	// %d" with the colon — C probes 2026-12-18/2026-12-20).
-	if want := fmt.Sprintf(platform.UnknownErrnoFormat, 999); strerror(999) != want {
+	// The unknown-number fallback is the host's own rendering (platform
+	// .UnknownErrno: glibc "Unknown error 999", macOS "Unknown error: 999"
+	// with the colon, the UCRT a bare "Unknown error" — C probes
+	// 2026-12-18/2026-12-20/2026-12-21).
+	if want := platform.UnknownErrno(999); strerror(999) != want {
 		t.Errorf("strerror(999) = %q, want %q", strerror(999), want)
 	}
 	if got := errnoOf(nil); got != 0 {
@@ -177,11 +184,13 @@ func TestStrerrorAndErrnoOf(t *testing.T) {
 		t.Errorf("errnoOf(ENOENT) = %d, want %d", got, int(syscall.ENOENT))
 	}
 	// A *fs.PathError wrapping an errno unwraps through errors.As —
-	// host-constant expectation (Windows EISDIR is a win32 code; the
-	// numeric caliber is a registered boundary, KI-053).
+	// host-constant expectation through the CRT translation (Windows
+	// carries EISDIR as a 0x20000000-family composite that CrtErrno
+	// maps to the UCRT numbering the official surfaces — KI-053's
+	// mapping, captured 2026-12-21).
 	pe := &os.PathError{Op: "open", Path: "x", Err: syscall.EISDIR}
-	if got := errnoOf(pe); got != int(syscall.EISDIR) {
-		t.Errorf("errnoOf(PathError EISDIR) = %d, want %d", got, int(syscall.EISDIR))
+	if got, want := errnoOf(pe), platform.CrtErrno(int(syscall.EISDIR)); got != want {
+		t.Errorf("errnoOf(PathError EISDIR) = %d, want %d", got, want)
 	}
 }
 
@@ -237,8 +246,8 @@ func TestStreamReadEBADFOnWriteOnly(t *testing.T) {
 	}
 	if s.readErr == nil {
 		t.Error("readErr not latched")
-	} else if errnoOf(s.readErr) != int(syscall.EBADF) {
-		t.Errorf("readErr errno = %d, want EBADF", errnoOf(s.readErr))
+	} else if errnoOf(s.readErr) != platform.CrtErrno(int(syscall.EBADF)) {
+		t.Errorf("readErr errno = %d, want the host EBADF caliber", errnoOf(s.readErr))
 	}
 }
 
@@ -248,8 +257,8 @@ func TestStreamSeekESPIPEOnHost(t *testing.T) {
 	// official counterpart — ESPIPE is the registered approximation. The
 	// file-backed and pipe arms follow fd semantics below (seekHostChannel).
 	s := hostStream(strings.NewReader("x"), nopWriter{})
-	if _, en := s.seek(0, 0); en != int(syscall.ESPIPE) {
-		t.Errorf("seek errno = %d, want ESPIPE", en)
+	if _, en := s.seek(0, 0); en != platform.CrtErrno(int(syscall.ESPIPE)) {
+		t.Errorf("seek errno = %d, want the host ESPIPE caliber", en)
 	}
 }
 
@@ -289,8 +298,8 @@ func TestStreamSeekHostChannelPipe(t *testing.T) {
 	defer r.Close()
 	defer w.Close()
 	s := hostStream(r, nopWriter{})
-	if pos, en := s.seek(0, io.SeekStart); en != int(syscall.ESPIPE) || pos != 0 {
-		t.Errorf("seek on pipe = (%d, %d), want (0, ESPIPE)", pos, en)
+	if pos, en := s.seek(0, io.SeekStart); en != platform.CrtErrno(int(syscall.ESPIPE)) || pos != 0 {
+		t.Errorf("seek on pipe = (%d, %d), want (0, the host ESPIPE caliber)", pos, en)
 	}
 }
 
@@ -305,15 +314,14 @@ func TestStreamSeekNegativeEINVAL(t *testing.T) {
 	defer f.Close() // Windows: TempDir cleanup cannot unlink an open file
 	if _, en := s.seek(-1, 0); en == 0 {
 		t.Error("seek(-1) returned no errno; want a propagated failure")
-	} else if stdruntime.GOOS != "windows" {
-		// The EINVAL caliber is POSIX-only: Windows surfaces win32 131
-		// ("An attempt was made to move the file pointer before the
-		// beginning" — interop ground truth 2026-12-20; registered
-		// boundary KI-053). The propagation mechanism is pinned on
-		// every host.
-		if en != int(syscall.EINVAL) {
-			t.Errorf("seek(-1) errno = %d, want EINVAL", en)
-		}
+	} else if en != platform.CrtErrno(int(syscall.EINVAL)) {
+		// The host EINVAL caliber: POSIX surfaces the syscall constant
+		// directly; Windows surfaces win32 131 from SetFilePointerEx,
+		// translated by platform.CrtErrno to the CRT EINVAL the official
+		// MSVC build answers (empirical capture 2026-12-21: "Invalid
+		// argument" 22 — KI-053's mapping closed). The propagation
+		// mechanism and the caliber are both pinned on every host.
+		t.Errorf("seek(-1) errno = %d, want the host EINVAL caliber", en)
 	}
 	// Valid seek + ftell semantics.
 	if pos, en := s.seek(6, 0); en != 0 || pos != 6 {

@@ -237,9 +237,27 @@ func filePayload(L *runtime.State, v value.Value) (*Stream, bool) {
 }
 
 // fileResult mirrors luaL_fileresult (lauxlib.c:246-263): success -> one result
-// (true); failure -> three (nil, "fname: msg" or the bare msg, errno). en == 0
-// renders "(no extra info)" (the official's arm).
+// (true); failure -> three (nil, "fname: msg" or the bare msg, errno). The
+// fname argument carries the official's NULL-vs-string distinction through
+// the "" sentinel: "" renders the bare msg (the official's NULL arm —
+// io_tmpfile liolib.c:307, the handle-channel fileresults), a non-empty name
+// takes the "%s: %s" prefix. Calls whose official arm ALWAYS passes a
+// filename (io_open liolib.c:277, io_popen liolib.c:299) use fileResultNamed:
+// the official's fname is a C string, so an EMPTY filename still takes the
+// prefix (probe 2026-12-21: io.open("", "r") -> (nil, ": Invalid argument",
+// 22) — the CRT's EINVAL arm). en == 0 renders "(no extra info)" (the
+// official's arm).
 func fileResult(L *runtime.State, ok bool, fname string, en int) (int, error) {
+	return fileresult(L, ok, fname, fname != "", en)
+}
+
+// fileResultNamed is the official's non-NULL-fname arm: the "%s: %s" prefix
+// applies even when the filename is empty (see fileResult's note).
+func fileResultNamed(L *runtime.State, ok bool, fname string, en int) (int, error) {
+	return fileresult(L, ok, fname, true, en)
+}
+
+func fileresult(L *runtime.State, ok bool, fname string, named bool, en int) (int, error) {
 	if ok {
 		return 1, L.Push(value.Bool(true))
 	}
@@ -247,7 +265,7 @@ func fileResult(L *runtime.State, ok bool, fname string, en int) (int, error) {
 	if en == 0 {
 		msg = "(no extra info)"
 	}
-	if fname != "" {
+	if named {
 		msg = fname + ": " + msg
 	}
 	if err := L.Push(value.Nil()); err != nil {

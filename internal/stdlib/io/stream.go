@@ -393,12 +393,12 @@ func (s *Stream) seek(offset int64, whence int) (int64, int) {
 // golua54-specific surface (the official always has an fd there).
 func (s *Stream) seekHostChannel(offset int64, whence int) (int64, int) {
 	if s.host == nil {
-		return 0, int(syscall.ESPIPE)
+		return 0, platform.CrtErrno(int(syscall.ESPIPE))
 	}
 	r, w := s.host()
 	f, ok := channelAsFile(r, w)
 	if !ok {
-		return 0, int(syscall.ESPIPE)
+		return 0, platform.CrtErrno(int(syscall.ESPIPE))
 	}
 	pos, err := f.Seek(offset, whence)
 	if err != nil {
@@ -480,11 +480,13 @@ func newStdStream(L *runtime.State, input bool, which int) *Stream {
 
 // openFile mirrors fopen(filename, mode) (liolib.c:263/276): the mode grammar
 // is l_checkmode's ([rwa] + optional '+' + [b]*, liolib.c:40-44); 'b' is
-// inert on Linux (the official's fopen treats it as a no-op). Returns the
-// errno on failure (0 = success). A directory opened for writing fails with
-// EISDIR (probe zz5: io.open("adir", "w") -> 21); a directory opened for
-// reading succeeds (the official's fopen("dir", "r") — the read then fails
-// with EISDIR through ferror).
+// inert (the official's fopen treats it as a no-op). Returns the errno on
+// failure (0 = success). The open-target arms below answer what the
+// official's CRT fails at open but Go's surface differs on (an empty
+// name, a directory target — opentarget_*.go, empirical 2026-12-21);
+// POSIX leaves them inert: there a directory opened for writing fails
+// with EISDIR (probe zz5: io.open("adir", "w") -> 21) and one opened for
+// reading succeeds (the read then fails with EISDIR through ferror).
 func openFile(filename, mode string) (*os.File, int) {
 	base := strings.TrimRight(mode, "b") // the grammar allows only trailing 'b's
 	var flag int
@@ -502,7 +504,20 @@ func openFile(filename, mode string) (*os.File, int) {
 	case "a+":
 		flag = syscall.O_RDWR | syscall.O_CREAT | syscall.O_APPEND
 	default:
-		return nil, int(syscall.EINVAL) // unreachable: l_checkmode gates first
+		return nil, platform.CrtErrno(int(syscall.EINVAL)) // unreachable: l_checkmode gates first
+	}
+	// The CRT target arms precede the open: the official's fopen("")
+	// fails with EINVAL 22 and fopen(dir, any mode) with EACCES 13,
+	// while Go's Windows surface answers ENOENT / a succeeding read
+	// open / a raw-win32 write failure (rendered EISDIR 21). The arms
+	// are inert on POSIX (the native surface matches the official).
+	if en := platform.EmptyNameErrno(); en != 0 && filename == "" {
+		return nil, en
+	}
+	if en := platform.DirTargetErrno(); en != 0 {
+		if st, serr := os.Stat(filename); serr == nil && st.IsDir() {
+			return nil, en
+		}
 	}
 	f, err := os.OpenFile(filename, flag, 0666)
 	if err != nil {
@@ -587,14 +602,19 @@ func lPopen(cmd, mode string) (*os.File, *exec.Cmd, int) {
 
 // errnoOf extracts the errno from a Go filesystem error (syscall.Errno
 // through *fs.PathError / *os.SyscallError). 0 means "no errno" — the
-// official's errno == 0 fileresult arm ("(no extra info)").
+// official's errno == 0 fileresult arm ("(no extra info)"). On Windows
+// the number passes through platform.CrtErrno: Go surfaces raw win32
+// codes / its 0x20000000-family composites there, the official MSVC
+// build surfaces CRT errnos (KI-053's captured mapping — the number is
+// observable in the fileresult third value, so the translation rides
+// the extraction, not the rendering).
 func errnoOf(err error) int {
 	if err == nil {
 		return 0
 	}
 	var e syscall.Errno
 	if errors.As(err, &e) {
-		return int(e)
+		return platform.CrtErrno(int(e))
 	}
 	return 0
 }

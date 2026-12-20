@@ -369,11 +369,14 @@ io.output(io.stdout)
 
 func TestIOLibErrorBranches(t *testing.T) {
 	if stdruntime.GOOS == "windows" {
-		// The directory-read arm pins "Is a directory" (POSIX EISDIR):
-		// Windows fails a directory open at OPEN with win32 1 and the
-		// MSVC CRT caliber has no verifiable official capture
-		// (interop ground truth 2026-12-20; KI-053 registered boundary).
-		t.Skip("POSIX errno caliber pinned on linux/darwin (KI-053)")
+		// The directory-read arm's golden is a POSIX capture (the official
+		// opens the dir and the read fails "Is a directory"). On Windows
+		// the official now fails at OPEN with the CRT EACCES 13 (empirical
+		// 2026-12-21, the MSVC-built reference) and golua54 mirrors it
+		// through the platform directory arm — the branch's Windows
+		// decoration shape needs a fresh capture before this battery runs
+		// two-sided (test-redo batch; KI-053's premise is superseded).
+		t.Skip("POSIX errno caliber pinned on linux/darwin; Windows capture pending")
 	}
 	// zz9 (official 5.4.9): the error branches the i01-i13 battery does not
 	// reach — the lines-on-directory read error (io_readline's n>1 raise,

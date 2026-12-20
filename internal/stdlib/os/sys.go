@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"syscall"
 
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 )
@@ -171,6 +172,24 @@ func osRemoveNative(L *runtime.State) (int, error) {
 	// SEC-003 path jail (argument trim — registered).
 	if err := L.CheckPath(filename); err != nil {
 		return 0, err
+	}
+	// CRT erase-target arms (opentarget_*.go — empirical, the MSVC-built
+	// official 2026-12-21): the official's remove() fails with EACCES 13
+	// on directories (empty or not — DOS erase semantics) and on
+	// read-only files. Go's os.Remove succeeds on both (DeleteFileW
+	// ignores the read-only attribute; RemoveDirectoryW empties the
+	// directory), and a non-empty-directory failure surfaces win32 145
+	// with no CRT counterpart, so the arms precede the call. POSIX
+	// leaves both to the native surface (the arms are inert).
+	if platform.DirTargetErrno() != 0 || platform.ReadOnlyRemoveErrno() != 0 {
+		if st, serr := os.Stat(filename); serr == nil {
+			if st.IsDir() {
+				return fileResult(L, false, filename, platform.DirTargetErrno())
+			}
+			if st.Mode().Perm()&0o222 == 0 {
+				return fileResult(L, false, filename, platform.ReadOnlyRemoveErrno())
+			}
+		}
 	}
 	if err := os.Remove(filename); err != nil {
 		return fileResult(L, false, filename, errnoOf(err))

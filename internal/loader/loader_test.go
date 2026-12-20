@@ -9,7 +9,6 @@ package loader
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -163,13 +162,17 @@ func TestLoadFileErrorArms(t *testing.T) {
 	})
 
 	t.Run("directory-read-error", func(t *testing.T) {
-		windowsErrnoSkip(t)
-		// os.Open on a directory SUCCEEDS on Linux; io.ReadAll then fails with
-		// EISDIR (a PathError-carrying syscall.Errno 21), hitting the
-		// errfile("read") arm (lauxlib.c:833) and the table's glibc string —
-		// the official renders "cannot read <dir>: Is a directory" the same
-		// way (fopen succeeds on a directory, fread fails EISDIR; probe
-		// capture 2026-12-18).
+		// The two hosts fail a directory target at different points
+		// (official captures: POSIX probe 2026-12-18, MSVC-built Windows
+		// reference 2026-12-21). POSIX: os.Open on a directory SUCCEEDS;
+		// io.ReadAll then fails with EISDIR (a PathError-carrying
+		// syscall.Errno 21), hitting the errfile("read") arm
+		// (lauxlib.c:833) and the table's glibc string — the official
+		// renders "cannot read <dir>: Is a directory" the same way (fopen
+		// succeeds on a directory, fread fails EISDIR). Windows: the
+		// official's fopen fails at OPEN with the CRT EACCES 13
+		// "Permission denied"; golua54 mirrors it through the platform
+		// directory arm (opentarget_windows.go) before the Go open.
 		dir := t.TempDir()
 		fn, errObj, gerr := LoadFile(L, dir, ModeNil, env)
 		if gerr != nil {
@@ -178,7 +181,12 @@ func TestLoadFileErrorArms(t *testing.T) {
 		if !fn.IsNil() {
 			t.Errorf("directory loaded a function (%v); want nil", fn)
 		}
-		want := "cannot read " + dir + ": Is a directory"
+		var want string
+		if stdruntime.GOOS == "windows" {
+			want = "cannot open " + dir + ": Permission denied"
+		} else {
+			want = "cannot read " + dir + ": Is a directory"
+		}
 		if got := errObj.Str(); got != want {
 			t.Errorf("errfile = %q, want %q", got, want)
 		}
@@ -368,11 +376,11 @@ func TestStrerror(t *testing.T) {
 	})
 
 	t.Run("unknown-errno", func(t *testing.T) {
-		// A number outside the table takes the host's own fallback format
-		// (platform.UnknownErrnoFormat — C probes: glibc strerror(999) =
-		// "Unknown error 999", macOS = "Unknown error: 999" with the colon,
-		// 2026-12-18/2026-12-20).
-		want := fmt.Sprintf(platform.UnknownErrnoFormat, 999)
+		// A number outside the table takes the host's own fallback
+		// rendering (platform.UnknownErrno — C probes: glibc strerror(999)
+		// = "Unknown error 999", macOS = "Unknown error: 999" with the
+		// colon, the UCRT = a bare "Unknown error", 2026-12-18/20/21).
+		want := platform.UnknownErrno(999)
 		if got := strerror(syscall.Errno(999)); got != want {
 			t.Errorf("strerror(999) = %q, want %q", got, want)
 		}

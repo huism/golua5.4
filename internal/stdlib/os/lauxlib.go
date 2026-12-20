@@ -223,7 +223,7 @@ func errnoOf(err error) int {
 	}
 	var e syscall.Errno
 	if errors.As(err, &e) {
-		return int(e)
+		return platform.CrtErrno(int(e))
 	}
 	return 0
 }

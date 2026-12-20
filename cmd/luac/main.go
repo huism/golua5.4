@@ -46,11 +46,14 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/huism/golua54/internal/bytecode"
 	"github.com/huism/golua54/internal/loader"
+	"github.com/huism/golua54/internal/platform"
 	"github.com/huism/golua54/internal/runtime"
 	"github.com/huism/golua54/internal/value"
 	"github.com/huism/golua54/lua"
@@ -80,6 +83,19 @@ var (
 	stripping bool
 	output    *string = &outputDefault
 	progName          = progNameDefault
+)
+
+// stdoutW/stderrW carry the host's text-mode rendering through
+// platform.TextWriter: on Windows the MSVC CRT converts '\n' to "\r\n"
+// on the text-mode stdio (empirical capture 2026-12-21, the MSVC-built
+// official reference) — including luac's BINARY stdout dump ("-o -"),
+// whose fwrite rides the text stream and gains '\r' bytes (the official
+// quirk, mirrored verbatim per the project's port discipline; the
+// differential's dump-artifact battery pins the byte identity). POSIX
+// hosts: identity (the glibc text mode translates nothing).
+var (
+	stdoutW io.Writer = platform.TextWriter(os.Stdout)
+	stderrW io.Writer = platform.TextWriter(os.Stderr)
 )
 
 func main() {
@@ -162,7 +178,7 @@ func doargs(argv []string) int {
 		argv[i] = outputDefault // argv[--i]=Output (luac.c:114)
 	}
 	if version != 0 {
-		fmt.Fprintln(os.Stdout, goluaVersionBanner)
+		fmt.Fprintln(stdoutW, goluaVersionBanner)
 		if version == len(argv)-1 { // version==argc-1: the banner stands alone
 			os.Exit(0)
 		}
@@ -172,7 +188,7 @@ func doargs(argv []string) int {
 
 // fatal mirrors the official fatal (luac.c:42-46).
 func fatal(message string) {
-	fmt.Fprintf(os.Stderr, "%s: %s\n", progName, message)
+	fmt.Fprintf(stderrW, "%s: %s\n", progName, message)
 	os.Exit(1)
 }
 
@@ -184,7 +200,7 @@ func cannot(what string, err error) {
 	if output != nil {
 		name = *output
 	}
-	fmt.Fprintf(os.Stderr, "%s: cannot %s %s: %s\n",
+	fmt.Fprintf(stderrW, "%s: cannot %s %s: %s\n",
 		progName, what, name, loader.StrError(err))
 	os.Exit(1)
 }
@@ -194,11 +210,11 @@ func cannot(what string, err error) {
 // printed bare; the option list names the default output file.
 func usage(message string) {
 	if strings.HasPrefix(message, "-") { // *message=='-'
-		fmt.Fprintf(os.Stderr, "%s: unrecognized option '%s'\n", progName, message)
+		fmt.Fprintf(stderrW, "%s: unrecognized option '%s'\n", progName, message)
 	} else {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", progName, message)
+		fmt.Fprintf(stderrW, "%s: %s\n", progName, message)
 	}
-	fmt.Fprintf(os.Stderr,
+	fmt.Fprintf(stderrW,
 		"usage: %s [options] [filenames]\n"+
 			"Available options are:\n"+
 			"  -l       list (use -l -l for full listing)\n"+
@@ -225,7 +241,7 @@ func pmain(s *lua.State, files []string) {
 	f := combine(s.L, env, protos)
 	if listing != 0 { // luaU_print(f, listing>1) — the printf failures are
 		// unchecked in the official (luac.c:182); the port ignores them too.
-		_ = bytecode.DisassembleListing(f, os.Stdout, listing > 1)
+		_ = bytecode.DisassembleListing(f, stdoutW, listing > 1)
 	}
 	if dumping {
 		dumpProto(f)
@@ -313,13 +329,25 @@ func combine(L *runtime.State, env value.Value, protos []*bytecode.Proto) *bytec
 func dumpProto(f *bytecode.Proto) {
 	if output == nil { // stdout
 		w := bytecode.Writer(func(data []byte) error {
-			_, err := os.Stdout.Write(data)
+			_, err := stdoutW.Write(data)
 			return err
 		})
 		if err := bytecode.Dump(f, w, stripping); err != nil {
 			cannot("write", err)
 		}
 		return
+	}
+	// CRT target arm (opentarget_windows.go — empirical, the MSVC-built
+	// official 2026-12-21): the official's fopen(dir, "wb") fails at open
+	// with EACCES 13 ("Permission denied"); Go's os.Create on a directory
+	// succeeds and the write fails later (rendered EISDIR 21), so the arm
+	// precedes the create. A read-only output needs none: CreateFile
+	// denies GENERIC_WRITE there (win32 5 -> EACCES 13 through the
+	// CrtErrno map — coincides with the official). Inert on POSIX.
+	if en := platform.DirTargetErrno(); en != 0 {
+		if st, serr := os.Stat(*output); serr == nil && st.IsDir() {
+			cannot("open", syscall.Errno(en))
+		}
 	}
 	fh, err := os.Create(*output)
 	if err != nil {

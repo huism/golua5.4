@@ -2,7 +2,10 @@
 
 package platform
 
-import "syscall"
+import (
+	"fmt"
+	"syscall"
+)
 
 // errnoNames: Linux/glibc numbering — the host whose C strings were
 // captured authoritatively through a gcc strerror(3) probe over the whole
@@ -53,10 +56,13 @@ var errnoNames = map[int]string{
 	int(syscall.ELOOP):        "ELOOP",
 }
 
-// UnknownErrnoFormat is the host's own fallback rendering for errno numbers
+// UnknownErrno is the host's own fallback rendering for errno numbers
 // outside the table (C probe 2026-12-18: glibc strerror(999) = "Unknown
-// error 999" — no colon; macOS differs, strerror_darwin.go).
-const UnknownErrnoFormat = "Unknown error %d"
+// error 999" — no colon; macOS appends the number after a colon,
+// strerror_darwin.go; the UCRT renders a bare "Unknown error" with no
+// number, strerror_windows.go — the rendering is a function because the
+// format-string caliber cannot express the numberless form).
+func UnknownErrno(n int) string { return fmt.Sprintf("Unknown error %d", n) }
 
 // errnoStringOverrides: darwin-only divergence — the glibc text for this
 // set IS the shared errnoStrings caliber, so linux overrides nothing.

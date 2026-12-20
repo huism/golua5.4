@@ -1,7 +1,5 @@
 package platform
 
-import "fmt"
-
 // errnoStrings is the C strerror(3) message set shared by every platform:
 // glibc (Linux) and the macOS/BSD libc descend from the same 4.4BSD
 // strerror strings and agree on most of this set — but NOT all of it: the
@@ -88,12 +86,15 @@ func ErrnoString(en int) (string, bool) {
 
 // StrError renders the full host caliber of errno number n: the mapped
 // C strerror(3) message, or the host's own unknown-number fallback
-// (UnknownErrnoFormat — glibc "Unknown error %d", macOS "Unknown error:
-// %d" with the colon; C probes 2026-12-18/2026-12-20). The loader/io/os
-// strerror channels share this one caliber (ADR-0009).
+// (UnknownErrno — glibc "Unknown error %d", macOS "Unknown error: %d"
+// with the colon, the UCRT a bare "Unknown error" with no number; C
+// probes 2026-12-18/2026-12-20/2026-12-21). The loader/io/os strerror
+// channels share this one caliber (ADR-0009). On Windows n must arrive
+// in CRT numbering — the CrtErrno translation runs at extraction (the
+// official never surfaces a raw win32 code).
 func StrError(n int) string {
 	if msg, ok := ErrnoString(n); ok {
 		return msg
 	}
-	return fmt.Sprintf(UnknownErrnoFormat, n)
+	return UnknownErrno(n)
 }

@@ -469,6 +469,21 @@ func LoadReader(L *runtime.State, reader value.Value, chunkname, mode string, en
 // NULL default).
 func LoadFile(L *runtime.State, filename, mode string, env value.Value) (value.Value, value.Value, error) {
 	chunkname := "@" + filename
+	// CRT target arms (opentarget_*.go — empirical, the MSVC-built
+	// official 2026-12-21): the official's fopen fails at open for an
+	// empty name (EINVAL 22) and for a directory target in any mode
+	// (EACCES 13), both through the "cannot open" errfile arm. Go's
+	// Windows surface differs (Open("") fails with ENOENT; a directory
+	// opens and the read fails later), so the arms precede the open.
+	// POSIX leaves both to the native surface (the arms are inert).
+	if en := platform.EmptyNameErrno(); en != 0 && filename == "" {
+		return value.Nil(), value.Str("cannot open " + filename + ": " + platform.StrError(en)), nil
+	}
+	if en := platform.DirTargetErrno(); en != 0 {
+		if st, serr := os.Stat(filename); serr == nil && st.IsDir() {
+			return value.Nil(), value.Str("cannot open " + filename + ": " + platform.StrError(en)), nil
+		}
+	}
 	src, err := os.Open(filename)
 	if err != nil {
 		// errfile(L, "open", ...) (lauxlib.c:811): the filename in the message
@@ -651,7 +666,7 @@ func strerror(err error) string {
 	if !errors.As(err, &errno) {
 		return err.Error() // synthetic Go error — no errno, no official counterpart
 	}
-	return platform.StrError(int(errno))
+	return platform.StrError(platform.CrtErrno(int(errno)))
 }
 
 // StrError is the exported caliber of strerror: the host C-locale

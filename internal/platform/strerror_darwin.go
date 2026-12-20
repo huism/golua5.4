@@ -2,7 +2,10 @@
 
 package platform
 
-import "syscall"
+import (
+	"fmt"
+	"syscall"
+)
 
 // errnoNames: darwin (macOS) BSD numbering — verified against Go's
 // zerrors_darwin_arm64.go / zerrors_darwin_amd64.go (identical values on
@@ -61,10 +64,12 @@ var errnoNames = map[int]string{
 	int(syscall.ENOSYS):       "ENOSYS",
 }
 
-// UnknownErrnoFormat is the host's own fallback rendering for errno numbers
+// UnknownErrno is the host's own fallback rendering for errno numbers
 // outside the table (C probe 2026-12-20: macOS strerror(999) = "Unknown
-// error: 999" — WITH the colon, unlike glibc).
-const UnknownErrnoFormat = "Unknown error: %d"
+// error: 999" — WITH the colon, unlike glibc; the function caliber exists
+// because the UCRT's numberless "Unknown error" form cannot ride a format
+// string — strerror_windows.go).
+func UnknownErrno(n int) string { return fmt.Sprintf("Unknown error: %d", n) }
 
 // errnoStringOverrides: darwin's BSD libc renders five names of this set
 // with its own text — authoritative capture: a host cc probe over the

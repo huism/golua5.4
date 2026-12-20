@@ -9,9 +9,19 @@
 //   - MaxAlignDefault  offsetof(struct cD, u) — the bare '!' pack option
 //     default (LUAI_MAXALIGN, luaconf.h:782)
 //   - NativeLittleEndian  the nativeendian union probe (lstrlib.c:1408-1411)
-//   - StrError / UnknownErrnoFormat  the host C-locale strerror(3) table and
-//     its unknown-number fallback format (per-OS arms strerror_linux /
-//     strerror_darwin / strerror_other numbering and strings)
+//   - StrError / UnknownErrno  the host C-locale strerror(3) table and its
+//     unknown-number fallback rendering (per-OS arms strerror_linux /
+//     strerror_darwin / strerror_windows / strerror_other numbering and
+//     strings; the UCRT fallback carries no number, so the caliber is a
+//     function, not a format string)
+//   - CrtErrno  the Windows win32/Go-composite -> CRT errno translation
+//     the official MSVC build surfaces through its fileresult/errfile
+//     channels (KI-053's captured mapping; identity on POSIX hosts)
+//   - EmptyNameErrno / DirTargetErrno / ReadOnlyRemoveErrno  the CRT's
+//     open/erase-target verdicts the official fails at open (EINVAL for
+//     an empty name, EACCES for a directory target or a read-only
+//     erase) where Go's surface differs (opentarget_windows /
+//     opentarget_other; inert on POSIX hosts)
 //   - NaNPrintfHasSign  the host printf's NaN sign convention (glibc keeps
 //     the signbit's "-"; macOS strips the sign at every conversion)
 //   - DateGmtimeZoneName / DateGmtimeOffsetIsZero  the os.date "!" (gmtime)

@@ -1,20 +1,16 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package platform
 
-// errnoNames: fallback for platforms without a pinned table (windows and
-// the other Go ports). The literals mirror the Linux/glibc numbering —
-// byte-for-byte the historical table that predates the per-OS split, so
-// behavior on these platforms is unchanged by the split.
-//
-// Windows fidelity is UNVERIFIED and deliberately not guessed at: Go
-// surfaces win32 codes (ERROR_FILE_NOT_FOUND=2, ERROR_ACCESS_DENIED=5,
-// ...) where an official MSVC build surfaces CRT errnos, and the two
-// numbering schemes only partially overlap. The windows CI test step
-// never ran to completion before 2026-12-20 (the gofmt gate failed first
-// on CRLF checkouts — fixed by .gitattributes), so no native-windows
-// evidence exists yet; when it does, this table gets evidence-based
-// entries rather than speculation.
+import "fmt"
+
+// errnoNames: fallback for platforms without a pinned table (the other
+// Go ports — bsd and friends). The literals mirror the Linux/glibc
+// numbering — byte-for-byte the historical table that predates the
+// per-OS split, so behavior on these platforms is unchanged by the
+// split. Windows carries its own evidence-based arm
+// (strerror_windows.go: the UCRT numbering + strings captured from the
+// MSVC-built official reference, 2026-12-21).
 var errnoNames = map[int]string{
 	1:  "EPERM",
 	2:  "ENOENT",
@@ -58,10 +54,11 @@ var errnoNames = map[int]string{
 	40: "ELOOP",
 }
 
-// UnknownErrnoFormat is the fallback rendering for platforms without a
-// pinned table — the historical glibc-form caliber kept byte-for-byte
-// (windows CRT fidelity UNVERIFIED, same registration as errnoNames).
-const UnknownErrnoFormat = "Unknown error %d"
+// UnknownErrno is the fallback rendering for platforms without a pinned
+// table — the historical glibc-form caliber kept byte-for-byte (the
+// function caliber exists for the UCRT's numberless form,
+// strerror_windows.go).
+func UnknownErrno(n int) string { return fmt.Sprintf("Unknown error %d", n) }
 
 // errnoStringOverrides: no pinned divergence data for this table's hosts.
 var errnoStringOverrides map[string]string
