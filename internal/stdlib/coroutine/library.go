@@ -250,7 +250,7 @@ func auxwrap(L *runtime.State, co *runtime.State) (int, error) {
 // sentinel — NewCoroutine's shape, harness.go).
 //
 // name is the qualified fallback of the official's dual name channel
-// (lauxlib.c:180-190, the A1 seam — lauxlib.go): a Lua call site resolves
+// (lauxlib.c:180-188, the A1 seam — lauxlib.go): a Lua call site resolves
 // the bare field name (probe cor4/cor5: coroutine.wrap(42) reports 'wrap',
 // coroutine.create(42) reports 'create'), and the C-boundary NULL arm takes
 // the package.loaded scan shape the official's pushglobalfuncname produces

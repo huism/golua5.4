@@ -2,12 +2,12 @@ package debuglib
 
 // The lauxlib check/error helpers the debug library mirrors (STD-009), with
 // the STD-007 A1 name channel shared with io/os: the official luaL_argerror
-// (lauxlib.c:176-192) derives the function name from lua_getinfo(L, "n") — the
+// (lauxlib.c:176-191) derives the function name from lua_getinfo(L, "n") — the
 // A1 resolver seam (runtime.State.ArgName) answers that query. The debug
 // functions are reached as fields of the global `debug` table, so a normal Lua
 // call site resolves them to the BARE field name (probe: "bad argument #1 to
 // 'getupvalue'"); the NULL arm takes the qualified "debug.<name>" fallback —
-// the same rendering the official's pushglobalfuncname (lauxlib.c:79-100)
+// the same rendering the official's pushglobalfuncname (lauxlib.c:79-98)
 // produces for a library field. The method arm (arg-- / "on bad self") is kept
 // for structural fidelity even though the debug library has no method-style C
 // functions.
@@ -31,14 +31,14 @@ func stackArg(L *runtime.State, arg int) (value.Value, bool) {
 }
 
 // raiseError raises with the official luaL_error decoration (lauxlib.c:
-// 226-234): luaL_where(L, 1) + message. Where(1) from the native's C frame
+// 235-243): luaL_where(L, 1) + message. Where(1) from the native's C frame
 // resolves the caller frame — a Lua caller decorates "src:line: ", a C caller
 // leaves it bare.
 func raiseError(L *runtime.State, msg string) error {
 	return L.RaiseRunError(L.Where(1) + msg)
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the name channel: the
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the name channel: the
 // A1 seam for the method arm (arg-- / "on bad self"), the qualified-name
 // fallback for the NULL arm.
 func argError(L *runtime.State, arg int, fallback, extra string) error {
@@ -154,7 +154,7 @@ func optString(L *runtime.State, arg int, def, fallback string) (string, error) 
 	return checkString(L, arg, fallback)
 }
 
-// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-453): integers pass,
+// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-452): integers pass,
 // floats need an exact integral representation, numeric strings coerce. The
 // level / nvar / upvalue-index arguments ride this.
 func checkInteger(L *runtime.State, arg int, fallback string) (int, error) {

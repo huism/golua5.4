@@ -10,7 +10,7 @@ package runtime
 // or the runtime package's own tests) ArgName reports ("", "") and the
 // stdlib layer falls back to its registered-name channel.
 //
-// The consumer is the METHOD arm of luaL_argerror (lauxlib.c:184-188): when
+// The consumer is the METHOD arm of luaL_argerror (lauxlib.c:181-186): when
 // namewhat == "method" the official does not count 'self' (arg--) and an
 // adjusted index of 0 becomes the distinct "calling '<name>' on bad self"
 // message. The io library's file methods (f:read, f:write, f:seek,
@@ -51,7 +51,7 @@ func (L *State) getFuncName(ci *CallInfo) (name, kind string) {
 }
 
 // ArgName queries the resolver for the current frame. The method kind drives
-// the arg-- adjustment ("do not count 'self'", lauxlib.c:185) and the
+// the arg-- adjustment ("do not count 'self'", lauxlib.c:182) and the
 // bad-self message; the name fills "bad argument #N to '<name>' (...)"
 // verbatim when non-empty.
 func (L *State) ArgName() (name, kind string) {

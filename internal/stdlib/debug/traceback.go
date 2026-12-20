@@ -1,9 +1,9 @@
 package debuglib
 
 // The debug.traceback core (STD-009): the official luaL_traceback (lauxlib.c:
-// 131-160) over its helpers — lastlevel (lauxlib.c:117-129, the binary-search
-// frame count), pushglobalfuncname/findfield (lauxlib.c:79-116, the
-// package.loaded qualified-name scan), and pushfuncname (lauxlib.c:118-129, the
+// 132-165) over its helpers — lastlevel (lauxlib.c:117-129, the binary-search
+// frame count), pushglobalfuncname/findfield (lauxlib.c:52-98, the
+// package.loaded qualified-name scan), and pushfuncname (lauxlib.c:101-114, the
 // per-frame name rendering). The official builds the message through a
 // luaL_Buffer; golua54 assembles the same string with a strings.Builder and
 // pushes it once — the buffer is an implementation detail with no observable
@@ -56,7 +56,7 @@ func lastLevel(L1 *runtime.State) int {
 	return le - 1
 }
 
-// findField mirrors findfield (lauxlib.c:102-116): scan tbl (to depth levels)
+// findField mirrors findfield (lauxlib.c:52-73): scan tbl (to depth levels)
 // for a value raw-equal to target, returning the dotted qualified name (e.g.
 // "debug.getinfo"). Only string keys are considered (the official's
 // lua_type == LUA_TSTRING guard); the scan recurses into table values. table.Next
@@ -88,7 +88,7 @@ func findField(tbl *table.Table, target value.Value, depth int) (string, bool) {
 	return "", false // not found
 }
 
-// pushGlobalFuncName mirrors pushglobalfuncname (lauxlib.c:79-100): the
+// pushGlobalFuncName mirrors pushglobalfuncname (lauxlib.c:79-98): the
 // function ar refers to (read from L1's frame — the traceback introspects L1),
 // scanned against package.loaded for a qualified global name. The "_G." prefix
 // is stripped (the official's name+3 arm). ok=false when the scan misses — the
@@ -116,7 +116,7 @@ func pushGlobalFuncName(L1 *runtime.State, ar *runtime.Debug) (string, bool) {
 	return name, true
 }
 
-// pushFuncName mirrors pushfuncname (lauxlib.c:118-129): the per-frame name
+// pushFuncName mirrors pushfuncname (lauxlib.c:101-114): the per-frame name
 // rendering appended after "src:line: in ". The arm order is the official's:
 // a global qualified name first, then the code name (namewhat), then "main
 // chunk", then "<file:line>" for a Lua function, then "?".
@@ -134,7 +134,7 @@ func pushFuncName(L1 *runtime.State, ar *runtime.Debug, b *strings.Builder) {
 	}
 }
 
-// buildTraceback mirrors luaL_traceback (lauxlib.c:131-160): the stack
+// buildTraceback mirrors luaL_traceback (lauxlib.c:132-165): the stack
 // traceback string for L1 from `level` up, optionally prefixed by msg. The
 // frames are read from L1 (GetStack/GetInfo) but the result is pushed on L.
 // hasMsg distinguishes a NULL msg (the official's `if (msg)`) from an empty one.

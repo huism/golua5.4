@@ -199,7 +199,7 @@ func LuaError(err error) *runtime.Error {
 // surface and require), the real coroutine library (COR-006),
 // the real string library (STD-002 — strlib.NewLib registers the
 // luaopen_string surface; the State L carries the string type's default
-// metatable slot the createmetatable mirror installs, lstrlib.c:1851-1863),
+// metatable slot the createmetatable mirror installs, lstrlib.c:1851-1862),
 // the real table library (STD-003 — tblib.NewLib registers the luaopen_table
 // surface, ltablib.c:404-415; its natives read the string metatable slot at
 // call time, so it follows the string library), the real math library
@@ -264,7 +264,7 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	// STD-002: the string library — the REAL internal/stdlib/string mirror
 	// of lstrlib.c (NewLib = the luaopen_string surface: the function table
 	// plus createmetatable's string metatable — the arithmetic natives +
-	// __index chain, lstrlib.c:1851-1863; KI-020 closed: method sugar,
+	// __index chain, lstrlib.c:1851-1862; KI-020 closed: method sugar,
 	// numeric-string arithmetic coercion and getmetatable(string) all
 	// dispatch through it).
 	slib, err := strlib.NewLib(L)
@@ -371,7 +371,7 @@ func NewEnv(out *bytes.Buffer, L *runtime.State) (*table.Table, error) {
 	// half here: package.loaded gets _G (luaopen_base returns the global table,
 	// lbaselib.c:537-548) plus every library table. Two observable consequences,
 	// both matching the official: debug.traceback's pushglobalfuncname
-	// (lauxlib.c:79-100) scans this table to name frames — without the _G entry a
+	// (lauxlib.c:79-98) scans this table to name frames — without the _G entry a
 	// library C frame renders "in ?" where the official renders
 	// "in function '<name>'" — and require of a library name short-circuits to
 	// the registered table instead of searching for a file (ll_require,

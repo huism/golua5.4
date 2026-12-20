@@ -254,7 +254,7 @@ func TestCollectgarbageInvalidOption(t *testing.T) {
 }
 
 func TestCollectgarbageOptIntegerVocabulary(t *testing.T) {
-	// The intererror arms (lauxlib.c:436-442) + the string coercion
+	// The intererror arms (lauxlib.c:437-442) + the string coercion
 	// (cg07c/f/g/i/l goldens) + the argument-index plumbing (#2 for step,
 	// #3 for incremental's stepmul).
 	cases := []struct {

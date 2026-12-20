@@ -64,14 +64,14 @@
 // Registered deviations:
 //
 //   - (Closed 2026-12-20, VM-010) The method-self arm ("calling '%s' on bad
-//     self", lauxlib.c:180-184) and the local-alias call-site names: the
+//     self", lauxlib.c:181-186) and the local-alias call-site names: the
 //     STD-007 seam reproduces both (lauxlib.go argError; n05/n06 battery;
 //     err1 (D) segment pins 'it2'/'len2' — the earlier u08 line 3 probe
 //     shape is superseded). utf8 functions are still never invoked as
 //     methods in practice.
 //   - The codes iterator closure reports "?" at the C boundary (the
 //     transient closure is in no loaded module — the scan fails,
-//     lauxlib.c:186-188; n09/err1 (C) pin) and the call-site binding name
+//     lauxlib.c:187-188; n09/err1 (C) pin) and the call-site binding name
 //     from a Lua frame (reproduced since VM-010 — the resolver's local
 //     arm, err1 (D) 'it2').
 package utf8

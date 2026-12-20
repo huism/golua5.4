@@ -87,7 +87,7 @@ func TestErrorNativeBadArgumentLevels(t *testing.T) {
 	fn := runtime.WrapFunction(&runtime.Function{Native: func(L *runtime.State) (int, error) { return 0, nil }})
 	// The light-userdata token: debug.upvalueid's return shape (the VLCL
 	// arm pushes the UpVal pointer as LUA_TLIGHTUSERDATA). The error
-	// channel's spelling is "light userdata" (lauxlib.c:200-201), not the
+	// channel's spelling is "light userdata" (lauxlib.c:199-200), not the
 	// public type() name "userdata".
 	lu := runtime.NewState().LightUserData("payload")
 	tests := []struct {

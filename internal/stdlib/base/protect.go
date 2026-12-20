@@ -31,7 +31,7 @@ import (
 //     "").
 //   - The coercion rides the shared toIntegerReason (the official
 //     luaL_checkinteger -> lua_tointegerx -> tointeger macro -> interror
-//     chain, lauxlib.c:436-458 + lvm.h:62-64): missing or nil -> 1;
+//     chain, lauxlib.c:437-458 + lvm.h:62-64): missing or nil -> 1;
 //     "2.7"/2.7 -> "number has no integer representation"; "abc"/true/
 //     table -> "number expected, got X" with typeArgName's caliber
 //     (probe: error("x", setmetatable({}, {__name="W"})) -> "number

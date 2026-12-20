@@ -362,7 +362,7 @@ func TestEntryPointsExhaustionArms(t *testing.T) {
 
 // TestTypeNameRendering pins typeName's three value-kind arms the
 // typeerror chain reaches: the light-userdata special case (lauxlib.c:
-// 200-201 — the explicit "light userdata" rendering distinct from the
+// 199-200 — the explicit "light userdata" rendering distinct from the
 // standard tag), the userdata metatable arm (no metatable → the standard
 // "userdata"), and the string metatable arm (no string metatable →
 // "string"). The __name replacement itself is pinned by probe cor16's

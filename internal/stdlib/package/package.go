@@ -562,7 +562,7 @@ func getSubtable(L *runtime.State, key string) *table.Table {
 // every call (lauxlib.c:998), including when the package library itself
 // is not open. The public OpenLibs (API-002) mirrors its LOADED half
 // through this seam: a subset open feeds debug.traceback's name scan
-// (pushglobalfuncname reads the same registry key, lauxlib.c:79-100),
+// (pushglobalfuncname reads the same registry key, lauxlib.c:79-98),
 // and a later package-library open aliases the same table into
 // package.loaded (loadlib.c:747-751) — the official shares one _LOADED
 // between requiref and luaopen_package, so require short-circuits on
@@ -639,14 +639,14 @@ func pkgFuncName(L *runtime.State, registered string) string {
 	return "package." + registered
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the STD-007 seam (L.ArgName) for the method arm (arg-- /
 // "on bad self"); the NULL arm uses fname verbatim (the caller resolves
 // it: literal for require, pkgFuncName for the package fields).
 func argError(L *runtime.State, arg int, fname, extra string) error {
 	name, kind := L.ArgName()
 	if kind == "method" {
-		arg-- // "do not count 'self'" (lauxlib.c:185)
+		arg-- // "do not count 'self'" (lauxlib.c:182)
 		if arg == 0 {
 			return libError(L, "calling '%s' on bad self (%s)", name, extra)
 		}
@@ -696,7 +696,7 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 	}
 }
 
-// optString mirrors luaL_optlstring (lauxlib.c:499-506): a missing or nil
+// optString mirrors luaL_optlstring (lauxlib.c:412-420): a missing or nil
 // argument takes the default; otherwise checkString.
 func optString(L *runtime.State, arg int, def, fname string) (string, error) {
 	v, ok := stackArg(L, arg)

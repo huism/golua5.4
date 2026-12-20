@@ -245,12 +245,12 @@ func (s *State) IsInteger(i int) bool {
 // --- Check* family -----------------------------------------------------------
 
 // CheckInteger reads stack index i as an integer — the official
-// luaL_checkinteger chain (lauxlib.c:447-454 → lua_tointegerx → the
-// tointeger macro with l_strton coercion, lvm.h:62-65): integers pass;
+// luaL_checkinteger chain (lauxlib.c:445-452 → lua_tointegerx → the
+// tointeger macro with l_strton coercion, lvm.h:62-64): integers pass;
 // floats convert when exactly integral (F2Ieq — LUA_FLOORN2I's default);
 // numeric strings coerce; a float without an integer representation
-// raises interrror's "number has no integer representation"
-// (lauxlib.c:436-438); anything else the tag_error body "number
+// raises interror's "number has no integer representation"
+// (lauxlib.c:437-442); anything else the tag_error body "number
 // expected, got X" (lauxlib.c:194-205). All message bodies pinned by
 // probe 2026-12-18 against the Lua 5.4.9 reference build. A closed state
 // returns ErrStateClosed.
@@ -274,7 +274,7 @@ func (s *State) CheckInteger(i int) (int64, error) {
 		return iv, nil
 	}
 	if v.IsNumber() {
-		// interrror's number arm (lauxlib.c:437-438): lua_isnumber true.
+		// interror's number arm (lauxlib.c:438-439): lua_isnumber true.
 		return 0, &TypeError{Index: i, Msg: "number has no integer representation"}
 	}
 	return 0, &TypeError{Index: i, Msg: "number expected, got " + s.gotName(v)}
@@ -342,7 +342,7 @@ func (s *State) CheckString(i int) (string, error) {
 // (lauxlib.c:194-205, official order; probe 2026-12-18 pinned every arm):
 // the metatable __name STRING arm first (luaL_getmetafield — a table with
 // setmetatable({}, {__name="W"}) renders "got W"), then the light-
-// userdata special name (lauxlib.c:199-201 — the error channel's
+// userdata special name (lauxlib.c:199-200 — the error channel's
 // spelling; the public type name stays "userdata"), then the standard
 // typename (luaL_typename). Missing values never reach gotName: the
 // Check* arms answer "no value" directly (probe b07).

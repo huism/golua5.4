@@ -674,7 +674,7 @@ func (L *State) FrameCount() int { return len(L.frames) }
 // G(L)->mt[LUA_TSTRING] slot (lstate.h:299). Readers mirror the official:
 // lua_getmetatable's default arm (lapi.c:788-790), luaT_gettmbyobj's default
 // arm (ltm.c:71-84) and luaL_getmetafield (lauxlib.c). nil until a library
-// installs it (the string library's createmetatable, lstrlib.c:1851-1863,
+// installs it (the string library's createmetatable, lstrlib.c:1851-1862,
 // STD-002); the gc package is a leaf, so the slot rides the group typed
 // `any` and this accessor owns the typed view.
 func (L *State) StringMetatable() *table.Table {

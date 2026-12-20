@@ -810,7 +810,7 @@ func TestCodesControlCoercion(t *testing.T) {
 		}
 	}
 	// u09 L8: the unnamed closure reports "?" — the package.loaded scan fails
-	// (lauxlib.c:186-188), in BOTH channels until Phase 10.
+	// (lauxlib.c:187-188), in BOTH channels until Phase 10.
 	_, err = callRuns(t, IterAuxStrictNative, value.Bool(true), value.Int(0))
 	if err == nil {
 		t.Fatal("expected a type error, got success")

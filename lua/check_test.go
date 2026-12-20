@@ -15,7 +15,7 @@ import (
 // an empty stack with nargs = 0 — mini.c). The __name arm uses the
 // setmetatable fixture the probe verified (the __name lives on the
 // metatable, lauxlib.c:197's luaL_getmetafield caliber); the
-// light-userdata arm cites lauxlib.c:199-201's special spelling.
+// light-userdata arm cites lauxlib.c:199-200's special spelling.
 
 func namedFixture(name string) Value {
 	mt := table.New()
@@ -36,7 +36,7 @@ func plainTableFixture() Value {
 }
 
 // TestCheckIntegerVocabulary pins every arm of the official luaL_checkinteger
-// chain (lauxlib.c:447-454 → tointeger with l_strton → interrror on the
+// chain (lauxlib.c:445-452 → tointeger with l_strton → interror on the
 // non-integral number → tag_error otherwise). Bodies verbatim from the
 // 2026-12-18 probe captures.
 func TestCheckIntegerVocabulary(t *testing.T) {
@@ -254,7 +254,7 @@ func TestTypeErrorShape(t *testing.T) {
 }
 
 // TestCheckNaNAndInfinity pins the boundary numerics: NaN carries no
-// integer representation (interrror's number arm), and Inf converts under
+// integer representation (interror's number arm), and Inf converts under
 // CheckNumber without coercion.
 func TestCheckNaNAndInfinity(t *testing.T) {
 	s := NewState()
@@ -265,7 +265,7 @@ func TestCheckNaNAndInfinity(t *testing.T) {
 	} else {
 		var typeErr *TypeError
 		if !errors.As(err, &typeErr) || typeErr.Msg != "number has no integer representation" {
-			t.Errorf("CheckInteger(NaN) = %v, want the interrror number body", err)
+			t.Errorf("CheckInteger(NaN) = %v, want the interror number body", err)
 		}
 	}
 	if got, err := s.CheckNumber(1); err != nil || !math.IsNaN(got) {

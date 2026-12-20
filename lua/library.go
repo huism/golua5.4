@@ -180,7 +180,7 @@ func (s *State) nativeWrap(fn GoFunc) *runtime.Function {
 //
 // The name channel: because registration is a setglobal, debug.traceback
 // names the function's frames through the package.loaded scan (the
-// official pushglobalfuncname, lauxlib.c:79-100 — probe 2026-12-18: a
+// official pushglobalfuncname, lauxlib.c:79-98 — probe 2026-12-18: a
 // registered C function renders "[C]: in function 'myfunc'"), which needs
 // the package library open; without it the official's "?" arm renders
 // instead (faithful degradation).

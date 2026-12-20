@@ -32,12 +32,12 @@ import (
 //   - n03 upvalue: a closure calling its upvalue function — the
 //     GETUPVAL/upvalname arm ("to 'f'"); the Lua frame in the traceback
 //     renders "in local 'g'" (the closure is anonymous — the scan misses,
-//     pushfuncname falls to the namewhat arm, lauxlib.c:118-129).
+//     pushfuncname falls to the namewhat arm, lauxlib.c:106-107).
 //   - n04 metamethod: __index = math.abs invoked by the index — the
 //     funcnamefromcode metamethod arm: tmname[TM_INDEX]+2 renders
 //     "index" ("to 'index'").
 //   - n05 bad self: the method arm's adjusted index 0 — "calling 'find'
-//     on bad self (...)" (lauxlib.c:184-188).
+//     on bad self (...)" (lauxlib.c:181-186).
 //   - n06 method arg--: a method call's failing argument is reported
 //     without counting self ("s:byte(\"a\")" → "bad argument #1").
 //   - n07 for iterator: the TFORCALL arm ("in for iterator 'for

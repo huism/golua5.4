@@ -9,7 +9,7 @@ package vm
 // reaches directly (KI-023 removed; KI-019's cap now lives there).
 //
 // Lookup covers tables, strings and userdata (getTMByObj): the string
-// library's createmetatable (lstrlib.c:1851-1863, STD-002) installs the
+// library's createmetatable (lstrlib.c:1851-1862, STD-002) installs the
 // string type's default metatable (the arithmetic natives + __index = the
 // library), read through the official default arm G(L)->mt[LUA_TSTRING]
 // (ltm.c:71-84); the userdata arm (ltm.c:75-77, STD-007) reads the
@@ -31,7 +31,7 @@ func (x *execCtx) getTMByObj(o value.Value, event int) (value.Value, bool) {
 	if o.IsString() {
 		// Official default arm (ltm.c:80-82): G(L)->mt[LUA_TSTRING] — the
 		// string type's default metatable (createmetatable, lstrlib.c:
-		// 1851-1863; the slot is type-global, strings carry no per-object
+		// 1851-1862; the slot is type-global, strings carry no per-object
 		// metatable). nil until the string library installs it.
 		mt = x.L.StringMetatable()
 	} else if tbl, ok := table.AsTable(o); ok {

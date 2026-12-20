@@ -35,8 +35,8 @@ func (e *OpError) Error() string {
 
 // TypeError reports a Check* validation failure. Msg holds the official
 // message body verbatim — the luaL_typeerror "X expected, got Y" shape
-// (lauxlib.c:194-205, probe 2026-12-18) or interrror's "number has no
-// integer representation" (lauxlib.c:436-438) — with the index prefix in
+// (lauxlib.c:194-205, probe 2026-12-18) or interror's "number has no
+// integer representation" (lauxlib.c:437-442) — with the index prefix in
 // place of the official "bad argument #N to 'func'" wrapper: a host-level
 // call has no C function context to name (ADR-0006 revision, doc.go).
 type TypeError struct {

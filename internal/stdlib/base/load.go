@@ -39,7 +39,7 @@ func luaTolstring(L *runtime.State, arg int) (string, bool) {
 	return "", false
 }
 
-// optStringDefault mirrors luaL_optstring (lauxlib.c:451-457) for the load
+// optStringDefault mirrors luaL_optstring (lauxlib.h:140 -> lauxlib.c:412-420) for the load
 // family's mode / chunkname / filename arguments: a missing or nil argument
 // yields def (the official's luaL_optstring default — NULL for fname/mode);
 // a string is returned verbatim; a number is coerced through lua_tolstring.

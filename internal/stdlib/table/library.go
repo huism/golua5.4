@@ -103,17 +103,17 @@ func funcName(L *runtime.State, registered string) string {
 	return "table." + registered
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the STD-007 seam (L.ArgName) resolves the caller-frame name —
 // the "method" kind drives the official arg-- adjustment ("do not count
-// 'self'", lauxlib.c:184-188) and an adjusted index of 0 becomes the
+// 'self'", lauxlib.c:181-186) and an adjusted index of 0 becomes the
 // distinct "calling '<name>' on bad self" message; the NULL arm (a C-frame
 // caller chain, a tail call) takes the package.loaded-scan fallback
 // (funcName). Raised through libError (the official where(1) decoration).
 func argError(L *runtime.State, arg int, fname, extra string) error {
 	name, kind := L.ArgName()
 	if kind == "method" {
-		arg-- // "do not count 'self'" (lauxlib.c:185)
+		arg-- // "do not count 'self'" (lauxlib.c:182)
 		if arg == 0 {
 			return libError(L, "calling '%s' on bad self (%s)", name, extra)
 		}
@@ -143,7 +143,7 @@ func stackArg(L *runtime.State, arg int) (value.Value, bool) {
 
 // ---- lauxlib.c mirrors (argument checks) ----
 
-// checkString mirrors luaL_checklstring (lauxlib.c:493-498 -> lua_tolstring
+// checkString mirrors luaL_checklstring (lauxlib.c:405-409 -> lua_tolstring
 // + tag_error LUA_TSTRING): strings pass; numbers convert through
 // value.NumberToString and REPLACE the stack slot (the official lua_tolstring
 // pollutes the number into a string — unobservable from Lua here, ported for
@@ -167,7 +167,7 @@ func checkString(L *runtime.State, arg int, fname string) (string, error) {
 	}
 }
 
-// optString mirrors luaL_optlstring (lauxlib.c:499-506): a missing or nil
+// optString mirrors luaL_optlstring (lauxlib.c:412-420): a missing or nil
 // argument takes the default; otherwise checkString.
 func optString(L *runtime.State, arg int, def, fname string) (string, error) {
 	v, ok := stackArg(L, arg)
@@ -210,7 +210,7 @@ func checkIntegerVal(L *runtime.State, arg int, fname string, v value.Value) (in
 	}
 }
 
-// optInteger mirrors luaL_optinteger (lauxlib.c:452-456): a missing or nil
+// optInteger mirrors luaL_optinteger (lauxlib.c:455-458): a missing or nil
 // argument takes the default; otherwise checkInteger.
 func optInteger(L *runtime.State, arg int, def int64, fname string) (int64, error) {
 	v, ok := stackArg(L, arg)
@@ -234,7 +234,7 @@ const (
 // metatableFor is the official lua_getmetatable's resolution (lapi.c:903-928)
 // as checktab sees it: a table carries its own metatable slot; a string
 // resolves through the string type's default metatable (G(L)->mt[LUA_TSTRING]
-// — installed by the string library's createmetatable, lstrlib.c:1851-1863);
+// — installed by the string library's createmetatable, lstrlib.c:1851-1862);
 // everything else yields nil. golua54 userdata carries no per-object
 // metatable, so the official's per-userdata arm has no expression here
 // (package doc).

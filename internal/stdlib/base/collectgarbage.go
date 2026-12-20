@@ -283,7 +283,7 @@ func optInteger(L *runtime.State, arg int) (int, error) {
 
 // toInteger is the tointeger macro's conversion (lvm.h:62-64 + lvm.c's
 // luaV_tointeger/luaV_tointegerns) with intererror's error arms
-// (lauxlib.c:436-442). The official branches on lua_isnumber —
+// (lauxlib.c:437-442). The official branches on lua_isnumber —
 // convertibility, not the raw type (lapi.c:309-313: tonumber coerces
 // strings) — so the split is: convertible-but-not-integral ("10.5", 2.5)
 // -> "number has no integer representation"; not a number at all (true,
@@ -325,7 +325,7 @@ func toIntegerReason(L *runtime.State, v value.Value) (int64, string) {
 }
 
 // interError mirrors intererror's message construction (lauxlib.c:
-// 436-442) for the two arms toInteger already resolved: the message body
+// 437-442) for the two arms toInteger already resolved: the message body
 // goes through the same luaL_argerror shape ("bad argument #N to
 // 'collectgarbage' (...)"). The raise rides the luaL_error channel
 // (luaError — Where(1) caller-frame decoration + Raise), matching the

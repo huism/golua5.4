@@ -798,7 +798,7 @@ func TestIpairsAuxErrors(t *testing.T) {
 	}
 	// probe p2: the control-value check carries the official '?' name —
 	// ipairsaux is an unnamed C function, so luaL_argerror's
-	// pushglobalfuncname scan fails (lauxlib.c:186-190).
+	// pushglobalfuncname scan fails (lauxlib.c:187-188).
 	cases := []struct {
 		name string
 		arg  value.Value

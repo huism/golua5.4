@@ -22,7 +22,7 @@ import (
 // __name-carrying object renders through luaL_getmetafield's default arm
 // ("got Weird"); a missing argument reads LUA_TNONE ("got no value"). The
 // NULL arm takes the qualified package.loaded-scan fallback
-// (pushglobalfuncname, lauxlib.c:79-100 — pinned at unit level in
+// (pushglobalfuncname, lauxlib.c:79-98 — pinned at unit level in
 // internal/stdlib/coroutine/library_test.go's Go-direct calls). The
 // luaL_error decoration (lauxlib.c:235-243) carries Where(1): a Lua caller
 // decorates "src:line: ", a C boundary (pcall) leaves it bare.
@@ -67,7 +67,7 @@ func TestCoroutineNameChannel(t *testing.T) {
 			wantErr: "cor_probe3.lua:3: bad argument #1 to 'resume' (thread expected, got number)",
 		},
 		{
-			// The method arm (lauxlib.c:183-188): arg-- drops self, and
+			// The method arm (lauxlib.c:181-186): arg-- drops self, and
 			// self (a table) is the offending argument.
 			name:    "resume-method-colon",
 			chunk:   "cor9.lua",

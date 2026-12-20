@@ -45,14 +45,14 @@ func libError(L *runtime.State, format string, args ...any) error {
 // (the official's process-nondeterministic winner, KI-028).
 //
 // The registered name "?" marks an unnamed closure the scan cannot find (the
-// codes iterator): the official falls back to the bare "?" (lauxlib.c:186-188)
+// codes iterator): the official falls back to the bare "?" (lauxlib.c:187-188)
 // with NO package prefix. From a Lua frame the official instead reports the
 // call-site name (funcnamefromcode) — reproduced since VM-010: the resolver
 // names the binding (err1 (D) segment pins 'it2', 2026-12-20); the bare "?"
 // arm stays for the C boundary (n09 pin).
 func funcName(L *runtime.State, registered string) string {
 	if registered == "?" {
-		return "?" // unnamed closure: the package.loaded scan fails (lauxlib.c:186-188)
+		return "?" // unnamed closure: the package.loaded scan fails (lauxlib.c:187-188)
 	}
 	if L.Where(1) != "" {
 		return registered
@@ -60,14 +60,14 @@ func funcName(L *runtime.State, registered string) string {
 	return "utf8." + registered
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the STD-007 seam (L.ArgName) for the method arm (arg-- /
 // "on bad self"), the package.loaded-scan fallback (funcName) for the
 // NULL arm. Raised through libError.
 func argError(L *runtime.State, arg int, fname, extra string) error {
 	name, kind := L.ArgName()
 	if kind == "method" {
-		arg-- // "do not count 'self'" (lauxlib.c:185)
+		arg-- // "do not count 'self'" (lauxlib.c:182)
 		if arg == 0 {
 			return libError(L, "calling '%s' on bad self (%s)", name, extra)
 		}
@@ -99,7 +99,7 @@ func stackArg(L *runtime.State, arg int) (value.Value, bool) {
 
 // ---- lauxlib.c mirrors (argument checks) ----
 
-// checkString mirrors luaL_checklstring / luaL_checkstring (lauxlib.c:493-498
+// checkString mirrors luaL_checklstring / luaL_checkstring (lauxlib.c:405-409
 // -> lua_tolstring + tag_error LUA_TSTRING): strings pass; numbers convert
 // through value.NumberToString and REPLACE the stack slot (the official
 // lua_tolstring pollutes the number into a string — unobservable from Lua,

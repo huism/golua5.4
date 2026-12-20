@@ -83,12 +83,12 @@ func CloseNative(L *runtime.State) (int, error) {
 // luaL_typeerror -> "bad argument #1 to '<fn>' (thread expected, got <type>)"
 // (lauxlib.h:136's macro arm -> lauxlib.c:194-205, via luaL_argerror). A
 // MISSING argument reads as LUA_TNONE — "no value" (probe c10). The <fn> name
-// is the official's dual channel (lauxlib.c:180-190): the A1 resolver seam
+// is the official's dual channel (lauxlib.c:180-188): the A1 resolver seam
 // answers lua_getinfo(L, "n") — the caller-resolved bare name, a local alias
 // reporting the alias (luaF_getlocalname, lfunc.c:283-292; probe cor_probe2),
 // a method call taking the arg-- / "on bad self" arm (probe cor9) — and the
 // NULL arm takes the qualified fallback the official's pushglobalfuncname
-// (lauxlib.c:79-100) produces through package.loaded ("coroutine.<fn>"; the
+// (lauxlib.c:79-98) produces through package.loaded ("coroutine.<fn>"; the
 // `name` parameter).
 func getco(L *runtime.State, name string) (*runtime.State, error) {
 	v, ok := stackArg(L, 1) // argument 1, frame-relative (index2value)

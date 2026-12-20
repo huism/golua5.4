@@ -463,7 +463,7 @@ type Group struct {
 	//
 	// StringMeta mirrors G(L)->mt[LUA_TSTRING]: the default metatable for
 	// the string type, installed by the string library's createmetatable
-	// (lstrlib.c:1851-1863) at luaopen_string time through lua_setmetatable's
+	// (lstrlib.c:1851-1862) at luaopen_string time through lua_setmetatable's
 	// default arm (lapi.c:962-965: G(L)->mt[ttype(obj)] = mt — strings carry
 	// no per-object metatable, the slot is type-global). Readers: lua_getmetatable
 	// (lapi.c:788-790 default arm), luaT_gettmbyobj (ltm.c:71-84 default arm)

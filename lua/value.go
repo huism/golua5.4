@@ -28,7 +28,7 @@ const (
 // TypeName returns the official lua_typename string. Both userdata tags
 // share the public name "userdata" (luaT_typenames_, ltm.h:69 — verified
 // 5.4.9: type(lightuserdata) == "userdata"; the "light userdata" spelling
-// exists only in the error-message channel, lauxlib.c:199-201). TypeNone
+// exists only in the error-message channel, lauxlib.c:199-200). TypeNone
 // renders "no value" (the luaL_typename caliber, probe 2026-12-18).
 func (t Type) TypeName() string {
 	switch t {
@@ -189,7 +189,7 @@ func (v Value) IsTrue() bool { return v.v.IsTrue() }
 // string-coercion arms and the official failure defaults.
 
 // Int converts v as the official lua_tointeger (lapi.c:388-396 → the
-// tointeger macro, lvm.h:62-65): integers pass; floats convert when
+// tointeger macro, lvm.h:62-64): integers pass; floats convert when
 // exactly integral (F2Ieq — LUA_FLOORN2I's default, lvm.h:31-36); strings
 // coerce via l_strton first; anything else — or a float without an integer
 // representation — is 0. Probe 2026-12-18 pinned the chain.

@@ -60,10 +60,10 @@ func luaError(L *runtime.State, msg string) error {
 	return L.Raise(L.NewString(L.Where(1) + msg))
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the STD-007 seam (L.ArgName) resolves the caller-frame name —
 // the "method" kind drives the official arg-- adjustment ("do not count
-// 'self'", lauxlib.c:184-188) and an adjusted index of 0 becomes the
+// 'self'", lauxlib.c:181-186) and an adjusted index of 0 becomes the
 // distinct "calling '<name>' on bad self" message; the NULL arm (a C-frame
 // caller chain — probe e07 ran through pcall, whose identity scan reports
 // the registered name — or a tail call) takes the registered name, the
@@ -76,7 +76,7 @@ func luaError(L *runtime.State, msg string) error {
 func argError(L *runtime.State, arg int, fname, extra string) error {
 	name, kind := L.ArgName()
 	if kind == "method" {
-		arg-- // "do not count 'self'" (lauxlib.c:185)
+		arg-- // "do not count 'self'" (lauxlib.c:182)
 		if arg == 0 {
 			return luaError(L, fmt.Sprintf("calling '%s' on bad self (%s)", name, extra))
 		}
@@ -118,7 +118,7 @@ func typeArgName(L *runtime.State, v value.Value) string {
 // 903-928): tables carry per-object metatables, userdata the per-object
 // Udata.metatable slot (STD-007 — the io file handles), strings the per-type
 // default slot G(L)->mt[LUA_TSTRING] (the string library's createmetatable,
-// lstrlib.c:1851-1863 — STD-002); every other type has no installed default
+// lstrlib.c:1851-1862 — STD-002); every other type has no installed default
 // (the official NULL arm — debug.setmetatable's per-type installs for
 // number/bool/function/thread raise here instead, KI-042). The resolution is
 // RAW: no __metatable protection — the protection is luaB_getmetatable's own
@@ -731,7 +731,7 @@ func PairsNative(L *runtime.State) (int, error) {
 //     "attempt to index a X value" through the same finishGet/typeerror
 //     path the VM opcodes take — ipairs(42) itself succeeds, the first
 //     iterator call raises;
-//   - the checkinteger name is the official '?' (lauxlib.c:186-190:
+//   - the checkinteger name is the official '?' (lauxlib.c:187-188:
 //     ipairsaux is an unnamed C function, so getinfo "n" yields nothing and
 //     the pushglobalfuncname scan fails — probe: "bad argument #2 to '?'").
 func IpairsAuxNative(L *runtime.State) (int, error) {

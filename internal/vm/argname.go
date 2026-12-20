@@ -9,9 +9,9 @@ package vm
 // 664-678 / 617-660 / 575-611).
 //
 // The stdlib layer consumes it for the method arm of luaL_argerror: the
-// arg-- adjustment ("do not count 'self'", lauxlib.c:184-188) and the
+// arg-- adjustment ("do not count 'self'", lauxlib.c:181-186) and the
 // distinct "calling '<name>' on bad self (<msg>)" message when the failing
-// argument IS self (lauxlib.c:186-188). The io library's file methods make
+// argument IS self (lauxlib.c:183-185). The io library's file methods make
 // that arm their primary argument-error surface (probe i13: f:read("%d")
 // reports #1 where the plain form reports #2).
 //

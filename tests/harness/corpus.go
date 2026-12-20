@@ -73,7 +73,7 @@ type Program struct {
 //
 // Batch note (VM-009): the bad-argument funcname is the literal 'error' — a
 // documented fixture simplification (the official derives it via lua_getinfo
-// "n" with a pushglobalfuncname fallback, lauxlib.c:176-193; probe e07 shows
+// "n" with a pushglobalfuncname fallback, lauxlib.c:176-191; probe e07 shows
 // a local alias still reports 'error' because the global binding is found by
 // identity, and the corpus calls the registered global).
 //
