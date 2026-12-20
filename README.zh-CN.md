@@ -9,6 +9,8 @@ Lua 解释器。
 > 最终验收）进行中。验收完成前不宣称发布、不宣称可用于生产。真实、
 > 有证据的状态请见 [docs/ROADMAP.md](docs/ROADMAP.md) 与
 > [docs/PROGRESS.md](docs/PROGRESS.md)。
+> 实现手册（参照官方 Lua 5.4 文档结构整理）：
+> [docs/manual/](docs/manual/)。
 
 ## 目标
 

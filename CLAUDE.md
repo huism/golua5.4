@@ -45,7 +45,8 @@ tests/                 integration/conformance/differential/regression/fuzz/benc
 testdata/              lexer/parser/compiler/bytecode/scripts/upstream
 examples/              embedding/native_function/userdata/coroutine/sandbox
 docs/                  architecture/adr/specifications/development/api/
-                       compatibility/reviews + ROADMAP/TASKS/PROGRESS/KNOWN_ISSUES
+                       compatibility/manual/reviews + ROADMAP/TASKS/
+                       PROGRESS/KNOWN_ISSUES
 scripts/               辅助脚本（含官方参考实现构建）
 .github/workflows/     ci/benchmark/release
 ```

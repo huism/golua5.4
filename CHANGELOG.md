@@ -19,6 +19,17 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: docs — DOC-003 DONE (736dcf6 + 0c751e5 +
+  24d91fc + e0af9f6 + 3f2d525 + 7d74d36 + docs batch): docs/manual/
+  implementation manual mirroring the official Lua 5.4 manual's
+  nine-part structure — index mapping table plus chapters 01–09
+  (introduction, basic concepts, the language, Go host API,
+  auxiliary library, the ten standard libraries, standalone CLIs,
+  registered divergences, complete syntax). Function tables
+  cross-checked against official source luaL_Reg tables;
+  precedence table extracted from the lparser.c priority array;
+  126 relative links verified zero-broken.
+
 - Post-acceptance: CLI — CLI-003 DONE (3eafbe3 + 1e47519 +
   eeeccee + docs batch): a twelve-program real-Lua corpus
   (testdata/scripts/programs/p01-fizzbuzz … p12-lifegame — loops,

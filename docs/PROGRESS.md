@@ -926,6 +926,17 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                字节一致）→ 语料执行 12/12、电池 80/80、全套件 +
                race 干净 → DONE（3eafbe3 + 1e47519 + eeeccee +
                文档批）。
+               DOC-003（官方结构手册——参照 lua 官方文档结构整理
+               本项目给出完整文档，用户指示 2026-12-20）：
+               docs/manual/ 十文件落地（README 索引映射表 +
+               01–09 章九章镜像官方 TOC 九部分一一对应）——十库
+               函数表自官方 luaL_Reg 表逐项提取并与 golua54 注册表
+               对照（名+序一致，含 utf8 charpattern 注册特例）；
+               优先级表自官方 lparser.c:1241-1254 提取；
+               ThreadStatus/Type 词表 = lua.h 逐字镜像；实现面
+               锚点全为代码/测试/探针引用；126 相对链接零悬挂 →
+               DONE（736dcf6 + 0c751e5 + 24d91fc + e0af9f6 +
+               3f2d525 + 7d74d36 + 文档批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -957,6 +968,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **DOC-003 → DONE（2026-12-20）**：官方结构手册 docs/manual/
+  （用户指示：「参照lua官方文档结构，整理本项目给出完整的文档」）
+  ——README 索引映射表（官方九部分 ↔ 01–09 章 ↔ 依据文档）+ 九章
+  落地：01 简介（定位/边界/文档地图/许可证）、02 基础概念（Value/
+  Table/环境/错误/元表 27 字符串全集/GC 双模式/协程）、03 语言
+  （词法约定 + CMP-009 行归属机制 + 语句/表达式全集 + 优先级官方
+  表提取）、04 Go 宿主 API（官方 4.1-4.7 镜像 + 4.8 特有表面
+  注册）、05 辅助库（luaL_* 类别映射 + 无等价物登记）、06 标准库
+  （十库函数表对官方源码逐项核对）、07 lua/luac（usage 逐字对照 +
+  --sandbox 扩展注册 + CLI-003 验证记录）、08 差异（官方 Part 8
+  适配：设计边界 + 52 KI 五节 + 高频差异族）、09 完整语法（实现向
+  EBNF 重述 + 语法↔parser 映射表）。纪律：中文优先保留英文术语；
+  官方文本改写不复制；差异登记只指向不复制；未验证标 UNVERIFIED。
 - **CLI-003 → DONE（2026-12-20）**：真实 Lua 程序语料 + lua/luac
   命令效果验证（用户指示）——十二程序 p01-fizzbuzz…p12-lifegame
   （确定性跨实现约定钉板：无 pairs 序依赖/os 时间/math.random/
@@ -2537,6 +2561,20 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（DOC-003 官方结构手册，2026-12-20）：
+
+- 引用存在性核对：python3 -I 链接遍历 docs/manual/ 十文件，126
+  相对链接 0 悬挂。
+- 函数表核对（未凭记忆）：十库官方 luaL_Reg 表（lbaselib/
+  lcorolib/loadlib/lstrlib/lutf8lib/ltablib/lmathlib/liolib/
+  loslib/ldblib）逐项提取并与 golua54 open*Regs 注册表对照——
+  名+序一致；元方法 27 字符串自官方源码 grep 提取；优先级表自
+  lparser.c:1241-1254 提取；官方 TOC lua.org/manual/5.4/
+  contents.html 两次逐字抓取一致；linit.c loadedlibs 十库对照 +
+  lutf8lib.c 存在性确认。
+- 纯文档零代码变化：go build ./... 通过；gofmt -l 空（无 Go
+  文件变化）。
 
 验收后验证（CLI-003 语料+电池与两缺陷族修复，2026-12-20）：
 

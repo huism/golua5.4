@@ -89,3 +89,4 @@ make ci-local             # GitHub CI 流程本地重放（scripts/ci-local.sh�
 | docs/compatibility/*.md | 每特性完成/差异确认时 |
 | CHANGELOG.md | 每个面向用户的变化 |
 | docs/adr/ | 设计决策变化（新增或修订，不改写历史） |
+| docs/manual/*.md | 实现面变化（API/CLI/标准库函数面/语法），或官方 TOC 对应章节需新增时 |

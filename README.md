@@ -10,6 +10,8 @@ embedded C, no dependency on an existing Lua interpreter at runtime.
 > final acceptance) is running. Nothing is declared released or
 > production-ready before acceptance. See [docs/ROADMAP.md](docs/ROADMAP.md)
 > and [docs/PROGRESS.md](docs/PROGRESS.md) for the real, evidence-backed state.
+> The implementation manual — organized after the official Lua 5.4
+> documentation structure — lives in [docs/manual/](docs/manual/).
 
 ## Goals
 
