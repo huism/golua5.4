@@ -34,6 +34,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 
@@ -55,6 +56,16 @@ func TestStd006Smoke(t *testing.T) {
 	mod := filepath.ToSlash(filepath.Join(dir, "mod.lua"))
 	if err := os.WriteFile(mod, []byte("return 40+2\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+
+	// package.config: the official builds it from LUA_DIRSEP + the marker
+	// constants (loadlib.c:743-745); LUA_DIRSEP is "\" on the _WIN32 branch
+	// and "/" otherwise (luaconf.h v5.4.9). Both arms are pinned from the
+	// official source — the Windows arm has no official binary capture
+	// (lua.org ships source only; KI-054).
+	configWant := "/\n;\n?\n!\n-\n\n"
+	if stdruntime.GOOS == "windows" {
+		configWant = "\\\n;\n?\n!\n-\n\n"
 	}
 
 	cases := []struct {
@@ -85,7 +96,7 @@ func TestStd006Smoke(t *testing.T) {
 		// loadlib-unavailable signal, which golua54 (a no-DL implementation by
 		// construction) must honor to run the suite's skip path.
 		{"loadlib-boundary", `local a,b,c = package.loadlib("x","y"); print(a,b,c)`, "nil\tC extension loading is not supported in pure-Go golua54\tabsent\n"},
-		{"config", `print(package.config)`, "/\n;\n?\n!\n-\n\n"},
+		{"config", `print(package.config)`, configWant},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

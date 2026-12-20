@@ -263,7 +263,8 @@ func TestStd006GoldenProbes(t *testing.T) {
 	chdirPkgLib(t) // the file-based probes (p06/p12/p13) need the fixture dir
 	for _, name := range goldenProbes {
 		t.Run(name, func(t *testing.T) {
-			if name == "p35_fserrno" {
+			switch name {
+			case "p35_fserrno":
 				// Windows divergences (interop ground truth 2026-12-20;
 				// KI-053): the ENAMETOOLONG arm surfaces win32 123 (not
 				// ENAMETOOLONG), the file-component arm 3, and the
@@ -272,6 +273,16 @@ func TestStd006GoldenProbes(t *testing.T) {
 				// arm coincides with win32 2, but the golden is one file
 				// per probe, so the probe skips as a whole.
 				windowsErrnoSkip(t)
+			case "p01_surface", "p04_missing", "p06_file",
+				"p17_badname", "p26_croot", "p33_pathnum":
+				// Windows branch (KI-054): the goldens are official POSIX
+				// captures embedding the default search-path templates or
+				// the dirSep-substituted candidate form; the official
+				// Windows branch renders those differently (LUA_DIRSEP
+				// "\", "!" expanded with the executable directory) with
+				// no official binary to capture against. The branch is
+				// pinned by std006_platform_test.go instead.
+				windowsHostPathSkip(t)
 			}
 			src, golden := readProbe(t, name)
 			var out bytes.Buffer
@@ -340,6 +351,10 @@ func TestStd006CBoundary(t *testing.T) {
 	// line 3) match the official byte-for-byte. The full expected stdout is
 	// pinned here so ANY drift — boundary or funcName — fails loudly.
 	t.Run("p23_argname", func(t *testing.T) {
+		// The want below embeds the POSIX default-template miss chain; the
+		// Windows branch renders it differently (KI-054 — no official
+		// binary capture; the branch is pinned by std006_platform_test.go).
+		windowsHostPathSkip(t)
 		raw, err := os.ReadFile(filepath.Join(pkgLibDir, "p23_argname.lua"))
 		if err != nil {
 			t.Fatalf("read script: %v", err)

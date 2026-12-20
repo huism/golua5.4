@@ -31,3 +31,18 @@ func windowsErrnoSkip(t *testing.T) {
 		t.Skip("POSIX-host golden caliber (errno renderings / sh spawns); Windows win32 has no verifiable official capture (KI-053)")
 	}
 }
+
+// windowsHostPathSkip skips the calling probe on Windows. The probe's golden
+// is an official POSIX capture whose output embeds the default search-path
+// templates or the dirSep-substituted candidate form; the official Windows
+// branch renders those differently (LUA_DIRSEP "\", the "!" markers expanded
+// with the executable's directory by setprogdir — loadlib.c) and lua.org
+// distributes no Windows binary to capture against. The Windows branch is
+// pinned instead by the source-derived pins in std006_platform_test.go.
+// Registered: KI-054 + docs/compatibility/package.md.
+func windowsHostPathSkip(t *testing.T) {
+	t.Helper()
+	if stdruntime.GOOS == "windows" {
+		t.Skip("official POSIX capture; the Windows branch (dirSep '\\' / exe-dir-expanded templates) has no official binary capture (KI-054) — pinned by std006_platform_test.go")
+	}
+}
