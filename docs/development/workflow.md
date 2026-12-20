@@ -29,6 +29,7 @@ make bench                # benchmark
 make fuzz FUZZTARGET=FuzzLexer FUZZTIME=30s
 make test-conformance     # 官方测试套件（需参考实现；缺失时明确 SKIP）
 make test-differential    # 差分测试（同上）
+make ci-local             # GitHub CI 流程本地重放（scripts/ci-local.sh；详见 ci-local.md）
 ```
 
 ## 3. 官方参考实现（差分/一致性）

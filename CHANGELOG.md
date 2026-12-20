@@ -19,6 +19,15 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: CI — CI-002 DONE (376e5b2 + 79c0673 + docs
+  batch): local CI replay runner (`scripts/ci-local.sh` +
+  `make ci-local` + docs/development/ci-local.md) replays the four
+  workflows step-for-step on the dev host (runner-environment
+  simulation); release/packaging verified locally — six-target
+  builds, archives, checksums mirror, host smoke. Fuzz-sweep
+  finding registered as STD-013 (resource-amplification paths in
+  string.pack 'c<N>' / string.rep; semantics match the official
+  implementation byte-for-byte).
 - Phase 11: fuzz — FZ-001 DONE (312cdcb + 44e6a1c): five new fuzz
   targets (numeric/compiler/pattern/pack/utf8) complete the ten-family
   fuzz surface declared in SECURITY.md; the seed corpora run in the
@@ -2237,6 +2246,13 @@ Project versioning is independent from the Lua language version targeted
 
 ### Fixed
 
+- CI/release — the publish checksum step enumerated `dist/` with
+  `sha256sum *`, which fails on the per-target binary directories
+  the merge-multiple download leaves behind ("Is a directory",
+  rc=1 under bash -e — the job could never succeed); now enumerates
+  files only (self-excluded, sorted, relative names). Latent — the
+  release workflow had never run (no tag/remote); found by CI-002
+  local verification (376e5b2).
 - Stdlib/base — STD-012 data race fixed (fb57a14, discovered by the
   FIN-006 full-suite race re-verification): the package-level canonical
   ipairsaux/next values (f10b7b0, CONF-001/B6 era) were GC-tracked ref

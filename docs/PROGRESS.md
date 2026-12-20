@@ -875,6 +875,16 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                + «v1.0 验收状态»子节）；执行序列穷尽——宣称
                动作（tag/push/发布 + banner 版本串更新）待用户
                确认（暂缓维持）。
+               验收后验证（CI-002，用户指示 2026-12-20）：本地 CI
+               重放设施落地（scripts/ci-local.sh 八 job + make
+               ci-local + runbook docs/development/ci-local.md）；
+               ci.yml 五 job / benchmark / release 本地实测全绿；
+               发布/打包验证通过（六目标 + 归档 + SHA256SUMS 镜像
+               + 宿主 smoke；对外动作维持暂缓）；release.yml publish
+               checksums 潜在缺陷修复（376e5b2）；fuzz 全扫描发现
+               worker 资源放大致死类（FuzzPack/FuzzBudget——语义
+               差分一致、保存输入重放干净、静置复现）→ STD-013
+               登记。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -906,6 +916,19 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **CI-002 → DONE（2026-12-20）**：本地 CI 重放 + 发布/打包验证——
+  scripts/ci-local.sh（八 job 逐步等价重放 + runner 环境模拟）+
+  make ci-local + runbook docs/development/ci-local.md；ci.yml 五
+  job / benchmark / release 本地实测全绿（release 13 步；test 28 包；
+  cross 六格 12 产物；coverage self 口径 82.5%——§7 门槛 union
+  93.02% 另记；reference conformance EXIT=0 与 FIN-007 一致；race
+  28 包 0 报告）；发布/打包验证（六目标构建 + VERSION 覆盖探针 +
+  tar.gz 结构 + SHA256SUMS 16 条目抽查一致 + 二进制格式抽查 +
+  宿主 smoke；对外动作维持暂缓）；release.yml publish checksums
+  潜在缺陷复现并修复（376e5b2）；fuzz 120s 保真扫描 8/10 干净——
+  FuzzPack/FuzzBudget worker 资源致死诊断（pack 'c<N>' ~4× 官方
+  放大 + rep O(count)；语义差分一致、输入重放干净、静置复现）→
+  STD-013 登记。
 - **FIN-007 → DONE（2026-12-20）**：最终验收——全门终态复核
   （fresh 批）九门全绿：build（含 CGO=0 CLI 双构建）/ vet /
   gofmt / test（-count=1 SUITE EXIT=0 28 包）/ race（-count=1
@@ -2410,6 +2433,65 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（CI-002 本地 CI 重放 + 发布/打包验证，2026-12-20）：
+
+- 宿主机（linux/amd64，go1.25.6，AMD Ryzen 7 9800X3D，WSL2）；重放
+  设施 = scripts/ci-local.sh（79c0673）；日志目录 /tmp/ci-local-ci002
+  （summary.txt 为三次运行累积——逐运行以 console 输出为准）。
+- ci-local 重放结果（八 job）：
+  - release（13 步全 ok）：六目标 release.sh 构建（VERSION=
+    v0.0.0-dev 默认 + v9.9.9-local-probe 覆盖探针——命名正确，
+    探针产物用毕即清）；checksums 镜像（376e5b2 修正形式：16
+    条目、自排除生效、抽查一致）；tar.gz 目录前缀结构 ×4；
+    windows zip fallback 照实触发（宿主无 zip——ubuntu runner
+    预装）；宿主 smoke（lua 跑脚本输出 2 / luac 列表）✓；二进制
+    格式抽查（linux/arm64 ELF 静态 stripped、windows/amd64
+    PE32+、darwin/arm64 Mach-O arm64、windows/arm64 PE32+
+    Aarch64、darwin/amd64 Mach-O x86_64）✓；对外动作（tag/push/
+    gh-release）未执行——暂缓维持。
+  - test（5 步全 ok）：gofmt / vet / CGO=0 构建 / test -count=1
+    （28 包 ok 0 FAIL）/ examples ×5 独立运行；不可重放矩阵格
+    照实标注（macos/windows 格、"stable" 工具链格——宿主
+    go1.25.6）。
+  - cross（6 格全 ok）：CGO=0 六目标构建 + 12 产物留存证据
+    （compile-only 注记照 workflow 原样）。
+  - coverage（2 步全 ok）：self 口径 total 82.5%（ci.yml job
+    原样口径 = 回归信号；§7 门槛判定 = TD-004 union 93.02%——
+    FIN-007 同日 fresh 测量；口径差异照实记录）。
+  - reference（3 步全 ok）：setup-reference.sh --ci（GITHUB_ENV
+    模拟 + source）；conformance EXIT=0（PASS 23 / SKIP 2 /
+    known-expected 7 / unexpected FAIL 0 / INFRA-ERROR 0——与
+    FIN-007 完全一致）；differential ok 15.5s。
+  - benchmark（ok）：16 条基准（VM 5 族 × base/Limited/Sec002/
+    Sec003）34s；bench.txt 留存（gitignore 覆盖，树干净）。
+  - race（ok）：-race -count=1 28 包 0 报告 76s。
+  - fuzz（fuzz.yml 保真 10×120s）：**8/10 干净**（Lexer/Parser/
+    Numeric/Compiler/ChunkLoad/Pattern/UTF8/Table 全 ok）；
+    FuzzPack/FuzzBudget worker 致死（"hung or terminated
+    unexpectedly: exit status 2" / "while minimizing: EOF"）——
+    诊断：FuzzPack 输入类 = 'c'+长数字 format（如
+    "c9999999999999999"）：官方 getnum 只消费前 9 位（溢出停，
+    lstrlib.c getnum）→ 'c' size≈999999999 → pack 缓冲 ~1GB
+    （官方峰值 978MB/0.77s），golua54 Kchar 逐字节 append pad →
+    ~4.19GB（~4× 官方；pack-only 实测 2.06s/4.19GB vs 官方
+    0.77s/0.98GB）；语义差分逐字节一致（invalid format option
+    '9' ×2 + data string too short ×2 同官方）。FuzzBudget 输入
+    类 = string.rep 巨 count（""×10^9：官方 1.22s O(n) 循环 /
+    golua54 2.27s——同计算类 Go 常数差；巨非空 rep = 合法巨
+    分配，官方 MAXSIZE 封顶 ~2.1GB，golua54 另有 SEC-002 预算
+    门）。保存的失败输入单独重放全部干净（RC=0）；静置重跑复现
+    （非并发任务所致——默认 16 worker 聚合资源爆炸足以致死；
+    worker 数实测：8 核默认 → 16、GOMAXPROCS=2 → 2 workers
+    干净）。周 CI fuzz.yml 同险（4 核 runner）。→ STD-013 登记
+    （放大路径修复 + worker 健壮性）。
+- 缺陷修复验证（release.yml publish checksums，376e5b2）：复现
+  （模拟合并 dist/ 树：sha256sum * → "Is a directory" RC=1 +
+  部分 SHA256SUMS.txt）→ 修正（find 文件枚举 + 自排除 + 排序）
+  → 验证（RC=0，六条目含子目录内二进制）+ 真实六目标 dist/ 上
+  镜像步骤 16 条目抽查一致。
+- 边界照实：本地重放 ≠ runner——macos/windows 运行格、"stable"
+  工具链格、对外发布动作不可/不应本地执行；cross = compile-only。
 
 Phase 12（FIN-007 最终验收全门终态复核，2026-12-20）：
 

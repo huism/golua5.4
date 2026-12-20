@@ -28,6 +28,13 @@ benchmark / release），使 CI 门本地可复现、可检查，并在无远程
   GITHUB_STEP_SUMMARY）。
 - 本地重放工具：`act` 未安装、Docker 在本 WSL2 发行版不可用（integration
   off）——故采用「逐步等价重放」而非容器化 runner 模拟。
+- **fuzz job 重放注意**（CI-002 实测）：FuzzPack/FuzzBudget 在默认
+  16 workers（8 核宿主实测；GOMAXPROCS=2 → 2 workers 干净）下可因
+  聚合资源爆炸 worker 致死（STD-013 登记——pack 'c<N>' 巨字段
+  ~4× 官方峰值放大 + string.rep O(count)；语义与官方差分一致，
+  保存输入单独重放干净）。建议安静宿主执行；失败时先单独重放保存
+  输入分诊（环境致死 vs 真实崩溃）；周 CI fuzz.yml 同险（4 核
+  runner）。
 
 ## 用法
 
@@ -70,7 +77,19 @@ CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目
   -printf '%P\n' | sort | xargs -d '\n' sha256sum`——仅文件、相对名、
   确定性排序、自排除）→ 验证（RC=0，六条目含子目录内二进制）。
 
-## 验证记录
+## 验证记录（2026-12-20 实测）
 
-见 PROGRESS «验证记录» Phase 12（CI-002）条目（2026-12-20）——逐 job
-实测结果与发布/打包验证证据。
+详见 PROGRESS «验证记录» 验收后验证（CI-002）条目。摘要：
+
+- ci.yml 五 job + benchmark + release：全步 ok——release 13 步
+  （六目标构建 / checksums 镜像 16 条目抽查一致 / tar.gz 结构 ×4 /
+  zip fallback 照实 / 宿主 smoke / 二进制格式抽查）；test 5 步
+  （28 包 0 FAIL）；cross 6 格（12 产物留存）；coverage self 口径
+  82.5%（§7 门槛 = union 93.02% 另记）；reference（conformance
+  EXIT=0——PASS 23 / SKIP 2 / known-expected 7 / unexpected 0——与
+  FIN-007 一致；differential ok 15.5s）；benchmark 16 条；race
+  28 包 0 报告。
+- **fuzz job**：10×120s 保真扫描 8/10 干净；FuzzPack/FuzzBudget
+  worker 资源致死（静置复现；保存输入单独重放干净；机制与实测
+  → STD-013 + PROGRESS 记录）。
+- 缺陷修复（376e5b2）：复现 RC=1 → 修正 → 验证 RC=0 在案。

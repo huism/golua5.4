@@ -19,6 +19,12 @@ coverage.out
 coverage.html
 *.coverprofile
 /testdata/fuzz/
+# Fuzz-discovered corpus entries land under the fuzz package
+# (tests/fuzz/testdata/fuzz/); seeds are f.Add-declared in code
+# (FZ-001). Discovered entries are local artifacts (CI-002 kept
+# the five worker-death inputs locally as triage evidence); genuine
+# crash regressions get promoted to explicit regression tests.
+/tests/fuzz/testdata/
 # Local CI replay artifact (benchmark.yml mirror writes bench.txt)
 /bench.txt
 
