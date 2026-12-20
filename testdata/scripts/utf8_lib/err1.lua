@@ -8,9 +8,11 @@
 -- 2026-12-16); golden captured from the official 5.4.9 reference BEFORE
 -- the golua54 implementation ran. All messages are ASCII (locale-
 -- independent), so they print directly.
--- Deliberately NOT probed here (registered deviations, KI-026 family):
--- the iterator's checkString in a Lua frame (the official prints the
--- call-site local name; golua54 prints "?") and local-alias call sites.
+-- Corpus note (VM-010, 2026-12-20): the (D) segment pins the Lua-frame
+-- call-site-name arms that an earlier policy locked out — the iterator's
+-- checkString local name and the alias call sites now reproduce on both
+-- sides (KI-028(4) closed; the argname battery —
+-- tests/differential/argname_cli_diff_test.go — pins the shape matrix).
 
 -- (A) Lua-frame channel.
 print(pcall(function() return utf8.char(0x80000000) end))
@@ -37,3 +39,10 @@ print(pcall(utf8.offset, "a\xC2\xA2", 1, 3))
 -- (C) The iterator's own checkstring at the C boundary: unnamed "?".
 local it = select(1, utf8.codes("abc"))
 print(pcall(it, true, 0))
+
+-- (D) Lua-frame call-site names (KI-028(4) corpus unlocked, VM-010,
+-- 2026-12-20): the funcnamefromcode local/upvalue arms resolve the
+-- binding name; the iterator's checkstring prints its local name in a
+-- Lua frame (the C-boundary shape stays pinned by (C)).
+print(pcall(function() local it2 = select(1, utf8.codes("abc")); return it2(true, 0) end))
+print(pcall(function() local len2 = utf8.len; return len2(true) end))

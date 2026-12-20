@@ -73,7 +73,7 @@ var mathScriptMD5 = map[string]string{
 	"m06.lua":  "fbabc45eefb548750f59495a38c50314",
 	"m07.lua":  "bcd225fd90b79057eb96bc447dfcab3b",
 	"m08.lua":  "94562b2df2fedae8959e8e742d220ade",
-	"err1.lua": "bc1a4030695cba3e6038964255b67c17",
+	"err1.lua": "8075e9bd1088d13b8c87a26c4b89dcf6",
 	"m09.lua":  "7d731e2806f579141657c31956ce81d5", // KI-030 closure capture
 }
 
@@ -88,7 +88,7 @@ var mathGoldenMD5 = map[string]string{
 	"m06.out":  "777c0b18725027e691fc08512655be27",
 	"m07.out":  "442f72fee40e9fe4d2271f1d047e1b1c",
 	"m08.out":  "e5041a51b73a28f1ace392b8f268f065",
-	"err1.out": "cf0a7a2de5006f826c4ae452be80dfe3",
+	"err1.out": "310f21cdf2e287c5b6304482a01232dc",
 	"m09.out":  "9458991f28d8f6d1864a72317c65bc55", // KI-030 closure capture
 }
 

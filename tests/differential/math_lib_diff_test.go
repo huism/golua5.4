@@ -61,7 +61,7 @@ var mathDiffScriptMD5 = map[string]string{
 	"m06.lua":  "fbabc45eefb548750f59495a38c50314",
 	"m07.lua":  "bcd225fd90b79057eb96bc447dfcab3b",
 	"m08.lua":  "94562b2df2fedae8959e8e742d220ade",
-	"err1.lua": "bc1a4030695cba3e6038964255b67c17",
+	"err1.lua": "8075e9bd1088d13b8c87a26c4b89dcf6",
 	"m09.lua":  "7d731e2806f579141657c31956ce81d5", // KI-030 closure capture
 }
 

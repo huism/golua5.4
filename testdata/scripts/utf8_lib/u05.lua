@@ -67,7 +67,8 @@ show(it("abc", -2.5))
 show(select("#", it("abc", true)))
 show(select("#", it("abc")))
 show(select("#", it("abc", nil)))
--- The iterator's checkstring name at the C boundary is "?" (the Lua-frame
--- channel prints the call-site local name instead — registered deviation,
--- KI-026 family; not probed here).
+-- The iterator's checkstring name at the C boundary is "?". The Lua-frame
+-- channel prints the call-site binding name instead — reproducible since
+-- VM-010 (KI-028(4) corpus unlocked; pinned in err1.lua's (D) segment and
+-- the argname battery n09/n01 arms).
 show(pcall(it, true, 0))

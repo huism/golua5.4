@@ -77,10 +77,10 @@ var utf8ScriptMD5 = map[string]string{
 	"u02.lua":  "2d61999106bc3b1752a2c20d093a5f8b",
 	"u03.lua":  "fb46f29a1c236bb8a469d7eadaa34e9d",
 	"u04.lua":  "eed22e26234d2fea32a44e4ae67b8a32",
-	"u05.lua":  "ff681baf40028650b19b93856d4f069c",
+	"u05.lua":  "9974cd773456b29f0df8992f0249ee81",
 	"u06.lua":  "10f80699a2bc488bc92b677c1db625ba",
 	"u07.lua":  "1657e4663b6f6d1c5bc412ed80ffa06d",
-	"err1.lua": "ee109e8f57cffea14e3905709407b28d",
+	"err1.lua": "c348839ff6f34948d4451c281dbf7006",
 }
 
 // utf8GoldenMD5 are the canonical golden-output hashes (same capture log).
@@ -93,7 +93,7 @@ var utf8GoldenMD5 = map[string]string{
 	"u05.out":  "aa584123ee64388108b009ebc61a2dd2",
 	"u06.out":  "3aee50abe960b82180d17dafecb468ec",
 	"u07.out":  "ff8d1223227bc5cef24dcd1419021db6",
-	"err1.out": "347bb257572e39e469d026e774f3f748",
+	"err1.out": "22640d543041fc0e6b844d145441e49e",
 }
 
 // wantUTF8Hash asserts data's md5 matches want (the provenance-guard shape of

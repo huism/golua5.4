@@ -21,3 +21,5 @@ false	err1.lua:24: bad argument #2 to 'randomseed' (number has no integer repres
 false	err1.lua:25: bad argument #2 to 'random' (number expected, got string)
 false	err1.lua:26: bad argument #1 to 'ult' (number has no integer representation)
 false	err1.lua:27: bad argument #1 to 'random' (number has no integer representation)
+false	err1.lua:33: bad argument #1 to 'g' (number expected, got string)
+false	err1.lua:35: bad argument #1 to 'h' (number expected, got string)
