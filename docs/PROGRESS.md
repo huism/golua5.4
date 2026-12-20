@@ -1047,6 +1047,13 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
                空转已诚实记录）。全套测试 EXIT 0 + 前端四包 race ok +
                gofmt/vet/build 全绿 → DONE（本批）。余未复核域登记 PRJ-018；
                语义对齐登记 PRJ-017。
+               PRJ-018（项目 review 波次 3（部分）——用户指示 2026-12-20
+               「继续」——主会话按风险×成本序推进）：recency 抽查 fd8de55/
+               06b58d9 全引文实证 ✓；ast 包 ✓（节点集穷尽 + 三处 L1 后文档
+               漂移修正）；vm 余件 ✓（主循环/PrecallLua/十 seam/finishOp 逐臂/
+               命名链引文全实证；hookerr 探针两侧一致）；引文/注释修正两批
+               （f6519cd + 本批）。未复核余量登记 PRJ-018 行（GC 引擎本体
+               最高风险）→ 部分完成（本批）。
                Phase 9 BC-001..006 全 DONE，**已签核**（2026-12-20，
                用户授权复核）；Phase 8 STD-001..009 **已签核**（同批）；
                Phase 10 API/CLI/SEC **已签核**（同批）；Phase 11
@@ -1080,6 +1087,11 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
 
 ## 最近完成
 
+- **PRJ-018 → IN_PROGRESS（2026-12-20，波次 3 部分）**：review 波次 3——
+  recency 抽查（fd8de55/06b58d9 全引文 + 回归实证）、ast 包（含 L1 后文档
+  漂移修正）、vm 余件七文件（引文全实证 + hookerr 探针两侧一致）、两批注释/
+  引文修正（f6519cd + 本批）。GC 引擎本体/runtime 主体/loader·bytecode/
+  pattern/stdlib 余件/CLI/API/limits 审计未复核——PRJ-018 行登记余量清单。
 - **PRJ-016 → DONE（2026-12-20，波次 2）**：项目 review 修复批·波次 2——主
   会话接手波次 1 三域代理（前端管线/运行时核心/stdlib·API）的进度同步，
   findings 全部独立复现后修复、每修复附回归测试：F1 [major] compiler
@@ -2763,6 +2775,44 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-018 review 波次 3（部分），2026-12-20）：
+
+- recency 抽查（B 标记最高价值两 commit）：fd8de55 ✓——官方 Protect/
+  savestate（lvm.c:1120/1127/1887）、checkstackGCp 先 GC 步后 grow（ldo.h:
+  48-52 + checkstackaux pre 序 26-29）、GCTM push（lgc.c:924-925——golua
+  注释原引 919-920 已更正）、dead-slice 清除（lgc.c:649-650）全实证；
+  06b58d9 ✓——stackinuse（ldo.c:302-314）/luaD_shrinkstack 规则（326-338
+  ——golua 原引 324-341 已更正）逐字、三错误支 shrink（ldo.c:989/710 +
+  lgc.c:646-648，yield 支不 shrink ✓）、growStack CheckGC 前置（checkstackaux
+  pre 序同构）、errors.lua:503 gate 定位；两回归测试重跑 ok。
+- ast 包 ✓：节点集对官方语法穷尽（15 Stmt + 16 Expr + Field/Param/Block；
+  marker 未导出保 Walk/Dump 穷尽）；walk typed-nil 守卫；dump 确定性
+  S-表达式（parser goldens + parser fuzz 在用）；Walk 生产零调用点——文档
+  声明修正。三处 EndLine 文档漂移（L1 后短字符串续行也设值）修正；糖形探针
+  sugar1.lua 两侧 [3] 一致（L1 自动覆盖字符串糖 OpenLine）。
+- vm 余件 ✓：vm.go 主循环（trap 门序/vmfetch 同构 lvm.c:1146-1152/isIT
+  lopcodes.h:396 精确/SavedPc 策略论证）；frame.go PrecallLua 逐行同构
+  ldo.c:623-636 + vararg 布局（ltm.c:250-254 实证）；wire.go 十 seam；
+  errors.go Go 层诊断边界；resumeop.go finishOp 逐臂对照 lvm.c:822-885
+  （CONCAT 855-863 逐字 ✓/CLOSE/RETURN repeat/比较臂/JMP assert 850）；
+  callerr.go + argname.go 命名链引文全实证（getfuncname:324-329/
+  funcnamefromcall:664-678/funcnamefromcode:617-660 各臂）；hookerr.lua 探针
+  两侧字节一致（"(local 'x')" + "in hook '?'"——官方 CIST_HOOKED 位置 =
+  触发帧（ldo.c:377/385 set+clear），callerror 路径不可达该臂，
+  argNameResolver 经 ci->previous 已镜像；golua hook.go:212/callinfo.go:180/
+  gcfin.go:331 同构实证）；api_table.go 引文全精确（lua_compare:351/
+  lua_geti:695/lua_seti:877/lua_len:1300/finishget:289/lessthan 族 532-566/
+  varinfo:732）。
+- 引文/注释修正批：f6519cd（ast/walk/exec_vararg/state.go）+ 本批（vm.go
+  base 1174→1176 ×2 + startfunc 1168-1176；resumeop CONCAT/CLOSE/RETURN 臂
+  区间 + assert 850；api_table fastgeti lvm.h:96；callerr hook/finalizer
+  边界注记）。零行为变化。
+- 未复核余量（下一波清单，PRJ-018 行）：GC 引擎本体 pacing/状态机（gc.go
+  1335 行——最高风险）；runtime 主体（state.go 余件/call.go 前段/coro/cont/
+  resume/pcall/upvalue/error/budget/tbc）；loader·bytecode undump 严格度；
+  pattern 核心；stdlib io/os/math 余件 + string pack；CLI；lua/ 公共 API；
+  limits 审计；objname 深读（KI-028 族电池覆盖）。
 
 验收后验证（PRJ-016 review 修复批·波次 2，2026-12-20）：
 
