@@ -78,10 +78,13 @@ func (L *State) Yield(nresults int) error {
 //     yield from outside a coroutine";
 //  2. L->status = LUA_YIELD (ldo.c:915);
 //  3. ci->u2.nyield = nresults (ldo.c:916);
-//  4. the isLua branch (ldo.c:918-922) is hook-only — a yield inside a hook
-//     returns to luaD_hook without throwing; hooks are Phase 7/8, so a
-//     Lua-frame yield today is a loud boundary (CLAUDE.md §6), reported
-//     AFTER the status writes (the official order);
+//  4. the isLua branch (ldo.c:918-922) is hook-only — a yield inside a
+//     CIST_HOOKED frame returns to luaD_hook without throwing (the throw
+//     is deferred to traceexec's LUA_YIELD arm, ldebug.c:966-971); an
+//     isLua frame without the bit is an internal-invariant violation (the
+//     VM never yields from a Lua frame directly), reported loudly per
+//     CLAUDE.md §6 — both arms run AFTER the status writes (the official
+//     order);
 //  5. otherwise the continuation save + the throw: ci->u.c.k = k, and ci->u.c.ctx
 //     = ctx only when k != NULL (ldo.c:923-925 — the official writes
 //     `if ((ci->u.c.k = k) != NULL) ci->u.c.ctx = ctx;`, k assigned
