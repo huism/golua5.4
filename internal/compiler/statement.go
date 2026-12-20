@@ -391,6 +391,12 @@ func (c *Compiler) localStat(fs *FuncState, n *ast.LocalAssignStmt) {
 	toclose := -1 // index of the to-be-closed variable (official localstat)
 	for _, lv := range n.Vars {
 		vidx = c.newLocalVar(lv.Name)
+		if c.err != nil {
+			// Official longjmps out of new_localvar (lparser.c:198-199);
+			// statList unwinds on the sticky error. Without this guard a
+			// -1 index would reach localVar (review F1, 2026-12-20).
+			return
+		}
 		kind := VdkReg
 		switch lv.Attr {
 		case ast.AttrConst:
@@ -688,6 +694,9 @@ func (c *Compiler) forNum(fs *FuncState, n *ast.ForNumStmt) {
 	c.newLocalVar("(for state)")
 	c.newLocalVar("(for state)")
 	c.newLocalVar(n.Var)
+	if c.err != nil {
+		return // official longjmps out of new_localvar (lparser.c:198-199)
+	}
 	c.exp1(fs, n.Start) // initial value
 	c.exp1(fs, n.Limit) // limit
 	if n.Step != nil {
@@ -717,6 +726,9 @@ func (c *Compiler) forList(fs *FuncState, n *ast.ForInStmt) {
 	for _, name := range n.Names[1:] {
 		c.newLocalVar(name)
 		nvars++
+	}
+	if c.err != nil {
+		return // official longjmps out of new_localvar (lparser.c:198-199)
 	}
 	var e ExpDesc
 	// Official forlist runs the SAME explist as calls/returns

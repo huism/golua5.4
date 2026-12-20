@@ -220,6 +220,15 @@ func (c *Compiler) newLocalVar(name string) int {
 	}
 	fs := c.fs
 	c.checkLimit(fs, len(c.actvar)+1-fs.firstlocal, maxVars, "local variables")
+	if c.err != nil {
+		// Official checklimit longjmps before growvector/append
+		// (lparser.c:198-202): once the limit fires the variable is never
+		// registered. Appending anyway would desync actvar from the
+		// callers' variable counts and let later index consumers run wild
+		// (review F1, 2026-12-20: actvar[-1] panic / enclosing-scope
+		// Vardesc clobber on multi-variable local lists).
+		return -1
+	}
 	c.actvar = append(c.actvar, Vardesc{Kind: VdkReg, Name: name})
 	return len(c.actvar) - 1 - fs.firstlocal
 }
@@ -232,6 +241,12 @@ func (c *Compiler) newLocalVar(name string) int {
 // (verified: the official listing's local startpc for `local a = 0.0` is
 // the pc after the value's LOAD instruction).
 func (c *Compiler) adjustLocalVars(nvars int) {
+	if c.err != nil {
+		// Defensive net for the index consumers below: with a sticky error
+		// the official longjmps before adjustlocalvars ever runs (and a
+		// desynced actvar would index out of range here — review F1).
+		return
+	}
 	fs := c.fs
 	reglevel := fs.regLevel(fs.nactvar)
 	for i := range nvars {
