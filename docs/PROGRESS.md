@@ -5,6 +5,100 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **复核波次进行中（2026-12-20）——runtime bulk 阶段 DONE，
+               Next = loader/bytecode 波次（见下 «Next Action»）**。
+               用户指令链："review项目并修复问题" + "继续后续波次，直到
+               全部完成" + **独自执行**（用户明示：不要用多 agent，子
+               agent 工作交接 main 会话）。风险序：runtime bulk（DONE）→
+               loader/bytecode → pattern core → stdlib 余项 → CLI →
+               lua/ 公开 API → objname 深读 → 波次收尾记录。
+               **runtime bulk 复核+修复完成（本会话 8 commits，全测试绿）**：
+               - b09ee08 fix(runtime): errfunc handler 走 CallNoYield
+                 （luaD_callnoyield，ldebug.c:843）+ 协程内 handler yield
+                 阻断电池（TestErrfuncHandlerYieldBlocked——ERRERR 形 +
+                 "error in error handling"）。
+               - 7405db2 fix(runtime): errcode 全 fidelity 链——PcallK
+                 path1 / PcallAt / CloseProtected / coro dead-marking /
+                 precover / finishpcallk（recst 读在 clear 前，ldo.c:702/
+                 708-711）/ RecvErr 全携错误类型，LUA_ERRERR(5) 不在
+                 close/recovery 边界被展平；差分探针 /tmp/errerr_probe.lua
+                 官方 vs golua **4/4 identical**（exit 0/0）。
+               - 1c5c8e4 docs: YieldK hook-phase 陈旧声明更正 + 波次4
+                 gc ledger 追加。
+               - a316b72 docs: mt[]/getmetafield/f_luaopen 引用更正 +
+                 三口径登记（CheckStack 门 official free<=n vs golua
+                 free<n 惰性等价 / f_luaopen 时序 golua GcStp=0 于
+                 newState 末 ≡ 官方 / Pop 内部原语 vs 官方宏→settop
+                 close 分支）。
+               - f4f77ee docs(runtime): callinfo.go 19 处 + cont.go 3 处
+                 引用更正（CIST 位域/字段/hook 机械逐行对 5.4.9 源核实）。
+               - 7548af7 docs(runtime): debuginfo.go upvalue 族 lapi.c
+                 引用 19 处更正（aux_upvalue=1358-1382、VCCL 臂
+                 1361-1368、getupvalue=1385-1395、setupvalue=1399-1415
+                 内部 1409/1410/1411、getupvalref nullup=1425-1428、
+                 upvaluejoin=1454-1462 内部 1460/1461）；ldebug 族
+                 （getstack 163-177/findlocal 199-220 全子行/getlocal
+                 223-242/setlocal 245-256/funcinfo 259-282/
+                 collectvalidlines 293-321/auxgetinfo 332-385/
+                 getinfo 388-416/upvalueid 1432-1452）全数精确。
+               - 7e57bb9 docs(runtime): coro.go resetthread/xmove 引用批
+                 17 处（resetthread：status=OK+注释=337、YIELD 归一
+                 335-336、error 臂 340-341、success 臂 342-344、
+                 reallocstack 345 ✓；xmove：范围 128-141、no-op 130、
+                 G 检查 133、top 检查 134、from.top-=n 135；getco
+                 21-25；api_checknelems lapi.h:32-34 ✓）+ resume.go 2
+                 处（resetthread top-1 读 = 341）+ library.go 1 处
+                 （337）+ close.go 2 处。语义全数精确（CoroutineStatus
+                 ≡ auxstatus 逐分支、NewThread ≡ lua_newthread、
+                 CloseThread ≡ lua_closethread 含 resetthread(L,NULL)
+                 形、XMove ≡ 顺序 from.top-=n→setobjs2s）。
+               - 722f7cf docs(runtime): budget.go 轮次完成——**limits
+                 gating 完备性审计全过**：InstructionBudget 门位
+                 （vm.go bounds→CheckInterrupt→CheckBudget→trap gate）
+                 + 倒计时数学精确（N 恰 N 次分派、持续性 cell 不清）；
+                 MaxStringLen = lexer token + VM concat + string 库 5
+                 生产者；PatternBudget = 3 driver 接线 + 3 计费点
+                 （Match 入口 pattern.go:532 / singleMatch 逐字符 :280 /
+                 matchBalance **逐字节** :348——budget.go 旧文"每次扫描
+                 一步"已更正为逐字节，与 security.md:60 一致）；
+                 ChunkSize/ParseDepth = loader 接线（DefaultMaxDepth=200
+                 ≡ LUAI_MAXCCALLS llimits.h:255）；Memory = 表/闭包出生
+                 + 字符串构造 + 线程出生探针、上限居 gc.Group；常量
+                 luaconf.h:749（LUAI_MAXSTACK）/ltable.c:54（MAXASIZE）
+                 精确、maxArrayCap=2^24 值偏差已登记（security.md:57/
+                 87-88）；coroutine-cap check-then-take 窗口超界——
+                 state.go:105-106 单 goroutine 契约（ADR-0006）。同批
+                 lstop 引用族更正：官方 lstop=lua.c:63-67（reset=65、
+                 luaL_error "interrupted!"=66）、laction=76-80、
+                 report=120-129（显示层）——interrupt.go×6（120-129→
+                 63-67/62-80、123-124→65、128→66、+lauxlib.c:238
+                 where 锚）、interrupt_test×2（去游离 +120-129、
+                 123-124→65-66）、vm/interrupt_test×1（+120-129→
+                 +lauxlib.c:235-243）、cli_sigint_test×2（157-159→
+                 159-160 globalL+setsignal、123-124→65；report 120-129
+                 保留=显示层合法）、budget×1（123-124→65）。
+               复核轮次总账（本波次）：tbc/function/upvalue/state/
+               callinfo/debuginfo/coro/budget + 先前 call/cont/hook/pcall/
+               resume/error/gc——语义发现均已修复并附回归测试（临时
+               revert 验证法：还原→FAIL→恢复→PASS），引用更正逐行对
+               官方 5.4.9 源（~/code/lua-ref 双嵌套路径）核实。
+               验证：go build/test/vet/gofmt 全绿；差分探针全 identical。
+               Next Action: **loader/bytecode 波次**——loader.go（706 行，
+               vs lua_load/reader pump/MaxChunkSize 门）、proto.go（197，
+               vs lobject.c Proto/getfuncline）、undump.go（641，vs
+               lundump.c）、dump.go（363，vs ldump.c）、disasm.go（518，
+               vs ldissect.c）；随后 pattern core（pattern.go 686 vs
+               lpm.c/lstrlib.c）→ stdlib 余项（io/os/math/string pack/
+               metamethods partials）→ CLI（cmd/lua main.go 754/repl.go
+               354、cmd/luac 339）→ lua/ 公开 API（~2000 行 vs lapi.c/
+               lauxlib.c；含 setmetatable default 臂 G(L)->mt[ttype]、
+               lua_closeslot 对应物、SetTop/Pop/Remove close 路径经
+               CloseRaw 覆盖）→ objname 深读（电池覆盖、0-based namer
+               接缝契约）→ 波次收尾（PRJ-018 ledger + §31 + 最终
+               合并报告）。
+               持续暂缓（用户明示）：第 3 项远程推送/tag/发布/gh-release
+               ——绝不执行对外动作。
+
 Current Phase: Phase 8/9/10/11 全 DONE 且已签核（2026-12-20 用户授权
                复核签核——复核证据见 «最近完成» 首条）；
                **Phase 11 全 DONE**（2026-12-19 登记，docs/TASKS.md
