@@ -23,15 +23,19 @@ Current Phase: **平台兼容代码归纳轮（2026-12-20）——PRJ-020，
                + platform 单测 + js 构建，WSL Linux suite 30 包（参考
                live 差分）+ unix 臂 platform 单测）。
 
-Next Action: **推送确认待用户**——PRJ-019+PRJ-020 共 7 提交本地（6de09b4/
-               f208f8a/0cf55a3/e44589a + PRJ-020：6cd6e03 + 8e046e5 +
-               文档批），远程推送经用户确认后执行（CLAUDE.md §5 未授权
-               不推送）。余留（非阻塞）：win32→CRT errno 映射评估
-               （KI-053，独立任务候选）；Windows 臂官方二进制实证
-               （KI-054——lua.org 无官方 Windows 二进制，源派生口径
-               UNVERIFIED）；plan9 构建缺口（lauxlib/sys/io syscall——
-               既有、矩阵外，platform.md «矩阵外目标» 登记）；tag/release
-               未请求不触碰。
+Next Action: **推送 origin/main（用户指示 2026-12-20：「再本地测试下CI
+               流程，没有问题后推送到远程。」）**——推送前本地 CI 重放零
+               新增失败：ci-local 全量 38 ok/4 FAIL（4 FAIL = 登记宿主
+               限制逐一日志核实；examples 步转绿——上轮唯一真实缺陷闭合）
+               + WSL 补充 race 30 包 0 DATA RACE + conformance EXIT 0 +
+               differential ok（详见 «验证记录» PRJ-020 条）→ PRJ-019+
+               PRJ-020 共 8 提交推送（6de09b4/f208f8a/0cf55a3/e44589a +
+               6cd6e03/8e046e5 + 文档批×2，本记录批随末位同推）。余留
+               （非阻塞）：win32→CRT errno 映射评估（KI-053，独立任务
+               候选）；Windows 臂官方二进制实证（KI-054——lua.org 无官方
+               Windows 二进制，源派生口径 UNVERIFIED）；plan9 构建缺口
+               （lauxlib/sys/io syscall——既有、矩阵外，platform.md
+               «矩阵外目标» 登记）；tag/release 未请求不触碰。
 
 Current Phase: **Windows 原生观测 + 修复轮（2026-12-20）——PRJ-019，
 提交本地就绪、推送待用户确认**。用户指令链：「review项目并修复问题」→
@@ -3289,9 +3293,27 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   ~/code/lua-5.4.9——差分 live）：全套件 30 包 ok 0 FAIL；unix 臂
   platform 单测 PASS（TestCPUSecondsShape / TestExpandExecDirNoop /
   TestErrnoTableNameConsistency）。
+- CI 流程本地重放（用户指示 2026-12-20：「再本地测试下CI流程，没有问题后
+  推送到远程。」）：ci-local 全量重放（8 jobs，logs
+  /tmp/ci-local-20261220-231017）**38 ok/4 FAIL**——对照上轮观测轮
+  （37 ok/5 FAIL）：[test] examples 步转绿（F1 修复 6de09b4 于 CI 流程
+  生效——唯一真实缺陷闭合）；4 FAIL 逐一日志核实均为登记宿主限制
+  （race "-race requires cgo"——宿主无 gcc；reference GnuWin32 make 含
+  空格/括号路径 shell 语法错误；release smoke×2 linux ELF "Exec format
+  error"；另 note：zip 缺失 windows 归档 fallback 文档化触发）。ok 面：
+  test 五步（gofmt/vet/build/test/examples）、cross×6、coverage、
+  reference conformance/differential 诚实 SKIP（无参考）、fuzz 10/10 干净
+  （124s/靶）、benchmark 81 项（135s）、release 六目标构建+checksums+
+  4 归档 listing、对外步骤未执行（授权暂缓纪律）。WSL 补充（原生不可
+  重放格）：race 30 包 0 DATA RACE rc=0（CGO=1 + gcc 13.3）+
+  conformance EXIT 0（PASS 23/SKIP 2/known-expected 7/unexpected 0/
+  INFRA-ERROR 0——与 FIN-007/PRJ-019 计数一致）+ differential ok 14.9s
+  （参考 live）。结论：零新增失败，推送条件满足。
 - 提交口径：6cd6e03（CPU 通道——树 worktree 独立 build+vet+platform/os
   定向测试过，§5 每提交可构建可测试）+ 8e046e5（路径常量+展开）+
-  文档批（含本条目）——均本地，推送待用户确认（CLAUDE.md §5）。
+  文档批×2（归纳登记 + CI 重放记录）——推送 origin/main 依用户指示
+  「再本地测试下CI流程，没有问题后推送到远程。」（CI 重放零新增失败后
+  执行，本批随末位同推）。
 
 验收后验证（PRJ-019 Windows 原生观测 + 修复轮，2026-12-20）：
 
