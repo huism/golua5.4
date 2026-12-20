@@ -5,6 +5,25 @@
 ## 当前状态（会话快照）
 
 ```text
+Current Phase: **Windows 原生观测 + 修复轮（2026-12-20）——PRJ-019，
+提交本地就绪、推送待用户确认**。用户指令链：「review项目并修复问题」→
+「完成PRJ17-18」→「推送远程+修CI」→ **当前：「本地运行所有测试/脚本等，
+观测是否成功。检查windows平台的兼容性。」→「全部修复，本地测试，等我
+确认后再推送远程。」** 首个原生 Windows 宿主重放（MINGW64/go1.25.5
+windows/amd64 + WSL Ubuntu-24.04 go1.25.6 双宿主）：三发现三修复——
+F1 examples/sandbox 路径嵌入 `\U` 无效转义（6de09b4）/ F2 package 库
+Windows 路径常量族 = KI-054 登记修复（0cf55a3）/ F3 ci.yml pwsh 退出码
+掩盖（f208f8a，机制本地实证）；验证全绿（原生 suite 30 包 + examples
+9/9 + cross×6 + WSL suite/race/conformance/differential live + §7 union
+全局 93.0%、package 85.28% 门达标——首测 84.96% 范围外防御臂传播回退
+后复测）。
+
+Next Action: **推送确认待用户**——PRJ-019 提交本地（6de09b4/f208f8a/
+0cf55a3 + 文档批），远程推送经用户确认后执行（CLAUDE.md §5 未授权不
+推送）。余留（非阻塞）：win32→CRT errno 映射评估（KI-053，独立任务
+候选）；Windows 臂官方二进制实证（KI-054——lua.org 无官方 Windows
+二进制，源派生口径 UNVERIFIED）；tag/release 未请求不触碰。
+
 Current Phase: **GitHub 推送 + CI 修复轮（2026-12-20）——远程仓库已建
                （huism/golua5.4，SSH origin，PUBLIC），CI 三轮失败系统性
                诊断：run 50623293748/50625138111/50626493169。前五族已修复
@@ -3200,6 +3219,66 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   cmd/lua 与 cmd/luac 占位入口。
 
 ## 验证记录（均为实际执行；各节标注日期）
+
+验收后验证（PRJ-019 Windows 原生观测 + 修复轮，2026-12-20）：
+
+- 观测轮（首个原生 Windows 宿主重放——宿主 MINGW64_NT-10.0-22631
+  x86_64 / go1.25.5 windows/amd64 / commit fd67fd1）：gofmt/vet/build
+  clean；全套件 21 测试包 ok EXIT 0（差分无参考诚实 SKIP——refLua/
+  refLuac t.Skipf 核实）；CLI 冒烟 bin/lua 脚本+退出码、luac -l
+  listing、os.getenv("OS")=Windows_NT、正斜杠 io.open/os.remove 实测
+  可用；examples 8/9（sandbox 失败）；ci-local 全量重放 37 ok/5 FAIL
+  （logs /tmp/ci-local-20261220-215629）：examples=F1、race=宿主无
+  cgo（-race requires cgo）、reference=下载+SHA256+解压全过后 make
+  linux 败（GnuWin32 make 把含空格/括号路径传 shell 语法错误 + 无
+  gcc）、release smoke×2=linux ELF Exec format error——四宿主限制 +
+  一真实缺陷；cross×6 全过；fuzz 10 靶×120s 并行 10/10 干净（execs
+  合计 ~10.06M：FuzzNumeric 2.52M/FuzzChunkLoad 2.31M/FuzzCompiler
+  1.43M/FuzzLexer 954K/FuzzParser 1.12M/FuzzUTF8 323K/FuzzPattern
+  185K/FuzzTable 185K/FuzzBudget 1.00M/FuzzPack 24.8K 守卫形态——
+  0 崩溃，STD-013 守卫本宿主有效）；benchmark 81 项 wall 129s；
+  release 6 目标构建+SHA256SUMS+4 归档 listing 全过（无 zip→windows
+  归档 fallback 文档化触发）。
+- 三发现实证：F1 sandbox main.go:149-151 路径嵌入 `\U` 无效转义
+  （确定性——temp 路径恒盘符+`\` 开头）；F2 package 库 Unix 常量
+  硬编码未登记（官方 luaconf.h v5.4.9 _WIN32 臂逐字核实：
+  LUA_DIRSEP="\"、LUA_PATH/CPATH_DEFAULT `!\` 根 .dll 模板、
+  setprogdir `!`→exe 目录展开、LUA_LSUBSEP=LUA_CSUBSEP=LUA_DIRSEP；
+  lua.org 下载页仅指向第三方 LuaBinaries → 无官方 Windows 二进制）；
+  F3 pwsh 多行退出码掩盖（Windows PowerShell 实证：中间失败
+  cmd exit 3/4/0 → rc=0 吞；末条 exit 5 → rc=5 传播；sandbox 居
+  examples 链第 5、loading 居末 → CI windows 格绿而实际失败——
+  GHA 包装层推断未经 run 日志核实，gh 不可用）。
+- 修复验证（原生 Windows）：gofmt/vet/build clean；全套件 30 包 ok
+  0 FAIL；examples 9/9 全过（sandbox F1 修复）；跳过集触发核实
+  （p01/p04/p06/p17/p26/p33/p23 + p35 既有 = 7+1 探针带登记原因
+  SKIP）；cross×6 全过（构建标签 linux/darwin/windows × amd64/arm64
+  全目标编译）；平台钉四测试首跑暴露常量转写错误（SHRDIR 条目
+  `!\..` vs CDIR 条目 `!..` 拼接差异 + raw 串双反斜杠）→ 更正后
+  全过（测试捕获实现侧错误 = 金板纪律有效性的实例）。
+- WSL Linux 侧验证（go1.25.6 linux/amd64 + 官方 5.4.9 参考 WSL 内
+  构建——gcc 13.3 + make，~/code/lua-5.4.9，tarball 复用 ci-local
+  reference job 下载）：build/vet OK；全套件 30 包 ok（tests/
+  differential live 15.8s 参考在位；skip=1 = TestOSExitSubprocess
+  子进程助手设计内 SKIP——GOLUA54_OS_EXIT_SCRIPT 未 re-exec）；
+  conformance EXIT 0（PASS 23/SKIP 2/known-expected 7/unexpected
+  FAIL 0/INFRA-ERROR 0——与 FIN-007 记录计数一致）；race 回退后
+  复测 30 包 0 DATA RACE（首跑 RACE-FAIL = 验证脚本 CGO_ENABLED=0
+  全局导出失误非项目缺陷——CI race job 同形）；§7 union 口径
+  （-count=1 + cover-union.py 去重 + 按包聚合）：全局 13332/14334 =
+  93.0% ≥85%、lexer 98.41/parser 97.26/compiler 93.89/vm 90.30
+  （1481/1640 与 VM-011 记录一致）/value 97.34/table 98.83/gc 100
+  全达标；package 库首测 84.96%（226/266）低于 85% 门 0.04%——根因
+  = setPath pkg.Set 范围外错误传播新增不可达防御臂；处置 = 回退该
+  传播（恢复既有 `_ =` 风格，保 F2 最小 diff + setProgDir 错误链
+  保留——官方语义必需），复测 **85.28%（226/265）门达标**。
+- 宿主限制登记（照实）：原生宿主无 gcc（race/参考构建不可行——
+  WSL 侧覆盖）、无 zip（release fallback 文档化）、linux ELF 宿主
+  smoke 不可执行（Exec format error）；~/code/lua-ref 现部分状态
+  （tarball 已解压未构建——Windows 侧构建需编译器，WSL 侧构建在
+  ~/code/lua-5.4.9）。
+- 零对外动作：提交本地（6de09b4/f208f8a/0cf55a3 + 文档批），推送待
+  用户确认（CLAUDE.md §5）。
 
 验收后验证（PRJ-018 review 波次 3（部分），2026-12-20）：
 

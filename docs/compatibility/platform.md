@@ -127,6 +127,21 @@ amd64 守卫处理 NaN 位断言，NaN-ness roundtrip 全宿主运行。
   sh 依赖族（KI-035/039：io.popen/os.execute）与 SIGINT 投递
   （KI-044(5) 族：Signal(Interrupt) 未实现）同列。测试矩阵保留
   （降低验收禁止），适配证据见 KNOWN_ISSUES KI-053。
+- package 库路径常量族（KI-054，登记/修复 2026-12-20）：官方
+  luaconf.h v5.4.9 按 _WIN32 分支 LUA_DIRSEP/LUA_PATH_DEFAULT/
+  LUA_CPATH_DEFAULT（Windows 臂 `\` + `!\` 根 .dll 模板），loadlib.c
+  setprogdir 在库打开时（setpath 尾部）以可执行文件目录替换 `!`
+  （仅 Windows；非 Windows no-op 存根）。golua54 构建标签隔离镜像两臂
+  （paths_windows.go/paths_other.go + setprogdir_windows.go/
+  setprogdir_other.go，ADR-0009 纪律）；POSIX 臂实证核实（官方 5.4.9
+  Linux 参考构建——p01 golden + live 差分），Windows 臂无官方二进制
+  实证捕获（lua.org 下载页仅指向第三方构建）——期望值全部源派生
+  （参考层级 #2 官方源码），实证项 UNVERIFIED；golden 电池 POSIX 捕获
+  Windows 按 windowsHostPathSkip 跳过（p01/p04/p06/p17/p26/p33/p23），
+  std006_platform_test.go 四源派生钉承接（默认模板展开 / env `!` 展开 /
+  searchpath 默认 dirsep / searcher_L 替换形态）。残余（MAX_PATH 伪象 /
+  ANSI 码页 / 防御错误臂）登记 KNOWN_ISSUES KI-054；矩阵归宿
+  compatibility/package.md «登记偏差»。
 
 ## 变更纪律
 
