@@ -9,7 +9,7 @@ import (
 )
 
 // CLI-001 / API-003 interrupt-mechanism battery (interrupt.go's
-// CheckInterrupt guards; the official laction/lstop pair, lua.c:62-80):
+// CheckInterrupt guards; the official laction/lstop pair, lua.c:63-80):
 // the sentinel's one-shot reset (lstop clears the hook before
 // raising), the persistent-hook caliber (WithContext's poll keeps firing),
 // and the interruptRaising suppression window — a persistent hook behind

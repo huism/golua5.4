@@ -8,7 +8,7 @@ import (
 )
 
 // IsTTY reports whether f is a terminal — the pure-Go stand-in for the
-// official isatty(0) probe (lua.c:424-430, the LUA_USE_POSIX arm of
+// official isatty(0) probe (lua.c:412-415, the LUA_USE_POSIX arm of
 // lua_stdin_is_tty). The CLI's interactive-mode decision (lua.c:659-664:
 // tty -> version banner + REPL, else read stdin as a script) keys on it.
 //

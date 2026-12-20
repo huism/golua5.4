@@ -95,7 +95,7 @@ import (
 // convention "@<name>", so error decoration renders "<name>:<line>: ") and
 // executes it end-to-end inside a protection boundary with a fresh harness
 // env. The chunk runs inside a runner native mirroring the official
-// interpreter's pmain C frame (lua.c:634-676, invoked via lua_pcall at
+// interpreter's pmain C frame (lua.c:626-668, invoked via lua_pcall at
 // lua.c:682) — the bottom frame visible to Lua code, which debug.traceback
 // renders "\t[C]: in ?" (see runChunk). print output is appended to out.
 //
@@ -148,7 +148,7 @@ func runChunk(chunkName, src string, stdin io.Reader, out *bytes.Buffer) error {
 		Closure: &runtime.Closure{Proto: main, Upvalues: []*runtime.Upvalue{envUp}},
 	})
 	// STD-009 host fidelity (lua.c): the official interpreter executes the
-	// main chunk from inside its C main body 'pmain' (lua.c:634-676), which
+	// main chunk from inside its C main body 'pmain' (lua.c:626-668), which
 	// main() invokes through lua_pcall (lua.c:682). pmain's C frame is
 	// therefore the bottom frame visible to Lua code: debug.traceback renders
 	// it "\t[C]: in ?" (funcinfo's C arm — source "=[C]", ldebug.c:260-266),

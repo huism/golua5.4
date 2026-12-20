@@ -5,7 +5,7 @@ package platform
 import "os"
 
 // IsTTY reports whether f is a console handle — the pure-Go stand-in for
-// the official _isatty(_fileno(stdin)) probe (lua.c:432-436, the
+// the official _isatty(_fileno(stdin)) probe (lua.c:417-422, the
 // LUA_USE_WINDOWS arm). The CLI's interactive-mode decision (lua.c:659-664)
 // keys on it.
 //

@@ -34,7 +34,7 @@ func (e *Error) Unwrap() error { return e.cause }
 
 // Error implements the Go error interface with a safe rendering for logs
 // and host interop. The official CLI renders non-string error objects as
-// "error object is a %s value" in its msghandler (lua.c:161-170) — that
+// "error object is a %s value" in its msghandler (lua.c:135-147) — that
 // is embedder policy (Phase 10), not runtime behavior.
 func (e *Error) Error() string {
 	if e.Value.Kind() == value.KindString {

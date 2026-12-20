@@ -188,7 +188,7 @@ func buildTraceback(L *runtime.State, L1 *runtime.State, msg string, hasMsg bool
 // chain is read from) with no message prefix. The Phase 10 host boundary
 // (API-002) captures *lua.Error.Traceback with it at the error point,
 // where the frame chain is still intact — the official equivalent is the
-// luaL_traceback the CLI msghandler (lua.c:161-170) runs at the raise
+// luaL_traceback the CLI msghandler (lua.c:135-147) runs at the raise
 // site, since the official errfunc channel fires there (luaG_errormsg).
 // The intermediate result push is balanced before returning; an internal
 // failure restores the stack and reports the error.

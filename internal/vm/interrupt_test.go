@@ -10,7 +10,7 @@ import (
 )
 
 // CLI-001 interrupt decoration caliber (the official laction/lstop pair,
-// lua.c:62-80 + lauxlib.c:235-243): laction installs lstop with
+// lua.c:63-80 + lauxlib.c:235-243): laction installs lstop with
 // LUA_MASKCALL|LUA_MASKRET|LUA_MASKLINE|LUA_MASKCOUNT=1; lstop resets the
 // hook (one-shot) and raises via luaL_error — luaL_where(L, 1), the
 // PARENT of the frame the hook fires at. The official hook fires at the

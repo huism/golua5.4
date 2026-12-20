@@ -9,7 +9,7 @@ package integration
 //
 // The captures pin the official HOST frame structure: the official
 // interpreter executes the main chunk inside its C main body 'pmain'
-// (lua.c:634-676, invoked via lua_pcall at lua.c:682), so the bottom frame
+// (lua.c:626-668, invoked via lua_pcall at lua.c:682), so the bottom frame
 // visible to Lua code is a C frame rendered "\t[C]: in ?" in tracebacks (d7)
 // and counted by level queries (d3's level 2 = the main frame, whose caller
 // is non-Lua -> NULL name/namewhat). The harness reproduces that structure

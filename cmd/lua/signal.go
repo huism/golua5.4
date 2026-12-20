@@ -10,13 +10,13 @@ import (
 )
 
 // installInterrupt mirrors docall's setsignal(SIGINT, laction) pair
-// (lua.c:157-159): inside the window the first SIGINT installs the
+// (lua.c:160/162): inside the window the first SIGINT installs the
 // official lstop-equivalent hook — the runtime.InterruptedError sentinel
 // through the group's interrupt cell (interrupt.go's seam, the CLI's
 // counterpart of lua_sethook(globalL, lstop, ...)) — and a second SIGINT
 // unregisters the channel so the Go runtime's default disposition
 // (process death by signal) takes over. That is the official SIG_DFL
-// mirror: laction resets SIGINT to SIG_DFL immediately (lua.c:120-125),
+// mirror: laction resets SIGINT to SIG_DFL immediately (lua.c:78),
 // so a second Ctrl-C kills the official interpreter too.
 //
 // The returned teardown closes the window: it stops the channel and

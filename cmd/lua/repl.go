@@ -1,7 +1,7 @@
 package main
 
 // The read-eval-print loop — a verbatim port of the official REPL section
-// (lua.c:388-624): prompts from the _PROMPT/_PROMPT2 globals, 511-byte
+// (lua.c:390-619): prompts from the _PROMPT/_PROMPT2 globals, 511-byte
 // fgets lines, the '=' first-line expression shorthand, multiline
 // continuation for incomplete statements, and the l_print result
 // channel.
@@ -25,20 +25,20 @@ import (
 )
 
 const (
-	luaMaxInput    = 512      // LUA_MAXINPUT (lua.c:400) — fgets reads 511
-	promptDefault  = "> "     // LUA_PROMPT (lua.c:393)
-	prompt2Default = ">> "    // LUA_PROMPT2 (lua.c:394)
-	eofMark        = "<eof>"  // EOFMARK (lua.c:410)
-	stdinChunkName = "=stdin" // the REPL chunkname (lua.c:537/551)
+	luaMaxInput    = 512      // LUA_MAXINPUT (lua.c:402) — fgets reads 511
+	promptDefault  = "> "     // LUA_PROMPT (lua.c:397)
+	prompt2Default = ">> "    // LUA_PROMPT2 (lua.c:398)
+	eofMark        = "<eof>"  // EOFMARK (lua.c:481)
+	stdinChunkName = "=stdin" // the REPL chunkname (lua.c:532/551)
 )
 
-// doREPL mirrors the official (lua.c:603-624): read lines, run them,
+// doREPL mirrors the official (lua.c:603-617): read lines, run them,
 // print the results; the program-name prefix is suppressed (progname =
 // NULL) for the interactive duration. REPL errors exit 0 — the official
 // reports and keeps looping (the loadline EOF ends the session).
 func doREPL(s *lua.State) error {
 	oldProg, oldNull := progname, prognameNull
-	prognameNull = true // no 'progname' on errors in interactive mode (lua.c:605-607)
+	prognameNull = true // no 'progname' on errors in interactive mode (lua.c:605-606)
 	defer func() { progname, prognameNull = oldProg, oldNull }()
 	rd := bufio.NewReader(s.L.Stdin())
 	for {
@@ -63,16 +63,16 @@ func doREPL(s *lua.State) error {
 			report(s, status)
 		}
 	}
-	// lua_settop(L, 0) — empty to the frame base (lua.c:620).
+	// lua_settop(L, 0) — empty to the frame base (lua.c:614).
 	if err := s.L.SetTop(s.L.Ci().Func + 1); err != nil {
 		return err
 	}
-	// lua_writeline() (lua.c:621): the newline to stdout.
+	// lua_writeline() (lua.c:615): the newline to stdout.
 	fmt.Fprint(s.L.Stdout(), "\n")
 	return nil
 }
 
-// loadline mirrors the official (lua.c:570-583): read a line and try to
+// loadline mirrors the official (lua.c:570-580): read a line and try to
 // load it first as an expression ('return <line>;'), then as a statement
 // (multiline continuation). eof reports no input (the official's -1); on
 // return the stack holds exactly one value above the base — the chunk
@@ -94,22 +94,22 @@ func loadline(s *lua.State, rd *bufio.Reader) (status runtime.ThreadStatus, eof 
 		return 0, false, err
 	}
 	if status != runtime.StatusOK {
-		// 'return ...' did not work? Try as a command (lua.c:578-579).
+		// 'return ...' did not work? Try as a command (lua.c:575-576).
 		status, err = multiline(s, rd)
 		if err != nil {
 			return 0, false, err
 		}
 	}
-	// lua_remove(L, 1) — drop the line, keeping the chunk/error (lua.c:580).
+	// lua_remove(L, 1) — drop the line, keeping the chunk/error (lua.c:577).
 	s.L.Remove(1)
-	// lua_assert(lua_gettop(L) == 1) (lua.c:581) — one value above base.
+	// lua_assert(lua_gettop(L) == 1) (lua.c:578) — one value above base.
 	if s.L.GetTop() != 1 {
 		return 0, false, fmt.Errorf("repl: loadline stack invariant broken (gettop = %d)", s.L.GetTop())
 	}
 	return status, false, nil
 }
 
-// pushline mirrors the official (lua.c:504-524): show the prompt, read
+// pushline mirrors the official (lua.c:504-522): show the prompt, read
 // one fgets line, push it (the '=' first-line shorthand rewrites to
 // 'return ...'). ok reports EOF with no character (the official's NULL
 // readstatus).
@@ -118,7 +118,7 @@ func pushline(s *lua.State, rd *bufio.Reader, firstline bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// The official lua_readline fallback (lua.c:455-457): fputs to
+	// The official lua_readline fallback (lua.c:454-456): fputs to
 	// stdout, fflush, fgets. Go's os.Stdout is unbuffered; a host-wrapped
 	// channel that flushes gets the flush.
 	out := s.L.Stdout()
@@ -130,12 +130,12 @@ func pushline(s *lua.State, rd *bufio.Reader, firstline bool) (bool, error) {
 	if !ok {
 		return false, nil // no input
 	}
-	// lua_freeline is the non-readline fallback's no-op (lua.c:461).
+	// lua_freeline is the non-readline fallback's no-op (lua.c:458).
 	if n := len(b); n > 0 && b[n-1] == '\n' { // remove one trailing newline
 		b = b[:n-1]
 	}
 	if firstline && len(b) > 0 && b[0] == '=' {
-		// For compatibility with 5.2 (lua.c:514-515: pushfstring
+		// For compatibility with 5.2 (lua.c:516-517: pushfstring
 		// "return %s", b + 1).
 		if err := s.L.Push(value.Str("return " + b[1:])); err != nil {
 			return false, err
@@ -148,7 +148,7 @@ func pushline(s *lua.State, rd *bufio.Reader, firstline bool) (bool, error) {
 	return true, nil
 }
 
-// readFgets mirrors fgets(b, LUA_MAXINPUT, stdin) (lua.c:455-457): at
+// readFgets mirrors fgets(b, LUA_MAXINPUT, stdin) (lua.c:456): at
 // most 511 bytes, stopping after a newline; false on EOF with no
 // character read (the official's NULL). The bufio wrapper matches the
 // official's stdio buffering.
@@ -173,7 +173,7 @@ func readFgets(rd *bufio.Reader) (string, bool) {
 	return string(buf), true
 }
 
-// getPrompt mirrors the official (lua.c:470-479): the _PROMPT/_PROMPT2
+// getPrompt mirrors the official (lua.c:470-478): the _PROMPT/_PROMPT2
 // global when set (rendered through the official tostring caliber —
 // luaL_tolstring), else the compiled default. The official anchors the
 // rendered string on the stack for the blocking read; golua54 returns a
@@ -222,7 +222,7 @@ func tostringValue(s *lua.State, v value.Value) (string, error) {
 	return "", fmt.Errorf("tostring returned a %s", res.TypeName())
 }
 
-// incomplete mirrors the official (lua.c:490-501): a syntax-error status
+// incomplete mirrors the official (lua.c:490-498): a syntax-error status
 // whose top-of-stack message ends with the EOFMARK — the incomplete-
 // statement signal the continuation loop keys on.
 func incomplete(s *lua.State, status runtime.ThreadStatus) bool {
@@ -241,7 +241,7 @@ func incomplete(s *lua.State, status runtime.ThreadStatus) bool {
 	return len(msg) >= len(eofMark) && strings.HasSuffix(msg, eofMark)
 }
 
-// addreturn mirrors the official (lua.c:529-543): try to compile the
+// addreturn mirrors the official (lua.c:529-541): try to compile the
 // line (top of stack) as 'return <line>;'. Stack on return: the chunk on
 // top (status OK) or the original line alone (failure — the official's
 // pushfstring/pop(2) choreography nets to this shape without the
@@ -266,7 +266,7 @@ func addreturn(s *lua.State) (runtime.ThreadStatus, error) {
 	return runtime.StatusErrSyntax, nil
 }
 
-// multiline mirrors the official (lua.c:547-563): read continuation
+// multiline mirrors the official (lua.c:547-561): read continuation
 // lines until the statement is complete (or cannot be). The accumulated
 // text sits at the official index 1 (the frame's first slot above the
 // base); after a failed compile the error object sits on top. The
@@ -291,7 +291,7 @@ func multiline(s *lua.State, rd *bufio.Reader) (runtime.ThreadStatus, error) {
 		}
 		if !incomplete(s, status) {
 			// Should not, or cannot, try to add a continuation line
-			// (lua.c:553-556): the chunk (OK) or the error object stays
+			// (lua.c:552-555): the chunk (OK) or the error object stays
 			// on top — loadline's remove(1) then lands the invariant.
 			return status, nil
 		}
@@ -304,7 +304,7 @@ func multiline(s *lua.State, rd *bufio.Reader) (runtime.ThreadStatus, error) {
 			// on the stack — loadline reports the "<eof>" error.
 			return status, nil
 		}
-		// The official joins the two lines (lua.c:558-561): the net stack
+		// The official joins the two lines (lua.c:556-559): the net stack
 		// effect is the accumulated text at index 1.
 		next := s.L.Get(s.L.Top() - 1).Str()
 		s.L.Set(lineSlot, value.Str(line+"\n"+next))
@@ -312,7 +312,7 @@ func multiline(s *lua.State, rd *bufio.Reader) (runtime.ThreadStatus, error) {
 	}
 }
 
-// lPrint mirrors the official (lua.c:586-597): print the values left by
+// lPrint mirrors the official (lua.c:586-596): print the values left by
 // a MULTRET docall through the global print; a print failure reports
 // through l_message without the docall message handler (the official's
 // plain lua_pcall).
@@ -322,20 +322,20 @@ func lPrint(s *lua.State) error {
 	if n == 0 {
 		return nil
 	}
-	// The official luaL_checkstack(LUA_MINSTACK) (lua.c:590): Push is
+	// The official luaL_checkstack(LUA_MINSTACK) (lua.c:589): Push is
 	// bound-checked.
 	if err := L.Push(L.Globals().Get(value.Str("print"))); err != nil {
 		return err
 	}
-	L.Insert(1) // lua_getglobal + lua_insert(L, 1) (lua.c:591-592)
+	L.Insert(1) // lua_getglobal + lua_insert(L, 1) (lua.c:590-591)
 	funcIdx := L.Index2Stack(1)
-	st, err := L.PcallK(funcIdx, 0, -1, 0, nil) // lua_pcall(L, n, 0, 0) (lua.c:593)
+	st, err := L.PcallK(funcIdx, 0, -1, 0, nil) // lua_pcall(L, n, 0, 0) (lua.c:592)
 	if err != nil {
 		return err
 	}
 	if st != runtime.StatusOK {
 		// Official: l_message(progname, pushfstring("error calling
-		// 'print' (%s)", lua_tostring(L, -1))) (lua.c:594-595). The
+		// 'print' (%s)", lua_tostring(L, -1))) (lua.c:593-594). The
 		// official pushes the formatted message and leaves it (the next
 		// loadline's settop(0) clears it); the Go port builds the string
 		// without the stack residue.

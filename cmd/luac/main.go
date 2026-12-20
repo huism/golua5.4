@@ -100,7 +100,7 @@ func main() {
 	// does not execute.
 	s := lua.NewState()
 	pmain(s, files)
-	s.Close() // lua_close (luac.c:209)
+	s.Close() // lua_close (luac.c:208)
 }
 
 // doargs mirrors the official doargs (luac.c:76-122) and returns the

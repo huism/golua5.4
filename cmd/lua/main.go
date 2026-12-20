@@ -18,11 +18,11 @@
 //     reset L->ci, the main chunk stacks on pmain's C frame.
 //   - SIGINT maps to docall's setsignal pair (lua.c:160/162) through the
 //     signal.go window: the first signal installs the InterruptedError
-//     sentinel (the official lstop hook caliber, lua.c:63-74), a second
+//     sentinel (the official lstop hook caliber, lua.c:63-67), a second
 //     falls through to the Go runtime default disposition (the official
 //     SIG_DFL mirror).
 //   - The official reads argc/argv from pmain's stack arguments
-//     (lua.c:679-682); the Go port's closure captures os.Args — the
+//     (lua.c:627-628); the Go port's closure captures os.Args — the
 //     frame geometry the traceback shape depends on is identical.
 //   - Stack geometry inside the pmain frame uses the runtime seams (the
 //     official's C frame caliber: GetTop/index2stack are frame-relative,
@@ -33,19 +33,19 @@
 // Registered deviations (docs/KNOWN_ISSUES.md, CLI-001):
 //
 //   - The -v banner prints the golua54 identity line instead of the
-//     official LUA_COPYRIGHT (lua.c:168-170) — the PUC-Rio copyright is
+//     official LUA_COPYRIGHT (lua.c:169) — the PUC-Rio copyright is
 //     not ours to print (CLAUDE.md §5/§8). The official string:
 //     "Lua 5.4.9  Copyright (C) 1994-2026 Lua.org, PUC-Rio".
-//   - luaL_checkversion (lua.c:637) is skipped: golua54 is the
+//   - luaL_checkversion (lua.c:632) is skipped: golua54 is the
 //     single-version 5.4.9 implementation, the check's only job.
-//   - lua_stdin_is_tty (lua.c:405-441) is the pure-Go ModeCharDevice
+//   - lua_stdin_is_tty (lua.c:406-431) is the pure-Go ModeCharDevice
 //     probe (internal/platform.IsTTY), not isatty(0).
 //   - A Go-level failure inside pmain (no official counterpart — the C
 //     original has no error channel outside lua_error) reports through
 //     l_message and exits 1.
 //
 // The official's own inconsistencies port verbatim, not "fixed": the
-// stdin-script branch (lua.c:663-665) does not check dofile's status — a
+// stdin-script branch (lua.c:659-665) does not check dofile's status — a
 // stdin script error still exits 0 — while the '-' script path
 // (handle_script, lua.c:257-268) checks it and exits 1 (probed against
 // the reference build, 2026-12-19).
@@ -67,29 +67,29 @@ import (
 
 // progname and prognameNull mirror the official static progname
 // (lua.c:37, default LUA_PROGNAME "lua", lua.c:24-26) and doREPL's
-// progname = NULL caliber (lua.c:605-607): l_message prefixes "%s: "
+// progname = NULL caliber (lua.c:605-606): l_message prefixes "%s: "
 // only while progname is non-NULL. collectargs overwrites progname from
-// argv[0] when it is non-empty (lua.c:288-295).
+// argv[0] when it is non-empty (lua.c:290-291).
 var (
 	progname     = "lua"
 	prognameNull bool
 )
 
-// main mirrors the official main (lua.c:671-688): create the state, stop
+// main mirrors the official main (lua.c:671-687): create the state, stop
 // the GC while building it, call pmain under a protected call, read the
 // result back, report, close, and map (result && status == LUA_OK) to
 // the exit code.
 func main() {
 	s := lua.NewState()
 	code := runCLI(s)
-	s.Close() // lua_close (lua.c:684) — before the exit
+	s.Close() // lua_close (lua.c:685) — before the exit
 	os.Exit(code)
 }
 
 // runCLI is the official main's body on a golua54 state.
 func runCLI(s *lua.State) int {
 	L := s.L
-	// Official: lua_gc(L, LUA_GCSTOP) (lua.c:675). golua54's NewGroup
+	// Official: lua_gc(L, LUA_GCSTOP) (lua.c:678). golua54's NewGroup
 	// starts stopped (GcStpGc — the construction-phase caliber); the
 	// explicit stop mirrors the official and is a no-op.
 	if _, err := L.GC(runtime.GCStop); err != nil {
@@ -97,7 +97,7 @@ func runCLI(s *lua.State) int {
 		return 1
 	}
 	// The official pushes pmain + argc + argv and calls
-	// lua_pcall(L, 2, 1, 0) (lua.c:677-681). The pmain frame must stay
+	// lua_pcall(L, 2, 1, 0) (lua.c:679-682). The pmain frame must stay
 	// anonymous (the traceback "[C]: in ?" caliber); the Go port's
 	// Native closure captures os.Args instead of the stack arguments.
 	funcIdx := L.Top() // the base-frame 'function' placeholder sits at slot 0
@@ -112,7 +112,7 @@ func runCLI(s *lua.State) int {
 		lMessage(s, err.Error())
 		return 1
 	}
-	// result = lua_toboolean(L, -1) (lua.c:682) — pmain's single result.
+	// result = lua_toboolean(L, -1) (lua.c:683) — pmain's single result.
 	result := false
 	if top := L.Top(); top > funcIdx {
 		result = L.Get(top - 1).IsTrue()
@@ -136,7 +136,7 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 		if script > 0 {
 			optlim = script
 		}
-		// luaL_checkversion (lua.c:637): skipped — registered deviation.
+		// luaL_checkversion (lua.c:632): skipped — registered deviation.
 		if args == hasError { // bad arg?
 			printUsage(s, argv[script]) // 'script' has index of bad arg
 			return 0, nil
@@ -150,26 +150,26 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 			// so the policy installs through the runtime seams here.
 			applySandbox(L)
 		}
-		if args&hasV != 0 { // option '-v'? (lua.c:638-639)
+		if args&hasV != 0 { // option '-v'? (lua.c:637-638)
 			printVersion(s)
 		}
-		if args&hasNoEnv != 0 { // option '-E'? (lua.c:640-643)
+		if args&hasNoEnv != 0 { // option '-E'? (lua.c:639-642)
 			// Signal for libraries to ignore env vars — the package
 			// library's noenv probe reads it (the loadlib.c:276-282
 			// mirror, package.go).
 			_ = L.Registry().Set(value.Str("LUA_NOENV"), value.Bool(true))
 		}
-		if err := s.OpenLibs(); err != nil { // luaL_openlibs (lua.c:645)
+		if err := s.OpenLibs(); err != nil { // luaL_openlibs (lua.c:643)
 			return 0, err
 		}
 		createargtable(s, argv, argc, script)
-		if _, err := L.GC(runtime.GCRestart); err != nil { // lua.c:650
+		if _, err := L.GC(runtime.GCRestart); err != nil { // lua.c:645
 			return 0, err
 		}
-		if _, err := L.GC(runtime.GCGen, 0, 0); err != nil { // lua.c:651
+		if _, err := L.GC(runtime.GCGen, 0, 0); err != nil { // lua.c:646
 			return 0, err
 		}
-		if args&hasNoEnv == 0 { // no option '-E'? (lua.c:652-655)
+		if args&hasNoEnv == 0 { // no option '-E'? (lua.c:647-650)
 			st, err := handleLUAInit(s)
 			if err != nil {
 				return 0, err
@@ -178,12 +178,12 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 				return 0, nil // error running LUA_INIT
 			}
 		}
-		if ok, err := runargs(s, argv, optlim); err != nil { // lua.c:656-657
+		if ok, err := runargs(s, argv, optlim); err != nil { // lua.c:651-652
 			return 0, err
 		} else if !ok {
 			return 0, nil // something failed
 		}
-		if script > 0 { // execute main script (lua.c:658-661)
+		if script > 0 { // execute main script (lua.c:653-656)
 			st, err := handleScript(s, argv, script)
 			if err != nil {
 				return 0, err
@@ -192,7 +192,7 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 				return 0, nil // interrupt in case of error
 			}
 		}
-		if args&hasI != 0 { // -i option? (lua.c:662-663)
+		if args&hasI != 0 { // -i option? (lua.c:657-658)
 			if err := doREPL(s); err != nil {
 				return 0, err
 			}
@@ -203,7 +203,7 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 					return 0, err
 				}
 			} else if _, err := dofile(s, ""); err != nil {
-				// Executes stdin as a file (lua.c:665). The official does
+				// Executes stdin as a file (lua.c:664). The official does
 				// NOT check dofile's status here — a stdin script error
 				// still exits 0 (probe 2026-12-19: "error" on stdin ->
 				// rc 0) while the '-' path exits 1. Ported verbatim.
@@ -215,7 +215,7 @@ func pmainNative(s *lua.State) runtime.NativeFunc {
 	}
 }
 
-// Option mask bits (lua.c:279-283): has_error 1, has_i 2, has_v 4,
+// Option mask bits (lua.c:272-276): has_error 1, has_i 2, has_v 4,
 // has_e 8, has_E 16.
 const (
 	hasError   = 1  // bad option
@@ -226,13 +226,13 @@ const (
 	hasSandbox = 32 // --sandbox (SEC-003 golua54 extension — not official)
 )
 
-// collectargs mirrors the official (lua.c:286-331). It returns the option
+// collectargs mirrors the official (lua.c:286-341). It returns the option
 // mask and the 'first' index: the bad argument's index when hasError is
 // set, -1 when there is no program name (Go's os.Args always carries
 // one), 0 when there is no script name, else the script name's index.
 func collectargs(argv []string) (args int, first int) {
 	if len(argv) == 0 {
-		return 0, -1 // official: argv[0] == NULL (lua.c:288-295)
+		return 0, -1 // official: argv[0] == NULL (lua.c:293-295)
 	}
 	if argv[0] != "" { // not empty? (lua.c:290-292)
 		progname = argv[0]
@@ -244,12 +244,12 @@ func collectargs(argv []string) (args int, first int) {
 			return args, first // stop handling options
 		}
 		if len(a) == 1 {
-			// Bare "-": the script "name" is '-' (lua.c:306-307 — the
+			// Bare "-": the script "name" is '-' (lua.c:308-309 — the
 			// official's argv[i][1] == '\0' arm).
 			return args, first
 		}
 		switch a[1] {
-		case '-': // "--" (lua.c:301-305); golua54's "--sandbox" (SEC-003)
+		case '-': // "--" (lua.c:302-307); golua54's "--sandbox" (SEC-003)
 			if a == "--sandbox" {
 				// The restricted-mode option (ADR-0010's "--sandbox-
 				// class option", named in SEC-003). Not official: the
@@ -279,7 +279,7 @@ func collectargs(argv []string) (args int, first int) {
 				return hasError, first
 			}
 			// The official carries no mask bit for -W: it only affects
-			// runargs (lua.c:314-316).
+			// runargs (lua.c:315-318).
 		case 'i':
 			args |= hasI // (-i implies -v) /* fallthrough */
 			fallthrough
@@ -291,7 +291,7 @@ func collectargs(argv []string) (args int, first int) {
 		case 'e':
 			args |= hasStat // /* fallthrough */
 			fallthrough
-		case 'l': // both options need an argument (lua.c:322-329)
+		case 'l': // both options need an argument (lua.c:328-333)
 			if len(a) == 2 { // no concatenated argument?
 				i++ // try next 'argv'
 				if i >= len(argv) || (len(argv[i]) > 0 && argv[i][0] == '-') {
@@ -299,14 +299,14 @@ func collectargs(argv []string) (args int, first int) {
 				}
 			}
 		default:
-			return hasError, first // invalid option (lua.c:330)
+			return hasError, first // invalid option (lua.c:335-336)
 		}
 	}
-	first = 0 // no script name (lua.c:332-333)
+	first = 0 // no script name (lua.c:339-340)
 	return args, first
 }
 
-// printUsage mirrors the official (lua.c:83-102): the "%s: " program
+// printUsage mirrors the official (lua.c:83-103): the "%s: " program
 // prefix, the bad-option line ('%s' needs argument for -e/-l,
 // unrecognized option otherwise) and the fixed usage block. The usage
 // text is verbatim official — the option table is the CLI contract; only
@@ -340,12 +340,12 @@ Available options are:
 
 // goluaVersionBanner is the golua54 identity line printed by -v and the
 // interactive-mode banner. Registered deviation: the official prints
-// LUA_COPYRIGHT (lua.c:168-170) — "Lua 5.4.9  Copyright (C) 1994-2026
+// LUA_COPYRIGHT (lua.c:169) — "Lua 5.4.9  Copyright (C) 1994-2026
 // Lua.org, PUC-Rio" — and that copyright is not ours to print
 // (CLAUDE.md §5/§8; docs/KNOWN_ISSUES.md CLI-001).
 const goluaVersionBanner = "golua54 0.1.0  pure Go implementation of Lua 5.4.9"
 
-// printVersion mirrors the official (lua.c:168-170): the banner plus
+// printVersion mirrors the official (lua.c:168-171): the banner plus
 // lua_writeline's newline (Go's os.Stdout is unbuffered — the official
 // fflush has no counterpart).
 func printVersion(s *lua.State) {
@@ -354,7 +354,7 @@ func printVersion(s *lua.State) {
 
 // lMessage mirrors the official (lua.c:110-113): the optional "%s: "
 // program-name prefix, then the message line. doREPL's NULL caliber
-// (lua.c:605-607) suppresses the prefix inside interactive mode.
+// (lua.c:605-606) suppresses the prefix inside interactive mode.
 func lMessage(s *lua.State, msg string) {
 	w := s.L.Stderr()
 	if !prognameNull {
@@ -383,7 +383,7 @@ func report(s *lua.State, status runtime.ThreadStatus) runtime.ThreadStatus {
 	return status
 }
 
-// newMsghandler builds the official msghandler (lua.c:135-148) — the
+// newMsghandler builds the official msghandler (lua.c:135-147) — the
 // message function docall installs under every chunk call. The official
 // is an anonymous lua_pushcfunction; the WrapFunction native is the same
 // caliber (the traceback renders it "[C]: in ?").
@@ -391,7 +391,7 @@ func newMsghandler() *runtime.Function {
 	return &runtime.Function{Native: func(L *runtime.State) (int, error) {
 		// The error object is the handler's single argument: applyErrfunc
 		// pushes handler + object and calls (error.go's errfunc channel,
-		// the luaG_errormsg mirror, ldebug.c:836-846).
+		// the luaG_errormsg mirror, ldebug.c:835-845).
 		obj := value.Nil()
 		if ci := L.Ci(); ci.Func+1 < L.Top() {
 			obj = L.Get(ci.Func + 1)
@@ -464,7 +464,7 @@ func callMetaString(L *runtime.State, obj value.Value, event string) (res value.
 }
 
 // metaField mirrors render.go's raw lua_getmetafield resolution
-// (lauxlib.c:880-899 over luaT_gettmbyobj, ltm.c:71-84): the metatable's
+// (lauxlib.c:873-886 over luaT_gettmbyobj, ltm.c:71-84): the metatable's
 // event field for tables (per-object), userdata (per-object slot) and
 // strings (the string library's default). golua54 installs no other
 // type-global metatables — the official's G->mt slots for those kinds
@@ -488,7 +488,7 @@ func metaField(L *runtime.State, v value.Value, event string) value.Value {
 	return mt.Get(value.Str(event)) // lua_rawget — table.Get is the raw path
 }
 
-// docall mirrors the official (lua.c:154-166): the protected-call
+// docall mirrors the official (lua.c:154-165): the protected-call
 // channel every chunk runs through — msghandler inserted under the
 // function and args, the SIGINT window, the protected call, the handler
 // removed. Index arithmetic: the official's base (lua.c:156) is the
@@ -499,21 +499,21 @@ func docall(s *lua.State, narg, nres int) (runtime.ThreadStatus, error) {
 	L := s.L
 	base := s.Top() - narg // function index (lua.c:156); s.Top() = lua_gettop
 	if err := L.Push(runtime.WrapFunction(newMsghandler())); err != nil {
-		// The official assumes the EXTRA_STACK margin (lua.c:150-153);
+		// The official assumes the EXTRA_STACK margin (lstate.c:188);
 		// golua54's Push is bound-checked.
 		return 0, err
 	}
-	L.Insert(base)                                          // lua_insert(L, base) (lua.c:157) — official index
+	L.Insert(base)                                          // lua_insert(L, base) (lua.c:158) — official index
 	funcIdx := L.Index2Stack(base) + 1                      // the function's absolute slot
 	errfuncSlot := L.Index2Stack(base)                      // msghandler's absolute slot
 	stop := installInterrupt(s)                             // setsignal(SIGINT, laction) (lua.c:160)
-	st, err := L.PcallK(funcIdx, nres, errfuncSlot, 0, nil) // lua_pcall (lua.c:159)
+	st, err := L.PcallK(funcIdx, nres, errfuncSlot, 0, nil) // lua_pcall (lua.c:161)
 	stop()                                                  // setsignal(SIGINT, SIG_DFL) (lua.c:162)
 	L.Remove(base)                                          // lua_remove(L, base) (lua.c:163) — drop msghandler
 	return st, err
 }
 
-// dochunk mirrors the official (lua.c:196-200): run the loaded chunk
+// dochunk mirrors the official (lua.c:196-199): run the loaded chunk
 // through docall and report; a load failure reports the error object
 // directly. The Go port takes the loader's three-way result instead of
 // the official's load status.
@@ -540,7 +540,7 @@ func dochunk(s *lua.State, chunk, errObj value.Value, goErr error) (runtime.Thre
 	return report(s, status), nil
 }
 
-// dofile mirrors the official (lua.c:202-205): luaL_loadfile over
+// dofile mirrors the official (lua.c:202-204): luaL_loadfile over
 // dochunk. The name "" is the official's NULL — stdin with the "=stdin"
 // chunkname and comment skipping (loader.LoadStdin).
 func dofile(s *lua.State, name string) (runtime.ThreadStatus, error) {
@@ -548,7 +548,7 @@ func dofile(s *lua.State, name string) (runtime.ThreadStatus, error) {
 	return dochunk(s, chunk, errObj, goErr)
 }
 
-// dostring mirrors the official (lua.c:207-210): luaL_loadbuffer over
+// dostring mirrors the official (lua.c:207-209): luaL_loadbuffer over
 // dochunk, chunkname verbatim ("=(command line)", "=LUA_INIT...").
 func dostring(s *lua.State, src, name string) (runtime.ThreadStatus, error) {
 	chunk, errObj, goErr := loader.Load(s.L, src, name, loader.ModeNil, s.L.Globals().Wrap())
@@ -566,7 +566,7 @@ func loadScript(s *lua.State, name string) (value.Value, value.Value, error) {
 	return loader.LoadFile(s.L, name, loader.ModeNil, env)
 }
 
-// dolibrary mirrors the official (lua.c:217-242): 'globname[=modname]'
+// dolibrary mirrors the official (lua.c:217-238): 'globname[=modname]'
 // runs globname = require(modname). Without an explicit '=' the global
 // name cuts at the first '-' AFTER the require succeeds (the probe G1
 // caliber: the require receives the full "name-ver", the global drops
@@ -576,13 +576,13 @@ func dolibrary(s *lua.State, globname string) (runtime.ThreadStatus, error) {
 	suffixCut := -1
 	var modname string
 	if eq := strings.IndexByte(globname, '='); eq >= 0 {
-		// The official cuts in place (*modname = '\0', lua.c:227-229).
+		// The official cuts in place (*modname = '\0', lua.c:226).
 		modname = globname[eq+1:]
 		globname = globname[:eq]
 	} else {
 		modname = globname
 		// The official looks for the version mark (LUA_IGMARK '-',
-		// lua.c:225) — the cut lands after the require.
+		// lua.c:223) — the cut lands after the require.
 		suffixCut = strings.IndexByte(modname, '-')
 	}
 	if err := L.Push(L.Globals().Get(value.Str("require"))); err != nil {
@@ -591,7 +591,7 @@ func dolibrary(s *lua.State, globname string) (runtime.ThreadStatus, error) {
 	if err := L.Push(value.Str(modname)); err != nil {
 		return 0, err
 	}
-	st, err := docall(s, 1, 1) // call 'require(modname)' (lua.c:230)
+	st, err := docall(s, 1, 1) // call 'require(modname)' (lua.c:231)
 	if err != nil {
 		return 0, err
 	}
@@ -599,7 +599,7 @@ func dolibrary(s *lua.State, globname string) (runtime.ThreadStatus, error) {
 		if suffixCut >= 0 {
 			globname = globname[:suffixCut] // remove suffix from global name
 		}
-		// lua_setglobal(L, globname) (lua.c:233) — the result pops.
+		// lua_setglobal(L, globname) (lua.c:235) — the result pops.
 		v := L.Get(L.Top() - 1)
 		_ = L.Globals().Set(value.Str(globname), v)
 		L.Pop(1)
@@ -607,21 +607,21 @@ func dolibrary(s *lua.State, globname string) (runtime.ThreadStatus, error) {
 	return report(s, st), nil
 }
 
-// createargtable mirrors the official (lua.c:180-190): the 'arg' table
+// createargtable mirrors the official (lua.c:184-193): the 'arg' table
 // holding every argv entry, aligned so index 0 carries argv[script]. The
 // official pre-sizes through lua_createtable(narg, script+1); golua54's
 // table.New starts empty — a capacity hint with no observable difference.
 func createargtable(s *lua.State, argv []string, argc, script int) {
 	tbl := table.New()
 	for i := 0; i < argc; i++ {
-		// lua_rawseti(L, -2, i - script) (lua.c:186-188).
+		// lua_rawseti(L, -2, i - script) (lua.c:190).
 		_ = tbl.Set(value.Int(int64(i-script)), value.Str(argv[i]))
 	}
 	// lua_setglobal(L, "arg") — no stack residue in the Go port.
 	_ = s.L.Globals().Set(value.Str("arg"), tbl.Wrap())
 }
 
-// pushargs mirrors the official (lua.c:244-255): push the 'arg' table's
+// pushargs mirrors the official (lua.c:244-254): push the 'arg' table's
 // contents 1..#arg onto the stack and drop the table. The official
 // lua_getglobal PUSHES the table (lua.c:246) and the final
 // lua_remove(L, -i) drops it from under the pushed contents — the Go
@@ -636,23 +636,23 @@ func pushargs(s *lua.State) (int, error) {
 	}
 	tbl, ok := table.AsTable(L.Get(L.Top() - 1))
 	if !ok {
-		// Official: luaL_error "'arg' is not a table" (lua.c:247-248). At
+		// Official: luaL_error "'arg' is not a table" (lua.c:247). At
 		// this point the chain is the pmain C frame only, so luaL_where
 		// yields "" (bare message); the longjmp-equivalent is the Go
 		// error return, which report/main print and exit 1 on.
 		return 0, L.Raise(value.Str("'arg' is not a table"))
 	}
-	n := int(tbl.Len()) // luaL_len(L, -1) (lua.c:249)
+	n := int(tbl.Len()) // luaL_len(L, -1) (lua.c:248)
 	// The official checkstack(n+3, "too many arguments to script")
-	// (lua.c:250): golua54's Push is bound-checked; overflow reports its
+	// (lua.c:249): golua54's Push is bound-checked; overflow reports its
 	// own "stack overflow" (a documented edge — the official's message
 	// differs at the million-argument scale).
 	for i := 1; i <= n; i++ {
-		if err := L.Push(tbl.Get(value.Int(int64(i)))); err != nil { // lua_rawgeti (lua.c:251-252)
+		if err := L.Push(tbl.Get(value.Int(int64(i)))); err != nil { // lua_rawgeti (lua.c:251)
 			return 0, err
 		}
 	}
-	L.Remove(-(n + 1)) // lua_remove(L, -i) — drop the table (lua.c:253)
+	L.Remove(-(n + 1)) // lua_remove(L, -i) — drop the table (lua.c:252)
 	return n, nil
 }
 
@@ -680,7 +680,7 @@ func handleScript(s *lua.State, argv []string, script int) (runtime.ThreadStatus
 		if err := L.Push(chunk); err != nil {
 			return 0, err
 		}
-		n, err := pushargs(s) // push arguments to script (lua.c:263-264)
+		n, err := pushargs(s) // push arguments to script (lua.c:264)
 		if err != nil {
 			// The official's luaL_error longjmps past report to main —
 			// the Go error return lands at the same place (exit 1).
@@ -724,7 +724,7 @@ func runargs(s *lua.State, argv []string, n int) (bool, error) {
 				}
 			}
 		case 'W':
-			// lua_warning(L, "@on", 0) (lua.c:368): the control message
+			// lua_warning(L, "@on", 0) (lua.c:367): the control message
 			// installs the warn-on handler and is dropped
 			// (lauxlib.c:1079-1089 mirror, gcfin.go).
 			s.L.Warn("@on", false)
@@ -733,7 +733,7 @@ func runargs(s *lua.State, argv []string, n int) (bool, error) {
 	return true, nil
 }
 
-// handleLUAInit mirrors the official (lua.c:375-386): LUA_INIT_5_4 first,
+// handleLUAInit mirrors the official (lua.c:375-387): LUA_INIT_5_4 first,
 // then LUA_INIT; '@' prefix runs a file, else the string. The official
 // distinguishes an unset variable (getenv NULL) from an empty one —
 // os.LookupEnv carries that distinction.
@@ -748,7 +748,7 @@ func handleLUAInit(s *lua.State) (runtime.ThreadStatus, error) {
 		return runtime.StatusOK, nil
 	}
 	if strings.HasPrefix(init, "@") {
-		return dofile(s, init[1:]) // '@' prefix: dofile(init+1) (lua.c:383)
+		return dofile(s, init[1:]) // '@' prefix: dofile(init+1) (lua.c:384)
 	}
 	return dostring(s, init, name)
 }

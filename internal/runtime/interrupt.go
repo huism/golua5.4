@@ -90,7 +90,7 @@ func (L *State) CheckInterrupt() error {
 
 // InterruptedError is the sentinel a cancellation hook returns to signal
 // an official-style interruption — the CLI's SIGINT seam (the official
-// laction/lstop pair, lua.c:62-80) and, later, a budget hook. The
+// laction/lstop pair, lua.c:63-80) and, later, a budget hook. The
 // sentinel carries no position information: raiseInterrupt applies the
 // official lstop decoration caliber to it (see that function's doc). The
 // typed identity also lets a host distinguish an official-style

@@ -71,7 +71,7 @@ func (e *TypeError) Error() string {
 // Error() renders the safe host-facing message (the runtime.Error
 // caliber: a string object renders verbatim, anything else names its
 // type). Displaying the traceback alongside is embedder policy — the
-// official CLI's msghandler (lua.c:161-170) does exactly that in
+// official CLI's msghandler (lua.c:135-147) does exactly that in
 // CLI-001.
 type Error struct {
 	Value     Value  // the original Lua error object (any value)

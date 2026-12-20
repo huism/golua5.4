@@ -13,7 +13,7 @@ import (
 )
 
 // CLI-001 SIGINT differential battery: the official laction/lstop pair
-// (lua.c:62-80, 120-129, 159-160 — signal handler -> lstop hook -> one-shot
+// (lua.c:63-80, 120-129, 159-160 — signal handler -> lstop hook -> one-shot
 // reset + luaL_error("interrupted!")) end to end through cmd/lua's
 // installInterrupt seam (cmd/lua/signal.go).
 //
