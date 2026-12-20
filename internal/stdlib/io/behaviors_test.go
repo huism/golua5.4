@@ -302,6 +302,30 @@ print(io.type(true))  -- checkany passes (arg present), testudata fails -> nil
 	}
 }
 
+// TestIOLightUserdataArm pins the official luaL_typeerror's light-userdata
+// special case (lauxlib.c:199-200 — the message channel's "light userdata"
+// spelling, distinct from the public type() name "userdata", ltm.c:30):
+// debug.upvalueid's token (a LUA_TLIGHTUSERDATA value, lapi.c:1330-1341)
+// passed to a string check must render "light userdata". Golden discipline:
+// official 5.4.9 capture 2026-12-20 (reference build, byte-exact):
+//
+//	false	bad argument #1 to 'io.open' (string expected, got light userdata)
+//
+// Pre-convergence golua54 rendered the public name "userdata" here — the
+// divergence the STD-011 sweep exposed (the io package's private typeName
+// lacked the official special arm; its "no golua54 counterpart" comment
+// predated STD-009's upvalueid token). Fixed by delegating to
+// runtime.TypeArgName (the single source).
+func TestIOLightUserdataArm(t *testing.T) {
+	got := runIO(t, `
+print(pcall(io.open, debug.upvalueid(math.random, 1)))
+`)
+	want := "false\tbad argument #1 to 'io.open' (string expected, got light userdata)\n"
+	if got != want {
+		t.Errorf("light userdata arm mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
 func TestIOWriteMethodAndDefault(t *testing.T) {
 	p := withFixture(t, "")
 	got := runIO(t, `

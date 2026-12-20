@@ -99,22 +99,18 @@ func typeError(L *runtime.State, arg int, fname, want string) error {
 	return argError(L, arg, fname, want+" expected, got "+got)
 }
 
-// typeArgName mirrors the typeerror "got X" rendering (lauxlib.c:194-205,
-// official order): the metatable __name STRING arm first (luaL_getmetafield
-// — probe: warn(setmetatable({}, {__name="W"})) -> "string expected, got
-// W"), then the light-userdata special case (lauxlib.c:200-201 — the error
-// channel's spelling; the public type() name stays "userdata", ltm.h:69),
-// then the standard name (luaL_typename = luaT_typenames_, value.TypeName).
+// typeArgName delegates to runtime.TypeArgName (STD-011 — the single
+// source for the official luaL_typeerror's "got X" rendering, lauxlib.c:
+// 194-205: the metatable __name STRING arm first (luaL_getmetafield —
+// probe: warn(setmetatable({}, {__name="W"})) -> "string expected, got
+// W"), then the light-userdata special case (lauxlib.c:199-200 — the
+// error channel's spelling; the public type() name stays "userdata",
+// ltm.h:69), then the standard name). The package replica was removed to
+// eliminate the word-list drift surface; behavior unchanged — the replica's
+// metaTableOf resolved the same three kinds (Table/Userdata/String), so the
+// arm order (replica: __name first, as TypeArgName) was already equivalent.
 func typeArgName(L *runtime.State, v value.Value) string {
-	if mt := metaTableOf(L, v); mt != nil {
-		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
-			return nm.Str()
-		}
-	}
-	if v.Kind() == value.KindLightUserdata {
-		return "light userdata"
-	}
-	return v.TypeName()
+	return runtime.TypeArgName(L, v)
 }
 
 // metaTableOf mirrors lua_getmetatable's metatable resolution (lapi.c:

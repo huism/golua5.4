@@ -16,7 +16,6 @@ import (
 	"fmt"
 
 	"golua54/internal/runtime"
-	"golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -68,31 +67,16 @@ func typeError(L *runtime.State, arg int, fallback, want string) error {
 	return argError(L, arg, fallback, want+" expected, got "+got)
 }
 
-// typeName mirrors the typeerror "got X" rendering: the value's metatable
-// __name when present (table/userdata/string), else the standard name
-// (luaL_typename). A light userdata reads "light userdata" (the official's
-// special message arm, lauxlib.c:200-201).
+// typeName delegates to runtime.TypeArgName (STD-011 — the single source
+// for the official luaL_typeerror's "got X" rendering, lauxlib.c:194-205:
+// the metatable __name arm first, then the light-userdata special case
+// (lauxlib.c:199-200 — the message channel's spelling), else the standard
+// name). The package replica was removed to eliminate the word-list drift
+// surface; behavior unchanged — the replica's light-userdata arm ran before
+// its metatable switch, but light userdata never matched the switch's three
+// kinds, so the arm order was unobservable.
 func typeName(L *runtime.State, v value.Value) string {
-	if v.Kind() == value.KindLightUserdata {
-		return "light userdata"
-	}
-	var mt *table.Table
-	switch v.Kind() {
-	case value.KindTable:
-		if t, ok := table.AsTable(v); ok {
-			mt = t.Metatable()
-		}
-	case value.KindUserdata:
-		mt = runtime.UserdataMetatable(v)
-	case value.KindString:
-		mt = L.StringMetatable()
-	}
-	if mt != nil {
-		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
-			return nm.Str()
-		}
-	}
-	return v.TypeName()
+	return runtime.TypeArgName(L, v)
 }
 
 // checkAny mirrors luaL_checkany (lauxlib.c): a missing argument (LUA_TNONE)

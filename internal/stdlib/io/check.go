@@ -13,7 +13,6 @@ import (
 	"fmt"
 
 	"golua54/internal/runtime"
-	"golua54/internal/table"
 	"golua54/internal/value"
 )
 
@@ -57,7 +56,9 @@ func argError(L *runtime.State, arg int, fallback, extra string) error {
 // arm first (the FILE* metatable carries __name — luaL_newmetatable,
 // lauxlib.c:317 — so a file handle argument reads "FILE*", probe zz7), then
 // the standard type name; a missing argument reads "no value". The official's
-// light-userdata special case has no golua54 counterpart.
+// light-userdata special case (lauxlib.c:199-200 — "light userdata") is
+// reached through the delegation below (debug.upvalueid tokens exist since
+// STD-009; pinned by TestIOLightUserdataArm, STD-011).
 func typeError(L *runtime.State, arg int, fallback, want string) error {
 	v, ok := stackArg(L, arg)
 	got := "no value"
@@ -67,27 +68,14 @@ func typeError(L *runtime.State, arg int, fallback, want string) error {
 	return argError(L, arg, fallback, want+" expected, got "+got)
 }
 
-// typeName mirrors the typeerror "got X" rendering: the value's metatable
-// __name when a string (luaL_getmetafield's default arm — table, userdata,
-// string), else the standard name (luaL_typename).
+// typeName delegates to runtime.TypeArgName (STD-011 — the single source
+// for the official luaL_typeerror's "got X" rendering, lauxlib.c:194-205:
+// the metatable __name arm first, the light-userdata special case
+// (lauxlib.c:199-200 — "light userdata"; the replica lacked it, rendering
+// the public "userdata" instead — fixed by this delegation, the official
+// capture pin is TestIOLightUserdataArm), else the standard name).
 func typeName(L *runtime.State, v value.Value) string {
-	var mt *table.Table
-	switch v.Kind() {
-	case value.KindTable:
-		if t, ok := table.AsTable(v); ok {
-			mt = t.Metatable()
-		}
-	case value.KindUserdata:
-		mt = runtime.UserdataMetatable(v)
-	case value.KindString:
-		mt = L.StringMetatable()
-	}
-	if mt != nil {
-		if nm := mt.Get(L.NewString("__name")); nm.IsString() {
-			return nm.Str()
-		}
-	}
-	return v.TypeName()
+	return runtime.TypeArgName(L, v)
 }
 
 // checkString mirrors luaL_checkstring == luaL_checklstring(L, n, NULL)

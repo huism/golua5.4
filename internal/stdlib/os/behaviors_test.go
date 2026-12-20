@@ -69,6 +69,26 @@ print(pcall(os.time, {year=2023, month=1, day=1, hour="z", min=0, sec=0}))
 	}
 }
 
+// TestOSLightUserdataArm pins the official luaL_typeerror's light-userdata
+// special case (lauxlib.c:199-200) for the os package's string checks —
+// debug.upvalueid's token must render "light userdata", not the public
+// type() name "userdata". Goldens: official 5.4.9 capture 2026-12-20
+// (byte-exact, both shapes). Pre-convergence golua54 rendered "userdata" —
+// the divergence STD-011's sweep exposed (the os package's private typeName
+// lacked the official special arm); fixed by delegating to
+// runtime.TypeArgName (the single source).
+func TestOSLightUserdataArm(t *testing.T) {
+	got := runOSB(t, `
+print(pcall(os.date, debug.upvalueid(math.random, 1)))
+print(pcall(os.getenv, debug.upvalueid(math.random, 1)))
+`)
+	want := "false\tbad argument #1 to 'os.date' (string expected, got light userdata)\n" +
+		"false\tbad argument #1 to 'os.getenv' (string expected, got light userdata)\n"
+	if got != want {
+		t.Errorf("light userdata arm mismatch:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+}
+
 func TestOSTimeMutatesTable(t *testing.T) {
 	// o14: os.time writes the normalized fields BACK into the input table
 	// (setallfields); month 13 normalizes to next January.
