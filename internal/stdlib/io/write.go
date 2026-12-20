@@ -1,6 +1,6 @@
 package iolib
 
-// The write family: g_write (liolib.c:664-687) and the io_write/f_write
+// The write family: g_write (liolib.c:664-688) and the io_write/f_write
 // natives, plus the number formatting the g_write number path mirrors.
 
 import (
@@ -11,10 +11,10 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// gWrite mirrors g_write (liolib.c:664-687). arg is the index of the first
+// gWrite mirrors g_write (liolib.c:664-688). arg is the index of the first
 // VALUE argument: io_write's handle sits above the arguments (gettop-1 counts
 // them), f_write pushes self on top (gettop-2). Numbers format through the
-// official's fprintf channels: lua_isinteger (STRICT ttisinteger — lapi.c:
+// official's fprintf channels: lua_isinteger (STRICT ttisinteger — lapi.c:303;
 // floats always take %.14g, probe zz5) -> %lld; else %.14g with the C
 // library's inf/nan/-0 mappings. Strings go through checklstring + fwrite. On
 // success the handle already on top is the single result; on failure
@@ -53,7 +53,7 @@ func gWrite(L *runtime.State, s *Stream, arg int, fb string) (int, error) {
 	return fileResultErr(L, lastErr)
 }
 
-// ioWriteNative mirrors io_write (liolib.c:689-691): getiofile pushes the
+// ioWriteNative mirrors io_write (liolib.c:691-693): getiofile pushes the
 // default output handle above the arguments, then g_write with arg=1.
 func ioWriteNative(L *runtime.State) (int, error) {
 	s, err := getIoFile(L, ioOutput)
@@ -63,7 +63,7 @@ func ioWriteNative(L *runtime.State) (int, error) {
 	return gWrite(L, s, 1, "io.write")
 }
 
-// fWriteNative mirrors f_write (liolib.c:693-697): tofile validates, then self
+// fWriteNative mirrors f_write (liolib.c:696-700): tofile validates, then self
 // is pushed on top (the value returned), then g_write with arg=2.
 func fWriteNative(L *runtime.State) (int, error) {
 	s, err := tofile(L, 1, "?")

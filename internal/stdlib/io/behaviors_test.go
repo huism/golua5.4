@@ -159,7 +159,7 @@ print(getmetatable(f).__tostring(f))
 
 func TestIOPopenValidation(t *testing.T) {
 	// io.popen validates arguments (the official l_checkmodep grammar —
-	// exactly "r"/"w", liolib.c:90-92) before spawning. The invalid-mode case
+	// exactly "r"/"w", liolib.c:89) before spawning. The invalid-mode case
 	// raises a Lua argerror (catchable under a C-boundary pcall); a valid
 	// mode spawns "sh -c cmd" and returns the handle.
 	got := runIO(t, `
@@ -305,7 +305,7 @@ print(io.type(true))  -- checkany passes (arg present), testudata fails -> nil
 // TestIOLightUserdataArm pins the official luaL_typeerror's light-userdata
 // special case (lauxlib.c:199-200 — the message channel's "light userdata"
 // spelling, distinct from the public type() name "userdata", ltm.c:30):
-// debug.upvalueid's token (a LUA_TLIGHTUSERDATA value, lapi.c:1330-1341)
+// debug.upvalueid's token (a LUA_TLIGHTUSERDATA value, lapi.c:1432-1451)
 // passed to a string check must render "light userdata". Golden discipline:
 // official 5.4.9 capture 2026-12-20 (reference build, byte-exact):
 //
@@ -355,7 +355,7 @@ io.output(io.stdout)
 func TestIOLibErrorBranches(t *testing.T) {
 	// zz9 (official 5.4.9): the error branches the i01-i13 battery does not
 	// reach — the lines-on-directory read error (io_readline's n>1 raise,
-	// liolib.c:640, WITHOUT closing — the handle rides GC), the
+	// liolib.c:650, WITHOUT closing — the handle rides GC), the
 	// iterator-on-closed-file arm, the flush-after-closed-default raise, the
 	// read-size coercion arms (g_read's LUA_TNUMBER gate: a numeric string
 	// is a FORMAT, not a size) and the MAXARGLINE 4-result protocol.

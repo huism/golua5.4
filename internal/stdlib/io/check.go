@@ -1,11 +1,11 @@
 package iolib
 
 // The lauxlib check/error helpers the io library mirrors, with the STD-007
-// A1 name channel: the official luaL_argerror (lauxlib.c:176-192) derives the
+// A1 name channel: the official luaL_argerror (lauxlib.c:176-191) derives the
 // function name from lua_getinfo(L, "n") — the A1 resolver seam (L.ArgName)
 // answers that query from the C function's own frame. The NULL-name arm takes
 // the io topology fallback: the official's pushglobalfuncname (lauxlib.c:
-// 79-100) scans package.loaded for the function — table functions resolve to
+// 79-98) scans package.loaded for the function — table functions resolve to
 // "io.<name>", the file methods (the FILE* metatable's __index values) are
 // unreachable from package.loaded -> "?".
 
@@ -34,7 +34,7 @@ func raiseIoError(L *runtime.State, msg string) error {
 	return L.RaiseRunError(L.Where(1) + msg)
 }
 
-// argError mirrors luaL_argerror (lauxlib.c:176-192) with the full name
+// argError mirrors luaL_argerror (lauxlib.c:176-191) with the full name
 // channel: the A1 seam for the method arm (arg-- / "on bad self"), the io
 // topology fallback for the NULL arm. The official's "no stack frame" arm
 // (lauxlib.c:178-179) is dead here — the base sentinel frame always exists.
@@ -54,7 +54,7 @@ func argError(L *runtime.State, arg int, fallback, extra string) error {
 
 // typeError mirrors luaL_typeerror (lauxlib.c:194-205): the metatable __name
 // arm first (the FILE* metatable carries __name — luaL_newmetatable,
-// lauxlib.c:317 — so a file handle argument reads "FILE*", probe zz7), then
+// lauxlib.c:320 — so a file handle argument reads "FILE*", probe zz7), then
 // the standard type name; a missing argument reads "no value". The official's
 // light-userdata special case (lauxlib.c:199-200 — "light userdata") is
 // reached through the delegation below (debug.upvalueid tokens exist since
@@ -105,7 +105,8 @@ func checkStringVal(L *runtime.State, arg int, fallback string, v value.Value) (
 	}
 }
 
-// optString mirrors luaL_optstring (lauxlib.c:417-421): a missing or nil
+// optString mirrors luaL_optstring (lauxlib.h:140 -> lauxlib.c:412-420): a
+// missing or nil
 // argument takes the default; otherwise checkString.
 func optString(L *runtime.State, arg int, def, fallback string) (string, error) {
 	v, ok := stackArg(L, arg)
@@ -115,8 +116,8 @@ func optString(L *runtime.State, arg int, def, fallback string) (string, error) 
 	return checkString(L, arg, fallback)
 }
 
-// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-453 -> lua_tointegerx
-// -> luaV_tointeger lvm.c:155-161): integers pass, floats need an exact
+// checkInteger mirrors luaL_checkinteger (lauxlib.c:445-452 -> lua_tointegerx
+// -> luaV_tointeger lvm.c:154-159): integers pass, floats need an exact
 // integral representation, numeric strings coerce through the full-consumption
 // Str2Num. The error messages are the official's (probe VM-009 / the base
 // library's ErrorNative doc, stdlib/base/protect.go).
@@ -158,7 +159,7 @@ func optInteger(L *runtime.State, arg int, def int64, fallback string) (int64, e
 	return checkInteger(L, arg, fallback)
 }
 
-// checkOption mirrors luaL_checkoption (lauxlib.c:361-373): with a default the
+// checkOption mirrors luaL_checkoption (lauxlib.c:363-373): with a default the
 // missing/nil argument takes it (optstring); without, checkstring. The match is
 // strcmp-exact; failure: "invalid option '<name>'".
 func checkOption(L *runtime.State, arg int, def string, hasDef bool, opts []string, fallback string) (int, error) {
@@ -191,7 +192,7 @@ func checkAny(L *runtime.State, arg int, fallback string) error {
 }
 
 // checkFile mirrors the tolstream macro (liolib.c:158) = luaL_checkudata
-// (lauxlib.c:340-345 -> testudata 327-338): the argument must be a userdata
+// (lauxlib.c:348-352 -> testudata 333-345): the argument must be a userdata
 // whose metatable IS the registry's FILE* table (rawequal identity) and whose
 // payload a *Stream. Failure: typeerror "FILE* expected, got X".
 func checkFile(L *runtime.State, arg int, fallback string) (*Stream, error) {
@@ -216,7 +217,7 @@ func tofile(L *runtime.State, arg int, fallback string) (*Stream, error) {
 	return s, nil
 }
 
-// filePayload is the luaL_testudata equivalent (lauxlib.c:327-338) without the
+// filePayload is the luaL_testudata equivalent (lauxlib.c:333-345) without the
 // error channel: the userdata whose metatable IS the registry's FILE* table
 // (rawequal identity) and whose payload is a *Stream. ok is false for anything
 // else (io.type's "not a file" arm, getIoFile's defensive arm).
@@ -235,7 +236,7 @@ func filePayload(L *runtime.State, v value.Value) (*Stream, bool) {
 	return s, ok
 }
 
-// fileResult mirrors luaL_fileresult (lauxlib.c:245-262): success -> one result
+// fileResult mirrors luaL_fileresult (lauxlib.c:246-263): success -> one result
 // (true); failure -> three (nil, "fname: msg" or the bare msg, errno). en == 0
 // renders "(no extra info)" (the official's arm).
 func fileResult(L *runtime.State, ok bool, fname string, en int) (int, error) {
@@ -265,7 +266,7 @@ func fileResultErr(L *runtime.State, err error) (int, error) {
 }
 
 // msgString mirrors the lua_tostring the io_readline error arm applies to the
-// second result (liolib.c:640): strings pass, numbers render through
+// second result (liolib.c:650): strings pass, numbers render through
 // tostringbuff, anything else renders "(null)" (the official's pushfstring
 // "%s" with a NULL pointer — glibc's rendering).
 func msgString(v value.Value) string {

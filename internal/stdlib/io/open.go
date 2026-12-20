@@ -1,9 +1,9 @@
 package iolib
 
-// The open family: io_open/io_tmpfile (liolib.c:270-308), the mode grammars
-// (l_checkmode liolib.c:40-44, l_checkmodep liolib.c:90-92), opencheck
-// (liolib.c:263-268), the lines family (aux_lines/f_lines/io_lines, liolib.c:
-// 345-421) and io_popen (liolib.c:291-300 — the POSIX popen spawn, Stream.lPopen).
+// The open family: io_open/io_tmpfile (liolib.c:269-308), the mode grammars
+// (l_checkmode liolib.c:40-44, l_checkmodep liolib.c:89), opencheck
+// (liolib.c:261-266), the lines family (aux_lines/f_lines/io_lines, liolib.c:
+// 366-413) and io_popen (liolib.c:291-300 — the POSIX popen spawn, Stream.lPopen).
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// ioOpenNative mirrors io_open (liolib.c:270-276): checkstring(1) +
+// ioOpenNative mirrors io_open (liolib.c:269-278): checkstring(1) +
 // optstring(2, "r") + the mode argcheck + fopen. Failure fileresults with the
 // filename ("fname: msg"). The official checks the mode AFTER newfile
 // (liolib.c:272-274) — the handle exists (closed) before the check; golua54
@@ -79,7 +79,7 @@ func checkMode(mode string) bool {
 	return true
 }
 
-// checkModep mirrors l_checkmodep (liolib.c:90-92): popen accepts only exactly
+// checkModep mirrors l_checkmodep (liolib.c:89): popen accepts only exactly
 // "r" or "w" (the default POSIX arm).
 func checkModep(mode string) bool {
 	return mode == "r" || mode == "w"
@@ -95,7 +95,7 @@ func modeWritable(mode string) bool {
 	return strings.TrimRight(mode, "b") != "r"
 }
 
-// opencheck mirrors opencheck (liolib.c:263-268): open the file (RAISES
+// opencheck mirrors opencheck (liolib.c:261-266): open the file (RAISES
 // "cannot open file '%s' (%s)" on failure — note this is a bare raise, NOT
 // fileresult). Used by g_iofile (io.input/io.output names) and io.lines.
 func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
@@ -111,7 +111,7 @@ func opencheck(L *runtime.State, fname, mode string) (value.Value, error) {
 	return newFileHandle(L, &Stream{file: f, closeKind: closeFile, ro: !modeWritable(mode)}), nil
 }
 
-// fLinesNative mirrors f_lines (liolib.c:383-386): tofile validates, then
+// fLinesNative mirrors f_lines (liolib.c:377-381): tofile validates, then
 // aux_lines with toclose=false (1 result — the iterator).
 func fLinesNative(L *runtime.State) (int, error) {
 	const fb = "?"
@@ -124,7 +124,7 @@ func fLinesNative(L *runtime.State) (int, error) {
 	return 1, nil
 }
 
-// ioLinesNative mirrors io_lines (liolib.c:392-414): the generic-for entry.
+// ioLinesNative mirrors io_lines (liolib.c:389-413): the generic-for entry.
 // A missing/nil argument uses the default input (getfield + replace, toclose=
 // false); a name opens a new file (opencheck, toclose=true). The toclose arm
 // returns the to-be-closed protocol: (iterator, nil state, nil control, file)
@@ -178,7 +178,7 @@ func ioLinesNative(L *runtime.State) (int, error) {
 	return 1, nil
 }
 
-// auxLines mirrors aux_lines (liolib.c:357-368): build the io_readline
+// auxLines mirrors aux_lines (liolib.c:366-374): build the io_readline
 // closure with upvalues [file, n, toclose, formats...]. The official pushes
 // the three fixed upvalues then lua_rotate; golua54 builds the upvalue slice
 // directly (no rotate needed). n = gettop - 1 (index 1 = file, the rest are

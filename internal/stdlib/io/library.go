@@ -45,7 +45,7 @@
 //     host without sh fails the spawn through the fileresult channel; the
 //     official's ISO C arm instead raises "'popen' not supported" (liolib.c:
 //     76-79) — golua54 fails loudly rather than mimicking a platform that
-//     does not apply. The Windows mode grammar ([rw][bt]?, liolib.c:63-66)
+//     does not apply. The Windows mode grammar ([rw][bt]?, liolib.c:68-70)
 //     is not mirrored (the POSIX l_checkmodep gates everywhere). The
 //     official's leading fflush(NULL) (liolib.c:59) flushes every open
 //     output stream before the spawn; golua54 tracks no global open-stream
@@ -76,7 +76,7 @@ type regEntry struct {
 	fn   runtime.NativeFunc
 }
 
-// iolibReg mirrors iolib[] (liolib.c:748-760) — registration order matters
+// iolibReg mirrors iolib[] (liolib.c:754-767) — registration order matters
 // (pairs() iteration over the io table walks it in insertion order).
 var iolibReg = []regEntry{
 	{"close", ioCloseNative},
@@ -104,7 +104,7 @@ var methReg = []regEntry{
 	{"setvbuf", fSetvbufNative},
 }
 
-// NewLib is luaopen_io (liolib.c:831-839): the io table (iolib[] order), the
+// NewLib is luaopen_io (liolib.c:832-840): the io table (iolib[] order), the
 // FILE* metatable family (createmeta) and the three standard handles
 // (createstdfile). The host registers the table on the global table (the
 // official luaL_openlibs / the harness NewEnv).
@@ -163,12 +163,12 @@ func NewLib(L *runtime.State) (value.Value, error) {
 }
 
 // createmeta mirrors createmeta (liolib.c:797-804): the FILE* metatable
-// (luaL_newmetatable — lauxlib.c:309-321: __name + the registry slot) carrying
+// (luaL_newmetatable — lauxlib.c:314-324: __name + the registry slot) carrying
 // the metameth[] entries, then the meth[] method table installed as __index.
 // The registry slot is the identity anchor checkFile's rawequal compares
 // against (testudata, lauxlib.c:333).
 func createmeta(L *runtime.State) (*table.Table, error) {
-	// luaL_newmetatable's already-in-use arm (lauxlib.c:310-312): a second
+	// luaL_newmetatable's already-in-use arm (lauxlib.c:315-316): a second
 	// luaopen_io reuses the registered slot rather than building a second
 	// metatable (the identity checkFile relies on would break).
 	if existing := fileMetatable(L); existing != nil {
@@ -208,7 +208,7 @@ func mustSet(t *table.Table, k, v value.Value) {
 }
 
 // newFileHandle builds the userdata for a stream — the official newfile/
-// newprefile family (liolib.c:205-212, 253-258): a userdata carrying the
+// newprefile family (liolib.c:201-206, 253-258): a userdata carrying the
 // *Stream payload with the FILE* metatable (luaL_setmetatable — the same seam
 // A1's SetUserdataMetatable mirrors: objbarrier + checkfinalizer, so the __gc
 // finalization registration rides here).
@@ -219,7 +219,7 @@ func newFileHandle(L *runtime.State, s *Stream) value.Value {
 }
 
 // fileMetatable reads the registry's FILE* slot (luaL_newmetatable's
-// registration, lauxlib.c:319) — nil when the io library is not open.
+// registration, lauxlib.c:322) — nil when the io library is not open.
 func fileMetatable(L *runtime.State) *table.Table {
 	mt, _ := table.AsTable(L.Registry().Get(L.NewString(fileHandle)))
 	return mt

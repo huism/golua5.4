@@ -1,10 +1,10 @@
 package iolib
 
-// The handle operations: io_type/f_tostring (liolib.c:163-185), the close
+// The handle operations: io_type/f_tostring (liolib.c:163-184), the close
 // family (aux_close/f_close/io_close/f_gc/io_fclose/io_noclose, liolib.c:
 // 214-250, 810-816), the default-handle channel (getiofile/g_iofile/io_input/
-// io_output, liolib.c:311-335), the flush pair (liolib.c:736-745) and
-// f_seek/f_setvbuf (liolib.c:699-733).
+// io_output, liolib.c:311-345), the flush pair (liolib.c:737-748) and
+// f_seek/f_setvbuf (liolib.c:703-733).
 
 import (
 	"errors"
@@ -17,7 +17,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// ioTypeNative mirrors io_type (liolib.c:163-175): checkany, then the
+// ioTypeNative mirrors io_type (liolib.c:163-174): checkany, then the
 // testudata probe — "file"/"closed file"/nil (pushfail, "not a file").
 func ioTypeNative(L *runtime.State) (int, error) {
 	const fb = "io.type"
@@ -35,7 +35,7 @@ func ioTypeNative(L *runtime.State) (int, error) {
 	return 1, L.Push(L.NewString("file"))
 }
 
-// fToStringNative mirrors f_tostring (liolib.c:177-185): "file (closed)" or
+// fToStringNative mirrors f_tostring (liolib.c:177-184): "file (closed)" or
 // "file (%p)". The official prints the FILE* address; golua54 prints the
 // *Stream address (non-deterministic — differential captures normalize it).
 func fToStringNative(L *runtime.State) (int, error) {
@@ -76,7 +76,7 @@ func (s *Stream) auxClose(L *runtime.State) (int, error) {
 	return 0, nil
 }
 
-// ioPClose mirrors io_pclose (liolib.c:284-289): errno = 0 +
+// ioPClose mirrors io_pclose (liolib.c:284-288): errno = 0 +
 // luaL_execresult(pclose(p->f)). pclose is fclose + waitpid (glibc): the
 // pipe end closes FIRST — a child blocked on the pipe then terminates
 // (SIGPIPE/EOF) instead of deadlocking the wait — and the wait status maps
@@ -146,7 +146,7 @@ func ioFClose(L *runtime.State, s *Stream) (int, error) {
 	return fileResult(L, en == 0, "", en)
 }
 
-// fCloseNative mirrors f_close (liolib.c:221-224): tofile validates, then
+// fCloseNative mirrors f_close (liolib.c:222-225): tofile validates, then
 // aux_close's results are the return.
 func fCloseNative(L *runtime.State) (int, error) {
 	const fb = "?"
@@ -157,7 +157,7 @@ func fCloseNative(L *runtime.State) (int, error) {
 	return s.auxClose(L)
 }
 
-// ioCloseNative mirrors io_close (liolib.c:226-230): a missing argument uses
+// ioCloseNative mirrors io_close (liolib.c:228-232): a missing argument uses
 // the default output (the getfield lands at index 1), then f_close's body.
 func ioCloseNative(L *runtime.State) (int, error) {
 	const fb = "io.close"
@@ -173,7 +173,7 @@ func ioCloseNative(L *runtime.State) (int, error) {
 	return s.auxClose(L)
 }
 
-// fGcNative mirrors f_gc (liolib.c:232-237): the __gc/__close metamethod —
+// fGcNative mirrors f_gc (liolib.c:235-240): the __gc/__close metamethod —
 // close an open handle (ignore the results), return nothing. The finalization
 // registration rides SetUserdataMetatable's checkfinalizer seam (A1).
 func fGcNative(L *runtime.State) (int, error) {
@@ -249,12 +249,12 @@ func coerceName(v value.Value) (string, bool) {
 	}
 }
 
-// ioInputNative mirrors io_input (liolib.c:337-339).
+// ioInputNative mirrors io_input (liolib.c:338-340).
 func ioInputNative(L *runtime.State) (int, error) {
 	return gIoFile(L, ioInput, "r", "io.input")
 }
 
-// ioOutputNative mirrors io_output (liolib.c:341-343).
+// ioOutputNative mirrors io_output (liolib.c:343-345).
 func ioOutputNative(L *runtime.State) (int, error) {
 	return gIoFile(L, ioOutput, "w", "io.output")
 }
@@ -275,7 +275,7 @@ func ioFlushNative(L *runtime.State) (int, error) {
 	return fileResult(L, true, "", 0)
 }
 
-// fFlushNative mirrors f_flush (liolib.c:743-745): tofile validates, then
+// fFlushNative mirrors f_flush (liolib.c:744-748): tofile validates, then
 // fileresult(fflush == 0) — the real flush of the pending buffer.
 func fFlushNative(L *runtime.State) (int, error) {
 	const fb = "?"
@@ -289,9 +289,9 @@ func fFlushNative(L *runtime.State) (int, error) {
 	return fileResult(L, true, "", 0)
 }
 
-// fSeekNative mirrors f_seek (liolib.c:699-720): checkoption(2, "cur",
+// fSeekNative mirrors f_seek (liolib.c:703-720): checkoption(2, "cur",
 // {set,cur,end}) + optinteger(3, 0), then the seek. The official's range
-// argcheck (l_seeknum round-trip, liolib.c:706-707) is a no-op on 64-bit
+// argcheck (l_seeknum round-trip, liolib.c:710-711) is a no-op on 64-bit
 // off_t == lua_Integer; golua54's offset is int64 throughout, so the
 // round-trip is the identity. Success pushes ftell; failure fileresults.
 func fSeekNative(L *runtime.State) (int, error) {

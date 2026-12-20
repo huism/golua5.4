@@ -1,9 +1,9 @@
 package iolib
 
 // The read family: g_read (liolib.c:569-617) and its format helpers
-// (read_line/read_all/read_chars/read_number/test_eof, liolib.c:440-566), the
+// (read_line/read_all/read_chars/read_number/test_eof, liolib.c:480-566), the
 // io_read/f_read natives and the io_readline generic-for iterator (liolib.c:
-// 623-654).
+// 620-659).
 
 import (
 	"github.com/huism/golua54/internal/runtime"
@@ -85,7 +85,7 @@ func gRead(L *runtime.State, s *Stream, first int, fb string) (int, error) {
 			n++
 		}
 	}
-	// ferror takes precedence over the !success arm (liolib.c:608-610).
+	// ferror takes precedence over the !success arm (liolib.c:610-612).
 	if s.readErr != nil {
 		return fileResult(L, false, "", errnoOf(s.readErr))
 	}
@@ -96,7 +96,7 @@ func gRead(L *runtime.State, s *Stream, first int, fb string) (int, error) {
 	return n - first, nil
 }
 
-// readLine mirrors read_line (liolib.c:522-541): accumulate until '\n' or EOF;
+// readLine mirrors read_line (liolib.c:522-540): accumulate until '\n' or EOF;
 // keep the newline when !chop. The official reads in LUAL_BUFFERSIZE chunks
 // through getc (the chunking is unobservable — accumulate directly). Returns
 // whether a line was read (a newline or at least one char) — the g_read tail
@@ -141,7 +141,7 @@ func readAll(L *runtime.State, s *Stream) error {
 	return L.Push(L.NewString(string(out)))
 }
 
-// readChars mirrors read_chars (liolib.c:555-565): read up to n chars
+// readChars mirrors read_chars (liolib.c:556-566): read up to n chars
 // (chunked — the official's luaL_prepbuffsize allocates n up front, which OOMs
 // on huge n; golua54 streams instead — registered deviation). Pushes the chars
 // read; returns whether anything was read (nr > 0).
@@ -164,7 +164,7 @@ func readChars(L *runtime.State, s *Stream, n uint64) (bool, error) {
 	return len(out) > 0, nil
 }
 
-// testEof mirrors test_eof (liolib.c:512-517): probe one char (pushed back),
+// testEof mirrors test_eof (liolib.c:514-519): probe one char (pushed back),
 // push "" and report whether the probe hit content (the read(0) format).
 func testEof(L *runtime.State, s *Stream) (bool, error) {
 	b, ok := s.getc()
@@ -178,14 +178,14 @@ func testEof(L *runtime.State, s *Stream) (bool, error) {
 	return ok, nil
 }
 
-// readNumber mirrors read_number (liolib.c:485-520) + its RN helpers (nextc/
-// test2/readdigits, liolib.c:440-483). The numeral grammar is the official's:
+// readNumber mirrors read_number (liolib.c:480-511) + its RN helpers (nextc/
+// test2/readdigits, liolib.c:441-472). The numeral grammar is the official's:
 // optional sign, optional 0x/0X hex prefix, integral/fractional digits,
 // optional exponent (eE for decimal, pP for hex). The buffer holds at most
 // L_MAXLENNUM (200) chars — overflow invalidates the result (nil).
 //
 // Deviation: the official reads the decimal point from the locale
-// (lua_getlocaledecpoint, liolib.c:494); golua54 accepts '.' only (no locale
+// (lua_getlocaledecpoint, liolib.c:486); golua54 accepts '.' only (no locale
 // layer — registered deviation).
 func readNumber(L *runtime.State, s *Stream) (bool, error) {
 	rn := newReadNum(s)
@@ -208,7 +208,7 @@ func readNumber(L *runtime.State, s *Stream) (bool, error) {
 	if rn.test2('.', '.') {           // decimal point (golua54: '.' only)
 		rn.count += rn.readdigits(rn.hex) // fractional part
 	}
-	// Exponent mark: 'p'/'P' for hex, 'e'/'E' for decimal (liolib.c:507's
+	// Exponent mark: 'p'/'P' for hex, 'e'/'E' for decimal (liolib.c:498's
 	// (hex ? "pP" : "eE")) — hex floats carry a binary exponent (probe i04:
 	// -0x1p4 -> -16.0).
 	if rn.count > 0 {
@@ -237,10 +237,10 @@ func readNumber(L *runtime.State, s *Stream) (bool, error) {
 	return false, nil
 }
 
-// lMaxLenNum is L_MAXLENNUM (liolib.c:437): the maximum length of a numeral.
+// lMaxLenNum is L_MAXLENNUM (liolib.c:425): the maximum length of a numeral.
 const lMaxLenNum = 200
 
-// readNum is the RN mirror (liolib.c:447-453): the read_number auxiliary
+// readNum is the RN mirror (liolib.c:430-435): the read_number auxiliary
 // structure (the stream, the current look-ahead char, the buffer fill count
 // and the buffer).
 type readNum struct {
@@ -265,7 +265,7 @@ func (rn *readNum) read() int {
 	return int(b)
 }
 
-// nextc mirrors nextc (liolib.c:458-469): save the current look-ahead char
+// nextc mirrors nextc (liolib.c:441-451): save the current look-ahead char
 // into the buffer and read the next one. Buffer overflow invalidates the
 // result (the official's buff[0] = '\0' — golua54 empties the buffer, so the
 // final string is empty -> Str2Num fails -> nil).
@@ -280,7 +280,7 @@ func (rn *readNum) nextc() bool {
 	return true
 }
 
-// test2 mirrors test2 (liolib.c:474-479): accept the current char if it is in
+// test2 mirrors test2 (liolib.c:457-461): accept the current char if it is in
 // the 2-char set (nextc on a match).
 func (rn *readNum) test2(a, b byte) bool {
 	if rn.c == int(a) || rn.c == int(b) {
@@ -289,7 +289,7 @@ func (rn *readNum) test2(a, b byte) bool {
 	return false
 }
 
-// readdigits mirrors readdigits (liolib.c:484-491): read a sequence of
+// readdigits mirrors readdigits (liolib.c:467-472): read a sequence of
 // (hex)digits, returning the count.
 func (rn *readNum) readdigits(hex bool) int {
 	count := 0
@@ -311,7 +311,7 @@ func (rn *readNum) readdigits(hex bool) int {
 	return count
 }
 
-// ungetc mirrors the read_number tail's ungetc (liolib.c:511): push the
+// ungetc mirrors the read_number tail's ungetc (liolib.c:502): push the
 // look-ahead char back (EOF is a no-op).
 func (rn *readNum) ungetc() {
 	if rn.c != eofC {
@@ -332,7 +332,7 @@ func isxdigitC(c int) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-// ioReadNative mirrors io_read (liolib.c:619-621): getiofile pushes the
+// ioReadNative mirrors io_read (liolib.c:620-622): getiofile pushes the
 // default input handle above the arguments (the geometry g_read's gettop-1
 // nargs arithmetic relies on), then g_read with first=1.
 func ioReadNative(L *runtime.State) (int, error) {
@@ -343,7 +343,7 @@ func ioReadNative(L *runtime.State) (int, error) {
 	return gRead(L, s, 1, "io.read")
 }
 
-// fReadNative mirrors f_read (liolib.c:623-625): self at index 1, no handle
+// fReadNative mirrors f_read (liolib.c:625-627): self at index 1, no handle
 // push, first=2.
 func fReadNative(L *runtime.State) (int, error) {
 	s, err := tofile(L, 1, "?")
@@ -353,7 +353,7 @@ func fReadNative(L *runtime.State) (int, error) {
 	return gRead(L, s, 2, "?")
 }
 
-// ioReadline mirrors io_readline (liolib.c:623-654): the generic-for iterator
+// ioReadline mirrors io_readline (liolib.c:633-659): the generic-for iterator
 // for 'lines'. Upvalues: 1=file, 2=n (format count), 3=toclose, 4+=formats.
 // Returns the line(s) read, or — at EOF with toclose — closes the generator-
 // created file and returns 0 results (the official's settop(0) + pushvalue +

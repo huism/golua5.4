@@ -15,7 +15,7 @@ import (
 )
 
 // Stream is the file-handle payload — the official LStream (typedef
-// luaL_Stream; liolib.c:153-155): the close-routine selector (the official's
+// luaL_Stream; liolib.c:155): the close-routine selector (the official's
 // closef field; isclosed == closef == NULL) plus the channel. golua54's
 // channels are host-owned (the official's FILE* is process-global C stdio),
 // so the payload carries:
@@ -58,7 +58,7 @@ type Stream struct {
 	// at access time. nil for file handles (file is used instead).
 	host func() (io.Reader, io.Writer)
 
-	// closeKind mirrors the official LStream.closef (liolib.c:154): the
+	// closeKind mirrors the official LStream.closef (lauxlib.h:247): the
 	// isclosed test is closef == NULL, and aux_close reads-then-nils it
 	// before running it (liolib.c:214-219).
 	closeKind closeKind
@@ -113,7 +113,7 @@ type Stream struct {
 }
 
 // closeKind mirrors the official LStream.closef family (liolib.c:246-250,
-// 810-816, 285-289): which close routine the handle carries. closeNone is
+// 810-816, 284-288): which close routine the handle carries. closeNone is
 // the official's closef == NULL (isclosed).
 type closeKind int
 
@@ -121,7 +121,7 @@ const (
 	closeNone  closeKind = iota // closed (the official's closef == NULL)
 	closeFile                   // io_fclose (liolib.c:246-250)
 	closeStd                    // io_noclose (liolib.c:810-816)
-	closePopen                  // io_pclose (liolib.c:284-289)
+	closePopen                  // io_pclose (liolib.c:284-288)
 )
 
 // Standard-handle selectors for newStdStream.
@@ -135,7 +135,7 @@ const (
 // lua_Number) = 1024 on the reference build) — the read chunk size. The
 // official's chunking is unobservable (read_line accumulates across chunks;
 // read_all/read_chars stop at a short read), so golua54 uses it only as its
-// chunk width. It is also the setvbuf size argument's default (liolib.c:729
+// chunk width. It is also the setvbuf size argument's default (liolib.c:728
 // luaL_optinteger(L, 3, LUAL_BUFFERSIZE)) — recorded, not applied (glibc
 // ignores the size when buf == NULL; bufSize is the effective width).
 const lualBufferSize = 1024
@@ -145,7 +145,7 @@ const lualBufferSize = 1024
 // stat backends); regular files take st_blksize instead (bufSize).
 const glibcBufsiz = 8192
 
-// isClosed mirrors isclosed (liolib.c:155): closef == NULL.
+// isClosed mirrors isclosed (liolib.c:160): closef == NULL.
 func (s *Stream) isClosed() bool { return s.closeKind == closeNone }
 
 // channels resolves the read/write ends of the handle: the host resolver for
@@ -490,7 +490,7 @@ func tmpFile() (*os.File, string, int) {
 // always, stdout too in "w" mode (Go's exec discards unset ends, so both
 // are wired explicitly — probe: files.lua's "Hangup" and the shell's
 // "not found" message). Mode "r" reads the child's stdout; "w" writes to
-// the child's stdin (l_checkmodep admits exactly these two, liolib.c:90-92).
+// the child's stdin (l_checkmodep admits exactly these two, liolib.c:89).
 // The official's leading fflush(NULL) flushes EVERY open output stream
 // before the spawn; golua54 tracks no global open-stream list, so other
 // handles' pending buffers stay pending across the spawn (registered

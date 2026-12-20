@@ -157,7 +157,7 @@ f:close(); fr:close()
 
 func TestIOBufferExplicitFlush(t *testing.T) {
 	// Golden section 6: f:flush() writes the pending buffer (f_flush,
-	// liolib.c:743-745 — the real fileresult(fflush) channel).
+	// liolib.c:744-748 — the real fileresult(fflush) channel).
 	path := bufPath(t, "bg6")
 	got := runIO(t, `
 local f = assert(io.open("`+path+`", "w"))
