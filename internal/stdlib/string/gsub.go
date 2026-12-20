@@ -1,6 +1,6 @@
 package string
 
-// str_gsub and its helpers (add_s, add_value), ported from lstrlib.c:869-1000.
+// str_gsub and its helpers (add_s, add_value), ported from lstrlib.c:870-982.
 // The replacement may be a string (with %n/%0/%% references), a number
 // (stringified), a function (called with all captures, lua_call = callnoyield)
 // or a table (indexed by the first capture via lua_gettable —
@@ -19,7 +19,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// GsubNative mirrors str_gsub (lstrlib.c:941-1000).
+// GsubNative mirrors str_gsub (lstrlib.c:941-982).
 func GsubNative(L *runtime.State) (int, error) {
 	const fname = "gsub"
 	src, err := checkString(L, 1, fname)
@@ -130,7 +130,7 @@ func GsubNative(L *runtime.State) (int, error) {
 	return 2, nil
 }
 
-// addValue mirrors add_value (lstrlib.c:903-938): it appends the replacement
+// addValue mirrors add_value (lstrlib.c:905-938): it appends the replacement
 // for the match src[s:e] to b and reports whether the subject changed. The
 // function and table arms fall through the official's shared epilogue: a
 // false/nil result keeps the original text (no change), a non-string result
@@ -218,7 +218,7 @@ func addResult(L *runtime.State, b *strings.Builder, src string, s, e int, res v
 	return true, nil // something changed
 }
 
-// addS mirrors add_s (lstrlib.c:869-898): scan news for the escape '%' and
+// addS mirrors add_s (lstrlib.c:870-897): scan news for the escape '%' and
 // expand '%%' -> '%', '%0' -> the whole match, '%n' -> capture n (position
 // captures stringify their 1-based value — get_onecapture pushes it and
 // luaL_addvalue consumes it, netting the same append). Anything else after

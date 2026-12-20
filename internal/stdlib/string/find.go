@@ -1,7 +1,7 @@
 package string
 
 // str_find_aux and its two registrations (str_find, str_match), ported from
-// lstrlib.c:770-823. The driver walks subject positions init..src_end
+// lstrlib.c:772-825. The driver walks subject positions init..src_end
 // INCLUSIVE (the C post-increment condition "s1++ < src_end"), tries the
 // pattern at each, and extracts results through the pattern package's
 // GetOneCapture/CaptureCount (the push_captures mirror).
@@ -12,8 +12,8 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// pushCaptures mirrors push_captures/push_onecapture (lstrlib.c:735-745,
-// 721-733): with hasWhole and no open captures, the whole match s..e counts
+// pushCaptures mirrors push_captures/push_onecapture (lstrlib.c:735-742,
+// 725-732): with hasWhole and no open captures, the whole match s..e counts
 // as one result; otherwise every open capture is a result. Position captures
 // push their 1-based value (get_onecapture's lua_pushinteger arm); string
 // captures push their span. Pattern errors ("invalid capture index %n",
@@ -43,7 +43,7 @@ func pushCaptures(L *runtime.State, ms *pattern.MatchState, s, e int, hasWhole b
 	return n, nil
 }
 
-// findAux mirrors str_find_aux (lstrlib.c:772-816). find selects the
+// findAux mirrors str_find_aux (lstrlib.c:772-815). find selects the
 // str_find registration (start/end + captures) and enables the plain-search
 // path; match selects str_match (captures only, whole match when none).
 func findAux(L *runtime.State, find bool) (int, error) {
@@ -140,12 +140,12 @@ func findAux(L *runtime.State, find bool) (int, error) {
 	return 1, nil
 }
 
-// FindNative is the str_find registration (lstrlib.c:818-821).
+// FindNative is the str_find registration (lstrlib.c:818-820).
 func FindNative(L *runtime.State) (int, error) {
 	return findAux(L, true)
 }
 
-// MatchNative is the str_match registration (lstrlib.c:823-826).
+// MatchNative is the str_match registration (lstrlib.c:823-825).
 func MatchNative(L *runtime.State) (int, error) {
 	return findAux(L, false)
 }

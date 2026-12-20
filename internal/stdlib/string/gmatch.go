@@ -1,11 +1,11 @@
 package string
 
-// gmatch (lstrlib.c:826-867): the generic-for iterator. The official packs
+// gmatch (lstrlib.c:828-867): the generic-for iterator. The official packs
 // a GMatchState into a full userdata and pushes gmatch_aux as a CClosure
 // over THREE upvalues — [1] the subject string, [2] the pattern, [3] the
 // state userdata (lua_settop(L, 2) keeps the strings "on closure to avoid
 // being collected", lstrlib.c:858-865); gmatch_aux reads the state from
-// upvalue 3 (lstrlib.c:836). golua54 mirrors the shape with the KI-030
+// upvalue 3 (lstrlib.c:838). golua54 mirrors the shape with the KI-030
 // Function.Upvals plain-slot array: the same lifetime story (the closure
 // owns the state and the strings for as long as the iterator is
 // reachable) and the same debug-family observability (getupvalue/upvalueid
@@ -17,7 +17,7 @@ import (
 	"github.com/huism/golua54/internal/value"
 )
 
-// gmatchState mirrors the C GMatchState struct (lstrlib.c:827-832). Indices
+// gmatchState mirrors the C GMatchState struct (lstrlib.c:829-834). Indices
 // replace pointers: pos is the current start (C: gm->src), lastmatch the end
 // of the previous match with -1 standing for NULL (C: gm->lastmatch).
 type gmatchState struct {
@@ -28,7 +28,7 @@ type gmatchState struct {
 	ms        pattern.MatchState
 }
 
-// GmatchNative mirrors the gmatch registration (lstrlib.c:852-867): check
+// GmatchNative mirrors the gmatch registration (lstrlib.c:853-867): check
 // subject and pattern, relativize the init position, clamp a past-the-end
 // init to ls+1 (the official's overflow avoidance), prep the match state and
 // return the iterator closure. The pattern is NOT validated here — C's
@@ -77,7 +77,7 @@ func GmatchNative(L *runtime.State) (int, error) {
 }
 
 // gmatchAuxUpval mirrors gmatch_aux's state fetch: the official reads
-// ((GMatchState*)lua_touserdata(L, lua_upvalueindex(3))) (lstrlib.c:836).
+// ((GMatchState*)lua_touserdata(L, lua_upvalueindex(3))) (lstrlib.c:838).
 // The corrupted-slot arm follows the KI-030 policy: debug.setupvalue
 // replacing upvalue 3 makes the official dereference garbage (UB — a crash
 // with no official error message exists); golua54 raises a clear Lua error
@@ -111,14 +111,14 @@ func gmatchStateOf(L *runtime.State) (*gmatchState, bool) {
 	return gm, true
 }
 
-// aux mirrors gmatch_aux (lstrlib.c:834-849): walk positions pos..src_end
+// aux mirrors gmatch_aux (lstrlib.c:837-850): walk positions pos..src_end
 // inclusive, reprep the state per position, and return the captures of the
 // first match that is not the previous match's end (the e != lastmatch rule
 // that terminates empty-match iterations). Exhaustion returns 0 values —
 // not nil (probe: select("#", exhausted) == 0).
 func (gm *gmatchState) aux(L *runtime.State) (int, error) {
 	for src := gm.pos; src <= gm.ms.SrcEnd; src++ {
-		// C reprepstates INSIDE the position loop (gmatch_aux, lstrlib.c:840):
+		// C reprepstates INSIDE the position loop (gmatch_aux, lstrlib.c:843):
 		// a skipped attempt must not leak its open captures into the next
 		// attempt's push_captures.
 		gm.ms.ReprepState()
