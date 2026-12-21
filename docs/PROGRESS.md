@@ -3488,6 +3488,28 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   边界单元 KI-001 接通、files.lua/attrib/main 全过）。宿主限制口径 =
   PRJ-019 先例（race-no-gcc 同类——race 经 WSL 另证 5 包 0 DATA
   RACE，conformance helper 单元经 WSL 全量另证）。
+- 构建产物命名修复（2026-12-21，用户观测「make build 编译结果没有
+  windows平台的产物。」）：bin/lua/bin/luac 无扩展名 → Windows 宿主
+  非规范产物（资源管理器/cmd PATHEXT 不识别——亦即 conformance
+  main.lua:67 失败面根源，KI-061(2)）。修复 = GOEXE 感知命名链：
+  Makefile build（GOEXE := $(shell $(GO) env GOEXE) → bin/lua$(GOEXE)/
+  bin/luac$(GOEXE)）、test-conformance.sh GOLUA_BIN 默认（GOLUA_SUFFIX
+  ——与既有 REF_SUFFIX 同宿主事实，MINGW/MSYS/CYGWIN → .exe；SKIP 门
+  随变量自动）、ci.yml 两处构建步骤+注释、ci-local.sh 镜像（GOEXE=
+  $(go env GOEXE)——ubuntu 格 GOEXE 空 → CI 行为不变，逐字镜像纪律
+  保持）。文档同步四处（workflow.md make build 行 / ci-local.md 镜像
+  表两行 / official-tests.md §7 复现命令 / KI-061(2) 闭合注记 + KNOWN
+  注释 + notes echo）。核验全实测：make build 产出 bin/lua.exe/
+  bin/luac.exe 且 `-v` 冒烟双过；原生 conformance 重跑（binary=
+  bin/lua.exe）main.lua 失败面 :67 → :41（echo 管道面——KI-061 文件级
+  登记不变），PASS 21/SKIP 2/known-expected 8/unexpected 0/INFRA 1
+  （helper 宿主限制）与修复前一致；ci-local 全量重放（GOEXE 编辑后）
+  **40 ok / 2 FAIL**——2 FAIL = 登记宿主限制原样（race-no-gcc 原生、
+  conformance helper INFRA），test job 5/5（GOEXE 形态构建步生效）/
+  reference 前提+build ok / differential ok / fuzz 7/7（wall 123s）/
+  benchmark ok / release 全步 ok（zip 回退登记）——与编辑前重放形态
+  一致；bash -n 双脚本干净；release.sh 六目标扫掠 windows 臂已有
+  .exe 命名（dist/ 产物不受影响）。
 
 验收后验证（PRJ-023 平台臂命名统一，2026-12-20）：
 

@@ -81,7 +81,7 @@ job_test() {
     'out=$(gofmt -l .); if [ -n "$out" ]; then echo "not gofmt-clean:"; echo "$out"; exit 1; fi'
   step test "go vet" go vet ./...
   step test "build (pure Go)" env CGO_ENABLED=0 bash -c \
-    'go build ./... && go build -o bin/lua ./cmd/lua && go build -o bin/luac ./cmd/luac'
+    'go build ./... && GOEXE=$(go env GOEXE) && go build -o "bin/lua$GOEXE" ./cmd/lua && go build -o "bin/luac$GOEXE" ./cmd/luac'
   step test "test" env CGO_ENABLED=0 go test -count=1 ./...
   # ADR-0006 Validation: every example family runs independently (each is
   # a self-verifying main package — non-zero exit fails CI).
@@ -128,9 +128,10 @@ job_reference() {
   # The runner exports GITHUB_ENV contents to subsequent steps; simulate.
   if [ -s "$envfile" ]; then set -a; . "$envfile"; set +a; fi
   # Mirror the ci.yml build step verbatim: the conformance gate needs
-  # bin/lua (test-conformance.sh SKIPs exit 0 without it — a fresh tree
-  # would replay a vacuous ok).
-  step reference "build golua54 CLI (conformance gate prerequisite)" env CGO_ENABLED=0 go build -o bin/lua ./cmd/lua
+  # bin/lua[.exe] (test-conformance.sh SKIPs exit 0 without it — a fresh
+  # tree would replay a vacuous ok).
+  step reference "build golua54 CLI (conformance gate prerequisite)" env CGO_ENABLED=0 bash -c \
+    'go build -o "bin/lua$(go env GOEXE)" ./cmd/lua'
   step reference "conformance" ./scripts/test-conformance.sh
   step reference "differential" ./scripts/test-differential.sh
   rm -f "$envfile" "$summaryfile"

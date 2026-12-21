@@ -4,6 +4,10 @@
 
 GO      ?= go
 GOFLAGS ?=
+# Host executable suffix (empty on linux/darwin, ".exe" on Windows) — the
+# CLI binaries carry it so Windows hosts get proper .exe artifacts (and
+# cmd.exe can execute the quoted paths the official suite spawns).
+GOEXE   := $(shell $(GO) env GOEXE)
 PKG     := ./...
 CMD     := ./cmd/lua ./cmd/luac
 COVERAGE_TARGET := 85
@@ -23,10 +27,10 @@ init: ## Verify toolchain and prepare local reference (official Lua, outside rep
 	@command -v git >/dev/null && git --version
 	@echo "Reference Lua setup (optional): ./scripts/setup-reference.sh"
 
-build: ## Build all packages and CLI binaries
+build: ## Build all packages and CLI binaries (bin/lua[.exe], bin/luac[.exe])
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) $(PKG)
-	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/lua ./cmd/lua
-	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/luac ./cmd/luac
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/lua$(GOEXE) ./cmd/lua
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -o bin/luac$(GOEXE) ./cmd/luac
 
 test: test-unit ## Run all Go tests (./... superset: unit + integration; regression included when populated)
 

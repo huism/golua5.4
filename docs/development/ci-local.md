@@ -73,11 +73,11 @@ CI_LOCAL_LOGDIR=/tmp/mylogs ./scripts/ci-local.sh           # 自定义日志目
 
 | job | 来源 | 镜像步骤 |
 |---|---|---|
-| test | ci.yml test job（ubuntu 格） | gofmt 检查 / vet / CGO=0 构建（bin/lua·bin/luac）/ CGO=0 `test -count=1 ./...` / examples 九族独立运行 |
+| test | ci.yml test job（ubuntu 格） | gofmt 检查 / vet / CGO=0 构建（bin/lua·bin/luac——GOEXE 感知命名，Windows 宿主 .exe）/ CGO=0 `test -count=1 ./...` / examples 九族独立运行 |
 | race | ci.yml race job | `go test -race -count=1 ./...`（CGO 默认允许——工具链用途） |
 | cross | ci.yml cross-compile job | 6 目标 CGO=0 GOOS/GOARCH 构建；本地保留 per-cell 产物为证据（与 CI 的 /tmp/lua 路径的偏离——见脚本注记） |
 | coverage | ci.yml coverage job | CGO=0 `-coverprofile -covermode=atomic` + `cover -func \| tail -1`（**self 口径**——§7 门槛判定 = TD-004 union 纪律，另行测量；本 job 是 CI 回归信号） |
-| reference | ci.yml reference-tests job | setup-reference.sh --ci（GITHUB_ENV 模拟 + source）+ build bin/lua（conformance 闸门前提——缺它时脚本 SKIP exit 0 空转）+ test-conformance.sh + test-differential.sh |
+| reference | ci.yml reference-tests job | setup-reference.sh --ci（GITHUB_ENV 模拟 + source）+ build bin/lua[.exe]（conformance 闸门前提——缺它时脚本 SKIP exit 0 空转）+ test-conformance.sh + test-differential.sh |
 | fuzz | fuzz.yml（CI-003：matrix 10 单元并行） | 10 目标 × FUZZTIME（默认 120s）CGO=0——本地并行重放：CI_LOCAL_FUZZ_PARALLEL 10 默认全并发 / 4 分波 / 1 串行保真；GOMAXPROCS worker 预算 = 总 ≈ 逻辑核数（公式实测：显式 N → N workers）；全量 120s 实测 10/10 干净 wall 119s vs 串行 ~21min |
 | benchmark | benchmark.yml | CGO=0 `set -o pipefail; -bench=. -benchmem -count=1 \| tee bench.txt` + 环境记录（STEP_SUMMARY 模拟） |
 | release | release.yml build job + publish checksums 步骤 | 6 目标 × release.sh（VERSION 覆盖）+ checksums 镜像（376e5b2 修正后形式）+ tar.gz 完整性列表 + 宿主 smoke（lua 跑脚本 / luac 列表） |

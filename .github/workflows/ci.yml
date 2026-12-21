@@ -44,8 +44,9 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           go build ./...
-          go build -o bin/lua ./cmd/lua
-          go build -o bin/luac ./cmd/luac
+          GOEXE=$(go env GOEXE)
+          go build -o "bin/lua$GOEXE" ./cmd/lua
+          go build -o "bin/luac$GOEXE" ./cmd/luac
       - name: test
         env:
           CGO_ENABLED: "0"
@@ -137,12 +138,12 @@ jobs:
           sudo apt-get install -y make gcc
           ./scripts/setup-reference.sh --ci
       # The conformance gate needs the golua54 CLI: test-conformance.sh
-      # SKIPs (exit 0) without bin/lua, so an unbuilt tree would make
-      # this job vacuously green. Build it here so the gate can fail.
+      # SKIPs (exit 0) without bin/lua[.exe], so an unbuilt tree would
+      # make this job vacuously green. Build it here so the gate can fail.
       - name: build golua54 CLI (conformance gate prerequisite)
         env:
           CGO_ENABLED: "0"
-        run: go build -o bin/lua ./cmd/lua
+        run: go build -o "bin/lua$(go env GOEXE)" ./cmd/lua
       - name: conformance
         run: ./scripts/test-conformance.sh
       - name: differential

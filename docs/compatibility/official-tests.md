@@ -260,6 +260,6 @@ problems"），:41-42 置 `T=nil`。口径差异由此而来：
 ## 7. 复现
 
 ```bash
-CGO_ENABLED=0 go build -o bin/lua ./cmd/lua
+make build   # CGO_ENABLED=0 构建 + bin/lua[.exe] / bin/luac[.exe]（GOEXE 感知）
 bash scripts/test-conformance.sh   # exit 0 = 无意外失败
 ```

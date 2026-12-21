@@ -21,7 +21,7 @@
 ```bash
 make help                 # 全部目标
 make check                # fmt-check + vet + test（提交前门禁）
-make build                # CGO_ENABLED=0 构建 + bin/lua bin/luac
+make build                # CGO_ENABLED=0 构建 + bin/lua[.exe] bin/luac[.exe]（GOEXE 感知命名）
 make test-unit            # go test -count=1 ./...
 make test-race            # go test -race ./...
 make coverage             # 覆盖率 + 函数摘要

@@ -28,22 +28,25 @@
 #  GOLUA54_REF_LUA    official lua binary      (default: ~/code/lua-ref/...)
 #  GOLUA54_REF_TESTS  official test suite dir  (default: ~/code/lua-ref/...)
 #  GOLUA54_REF_SRC    official src dir (headers for C helper build)
-#  GOLUA54_BIN        golua54 lua binary       (default: <repo>/bin/lua)
+#  GOLUA54_BIN        golua54 lua binary       (default: <repo>/bin/lua$GOLUA_SUFFIX)
 #  GOLUA54_CONF_CASE_TIMEOUT  per-case timeout seconds (default 600)
 #  GOLUA54_CONF_SUITE_TIMEOUT suite timeout seconds     (default 900)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Platform-aware default: the MSVC Windows reference build produces
-# lua.exe beside the sources (build-reference-msvc.ps1).
+# lua.exe beside the sources (build-reference-msvc.ps1). GOLUA_SUFFIX
+# mirrors the same host fact for our own CLI: `make build` emits the
+# GOEXE-named binaries (bin/lua.exe on Windows hosts), so the default
+# below resolves to the executable artifact on every platform.
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) REF_SUFFIX=.exe ;;
-  *)                    REF_SUFFIX= ;;
+  MINGW*|MSYS*|CYGWIN*) REF_SUFFIX=.exe; GOLUA_SUFFIX=.exe ;;
+  *)                    REF_SUFFIX=;     GOLUA_SUFFIX= ;;
 esac
 REF_LUA="${GOLUA54_REF_LUA:-$HOME/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src/lua$REF_SUFFIX}"
 REF_SRC="${GOLUA54_REF_SRC:-$HOME/code/lua-ref/lua-5.4.9-src/lua-5.4.9/src}"
 REF_TESTS="${GOLUA54_REF_TESTS:-$HOME/code/lua-ref/lua-5.4.9-tests/lua-5.4.9-tests}"
-GOLUA_BIN="${GOLUA54_BIN:-$ROOT/bin/lua}"
+GOLUA_BIN="${GOLUA54_BIN:-$ROOT/bin/lua$GOLUA_SUFFIX}"
 CASE_TIMEOUT="${GOLUA54_CONF_CASE_TIMEOUT:-600}"
 SUITE_TIMEOUT="${GOLUA54_CONF_SUITE_TIMEOUT:-900}"
 
@@ -217,7 +220,9 @@ KNOWN=(
   # redirection semantics (empty capture → getoutput's io.open nil at
   # :41). The official MSVC build fails identically on both surfaces
   # (probe 2026-12-21: extension-less binary → :67 "exit"; .exe binary →
-  # :41). Not a golua54 divergence. (KI-061)
+  # :41). Surface (1) is closed build-side: `make build` now emits the
+  # GOEXE-named bin/lua.exe (2026-12-21), so the local replay hits (2).
+  # Not a golua54 divergence. (KI-061)
   "per-file|main.lua|FAIL|KI-061"
 )
 
@@ -413,7 +418,9 @@ echo "  ('libs/B.lua') while ll_require's loader-data second return carries"
 echo "  the dirsep-resolved path ('libs\\B.lua', loadlib.c 'return 2'); main.lua"
 echo "  drives subprocesses with POSIX-shell assumptions cmd.exe does not"
 echo "  honor (quoted extension-less progname at :67; echo-pipe capture at"
-echo "  :41). Both pass on linux; the helper-dependent cells (suite-complete"
+echo "  :41 — surface (1) closed build-side: make build emits the GOEXE-"
+echo "  named bin/lua.exe, so the local replay hits the echo-pipe surface)."
+echo "  Both pass on linux; the helper-dependent cells (suite-complete"
 echo "  and the C helpers) need gcc/make — CI-ubuntu only, INFRA locally"
 echo "  without them (host limitation, cf. the race job)."
 echo "- attrib.lua's loadlib section is environment-dependent for BOTH"
