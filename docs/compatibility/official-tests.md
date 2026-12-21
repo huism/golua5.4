@@ -45,6 +45,9 @@
 
 ## 2. 最新结果（2026-12-19 运行；C helpers built: yes）
 
+> 分平台最新形态（含 2026-12-21 Windows 原生登记形态与 WSL 全保真
+> 核验）见 §8.2。
+
 | case | 结果 | 位置/说明 |
 |---|---|---|
 | all.lua basic | FAIL(expected) | gc.lua:487（KI-049） |
@@ -261,5 +264,70 @@ problems"），:41-42 置 `T=nil`。口径差异由此而来：
 
 ```bash
 make build   # CGO_ENABLED=0 构建 + bin/lua[.exe] / bin/luac[.exe]（GOEXE 感知）
-bash scripts/test-conformance.sh   # exit 0 = 无意外失败
+bash scripts/test-conformance.sh   # exit 0 = 无意外失败（Windows 原生形态见 §8）
 ```
+
+## 8. Windows 宿主运行形态与套件依赖差异（KI-061 族，登记 2026-12-21）
+
+> 用户面向速览（环境/使用/差异）= guide zh-CN/en tools-debugging
+> «官方测试套件与差分测试» / "Official test suite & differential testing"；
+> 本节 = 分析面（机制、探针证据链、登记纪律）。
+
+### 8.1 环境
+
+- **参考实现**：原生 Windows = MSVC 工具链构建——`scripts/build-reference-msvc.ps1`
+  （setup-reference.sh 在 Windows 宿主调用；官方工具链 = 参考层级 #1；构建参数与
+  核验 = upstream.md «Windows 参考构建»）；WSL/Linux = glibc 构建（make linux）。
+  harness 以 `REF_SUFFIX` 解析参考二进制名（MINGW/MSYS/CYGWIN → `.exe`，
+  test-conformance.sh）。
+- **被测 CLI**：`make build` → `bin/lua.exe` / `bin/luac.exe`（GOEXE 感知命名，
+  2026-12-21 修复——无扩展名形态为 main.lua:67 失败面根源）；conformance 的
+  `GOLUA_BIN` 默认经 `GOLUA_SUFFIX` 解析（与 REF_SUFFIX 同宿主事实），
+  `GOLUA54_BIN` 可覆盖。
+- **C helpers**：官方 libs/makefile 需 gcc+make——原生 Windows 双缺 → suite-complete /
+  per-file-main helper 单元答 rc=97 `INFRA-ERROR`（宿主限制登记：ci.yml conformance
+  job = ubuntu-latest 显式安装 make+gcc → 该单元 CI 独有；WSL Linux 侧承载全保真
+  核验——EXIT 0 实测 2026-12-21）。MSVC 移植 = CI-004 TODO（多源直调 cl.exe、
+  未解析 lua_* 符号策略须 ADR 级裁决——/FORCE 伪制品违反禁止伪实现纪律、
+  install_helpers `.dll` 路径）。
+- **隔离与超时**：每 case 全新 scratch 副本（套件写 CWD）；`GOLUA54_CONF_CASE_TIMEOUT` /
+  `SUITE_TIMEOUT`（默认 600/900s）。
+
+### 8.2 使用（分平台命令与期望语义）
+
+| 平台 | 命令 | 期望形态 |
+|---|---|---|
+| Windows 原生 | `make build && make test-conformance` | `EXIT 1`——健康判据 = `unexpected FAIL: 0`；形态 = PASS 21 / SKIP 2 / known-expected 8 / INFRA 1（helper）（2026-12-21 实测） |
+| WSL / Linux | `go build -o /tmp/gl-linux ./cmd/lua && GOLUA54_BIN=/tmp/gl-linux ./scripts/test-conformance.sh` | `EXIT 0`——PASS 23 / SKIP 2 / known-expected 7 / unexpected 0 / INFRA 0（2026-12-21 实测） |
+| CI ubuntu | ci.yml reference job（helpers 构建） | `EXIT 0`——边界单元 KI-001 接通 |
+
+输出解读：`FAIL(expected)` = 已登记 known-expected（行内 KI 引用——官方构建同形
+失败，非 golua54 分歧）；`INFRA-ERROR` = 环境/工具链缺口（计入非零退出保持可见性
+——诚实纪律，不意味产品失败）；`unexpected FAIL` = 真实分歧（须当日分诊——本节
+两例 2026-12-21 均分诊为套件宿主依赖）。
+
+### 8.3 套件依赖差异族（两侧同形——非分歧）
+
+官方套件断言/fixture 预设 POSIX shell 环境；官方 MSVC 参考构建在 Windows 上
+**同形失败**（2026-12-21 双侧探针对拍核实；先例 = KI-055 macOS files.lua 族）：
+
+| 面 | 位置 | 机制 | 状态 |
+|---|---|---|---|
+| require 扩展名 | attrib.lua:154 | ll_require 第二返回值 = loader data（解析后路径——loadlib.c:648 `return 2; /* return module result and loader data */`）→ Windows dirsep 解析 "libs\B.lua" vs 套件硬编码 POSIX 字面量 "libs/B.lua" | 登记 KI-061(1) |
+| cmd 子进程派生 | main.lua:67 | cmd.exe 无法执行引号包裹的无扩展名 progname（"bin\lua" → "不是内部或外部命令" → os.execute 答 nil+"exit"） | **构建侧闭合**（GOEXE 命名 → bin/lua.exe；本地重放现命中 echo 管道面） |
+| echo 管道捕获 | main.lua:41 | sh echo `\n` 转义与管道重定向语义（cmd echo 不解释 `\n` → 空捕获 → getoutput io.open 答 nil） | 登记 KI-061(3) |
+| stdin 可寻址性 | files.lua:84 | harness 上下文 ambient stdin 可寻址（SEEKDBG 注入：双侧 seek("set",1000) 答 1000/nil/nil）→ 套件 not-seekable 前提不成立 | 登记 KI-055 Windows 补记（与 macOS ① 同机制族） |
+| C helpers | suite-complete 单元 | gcc+make 双缺 → rc=97 INFRA | 宿主限制登记（CI-004 TODO） |
+
+fixture 侧证（attrib 族）：生成 libs/*.lua 字节**双侧一致**（cmp 全同）——CRLF
+文本模式伪象双侧同担；另 Lua 词法器吞 `[[` 后首换行（双侧同行为——探针：
+`[[\nX]]` → #s=1）→ fixture 拼接 "require 'A'NAME" 为套件侧产物，与宿主分歧无关。
+
+### 8.4 登记纪律
+
+conformance KNOWN 表为文件级（`per-file|attrib.lua|FAIL|KI-061`、
+`per-file|main.lua|FAIL|KI-061`、`per-file|files.lua|FAIL|KI-055`）——仅 Windows
+宿主生效，Linux/macOS 零影响（WSL 全量核验无触发）。探针证据链与逐 commit 复测
+记录 = PROGRESS.md «验证记录» PRJ-024 节（conformance 分诊补记 + 构建产物命名修复
+节）；登记文本 = KNOWN_ISSUES.md KI-055/KI-061；平台边界总览 =
+compatibility/platform.md «已知平台边界»。

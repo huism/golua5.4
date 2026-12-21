@@ -19,6 +19,23 @@ Project versioning is independent from the Lua language version targeted
 
 ### Added
 
+- Post-acceptance: platform — PRJ-024 DONE (Windows reference-empirical
+  round, 2026-12-21): the MSVC reference build
+  (scripts/build-reference-msvc.ps1 — official toolchain, reference
+  tier #1) grounded the Windows calibers; the divergence axes were
+  mirrored product-side — CRT text-mode conversion across the file/
+  stdio channels (827d073), the NaN word/domain caliber family
+  (3e2710d), the package path constants (75b44fa — seven lost
+  backslashes), the differential batteries' host adaptation
+  (b1464c4 + e798099), the shell child-process environment inheritance
+  (aee5738), and the os date/tmpname/rename calibers (64060aa); the
+  CLI artifacts now carry the host executable suffix (GOEXE-aware
+  naming — 857eb91); conformance registers the Windows suite
+  host-dependency family (KI-061 — c035d49); and the user-facing
+  environment/usage/differences documentation landed (official-tests.md
+  §8, guide zh-CN/en tools-debugging, both READMEs — this batch).
+  Registrations: KI-057..KI-061.
+
 - Post-acceptance: docs — DOC-005 DONE (ce5345c + 6e9fd1e +
   9b95fe7 + close-out batch): English translations of the reference
   docs — docs/manual/en/ (chapters 01–09) and docs/api/en/ (the five
@@ -2724,6 +2741,19 @@ Project versioning is independent from the Lua language version targeted
   BOM bytes, matching official lexer behavior (docs/TASKS.md LEX-007).
 
 ### Known deviations
+
+- Windows host-caliber registrations (PRJ-024, 2026-12-21): the os.date
+  caliber family (C89-era strftime option set, representability windows,
+  gmtime standard-offset quirk, tmpnam form, rename EEXIST caliber;
+  !%Z display name and TZ env non-mirrorable — KI-058), the frexp
+  non-finite exponent caliber (KI-059), the MSVC CRT artifact family
+  (not mirrored — KI-060), io.popen text-mode conversion pending
+  (KI-057), and the official suite's Windows host-dependency family —
+  the official MSVC build fails identically on the POSIX-bound surfaces
+  (attrib/main/files; the helper cells need gcc/make, CI-ubuntu only —
+  KI-061; KI-055 Windows supplement) — user-facing environment/usage/
+  differences: docs/guide tools-debugging + compatibility/official-
+  tests.md §8.
 
 - "lexical element too long" buffer cap not implemented (unreachable in
   practice; KI-004). Hex-float exponent overflow handled with a documented

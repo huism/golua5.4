@@ -52,6 +52,35 @@ err := L.SetHook(func(s *lua.State, ar *lua.Debug) error {
   错误）、`*lua.TypeError`（类型错误）；哨兵：`lua.ErrStateClosed`
   （已关闭 State）。
 
+## 官方测试套件与差分测试
+
+`make test-conformance` / `make test-differential` 分别运行官方 Lua 5.4.9
+测试套件与差分电池；参考实现在仓库外构建（`./scripts/setup-reference.sh`
+——仅开发测试用，不进入产品路径）。
+
+**宿主环境**：
+
+- 参考实现：Windows 原生 = MSVC 工具链构建（setup-reference.sh 在
+  Windows 宿主自动调用）；Linux/macOS = 官方源码构建。
+- 被测 CLI：`make build`——Windows 产物为 `bin/lua.exe` / `bin/luac.exe`
+  （GOEXE 感知命名）。
+- C helper（官方套件 loadlib 单元）：需 gcc+make——**原生 Windows 双缺**
+  → 该单元答 `INFRA-ERROR`（宿主限制登记；CI ubuntu 承载该单元，
+  Linux/WSL 侧可构建并承载全保真核验）。
+
+**期望结果**：Windows 原生 `make test-conformance` 以 `EXIT 1` 为
+**登记形态**——健康判据 = 输出计数 `unexpected FAIL: 0`；
+`FAIL(expected)` 行 = 套件宿主依赖登记（官方构建同形失败——KI-055/
+KI-061），`INFRA-ERROR` = helper 工具链缺口。Linux/WSL 期望 `EXIT 0`
+（全保真：helper 构建、边界单元接通）。
+
+**已知差异（Windows 原生）**：官方套件预设 POSIX shell 环境——require
+路径分隔符（loader data 经 dirsep 解析）、cmd 子进程派生（引号包裹的
+无扩展名路径）、echo 管道语义等与套件期望不同；官方 MSVC 构建**同形
+失败**（双侧探针核实——非 golua54 分歧）。分析面与探针证据链：
+[compatibility/official-tests.md](../../compatibility/official-tests.md)
+§8；登记：[KNOWN_ISSUES.md](../../KNOWN_ISSUES.md) KI-055/KI-061。
+
 ## 深入阅读
 
 - `go run ./examples/hook`——事件词表/Debug 视图/错误通道/协程继承

@@ -111,6 +111,11 @@ make test-conformance test-differential        # 官方套件 + 差分测试
 差分与一致性测试使用在仓库外构建的官方 Lua 5.4.9 参考实现（仅开发测试用）：
 `./scripts/setup-reference.sh`。
 
+Windows 原生 conformance 为登记形态：`EXIT 1` 且 `unexpected FAIL: 0` 为
+健康判据（套件宿主依赖登记 KI-055/KI-061——官方构建同形失败；helper 单元需
+gcc/make，CI ubuntu 承载）——环境/使用/差异详见
+[guide/tools-debugging.md](docs/guide/zh-CN/tools-debugging.md) «官方测试套件与差分测试»。
+
 ## 性能
 
 已测量（每条记录注明 Go 版本、OS、CPU 与确切命令；不在未经验证的

@@ -126,6 +126,14 @@ Differential and conformance testing use the official Lua 5.4.9 reference
 built **outside** this repository (dev-only, per project rules):
 `./scripts/setup-reference.sh`.
 
+Native Windows conformance runs in its **registered shape**: exit 1 with
+`unexpected FAIL: 0` as the health criterion (suite host-dependency
+registrations KI-055/KI-061 — the official build fails identically; the
+helper cells need gcc/make, carried by the CI ubuntu job) — environment,
+usage and differences:
+[guide/tools-debugging.md](docs/guide/en/tools-debugging.md), "Official
+test suite & differential testing".
+
 ## Performance
 
 Measured (every record states Go version, OS, CPU and the exact command;

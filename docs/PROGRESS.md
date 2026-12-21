@@ -3510,6 +3510,18 @@ Next Action: Phase 10 收尾——API-004 examples 五族 + docs/api + 兼容矩
   benchmark ok / release 全步 ok（zip 回退登记）——与编辑前重放形态
   一致；bash -n 双脚本干净；release.sh 六目标扫掠 windows 臂已有
   .exe 命名（dist/ 产物不受影响）。
+- KI-061 用户面向文档批（2026-12-21，用户指示「处理KI-061，重点修改
+  需要文档说明。让用户了解环境/使用/差异等。」）：official-tests.md
+  §8（分析面：环境——MSVC/glibc 参考、GOEXE CLI、helper gcc+make
+  限制；使用——分平台命令与期望形态表：Windows 原生 EXIT 1 登记形态
+  健康判据 = unexpected FAIL 0、WSL EXIT 0 全保真、CI ubuntu EXIT 0；
+  差异族表——attrib:154 dirsep / main:67 构建侧闭合 / main:41 echo
+  管道 / files:84 stdin 可寻址 / helper INFRA，双侧同形探针引证；
+  登记纪律）+ §2 最新形态指针 + guide zh-CN/en tools-debugging
+  «官方测试套件与差分测试» 节（用户面向速览：环境/期望结果/已知
+  差异 + 指针）+ README 双语测试节注记 + workflow.md §3 bullet +
+  KI-061 测试列交叉引用 + CHANGELOG（Added 轮条目 + Known deviations
+  KI-057..061 bullet）。纯文档批（零代码变化）。
 
 验收后验证（PRJ-023 平台臂命名统一，2026-12-20）：
 

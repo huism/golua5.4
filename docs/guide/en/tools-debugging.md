@@ -55,6 +55,42 @@ err := L.SetHook(func(s *lua.State, ar *lua.Debug) error {
   (operation error), `*lua.TypeError` (type error); sentinel:
   `lua.ErrStateClosed` (a closed State).
 
+## Official test suite & differential testing
+
+`make test-conformance` / `make test-differential` run the official Lua
+5.4.9 test suite and the differential batteries; the reference
+implementation is built **outside** the repository
+(`./scripts/setup-reference.sh` — development testing only, never a
+product path).
+
+**Host environment**:
+
+- Reference: native Windows = MSVC toolchain build (setup-reference.sh
+  invokes it on Windows hosts); Linux/macOS = official-source build.
+- CLI under test: `make build` — the Windows artifacts are
+  `bin/lua.exe` / `bin/luac.exe` (GOEXE-aware naming).
+- C helpers (the suite's loadlib cells): need gcc+make — **unavailable
+  on native Windows** → those cells answer `INFRA-ERROR` (registered
+  host limitation; the CI ubuntu job builds them, and the Linux/WSL
+  side carries the full-fidelity run).
+
+**Expected results**: on native Windows `make test-conformance` exits
+with 1 as the **registered shape** — the health criterion is
+`unexpected FAIL: 0` in the counts; `FAIL(expected)` lines are suite
+host-dependency registrations (the official build fails identically —
+KI-055/KI-061), and `INFRA-ERROR` is the helper tooling gap. On
+Linux/WSL the expectation is `EXIT 0` (full fidelity: helpers built,
+boundary cell wired).
+
+**Known differences (native Windows)**: the official suite assumes a
+POSIX shell environment — require path separators (loader data resolved
+through dirsep), cmd subprocess spawning (quoted extension-less
+paths), echo-pipe semantics and friends differ from the suite's
+expectations; the official MSVC build **fails identically** (verified
+by dual-side probes — not a golua54 divergence). Analysis and probe
+evidence: [compatibility/official-tests.md](../../compatibility/official-tests.md)
+§8; registrations: [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md) KI-055/KI-061.
+
 ## Where to go next
 
 - `go run ./examples/hook` — event vocabulary / Debug view / error channel

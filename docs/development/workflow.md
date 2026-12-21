@@ -39,6 +39,10 @@ make ci-local             # GitHub CI 流程本地重放（scripts/ci-local.sh�
 - 用途边界：仅开发测试、差分、生成测试数据；不进入生产代码路径。
 - 参考二进制路径可通过环境变量覆盖：
   `GOLUA54_REF_LUA=/path/to/lua GOLUA54_REF_LUAC=/path/to/luac`。
+- Windows 原生 conformance 形态：登记宿主依赖族（`EXIT 1` 且
+  `unexpected FAIL: 0` 为健康判据；helper 单元需 gcc/make——CI 独有，
+  WSL/Linux 侧承载全保真核验 EXIT 0）——环境/使用/差异：
+  `docs/compatibility/official-tests.md` §8 + guide tools-debugging。
 - 差分脚本约定：同一脚本分别喂给官方与 golua54，比较
   stdout/stderr/exit code/错误类别；仅规范化地址、未定义顺序、
   时间、平台信息、非固定随机数。harness = Go 差分电池
